@@ -58,6 +58,7 @@ var (
 	specEnrich     = func([]bkRow, *include.Ctx) error { return nil }
 	specArgOK      = func(any) error { return nil }
 	specEnvelope   = include.Envelope{Key: "data"}
+	specFetchConc  = include.FetchConcurrencySequential
 	specInputs     = Inputs{Pagination: PageInput{Mode: include.PageModeOffset, DefaultLimit: 10, MaxLimit: 20}}
 )
 
@@ -69,6 +70,7 @@ func specViaChain(b *Builder) (book *NodeHandle[bkRow, BkWire], author *NodeHand
 		Enrich(specEnrich).
 		Defaults("author").
 		Envelope(specEnvelope).
+		FetchConcurrency(specFetchConc).
 		Inputs(specInputs)
 	book.Edge("author", ToOne[AuWire]()).
 		ForeignKey(specBookFK).
@@ -95,14 +97,15 @@ func specViaChain(b *Builder) (book *NodeHandle[bkRow, BkWire], author *NodeHand
 
 func specViaAdd(b *Builder) (book *NodeHandle[bkRow, BkWire], author *NodeHandle[auRow, AuWire]) {
 	book = Add(b, Spec[bkRow, BkWire]{
-		Name:       "Book",
-		Slug:       "bk",
-		Wire:       specBookWire,
-		PrimaryKey: specBookPK,
-		Enrich:     specEnrich,
-		Defaults:   []string{"author"},
-		Envelope:   &specEnvelope,
-		Inputs:     &specInputs,
+		Name:             "Book",
+		Slug:             "bk",
+		Wire:             specBookWire,
+		PrimaryKey:       specBookPK,
+		Enrich:           specEnrich,
+		Defaults:         []string{"author"},
+		Envelope:         &specEnvelope,
+		FetchConcurrency: &specFetchConc,
+		Inputs:           &specInputs,
 		Edges: []EdgeSpec[bkRow]{
 			{Key: "author", Kind: ToOne[AuWire](), ForeignKey: specBookFK, Inverse: "books",
 				Required: true, Includable: true, Policies: []include.EdgePolicy{include.MissingRequiredError}},
@@ -155,6 +158,8 @@ type nodeShape struct {
 	docExternal                               bool
 	envelope                                  include.Envelope
 	envelopeSet, fetchIDs, fetchParents, root bool
+	fetchConcurrency                          include.FetchConcurrencyPolicy
+	fetchConcurrencySet                       bool
 	inputs                                    Inputs
 	inputsSet                                 bool
 	edgeFetch                                 []string // per-edge bind keys, sorted
@@ -168,8 +173,8 @@ func TestShapeMirrorsEveryField(t *testing.T) {
 	if n := reflect.TypeOf(edgeSettings{}).NumField(); n != 20 {
 		t.Errorf("edgeSettings has %d fields; edgeShape mirrors 20 — extend edgeShape/shapeOf", n)
 	}
-	if n := reflect.TypeOf(nodeSpec{}).NumField(); n != 21 {
-		t.Errorf("nodeSpec has %d fields; nodeShape mirrors 21 — extend nodeShape/shapeOf", n)
+	if n := reflect.TypeOf(nodeSpec{}).NumField(); n != 23 {
+		t.Errorf("nodeSpec has %d fields; nodeShape mirrors 23 — extend nodeShape/shapeOf", n)
 	}
 	// EdgeSpec must offer every EdgeBuilder option: Key + Kind + 14 options.
 	if n := reflect.TypeOf(EdgeSpec[bkRow]{}).NumField(); n != 16 {
@@ -187,6 +192,7 @@ func shapeOf(b *Builder, n *nodeSpec) nodeShape {
 		slugSet: n.slugSet, wireSet: n.wireSet, pkSet: n.primaryKeySet, enrichSet: n.enrichSet,
 		defaults: n.defaults, docExternal: n.docExternal,
 		envelope: n.envelope, envelopeSet: n.envelopeSet,
+		fetchConcurrency: n.fetchConcurrency, fetchConcurrencySet: n.fetchConcurrencySet,
 		inputs: n.inputs, inputsSet: n.inputsSet,
 		fetchIDs: n.fetchIDs != nil, fetchParents: n.fetchParents != nil,
 	}
@@ -330,7 +336,7 @@ func TestAddZeroFieldsAreUndeclared(t *testing.T) {
 		Edges: []EdgeSpec[bkRow]{{Key: "author", Kind: ToOne[AuWire]()}},
 	})
 	n := h.spec
-	if n.slugSet || n.wireSet || n.primaryKeySet || n.enrichSet || n.envelopeSet || n.docExternal ||
+	if n.slugSet || n.wireSet || n.primaryKeySet || n.enrichSet || n.envelopeSet || n.fetchConcurrencySet || n.docExternal ||
 		n.defaults != nil || n.fetchIDs != nil || n.fetchParents != nil {
 		t.Errorf("zero Spec recorded a declaration: %+v", n)
 	}
@@ -417,4 +423,28 @@ func TestAddHandleMixesWithChain(t *testing.T) {
 		}
 	}()
 	Add(b, Spec[tgRow, TgWire]{Name: "Tag"})
+}
+
+// ------------------------------------------------------------------ Spec.FetchConcurrency overrides the graph default
+
+func TestAddFetchConcurrencyBeatsGraphDefault(t *testing.T) {
+	b := NewBuilder()
+	b.FetchConcurrency(include.FetchConcurrencyParallel)
+	seq := include.FetchConcurrencySequential
+	book := Add(b, Spec[bkRow, BkWire]{
+		Name: "Book", Wire: specBookWire, PrimaryKey: specBookPK,
+		FetchConcurrency: &seq,
+	})
+	Add(b, Spec[auRow, AuWire]{Name: "Author", Wire: specAuthorWire, PrimaryKey: specAuthorPK, FetchIDs: specFetchAuthors})
+	b.Root(book)
+	g, err := b.Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if got := include.FetchConcurrencyOf(g.Resource("Book")); got != include.FetchConcurrencySequential {
+		t.Errorf("Book = %v, want Sequential (Spec beats graph default)", got)
+	}
+	if got := include.FetchConcurrencyOf(g.Resource("Author")); got != include.FetchConcurrencyParallel {
+		t.Errorf("Author = %v, want Parallel (graph default)", got)
+	}
 }

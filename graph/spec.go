@@ -27,9 +27,11 @@ import "github.com/qrotux/wireleaf/include"
 // The zero value of a field means "not declared" exactly as the corresponding
 // chained method never being called: a nil closure is not bound (Compile
 // reports the mandatory ones as missing), Limit 0 leaves the default top-N in
-// place, a nil Envelope inherits the graph's. The pointer Envelope fields are
-// the one place the distinction matters — a declared zero include.Envelope
-// (plain) OVERRIDES a non-plain graph default, so it cannot be the zero value.
+// place, a nil Envelope inherits the graph's. The pointer fields — Envelope
+// and FetchConcurrency — are where the distinction matters: a declared zero
+// value (a plain include.Envelope, an inherit FetchConcurrencyPolicy) is a
+// real declaration that OVERRIDES the graph default, so it cannot double as
+// "not declared".
 type Spec[Row any, Wire any] struct {
 	// Name is the node's name (NodeHandle's Node argument); required.
 	Name string
@@ -47,6 +49,9 @@ type Spec[Row any, Wire any] struct {
 	// Envelope, when non-nil, fixes the wrapper style of every edge INTO this
 	// node (NodeHandle.Envelope).
 	Envelope *include.Envelope
+	// FetchConcurrency, when non-nil, sets how this node's direct edges are
+	// fetched (NodeHandle.FetchConcurrency).
+	FetchConcurrency *include.FetchConcurrencyPolicy
 
 	// Inputs, when non-nil, declares the node's list inputs (NodeHandle.Inputs).
 	Inputs *Inputs
@@ -118,6 +123,9 @@ func Add[Row any, Wire any](b *Builder, s Spec[Row, Wire]) *NodeHandle[Row, Wire
 	}
 	if s.Envelope != nil {
 		h.Envelope(*s.Envelope)
+	}
+	if s.FetchConcurrency != nil {
+		h.FetchConcurrency(*s.FetchConcurrency)
 	}
 	if s.Inputs != nil {
 		h.Inputs(*s.Inputs)

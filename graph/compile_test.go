@@ -2149,3 +2149,34 @@ func TestCompileFilterableFindings(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileFetchConcurrencyNodeBeatsGraph(t *testing.T) {
+	b := NewBuilder()
+	b.FetchConcurrency(include.FetchConcurrencyParallel)
+	book := okBook(b)
+	book.FetchConcurrency(include.FetchConcurrencySequential)
+	okAuthor(b)
+	b.Root(book)
+	g, err := b.Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if got := include.FetchConcurrencyOf(g.Resource("Book")); got != include.FetchConcurrencySequential {
+		t.Errorf("Book = %v, want Sequential (node beats graph)", got)
+	}
+	if got := include.FetchConcurrencyOf(g.Resource("Author")); got != include.FetchConcurrencyParallel {
+		t.Errorf("Author = %v, want Parallel (graph default)", got)
+	}
+}
+
+func TestCompileFetchConcurrencyUndeclaredInherits(t *testing.T) {
+	b := NewBuilder()
+	b.Root(okBook(b))
+	g, err := b.Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	if got := include.FetchConcurrencyOf(g.Resource("Book")); got != include.FetchConcurrencyInherit {
+		t.Errorf("Book = %v, want Inherit: neither layer declared anything", got)
+	}
+}

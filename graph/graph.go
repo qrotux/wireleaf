@@ -34,6 +34,8 @@ type compiledNode struct {
 	defaults    []string
 	docExternal bool
 
+	fetchConcurrency include.FetchConcurrencyPolicy
+
 	// edgeKeys preserves declaration order (Edges() is an unordered map).
 	edgeKeys []string
 	edges    map[string]include.Edge
@@ -55,6 +57,9 @@ var _ include.ColumnSource = (*compiledNode)(nil)
 
 // Compile-time assertion that a compiled node exposes its list inputs.
 var _ include.InputSource = (*compiledNode)(nil)
+
+// Compile-time assertion that a compiled node declares its fetch concurrency.
+var _ include.FetchConcurrencySource = (*compiledNode)(nil)
 
 func (n *compiledNode) Name() string { return n.name }
 func (n *compiledNode) Slug() string { return n.slug }
@@ -111,6 +116,12 @@ func (n *compiledNode) WireSample() any { return reflect.New(n.wireT).Elem().Int
 // IsDocExternal reports whether this node's component is owned externally
 // (duck-typed seam, apidoc/emit.go).
 func (n *compiledNode) IsDocExternal() bool { return n.docExternal }
+
+// FetchConcurrency reports how this node's direct edges are fetched (the
+// include.FetchConcurrencySource seam).
+func (n *compiledNode) FetchConcurrency() include.FetchConcurrencyPolicy {
+	return n.fetchConcurrency
+}
 
 // FieldVerdicts returns a COPY of the per-field nullability verdicts derived at
 // compile time by the ONE policy (apidoc.DefaultNullability).

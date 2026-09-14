@@ -61,7 +61,11 @@ func (b *Bound[W]) Include() OpOpt { return b.api.Include(b.res) }
 func (b *Bound[W]) Inputs() OpOpt { return b.api.Inputs(b.res) }
 
 func (b *Bound[W]) ctx(ctx context.Context) *include.Ctx {
-	return &include.Ctx{Context: ctx, Registry: b.api.g, Request: requestOf(ctx)}
+	p := b.api.policies
+	if sequentialRequested(ctx) {
+		p.FetchConcurrency = include.FetchConcurrencySequential
+	}
+	return &include.Ctx{Context: ctx, Registry: b.api.g, Request: requestOf(ctx), Policies: p}
 }
 
 // asHumaError maps an engine *include.Error onto huma's status error; any

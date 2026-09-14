@@ -115,17 +115,27 @@ func (b *Builder) Compile() (*Graph, error) {
 		} else {
 			byWire[n.wireT] = n
 		}
+		// The node's declaration wins over the graph default; neither declaring
+		// leaves the decision to the request's include.Policies.
+		fc := include.FetchConcurrencyInherit
+		if b.fetchConcurrencySet {
+			fc = b.fetchConcurrency
+		}
+		if n.fetchConcurrencySet {
+			fc = n.fetchConcurrency
+		}
 		cn := &compiledNode{
-			name:         n.name,
-			wireT:        n.wireT,
-			defaults:     n.defaults,
-			docExternal:  n.docExternal,
-			wireFn:       n.wireFn,
-			primaryKeyFn: n.primaryKeyFn,
-			enrichFn:     n.enrichFn,
-			fetchIDs:     n.fetchIDs,
-			fetchParents: n.fetchParents,
-			edges:        map[string]include.Edge{},
+			name:             n.name,
+			wireT:            n.wireT,
+			defaults:         n.defaults,
+			docExternal:      n.docExternal,
+			fetchConcurrency: fc,
+			wireFn:           n.wireFn,
+			primaryKeyFn:     n.primaryKeyFn,
+			enrichFn:         n.enrichFn,
+			fetchIDs:         n.fetchIDs,
+			fetchParents:     n.fetchParents,
+			edges:            map[string]include.Edge{},
 		}
 		compiled[n] = cn
 		order = append(order, cn)

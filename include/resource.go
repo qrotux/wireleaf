@@ -82,6 +82,23 @@ func ColumnsOf(res Resource) map[string]Column {
 	return nil
 }
 
+// FetchConcurrencySource is the OPTIONAL Resource seam carrying a node's
+// declared fetch-concurrency policy, in the shape of ColumnSource.
+// graph.Compile's nodes implement it; a hand-built Resource that does not is
+// simply a node with no opinion.
+type FetchConcurrencySource interface {
+	FetchConcurrency() FetchConcurrencyPolicy
+}
+
+// FetchConcurrencyOf returns res's declared policy, or FetchConcurrencyInherit
+// when res is not a FetchConcurrencySource.
+func FetchConcurrencyOf(res Resource) FetchConcurrencyPolicy {
+	if fs, ok := res.(FetchConcurrencySource); ok {
+		return fs.FetchConcurrency()
+	}
+	return FetchConcurrencyInherit
+}
+
 // EdgeKindType classifies how an edge is fetched and represented in the response.
 type EdgeKindType string
 

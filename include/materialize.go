@@ -1,13 +1,16 @@
 // materialize.go — level-batched (breadth-first) expansion of a resolved
 // PlanNode tree over a root doc set, producing one ordered json.RawMessage per
-// input doc. Expansion is SEQUENTIAL (no concurrency) and covers to-one,
-// forward-hasMany, reverse and in-array edges.
+// input doc. A level runs each child edge in three passes — prepare, fetch,
+// apply — which the sequential driver interleaves one child at a time. Covers
+// to-one, forward-hasMany, reverse and in-array edges.
 
 package include
 
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
+	"sync/atomic"
 
 	"github.com/qrotux/wireleaf/jsonsplice"
 )
@@ -23,6 +26,48 @@ const (
 
 // nullRaw is the shared literal-null edge value.
 var nullRaw = json.RawMessage("null")
+
+// edgeLoad is one child edge's state across the three passes of a level:
+// prepare fills everything down to fetch, the fetch pass fills rows/byParent
+// and err, apply consumes the lot. One value per non-computed child.
+type edgeLoad struct {
+	child, parent *PlanNode
+	kind          EdgeKindType
+
+	// Forward kinds: the per-parent ids kept verbatim (nil = guarded out),
+	// the guard flags, and the deduped non-empty union that feeds the fetch.
+	perParent [][]string
+	guarded   []bool
+	union     []string
+	// hasMore is the forward-hasMany probe, decided from the FK list itself
+	// before anything is fetched.
+	hasMore []bool
+
+	// Reverse: one parent id per doc, the deduped request list, the membership
+	// set the strict contract check reads back, and the resolved query.
+	idPerDoc  []string
+	parentIDs []string
+	requested map[string]bool
+	query     EdgeQuery
+
+	// fetch is the bound fetcher call; nil when the edge has nothing to fetch.
+	// It is the only thing the engine ever runs off the level's own goroutine.
+	fetch func(*Ctx) error
+
+	rows     []any
+	byParent map[string]ParentRows
+
+	// prepErr and err are surfaced by apply, in apply order, so the error the
+	// request fails with is the one an interleaved run would have returned.
+	prepErr, err error
+
+	// panicVal holds a fetcher panic the parallel driver recovered. Apply
+	// re-raises it when it reaches this load, so a later sibling's panic never
+	// jumps ahead of an earlier sibling's ordinary error: the sequential
+	// driver stops at that earlier error and never runs the panicking fetch.
+	panicked bool
+	panicVal any
+}
 
 // Materialize materializes one level breadth-first and returns one
 // json.RawMessage per input doc, in the same order. Enrich runs before
@@ -60,41 +105,41 @@ func Materialize(plan *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error
 		scalar[i] = b
 	}
 
-	// COMPUTED children are dropped here: the engine never fetches or emits them,
-	// and the application splices its own value in afterwards. IN-ARRAY children
-	// are split off too: they rewrite the scalar bytes in place instead of
-	// contributing a top-level key.
-	children := make([]*PlanNode, 0, len(plan.Children))
+	// COMPUTED children are dropped here: the engine never fetches or emits
+	// them. IN-ARRAY children are split off because they rewrite the scalar
+	// bytes in place instead of contributing a top-level key, and because the
+	// level applies them BEFORE the keyed ones.
+	var inArrayKids, keyedKids []*PlanNode
 	for _, child := range plan.Children {
 		if child.Computed {
 			continue
 		}
-		if child.Edge != nil && EdgeKind(*child.Edge) == KindInArray {
-			if err := resolveInArray(child, docs, scalar, ctx); err != nil {
-				return nil, err
-			}
+		if EdgeKind(*child.Edge) == KindInArray {
+			inArrayKids = append(inArrayKids, child)
 			continue
 		}
-		children = append(children, child)
+		keyedKids = append(keyedKids, child)
 	}
 
-	edgeVals := make([][]json.RawMessage, len(children))
-	for ci, child := range children {
-		vals, err := resolveEdge(child, plan, docs, ctx)
-		if err != nil {
-			return nil, err
-		}
-		edgeVals[ci] = vals
+	var edgeVals [][]json.RawMessage
+	var err error
+	if n := levelConcurrency(plan, ctx); n > 1 {
+		edgeVals, err = loadLevelParallel(plan, inArrayKids, keyedKids, docs, scalar, ctx, n)
+	} else {
+		edgeVals, err = loadLevelSequential(plan, inArrayKids, keyedKids, docs, scalar, ctx)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	out := make([]json.RawMessage, len(docs))
 	for i := range docs {
-		if len(children) == 0 {
+		if len(keyedKids) == 0 {
 			out[i] = scalar[i]
 			continue
 		}
-		kvs := make([]kv, len(children))
-		for ci, child := range children {
+		kvs := make([]kv, len(keyedKids))
+		for ci, child := range keyedKids {
 			kvs[ci] = kv{Key: child.EdgeKey, Val: edgeVals[ci][i]}
 		}
 		out[i] = assembleObject(scalar[i], kvs)
@@ -102,20 +147,199 @@ func Materialize(plan *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error
 	return out, nil
 }
 
-// resolveEdge dispatches one child edge over the level to its per-parent values.
-func resolveEdge(child *PlanNode, parent *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
-	switch EdgeKind(*child.Edge) {
+// levelConcurrency resolves how many of a level's fetches may run at once: 1
+// selects the interleaved sequential driver, anything higher the parallel one.
+// The node's declaration and the request's policy are two sides of one
+// decision — either vetoes, either enables — and a ceiling below 2 cannot
+// express parallel loading at all.
+func levelConcurrency(parent *PlanNode, ctx *Ctx) int {
+	node := FetchConcurrencyOf(parent.Resource)
+	req := ctx.Policies.FetchConcurrency
+	if node == FetchConcurrencySequential || req == FetchConcurrencySequential {
+		return 1
+	}
+	if node != FetchConcurrencyParallel && req != FetchConcurrencyParallel {
+		return 1
+	}
+	n := ctx.Policies.MaxConcurrentEdgeFetches
+	if n == 0 {
+		n = defaultMaxConcurrentEdgeFetches
+	}
+	if n < 2 {
+		return 1
+	}
+	return n
+}
+
+// runLoads is the parallel driver's fetch pass: workers pull bound fetchers
+// from a shared cursor in apply order, at most n in flight, so nothing waits
+// for a slot and cancellation is checked between loads, never inside a wait.
+// n is >= 2 here (levelConcurrency returns 1 for the sequential driver), so the
+// only degenerate group is a single load.
+func runLoads(ctx *Ctx, loads []*edgeLoad, n int) {
+	// A recovered fetcher panic rides on its own load and apply re-raises it in
+	// apply order, so it never jumps ahead of an earlier sibling's ordinary
+	// error the way an eager re-panic here would.
+	run := func(l *edgeLoad) {
+		defer func() {
+			if p := recover(); p != nil {
+				l.panicked, l.panicVal = true, p
+			}
+		}()
+		// The raw context error: the include: materialize wrapper belongs to
+		// the level-entry check, and apply reports this one verbatim.
+		if err := ctx.StdContext().Err(); err != nil {
+			l.err = err
+			return
+		}
+		if l.fetch != nil {
+			l.err = l.fetch(ctx)
+		}
+	}
+	if len(loads) == 1 {
+		run(loads[0])
+		return
+	}
+	workers := min(n, len(loads))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(loads) {
+					return
+				}
+				run(loads[i])
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// loadLevelParallel prepares every child, fetches the whole level in one
+// bounded group, then applies in apply order. The recursion into the child
+// levels happens in apply, AFTER the group has joined, so exactly one group is
+// ever in flight and ctx.rows stays single-threaded.
+func loadLevelParallel(plan *PlanNode, inArrayKids, keyedKids []*PlanNode, docs []any, scalar []json.RawMessage, ctx *Ctx, n int) ([][]json.RawMessage, error) {
+	loads := make([]*edgeLoad, 0, len(inArrayKids)+len(keyedKids))
+	for _, child := range inArrayKids {
+		loads = append(loads, prepareEdge(child, plan, docs, ctx))
+	}
+	for _, child := range keyedKids {
+		loads = append(loads, prepareEdge(child, plan, docs, ctx))
+	}
+	runLoads(ctx, loads, n)
+
+	for _, l := range loads[:len(inArrayKids)] {
+		if err := applyInArray(l, docs, scalar, ctx); err != nil {
+			return nil, err
+		}
+	}
+	edgeVals := make([][]json.RawMessage, len(keyedKids))
+	for ci, l := range loads[len(inArrayKids):] {
+		vals, err := applyEdge(l, docs, ctx)
+		if err != nil {
+			return nil, err
+		}
+		edgeVals[ci] = vals
+	}
+	return edgeVals, nil
+}
+
+// loadLevelSequential is the interleaved driver: one child at a time, prepare
+// then fetch then apply, so no edge's Guard runs before an earlier edge's
+// fetch. In-array children go first, as the level's apply order says.
+func loadLevelSequential(plan *PlanNode, inArrayKids, keyedKids []*PlanNode, docs []any, scalar []json.RawMessage, ctx *Ctx) ([][]json.RawMessage, error) {
+	for _, child := range inArrayKids {
+		l := prepareEdge(child, plan, docs, ctx)
+		if l.fetch != nil {
+			l.err = l.fetch(ctx)
+		}
+		if err := applyInArray(l, docs, scalar, ctx); err != nil {
+			return nil, err
+		}
+	}
+	edgeVals := make([][]json.RawMessage, len(keyedKids))
+	for ci, child := range keyedKids {
+		l := prepareEdge(child, plan, docs, ctx)
+		if l.fetch != nil {
+			l.err = l.fetch(ctx)
+		}
+		vals, err := applyEdge(l, docs, ctx)
+		if err != nil {
+			return nil, err
+		}
+		edgeVals[ci] = vals
+	}
+	return edgeVals, nil
+}
+
+// prepareEdge runs one child edge's pre-fetch pass and binds its fetcher. It
+// performs no I/O; a wiring error is recorded on the load so apply reports it
+// in apply order.
+func prepareEdge(child, parent *PlanNode, docs []any, ctx *Ctx) *edgeLoad {
+	l := &edgeLoad{child: child, parent: parent, kind: EdgeKind(*child.Edge)}
+	switch l.kind {
 	case KindToOne:
-		return resolveToOne(child, docs, ctx)
+		prepareToOne(l, docs, ctx)
 	case KindForwardHasMany:
-		return resolveForwardHasMany(child, docs, ctx)
+		prepareForwardHasMany(l, docs, ctx)
+	case KindInArray:
+		prepareInArray(l, docs, ctx)
 	case KindReverse:
-		return resolveReverse(child, parent, docs, ctx)
+		prepareReverse(l, docs, ctx)
 	default:
-		// Includes KindInArray: Materialize splits in-array children off before
-		// this dispatch (they rewrite the parent's scalar bytes, they do not
-		// produce a per-parent edge value).
-		return nil, fmt.Errorf("include: unexpected edge kind %q for %s", EdgeKind(*child.Edge), child.EdgeKey)
+		l.prepErr = fmt.Errorf("include: unexpected edge kind %q for %s", l.kind, child.EdgeKey)
+	}
+	return l
+}
+
+// bindFetchByIDs binds the forward batch fetch, or leaves fetch nil when the
+// union is empty. An empty union does NOT reach the registry: an edge whose
+// parents were all guarded out renders without a registered fetcher.
+func bindFetchByIDs(l *edgeLoad, ctx *Ctx) {
+	if len(l.union) == 0 {
+		return
+	}
+	fetch, ok := ctx.Registry.FetchByIDs(l.child.Resource)
+	if !ok {
+		l.prepErr = fmt.Errorf("include: no FetchByIDs registered for %s (edge %s)", l.child.Resource.Name(), l.child.EdgeKey)
+		return
+	}
+	l.fetch = func(c *Ctx) error {
+		rows, err := fetch(c, l.union)
+		l.rows = rows
+		return err
+	}
+}
+
+// applyEdge turns one fetched edge into its per-parent values. The recorded
+// errors come first, in prepare-then-fetch order, so a wiring error still
+// beats the fetch it prevented.
+func applyEdge(l *edgeLoad, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
+	if l.panicked {
+		panic(l.panicVal)
+	}
+	if l.prepErr != nil {
+		return nil, l.prepErr
+	}
+	if l.err != nil {
+		return nil, l.err
+	}
+	switch l.kind {
+	case KindToOne:
+		return applyToOne(l, docs, ctx)
+	case KindForwardHasMany:
+		return applyForwardHasMany(l, docs, ctx)
+	case KindReverse:
+		return applyReverse(l, docs, ctx)
+	default:
+		// In-array children are applied by applyInArray: they rewrite the
+		// parent's scalar bytes and produce no per-parent edge value.
+		return nil, fmt.Errorf("include: unexpected edge kind %q for %s", l.kind, l.child.EdgeKey)
 	}
 }
 
@@ -154,7 +378,7 @@ func missingForeignFor(child *PlanNode, ctx *Ctx) MissingForeignPolicy {
 // one whose fks came back empty, and how it renders is the caller's business.
 // perParent keeps fks's result verbatim per doc; union holds the distinct
 // non-empty ids in first-seen order ("" is a legitimate no-target, never a DB
-// id). resolveReverse runs its own variant: one parent id per doc via IDOf, and
+// id). prepareReverse runs its own variant: one parent id per doc via IDOf, and
 // its union keeps "".
 func collectIDs(child *PlanNode, docs []any, ctx *Ctx, fks func(i int, doc any) []string) (perParent [][]string, guarded []bool, union []string) {
 	perParent = make([][]string, len(docs))
@@ -178,15 +402,12 @@ func collectIDs(child *PlanNode, docs []any, ctx *Ctx, fks func(i int, doc any) 
 	return perParent, guarded, union
 }
 
-// resolveToOne resolves a to-one forward edge across the level. A parent is
-// null when guarded out, when its FK is "", or when the fetcher did not return
-// the id. On a REQUIRED edge each of those null paths is subject to the
-// resolved RequiredMissing policy, and the error names WHICH path produced it
-// because the three have different causes.
-func resolveToOne(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
-	// Per-parent fk as a 0/1-element slice (empty = null: empty FK; guarded-out
-	// is flagged separately). collectIDs dedupes the distinct non-empty union.
-	fkPerParent, guardedOut, ids := collectIDs(child, docs, ctx, func(_ int, doc any) []string {
+// prepareToOne collects the to-one edge's per-parent fk as a 0/1-element slice
+// (empty = null: empty FK; guarded-out is flagged separately) and binds the
+// fetch over the deduped non-empty union.
+func prepareToOne(l *edgeLoad, docs []any, ctx *Ctx) {
+	child := l.child
+	l.perParent, l.guarded, l.union = collectIDs(child, docs, ctx, func(_ int, doc any) []string {
 		if child.Edge.ForeignKey == nil {
 			return nil
 		}
@@ -195,8 +416,17 @@ func resolveToOne(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, err
 		}
 		return nil
 	})
+	bindFetchByIDs(l, ctx)
+}
 
-	idx, err := fetchAndIndex(child, ids, ctx)
+// applyToOne renders a to-one forward edge across the level. A parent is null
+// when guarded out, when its FK is "", or when the fetcher did not return the
+// id. On a REQUIRED edge each of those null paths is subject to the resolved
+// RequiredMissing policy, and the error names WHICH path produced it because
+// the three have different causes.
+func applyToOne(l *edgeLoad, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
+	child := l.child
+	idx, err := indexRows(l, ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -206,10 +436,10 @@ func resolveToOne(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, err
 	env := child.Edge.Envelope
 
 	out := make([]json.RawMessage, len(docs))
-	for i, fks := range fkPerParent {
+	for i, fks := range l.perParent {
 		if len(fks) == 0 {
 			if strictRequired {
-				return nil, missingRequiredErr(child, docs[i], guardedOut[i])
+				return nil, missingRequiredErr(child, docs[i], l.guarded[i])
 			}
 			out[i] = wrapData(nullRaw, env)
 			continue
@@ -255,33 +485,39 @@ func missingRequiredErr(child *PlanNode, doc any, guarded bool) error {
 		child.Path)
 }
 
-// resolveForwardHasMany resolves a parent-holds-FK-array edge across the level.
-// The limit is the same resolved per-edge limit a reverse edge gets (0 when
-// Bare); hasMore is decided from the FK list itself (len > limit) before the
-// fetch, and only the trimmed ids are fetched. Items keep the parent's FK
-// order; the value is never null (empty → [] or {items:[],hasMore:false}).
-func resolveForwardHasMany(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
+// prepareForwardHasMany collects the per-parent trimmed id list (nil =
+// guarded-out → empty) and the hasMore probe. The limit is the same resolved
+// per-edge limit a reverse edge gets (0 when Bare); hasMore is decided from the
+// FK list itself (len > limit) before the fetch, and the trim happens INSIDE
+// the closure so only the kept window feeds the fetch union.
+func prepareForwardHasMany(l *edgeLoad, docs []any, ctx *Ctx) {
+	child := l.child
 	bare := child.Edge.Bare
 	limit := resolvedLimit(child, defaultHasManyLimit)
-	env := child.Edge.Envelope
-
-	// Per-parent trimmed id list (nil = guarded-out → empty) + hasMore probe.
-	// The trim happens INSIDE the closure so only the kept window feeds the
-	// fetch union; collectIDs dedupes it level-wide.
-	hasMorePerParent := make([]bool, len(docs))
-	trimmedPerParent, _, union := collectIDs(child, docs, ctx, func(i int, doc any) []string {
+	l.hasMore = make([]bool, len(docs))
+	l.perParent, l.guarded, l.union = collectIDs(child, docs, ctx, func(i int, doc any) []string {
 		var fks []string
 		if child.Edge.ForeignKeys != nil {
 			fks = child.Edge.ForeignKeys(doc)
 		}
 		if !bare && len(fks) > limit {
-			hasMorePerParent[i] = true
+			l.hasMore[i] = true
 			fks = fks[:limit]
 		}
 		return fks
 	})
+	bindFetchByIDs(l, ctx)
+}
 
-	idx, err := fetchAndIndex(child, union, ctx)
+// applyForwardHasMany renders a parent-holds-FK-array edge across the level.
+// Items keep the parent's FK order; the value is never null (empty → [] or
+// {items:[],hasMore:false}).
+func applyForwardHasMany(l *edgeLoad, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
+	child := l.child
+	bare := child.Edge.Bare
+	env := child.Edge.Envelope
+
+	idx, err := indexRows(l, ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +525,7 @@ func resolveForwardHasMany(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMes
 	strictForeign := missingForeignFor(child, ctx) == MissingForeignError
 
 	out := make([]json.RawMessage, len(docs))
-	for i, fks := range trimmedPerParent {
+	for i, fks := range l.perParent {
 		// Rebuild items in the parent's (trimmed) fk order; drop ids the fetch
 		// did not return (access-dropped / missing). Guarded-out (fks==nil) → empty.
 		items := make([]json.RawMessage, 0, len(fks))
@@ -304,12 +540,26 @@ func resolveForwardHasMany(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMes
 				return nil, danglingFKErr(child, id)
 			}
 		}
-		out[i] = marshalEdgeValue(wrapItems(items, env), hasMorePerParent[i], "", bare, env)
+		out[i] = marshalEdgeValue(wrapItems(items, env), l.hasMore[i], "", bare, env)
 	}
 	return out, nil
 }
 
-// resolveInArray resolves an IN-ARRAY edge across the level and rewrites the
+// prepareInArray collects the per-parent ids of an in-array edge verbatim
+// (their length is checked against the wire array at apply time) and binds the
+// fetch over the level-wide deduped union.
+func prepareInArray(l *edgeLoad, docs []any, ctx *Ctx) {
+	child := l.child
+	l.perParent, l.guarded, l.union = collectIDs(child, docs, ctx, func(_ int, doc any) []string {
+		if child.Edge.ForeignKeys == nil {
+			return nil
+		}
+		return child.Edge.ForeignKeys(doc)
+	})
+	bindFetchByIDs(l, ctx)
+}
+
+// applyInArray renders an IN-ARRAY edge across the level and rewrites the
 // parents' scalar bytes IN PLACE (scalar is aligned with docs). Unlike every
 // other edge kind it produces no top-level key: the hydrated targets live
 // inside the parent's own array field.
@@ -324,16 +574,18 @@ func resolveForwardHasMany(child *PlanNode, docs []any, ctx *Ctx) ([]json.RawMes
 //   - an ABSENT or null array member skips the edge for that parent. A
 //     non-object element, or an id list whose length differs from the wire
 //     array's, is a developer error and fails the request.
-func resolveInArray(child *PlanNode, docs []any, scalar []json.RawMessage, ctx *Ctx) error {
-	// Guard first, then collect the per-parent ids and the level-wide deduped union.
-	fksPerParent, guarded, union := collectIDs(child, docs, ctx, func(_ int, doc any) []string {
-		if child.Edge.ForeignKeys == nil {
-			return nil
-		}
-		return child.Edge.ForeignKeys(doc)
-	})
-
-	idx, err := fetchAndIndex(child, union, ctx)
+func applyInArray(l *edgeLoad, docs []any, scalar []json.RawMessage, ctx *Ctx) error {
+	if l.panicked {
+		panic(l.panicVal)
+	}
+	if l.prepErr != nil {
+		return l.prepErr
+	}
+	if l.err != nil {
+		return l.err
+	}
+	child := l.child
+	idx, err := indexRows(l, ctx)
 	if err != nil {
 		return err
 	}
@@ -353,8 +605,8 @@ func resolveInArray(child *PlanNode, docs []any, scalar []json.RawMessage, ctx *
 		if err != nil {
 			return fmt.Errorf("include: in-array %s: %w", child.EdgeKey, err)
 		}
-		fks := fksPerParent[i]
-		if !guarded[i] && len(fks) != len(els) {
+		fks := l.perParent[i]
+		if !l.guarded[i] && len(fks) != len(els) {
 			return fmt.Errorf("include: in-array length mismatch on %s: %d ids, %d elements",
 				child.EdgeKey, len(fks), len(els))
 		}
@@ -362,7 +614,7 @@ func resolveInArray(child *PlanNode, docs []any, scalar []json.RawMessage, ctx *
 		spliced := make([]json.RawMessage, len(els))
 		for j, el := range els {
 			val := nullRaw
-			if !guarded[i] {
+			if !l.guarded[i] {
 				if raw, hit := idx[fks[j]]; hit {
 					val = raw // missing id = access-dropped → stays null
 				} else if fks[j] != "" && strictForeign {
@@ -390,18 +642,13 @@ func resolveInArray(child *PlanNode, docs []any, scalar []json.RawMessage, ctx *
 // value span with no surrounding whitespace).
 func isJSONNull(v []byte) bool { return string(v) == "null" }
 
-// resolveReverse resolves a reverse (FK-on-child) edge across the WHOLE level
-// with ONE FetchByParents call (skipped when no parent passed the guard). A
-// guarded-out parent gets the same EMPTY shape a guard-pass with zero rows
-// yields — a reverse edge is never null. The result map is read per requested
-// id: unrequested keys are dropped and rows are truncated to q.Limit
-// defensively; every parent's rows are materialized in ONE recursive level
-// call so the grandchildren stay batched. A bare edge ignores HasMore and
-// NextCursor entirely.
-func resolveReverse(child *PlanNode, parent *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
-	bare := child.Edge.Bare
-	env := child.Edge.Envelope
-	q := EdgeQuery{
+// prepareReverse resolves the query and the deduped parent-id list of a
+// reverse (FK-on-child) edge and binds ONE FetchByParents call for the WHOLE
+// level.
+func prepareReverse(l *edgeLoad, docs []any, ctx *Ctx) {
+	child, parent := l.child, l.parent
+	l.byParent = map[string]ParentRows{}
+	l.query = EdgeQuery{
 		Limit: resolvedLimit(child, defaultReverseLimit),
 		Sort:  reverseSortKey(child),
 		Args:  edgeQueryArgs(child),
@@ -410,48 +657,62 @@ func resolveReverse(child *PlanNode, parent *PlanNode, docs []any, ctx *Ctx) ([]
 
 	// Guard first: per-doc parent id ("" = guarded-out → empty node), plus the
 	// deduped request list in doc order.
-	idPerDoc := make([]string, len(docs))
-	guarded := make([]bool, len(docs))
-	seen := make(map[string]bool, len(docs))
-	parentIDs := make([]string, 0, len(docs))
+	l.idPerDoc = make([]string, len(docs))
+	l.guarded = make([]bool, len(docs))
+	l.requested = make(map[string]bool, len(docs))
+	l.parentIDs = make([]string, 0, len(docs))
 	for i, doc := range docs {
 		if !guardPasses(child, doc, ctx) {
-			guarded[i] = true
+			l.guarded[i] = true
 			continue
 		}
 		id := parent.Resource.IDOf(doc)
-		idPerDoc[i] = id
-		if !seen[id] {
-			seen[id] = true
-			parentIDs = append(parentIDs, id)
+		l.idPerDoc[i] = id
+		if !l.requested[id] {
+			l.requested[id] = true
+			l.parentIDs = append(l.parentIDs, id)
 		}
 	}
-
-	// One fetch for the level. No guard-passing parent → no DB call at all.
-	strictContract := ctx.Policies.FetcherContract == FetcherContractStrict
-	byParent := map[string]ParentRows{}
-	if len(parentIDs) > 0 {
-		fetch, ok := reverseFetcher(ctx.Registry, parent.Resource, child.EdgeKey, child.Resource)
-		if !ok {
-			return nil, fmt.Errorf("include: no FetchByParents registered for edge %s (neither on the edge nor on node %s)", q.Edge, child.Resource.Name())
-		}
-		got, err := fetch(ctx, parentIDs, q)
-		if err != nil {
-			return nil, err
-		}
+	// No guard-passing parent → no registry lookup and no DB call at all.
+	if len(l.parentIDs) == 0 {
+		return
+	}
+	fetch, ok := reverseFetcher(ctx.Registry, parent.Resource, child.EdgeKey, child.Resource)
+	if !ok {
+		l.prepErr = fmt.Errorf("include: no FetchByParents registered for edge %s (neither on the edge nor on node %s)", l.query.Edge, child.Resource.Name())
+		return
+	}
+	l.fetch = func(c *Ctx) error {
+		got, err := fetch(c, l.parentIDs, l.query)
 		if got != nil {
-			byParent = got
+			l.byParent = got
 		}
-		// Contract: only requested parent ids may come back. Tolerant mode
-		// simply never reads the extras (dropped below); strict mode names
-		// them.
-		if strictContract {
-			for id := range byParent {
-				if !seen[id] {
-					return nil, fmt.Errorf(
-						"include: fetcher contract violated on edge %s: FetchByParents for %s returned parent id %q that was not requested",
-						child.Path, child.Resource.Name(), id)
-				}
+		return err
+	}
+}
+
+// applyReverse renders one reverse edge's fetched rows. A guarded-out parent
+// gets the same EMPTY shape a guard-pass with zero rows yields — a reverse edge
+// is never null. The result map is read per requested id: unrequested keys are
+// dropped and rows are truncated to q.Limit defensively; every parent's rows
+// are materialized in ONE recursive level call so the grandchildren stay
+// batched. A bare edge ignores HasMore and NextCursor entirely.
+func applyReverse(l *edgeLoad, docs []any, ctx *Ctx) ([]json.RawMessage, error) {
+	child := l.child
+	bare := child.Edge.Bare
+	env := child.Edge.Envelope
+	q := l.query
+	byParent := l.byParent
+
+	// Contract: only requested parent ids may come back. Tolerant mode simply
+	// never reads the extras (dropped below); strict mode names them.
+	strictContract := ctx.Policies.FetcherContract == FetcherContractStrict
+	if strictContract {
+		for id := range byParent {
+			if !l.requested[id] {
+				return nil, fmt.Errorf(
+					"include: fetcher contract violated on edge %s: FetchByParents for %s returned parent id %q that was not requested",
+					child.Path, child.Resource.Name(), id)
 			}
 		}
 	}
@@ -463,9 +724,9 @@ func resolveReverse(child *PlanNode, parent *PlanNode, docs []any, ctx *Ctx) ([]
 		hasMore    bool
 		nextCursor string
 	}
-	windows := make(map[string]window, len(parentIDs))
-	rows := make([]any, 0, len(parentIDs))
-	for _, id := range parentIDs {
+	windows := make(map[string]window, len(l.parentIDs))
+	rows := make([]any, 0, len(l.parentIDs))
+	for _, id := range l.parentIDs {
 		pr, ok := byParent[id] // an absent parent → empty collection
 		if !ok {
 			windows[id] = window{start: len(rows)}
@@ -500,8 +761,8 @@ func resolveReverse(child *PlanNode, parent *PlanNode, docs []any, ctx *Ctx) ([]
 	out := make([]json.RawMessage, len(docs))
 	for i := range docs {
 		var w window
-		if !guarded[i] {
-			w = windows[idPerDoc[i]]
+		if !l.guarded[i] {
+			w = windows[l.idPerDoc[i]]
 		}
 		slice := items[w.start : w.start+w.n]
 		// Bare: HasMore/NextCursor ignored by marshalEdgeValue.
@@ -545,30 +806,21 @@ func edgeQueryArgs(child *PlanNode) map[string]any {
 	return out
 }
 
-// fetchAndIndex runs ONE batch FetchByIDs for child.Resource over ids and returns
-// a map id → serialized child bytes (id via child.Resource.IDOf on each row). An
-// empty id set skips the fetch entirely (empty map). Errors if no fetcher is
-// registered for the resource.
-func fetchAndIndex(child *PlanNode, ids []string, ctx *Ctx) (map[string]json.RawMessage, error) {
-	if len(ids) == 0 {
+// indexRows runs the fetcher-contract check over the fetched rows,
+// materializes the child level and returns id → serialized child bytes. An
+// edge that fetched nothing yields an empty index without entering the child
+// level at all.
+func indexRows(l *edgeLoad, ctx *Ctx) (map[string]json.RawMessage, error) {
+	child := l.child
+	if len(l.union) == 0 {
 		return map[string]json.RawMessage{}, nil
 	}
-	fetch, ok := ctx.Registry.FetchByIDs(child.Resource)
-	if !ok {
-		return nil, fmt.Errorf("include: no FetchByIDs registered for %s (edge %s)", child.Resource.Name(), child.EdgeKey)
-	}
-	rows, err := fetch(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	// Contract: only requested ids may come back. Tolerant mode leaves the
-	// extras sitting unread in the index; strict mode names them.
 	if ctx.Policies.FetcherContract == FetcherContractStrict {
-		requested := make(map[string]bool, len(ids))
-		for _, id := range ids {
+		requested := make(map[string]bool, len(l.union))
+		for _, id := range l.union {
 			requested[id] = true
 		}
-		for _, row := range rows {
+		for _, row := range l.rows {
 			if id := child.Resource.IDOf(row); !requested[id] {
 				return nil, fmt.Errorf(
 					"include: fetcher contract violated on edge %s: FetchIDs for %s returned row id %q that was not requested",
@@ -576,12 +828,12 @@ func fetchAndIndex(child *PlanNode, ids []string, ctx *Ctx) (map[string]json.Raw
 			}
 		}
 	}
-	serialized, err := Materialize(child, rows, ctx)
+	serialized, err := Materialize(child, l.rows, ctx)
 	if err != nil {
 		return nil, err
 	}
-	idx := make(map[string]json.RawMessage, len(rows))
-	for j, row := range rows {
+	idx := make(map[string]json.RawMessage, len(l.rows))
+	for j, row := range l.rows {
 		idx[child.Resource.IDOf(row)] = serialized[j]
 	}
 	return idx, nil

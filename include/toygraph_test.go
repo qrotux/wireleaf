@@ -57,6 +57,8 @@ type toyRes struct {
 	serialize func(doc any, ctx *Ctx) any
 	idOf      func(doc any) string
 	enrich    func(docs []any, ctx *Ctx) error
+
+	fetchConcurrency FetchConcurrencyPolicy
 }
 
 func (r *toyRes) Name() string           { return r.name }
@@ -64,6 +66,8 @@ func (r *toyRes) Slug() string           { return r.slug }
 func (r *toyRes) Fields() []string       { return r.fields }
 func (r *toyRes) Defaults() []string     { return r.defaults }
 func (r *toyRes) Edges() map[string]Edge { return r.edges }
+
+func (r *toyRes) FetchConcurrency() FetchConcurrencyPolicy { return r.fetchConcurrency }
 
 // setEdges is a late-binding setter letting the toy graph declare all node vars
 // first, then wire cyclic edges (self, child, kids).

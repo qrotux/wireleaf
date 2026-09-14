@@ -51,3 +51,23 @@ func requestOf(ctx context.Context) *include.Request {
 	r, _ := ctx.Value(requestKey{}).(*include.Request)
 	return r
 }
+
+// sequentialKey is the private context key the per-request off switch is
+// stored under, private for the same reason requestKey is.
+type sequentialKey struct{}
+
+// WithSequentialFetches returns a context that loads every edge sequentially
+// for this request, whatever the graph declares — the switch a handler running
+// inside one database transaction needs, since a transaction is not safe for
+// concurrent use. It changes NOTHING else: the other policies stay as
+// WithPolicies set them.
+func WithSequentialFetches(ctx context.Context) context.Context {
+	return context.WithValue(ctx, sequentialKey{}, true)
+}
+
+// sequentialRequested reports whether this request asked for sequential edge
+// loading.
+func sequentialRequested(ctx context.Context) bool {
+	on, _ := ctx.Value(sequentialKey{}).(bool)
+	return on
+}

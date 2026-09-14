@@ -209,8 +209,9 @@ type Request struct {
 One `Ctx` is shared by every fetcher of a request and is **read-only** for
 them: the engine never mutates it after construction, and fetchers may run
 concurrently — per-request writes belong behind the application's own
-synchronization in `Env`. `Ctx` contains a mutex: always pass `*Ctx`, never
-copy it by value. The zero value is usable.
+synchronization in `Env`. With parallel loading enabled, sibling fetchers run
+on separate goroutines with the same `*Ctx`. `Ctx` contains a mutex: always pass `*Ctx`, never copy it by value. The
+zero value is usable.
 
 - `Request` is RAW and UNTRUSTED client input: a header is whatever the
   client (or the edge proxy) sent. Interpreted, trusted per-request state
@@ -242,7 +243,10 @@ copy it by value. The zero value is usable.
 - `Policies` (nested struct — the materialize-time policies live here, not on
   `Options`): the engine-wide fallback set; the zero value is the permissive
   default for every field, and a per-edge override on `Edge` wins where set.
-  Set it at construction; the read-only contract applies.
+  It also carries the request's half of the parallel-loading decision
+  (`FetchConcurrency`, `MaxConcurrentEdgeFetches` — see
+  [Policies](#policies)). Set it at construction; the read-only contract
+  applies.
 - `State(key any, mk func() any) any` is the request-scoped per-key slot
   library plumbing in other packages hangs its data on (the `loader`
   package's per-request cache) — not for application use; application state
@@ -338,13 +342,13 @@ flag — e.g. to decide whether to splice a computed edge's value in.
 func Materialize(plan *PlanNode, docs []any, ctx *Ctx) ([]json.RawMessage, error)
 ```
 
-Breadth-first, level-batched, sequential. Per level: `Enrich` on the whole doc
-slice, then `Serialize` + marshal each doc into its scalar bytes, then each
-child edge is resolved **across the whole level** (one `FetchByIDs` per
-forward edge, one `FetchByParents` per reverse edge — nested levels stay
-batched too) and attached in plan order. The result is aligned 1:1 with
-`docs`, input order preserved; ids are deduped level-wide in first-seen order,
-and `""` is never fetched on forward edges (a legitimate no-target).
+Breadth-first, level-batched, sequential by default. Per level: `Enrich` on the
+whole doc slice, then `Serialize` + marshal each doc into its scalar bytes,
+then each child edge is resolved **across the whole level** (one `FetchByIDs`
+per forward edge, one `FetchByParents` per reverse edge — nested levels stay
+batched too) and attached in plan order. The result is aligned 1:1 with `docs`,
+input order preserved; ids are deduped level-wide in first-seen order, and `""`
+is never fetched on forward edges (a legitimate no-target).
 
 Byte-exactness contract: a document's bytes are the marshaled scalar with each
 edge member appended before the closing `}` — key order is always *scalar
@@ -357,6 +361,61 @@ on rebuild. An absent or `null` array member skips the edge for that parent; a
 non-object element, or an id list whose length differs from the wire array's,
 fails the request (developer error) — except under a guard-false parent, whose
 ids are not even length-checked.
+
+### Parallel edge loading
+
+Parallel loading runs sibling edge fetchers concurrently. The engine waits for
+**all fetchers at the current level to finish** before processing any results
+or loading nested edges. Enable it with
+[`Policies.FetchConcurrency`](#policies); `Policies.MaxConcurrentEdgeFetches`
+sets the maximum number of simultaneous edge fetches (default: `8`).
+
+Each level runs in three steps:
+
+1. **Prepare every child edge:** check guards, extract keys and resolve queries.
+2. **Fetch the child rows:** run fetchers concurrently, up to the configured limit.
+3. **Apply the results in order:** check fetcher contracts and policies, load
+   nested edges, and assemble the JSON. In-array edges come first, then keyed
+   edges; each group follows plan order.
+
+Sequential loading performs all three steps for one child before moving to the
+next. Parallel loading changes the timing of handlers and side effects; see
+[the compatibility requirements](../README.md#boundaries) before enabling it.
+
+The following guarantees apply:
+
+- **Only fetchers run concurrently.** `Guard`, `ForeignKey`, `ForeignKeys`,
+  `IDOf`, `Enrich`, `Serialize`/`Wire`, `Ctx.Marshal`, `jsonsplice` and JSON
+  assembly stay on the goroutine processing the level.
+- **Nested loading starts after all sibling fetches finish.** Only one level's
+  fetch group is active per hydration. Row-budget accounting stays sequential,
+  including `Ctx.Rows()`, the order of increments, and the
+  `INCLUDE_BUDGET_EXCEEDED` error and its `Error.Path`.
+- **Errors follow application order, not fetch completion order.** Errors from
+  preparation, fetching or applying results are reported when processing reaches
+  that edge. An earlier edge's recursive processing finishes before a later
+  edge's error can surface. A fetch failure does not stop sibling fetches.
+- **A captured panic is re-raised only when processing reaches its edge.**
+  Workers capture fetcher panics; the level goroutine re-raises them after all
+  fetchers finish, in application order. An earlier error, including one from
+  nested processing, suppresses later captured panics. For example, if the first
+  edge returns an error and the second panics, the caller receives the error.
+  The panic value is preserved, but the stack trace points to the level
+  goroutine rather than the original fetcher frame.
+- **Cancellation still waits for active fetchers.** The engine checks for
+  cancellation before starting each fetch. A fetch skipped for this reason
+  records `ctx.Err()`; results are still processed in application order.
+  Already-running fetchers are awaited before any results are applied.
+
+Two additional details matter when inspecting errors or debugging fetchers:
+
+- The cancellation check on entry to a level wraps the error as
+  `include: materialize %q: %w`. The check before an individual parallel fetch
+  records the context error without that wrapper. Neither check mutates
+  `Ctx.Context`.
+- `runtime.Goexit` (including `t.FailNow()` inside a test fetcher) is not a panic.
+  In parallel mode, that load is treated as having fetched nothing, and the
+  worker is still counted as finished.
 
 ## Hydrate facades
 
@@ -961,6 +1020,9 @@ type Policies struct {
     MissingRequired MissingRequiredPolicy // Null (default) | Error
     MissingForeign  MissingForeignPolicy  // Null (default) | Error
     FetcherContract FetcherContractPolicy // Tolerant (default) | Strict
+
+    FetchConcurrency         FetchConcurrencyPolicy // Inherit (default) | Sequential | Parallel
+    MaxConcurrentEdgeFetches int                    // 0 → 8; 1 or negative → sequential
 }
 ```
 
@@ -982,6 +1044,41 @@ type Policies struct {
   request naming the edge and violation — run it in tests and dev. No per-edge
   override (a contract violation is a fetcher bug, not edge semantics);
   `graph/loadertest` remains the normative harness.
+- `FetchConcurrency` — controls loading of a node's **direct** edges
+  ([Parallel edge loading](#parallel-edge-loading)). `Book`'s policy controls
+  `Book.author` and `Book.reviews`; `Author`'s policy controls its own edges.
+  The node's declaration and this request setting combine as follows:
+
+  | | request `Inherit` | request `Sequential` | request `Parallel` |
+  | --- | --- | --- | --- |
+  | node `Inherit` | sequential | sequential | **parallel** |
+  | node `Sequential` | sequential | sequential | sequential |
+  | node `Parallel` | **parallel** | sequential | **parallel** |
+
+  `Sequential` at either level takes precedence. Otherwise, at least one
+  `Parallel` enables concurrent loading; two `Inherit` values leave it
+  sequential. The zero value is `Inherit`, so a zero `Policies` preserves a
+  node's `Parallel` setting. Set the request policy to
+  `FetchConcurrencySequential` to force sequential loading for every node.
+  Unrecognized values are treated as `FetchConcurrencyInherit` without an error.
+- `MaxConcurrentEdgeFetches` — limits simultaneous child-edge `FetchByIDs` and
+  `FetchByParents` calls within one hydration. `0` uses the default of `8`;
+  `1` or a negative value forces sequential loading; `2` or greater sets the
+  limit when the policy enables parallel loading. Actual concurrency is also
+  bounded by the number of edges at the level. The limit does not cover root
+  fetches or database calls made by `Enrich`, `loader.Loader.Warm` or `Wire`,
+  and is not shared across hydration calls.
+
+Resources can declare a node policy through this optional interface:
+
+```go
+type FetchConcurrencySource interface{ FetchConcurrency() FetchConcurrencyPolicy }
+func FetchConcurrencyOf(res Resource) FetchConcurrencyPolicy // Inherit if the interface is absent
+```
+
+Nodes returned by `graph.Compile` implement this interface. Configure them with
+`Builder.FetchConcurrency` (the graph default) or `NodeHandle.FetchConcurrency`
+(one node). A custom `Resource` without the interface uses `Inherit`.
 
 (`EdgePolicies` / `EdgePolicy` / `EdgePoliciesOf` are plumbing for
 `graph.Policies(...)` — set overrides through the builder, not these.)

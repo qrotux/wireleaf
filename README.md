@@ -360,6 +360,15 @@ next. Other pieces: `wfhuma.RegisterNode[W]` for a `Node[W]` body wrapper,
 `BuildInto` to merge a component set into a live `humav2.OpenAPI`,
 `ApplyRequestBodyDoc` / `ApplyResponseHeaders` for post-registration fixes.
 
+`wfhuma.WithPolicies(include.Policies)` is a `New` option and the only way to
+give the engine an `include.Policies` from the bridge — without it every `Bound`
+passes the zero value, leaving `MissingRequired`, `MissingForeign`,
+`FetcherContract`, `FetchConcurrency` and `MaxConcurrentEdgeFetches` at their
+defaults. `wfhuma.WithSequentialFetches(ctx)` is the per-request off switch: it
+returns a context under which that one request loads every edge sequentially and
+**nothing else changes**, which is what a handler running inside a `*sql.Tx`
+needs.
+
 ## Module layout
 
 | Module | Path | Depends on | What it holds |
@@ -394,6 +403,12 @@ never report `HasMore`. Return only the parent keys you were asked for; a
 parent with no children is an absent key or empty rows, never an error. Be safe
 for concurrent use. `graph.PerParent` adapts a one-parent-at-a-time closure to
 the batch signature.
+
+With parallel loading enabled (see [Policies](#policies)), the engine runs
+sibling fetchers concurrently. Other processing remains sequential: `Guard`,
+`ForeignKey`, `ForeignKeys`, `IDOf`, `Enrich`, `Serialize`/`Wire`,
+`Ctx.Marshal`, `jsonsplice` and the JSON assembly all stay on the level's own
+goroutine, whatever the policy says.
 
 **`loader.Loader[K, V]`** is the request-scoped batch loader for side data that
 is not part of the graph (permissions, counters, flags). Two phases: `Warm`
@@ -471,6 +486,56 @@ applies it. The per-edge top-N the engine passes to a fetcher is the edge's own
 only on to-many edges that carry the `{items, hasMore}` frame (`Reverse`,
 `ToMany`, non-bare); bare and in-array
 edges compile to `Limit 0`.
+
+**`Policies.FetchConcurrency`** controls whether sibling edges load sequentially
+or in parallel. To enable parallel loading for a request, set its policies:
+
+```go
+ctx.Policies.FetchConcurrency = include.FetchConcurrencyParallel
+// Optional: at most 4 edge fetches at once (default: 8).
+ctx.Policies.MaxConcurrentEdgeFetches = 4
+```
+
+For example, `Book.author`, `Book.reviews` and `Book.publisher` can load together.
+Only fetchers run concurrently; the engine waits for all of them before
+processing their results. See [Parallel edge loading](docs/include.md#parallel-edge-loading)
+for ordering, errors, panics and cancellation.
+
+The request setting combines with the **parent node's** policy. Set the node
+policy through `graph.Builder.FetchConcurrency` (the graph default) or
+`NodeHandle.FetchConcurrency` (one node). `Book`'s policy controls its direct
+edges; `Author`'s policy controls the edges inside `Author`.
+
+- `Sequential` at either level disables parallel loading.
+- Otherwise, `Parallel` at either level enables it.
+- If both are `Inherit` (the zero value), loading stays sequential.
+
+| | request `Inherit` | request `Sequential` | request `Parallel` |
+| --- | --- | --- | --- |
+| node `Inherit` | sequential | sequential | **parallel** |
+| node `Sequential` | sequential | sequential | sequential |
+| node `Parallel` | **parallel** | sequential | **parallel** |
+
+A zero `Policies` leaves node settings in effect, including `Parallel`.
+To force sequential loading for the entire request, set
+`Policies.FetchConcurrency = include.FetchConcurrencySequential`.
+Custom resources can declare a policy through `include.FetchConcurrencySource`;
+resources without that interface use `Inherit`. Unrecognized policy values also
+use `Inherit`.
+
+**`Policies.MaxConcurrentEdgeFetches`** limits simultaneous edge fetches within
+one hydration call:
+
+- `0` uses the default limit of `8`.
+- `1` or a negative value forces sequential loading.
+- `2` or greater sets the limit; parallel loading still requires the policy above.
+
+The limit counts child-edge `FetchByIDs` and `FetchByParents` calls. It does not
+limit the root fetch or database calls made by `Enrich`, `loader.Loader.Warm`
+or `Wire`. Actual concurrency also depends on how many edges the level loads.
+The limit applies separately to each hydration call, not to the application's
+shared connection pool. See [Boundaries](#boundaries) for pool sizing and
+requirements for fetchers.
 
 **`Options.Limits`** — nested loading is bounded at four levels; the full
 guide is [`docs/include.md` → Limits](docs/include.md#limits-bounding-nested-loading).
@@ -591,6 +656,51 @@ Known, deliberate limits — read these before porting an existing huma service.
   admitted values is unchanged — and it is there because huma's validator has no
   `"null"` type case: without the enum the arm would match *any* value and every
   nullable reference in the document would go unenforced at runtime.
+
+Parallel edge loading preserves output bytes and error precedence when
+handlers do not depend on side effects from sibling edges. Before enabling
+[`FetchConcurrency`](#policies), check these differences in execution order:
+
+- **Sibling fetches still run when one fails.** The engine waits for all fetches
+  at the current level, then processes results in the usual order. Query counts,
+  cache contents and other fetcher side effects can therefore differ from
+  sequential loading.
+- **Guards and key extraction run before any sibling fetch.** The engine calls
+  `Guard`, `ForeignKey`, `ForeignKeys` and the preparation-time `IDOf` calls for
+  all siblings first. These calls can happen even when an earlier sibling later
+  fails. They must not depend on data that another sibling fetches or enriches.
+  For example, a guard using `loader.Loader.Get` may see a cache miss if it
+  expects an earlier sibling's `Enrich` to call `Warm`. That can change the
+  guard's decision and the resulting JSON. Supply the data in `Env` before
+  hydration, or have the guard call `Warm` itself.
+- **Sibling preparation does not see later `Enrich` mutations.** If a child
+  fetcher returns the same objects held by the parent level, enriching those
+  objects cannot affect another sibling's already-completed guard or key
+  extraction. This matters for self-referencing edges backed by a shared row
+  cache.
+
+Use sequential loading when fetchers share one `*sql.Tx` or write to an
+unsynchronized `map` in `Env`. Set
+`Policies.FetchConcurrency = include.FetchConcurrencySequential`, or use
+`wfhuma.WithSequentialFetches(ctx)` for one request through the huma adapter.
+For shared cached lookups, `loader.Loader` supports concurrent use, but a guard
+must still obtain the data it needs without relying on a sibling to warm it.
+
+Parallel fetches can use more pool connections at once. Reaching the same
+resource through two paths may also cause two source queries where sequential
+loading would reuse a cache entry. The engine does not inspect your connection
+pool. One possible starting point for a per-hydration limit is:
+
+```go
+n := 8
+if max := db.Stats().MaxOpenConnections; max > 0 { // 0 means an unlimited pool
+	n = max / 2
+	if n < 2 {
+		n = 2
+	}
+}
+policies.MaxConcurrentEdgeFetches = n
+```
 
 ## Development
 

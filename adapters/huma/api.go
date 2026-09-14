@@ -21,12 +21,13 @@ import (
 // component set, and the huma API once attached. Order: New → Attach → every
 // Bind → Register.
 type API struct {
-	g      *graph.Graph
-	opts   include.Options
-	c      *apidoc.Components
-	cfg    humav2.Config
-	syntax apidoc.FilterSyntax
-	huma   humav2.API
+	g        *graph.Graph
+	opts     include.Options
+	c        *apidoc.Components
+	cfg      humav2.Config
+	syntax   apidoc.FilterSyntax
+	policies include.Policies
+	huma     humav2.API
 
 	// bound records every Node[W] wrapper type a Bind registered, so Register
 	// can refuse an output type carrying an unbound wrapper. Keyed by the
@@ -51,8 +52,9 @@ type bindKey struct {
 type Option func(*apiOpts)
 
 type apiOpts struct {
-	syntax apidoc.FilterSyntax
-	cfg    []ConfigOpt
+	syntax   apidoc.FilterSyntax
+	cfg      []ConfigOpt
+	policies include.Policies
 }
 
 // WithFilterSyntax selects how ?where is spelled (default apidoc.FilterJSON).
@@ -60,6 +62,10 @@ func WithFilterSyntax(s apidoc.FilterSyntax) Option { return func(o *apiOpts) { 
 
 // WithConfig forwards options to NewConfig.
 func WithConfig(c ...ConfigOpt) Option { return func(o *apiOpts) { o.cfg = append(o.cfg, c...) } }
+
+// WithPolicies sets the engine-wide materialize-time policies every Bound
+// hands to the engine. Without it the bridge passes the zero Policies.
+func WithPolicies(p include.Policies) Option { return func(o *apiOpts) { o.policies = p } }
 
 // New emits the graph's components into a fresh set and builds the huma
 // config over it. Zero opts means include.DefaultOptions. Any emission
@@ -93,7 +99,7 @@ func New(g *graph.Graph, opts include.Options, title, version string, o ...Optio
 	}
 	cfgOpts := append([]ConfigOpt{WithRegistry(c)}, ao.cfg...)
 	return &API{
-		g: g, opts: opts, c: c, syntax: ao.syntax,
+		g: g, opts: opts, c: c, syntax: ao.syntax, policies: ao.policies,
 		cfg:      NewConfig(title, version, cfgOpts...),
 		bound:    map[reflect.Type]bool{},
 		bindings: map[bindKey]bool{},

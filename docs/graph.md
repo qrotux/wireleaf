@@ -39,6 +39,7 @@ func NewBuilder() *Builder
 func Node[Row any, Wire any](b *Builder, name string) *NodeHandle[Row, Wire]
 func (b *Builder) Root(h handle) // handle: any NodeHandle instantiation
 func (b *Builder) Envelope(e include.Envelope) *Builder
+func (b *Builder) FetchConcurrency(p include.FetchConcurrencyPolicy) *Builder
 func (b *Builder) Compile() (*Graph, error)
 ```
 
@@ -58,6 +59,7 @@ func (h *NodeHandle[Row, W]) Enrich(fn func([]Row, *include.Ctx) error) *NodeHan
 func (h *NodeHandle[Row, W]) Defaults(keys ...string) *NodeHandle[Row, W]
 func (h *NodeHandle[Row, W]) DocExternal() *NodeHandle[Row, W]
 func (h *NodeHandle[Row, W]) Envelope(e include.Envelope) *NodeHandle[Row, W]
+func (h *NodeHandle[Row, W]) FetchConcurrency(p include.FetchConcurrencyPolicy) *NodeHandle[Row, W]
 func (h *NodeHandle[Row, W]) Inputs(in Inputs) *NodeHandle[Row, W]
 func (h *NodeHandle[Row, Wire]) Edge(key string, kind EdgeKind) *EdgeBuilder[Row]
 ```
@@ -77,6 +79,14 @@ func (h *NodeHandle[Row, Wire]) Edge(key string, kind EdgeKind) *EdgeBuilder[Row
   (after the explicit keys, in edge-declaration order) if not already listed.
 - **`DocExternal`** — the node's OpenAPI component is owned externally:
   emission stitches a `$ref` but never emits the fragment.
+- **`FetchConcurrency`** — how **this** node's direct edges are fetched
+  (`include.FetchConcurrencyInherit` / `Sequential` / `Parallel`), overriding
+  `Builder.FetchConcurrency`, the graph-wide default. It is one half of the
+  decision; the request's `include.Policies.FetchConcurrency` is the other, and
+  either half can veto (see
+  [`docs/include.md` → Policies](include.md#policies)). Declaring neither
+  leaves the node at `FetchConcurrencyInherit`. `Compile` produces no findings
+  here: any of the three values is legal on any node and on the graph.
 - **`Inputs`** — what the node accepts on a LIST operation (sort, filter,
   pagination); see [Inputs](#inputs).
 
@@ -268,17 +278,18 @@ edge that is not reverse, a `target` handle that is not the edge's target
 
 ```go
 type Spec[Row, Wire any] struct {
-    Name, Slug   string
-    Wire         func(Row, *include.Ctx) Wire
-    PrimaryKey   func(Row) string
-    Enrich       func([]Row, *include.Ctx) error
-    Defaults     []string
-    DocExternal  bool
-    Envelope     *include.Envelope
-    Inputs       *Inputs
-    Edges        []EdgeSpec[Row]
-    FetchIDs     func(c *include.Ctx, ids []string) ([]Row, error)
-    FetchParents FetchByParents[Row]
+    Name, Slug       string
+    Wire             func(Row, *include.Ctx) Wire
+    PrimaryKey       func(Row) string
+    Enrich           func([]Row, *include.Ctx) error
+    Defaults         []string
+    DocExternal      bool
+    Envelope         *include.Envelope
+    FetchConcurrency *include.FetchConcurrencyPolicy
+    Inputs           *Inputs
+    Edges            []EdgeSpec[Row]
+    FetchIDs         func(c *include.Ctx, ids []string) ([]Row, error)
+    FetchParents     FetchByParents[Row]
 }
 type EdgeSpec[Row any] struct {
     Key  string
@@ -310,8 +321,10 @@ as missing — `Wire is required`, never `Wire(nil)`), `Limit: 0` leaves the
 default top-N in place, `Slug: ""` lets `Compile` derive it. The two
 `Envelope` fields are pointers because a declared *zero* envelope (plain)
 overrides a non-plain graph default and so cannot be the zero value. `Inputs`
-is a pointer for the same reason: a declared *zero* `Inputs` is still a
-declaration (`InputsOf` reports `true`), which the zero value cannot express.
+and `FetchConcurrency` are pointers for the same reason: a declared *zero*
+`Inputs` is still a declaration (`InputsOf` reports `true`), and a declared
+`include.FetchConcurrencyInherit` resets a graph-wide default and so must be
+distinguishable from silence — neither of which the zero value can express.
 Edges are registered in slice order.
 
 ## Inputs
@@ -459,6 +472,12 @@ Error taxonomy:
   (including a second `Compile`), and the post-compile wiring bugs below
   (`Resource` on an unknown name, `Reachable` on a foreign resource).
 
+`Compile` also folds the two fetch-concurrency layers into one value per node,
+the way it already folds `Envelope`: the node's own `FetchConcurrency` beats
+`Builder.FetchConcurrency`, and neither declaring leaves
+`include.FetchConcurrencyInherit`, which hands the decision to the request's
+`include.Policies`. It is a fold, not a check — no finding comes out of it.
+
 On a clean build the returned `*Graph` is immutable and every compiled node
 is a valid `include.Resource` with all mandatory closures non-nil — hydration
 never hits a nil `Wire` or `PrimaryKey`.
@@ -491,6 +510,13 @@ WireSample() any                            // zero value of the Wire type, for 
 IsDocExternal() bool                        // component owned externally
 FieldVerdicts() map[string]apidoc.Verdict   // per-field nullability, a COPY
 ```
+
+It also satisfies the two optional `include` seams: `Columns()`
+(`include.ColumnSource`) and `FetchConcurrency() include.FetchConcurrencyPolicy`
+(`include.FetchConcurrencySource`), the latter returning the value `Compile`
+folded from the node and graph declarations — which is why a graph-built node
+has an opinion on parallel loading and a hand-written `include.Resource` has
+none.
 
 **Accessor contract:** `Fields`, `Defaults` and `Edges` return the *live*
 backing slice/map of the frozen graph, not copies — they are on the

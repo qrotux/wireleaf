@@ -17,6 +17,11 @@ type Builder struct {
 	// Compile whether to validate it.
 	envelope    include.Envelope
 	envelopeSet bool
+
+	// Graph-wide default fetch concurrency; the Set flag lets Compile tell a
+	// declared FetchConcurrencySequential from silence.
+	fetchConcurrency    include.FetchConcurrencyPolicy
+	fetchConcurrencySet bool
 }
 
 // NewBuilder returns an empty, live Builder.
@@ -41,6 +46,15 @@ func (b *Builder) Envelope(e include.Envelope) *Builder {
 	return b
 }
 
+// FetchConcurrency sets the GRAPH-wide default for how a node's direct edges
+// are fetched. A node's own FetchConcurrency overrides it; the request's
+// include.Policies decides the rest (see include.FetchConcurrencyPolicy).
+func (b *Builder) FetchConcurrency(p include.FetchConcurrencyPolicy) *Builder {
+	b.mustLive()
+	b.fetchConcurrency, b.fetchConcurrencySet = p, true
+	return b
+}
+
 // nodeSpec is the untyped record behind a NodeHandle. rowT/wireT carry the
 // type parameters for Compile-time checks and wire-tag derivation.
 type nodeSpec struct {
@@ -57,6 +71,11 @@ type nodeSpec struct {
 	// envelope overrides the graph default for every edge TARGETING this node.
 	envelope    include.Envelope
 	envelopeSet bool
+
+	// fetchConcurrency overrides the graph default for THIS node's direct
+	// edges; the Set flag separates a declared value from silence.
+	fetchConcurrency    include.FetchConcurrencyPolicy
+	fetchConcurrencySet bool
 
 	// inputs is the node's list-input declaration; inputsSet distinguishes a
 	// zero literal from no declaration.
@@ -227,6 +246,14 @@ func (h *NodeHandle[Row, W]) DocExternal() *NodeHandle[Row, W] {
 func (h *NodeHandle[Row, W]) Envelope(e include.Envelope) *NodeHandle[Row, W] {
 	h.b.mustLive()
 	h.spec.envelope, h.spec.envelopeSet = e, true
+	return h
+}
+
+// FetchConcurrency sets how THIS node's direct edges are fetched, overriding
+// the graph-wide default.
+func (h *NodeHandle[Row, W]) FetchConcurrency(p include.FetchConcurrencyPolicy) *NodeHandle[Row, W] {
+	h.b.mustLive()
+	h.spec.fetchConcurrency, h.spec.fetchConcurrencySet = p, true
 	return h
 }
 

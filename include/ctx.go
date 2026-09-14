@@ -128,8 +128,10 @@ type Request struct {
 //
 // One Ctx is shared by every fetcher of a request and MUST be treated as
 // read-only by them: fetchers may run concurrently, and anything they write
-// per request belongs behind their own synchronization in Env. Three
-// sanctioned exceptions:
+// per request belongs behind their own synchronization in Env. Under a
+// parallel level only the fetcher closures run concurrently — Guard, Enrich,
+// Serialize and Marshal stay on the level's own goroutine. Three sanctioned
+// exceptions:
 //
 //   - State: mutex-protected request-scoped slots for library plumbing (the
 //     loader package's per-request cache); the zero Ctx works, the map

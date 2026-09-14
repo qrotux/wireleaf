@@ -65,6 +65,7 @@ func specViaWire(b *Builder) (book *NodeHandle[bkRow, BkWire], author *NodeHandl
 		Enrich(specEnrich).
 		Defaults("author").
 		Envelope(specEnvelope).
+		FetchConcurrency(specFetchConc).
 		Inputs(specInputs)
 	book.Edge("author", ToOneWire(reflect.TypeOf(AuWire{}))).
 		ForeignKey(specBookFK).

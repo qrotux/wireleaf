@@ -180,6 +180,9 @@ registered on.
 func New(g *graph.Graph, opts include.Options, title, version string, o ...Option) *API
 func WithFilterSyntax(s apidoc.FilterSyntax) Option   // default apidoc.FilterJSON
 func WithConfig(c ...ConfigOpt) Option                // forwarded to NewConfig
+func WithPolicies(p include.Policies) Option          // default: the zero Policies
+
+func WithSequentialFetches(ctx context.Context) context.Context
 
 func (a *API) Config() humav2.Config                  // build the router adapter with this
 func (a *API) Components() *apidoc.Components
@@ -194,6 +197,23 @@ func (a *API) Errors(defs ...ErrorDef) OpOpt
 func Register[I, O any](a *API, op humav2.Operation,
     handler func(context.Context, *I) (*O, error), opts ...OpOpt)
 ```
+
+**`WithPolicies`** is the only way to give the engine an `include.Policies` from
+the bridge: without it every `Bound` hands the engine the zero value, which
+leaves `MissingRequired`, `MissingForeign`, `FetcherContract`,
+`FetchConcurrency` and `MaxConcurrentEdgeFetches` unreachable from here. It is
+API-level — one set for every `Bound` of this `API`.
+
+**`WithSequentialFetches`** is the per-request off switch for parallel edge
+loading: it returns a context under which `Bound.ctx` sets
+`FetchConcurrency = include.FetchConcurrencySequential` **over** the API-level
+policies, touching no other field. That is what a handler running inside one
+`*sql.Tx` needs, since a transaction is not safe for concurrent use. A
+per-request replacement of the whole `include.Policies` is deliberately not
+offered: a handler passing a partly filled struct would silently zero
+`MissingRequired`, `MissingForeign` and `FetcherContract`, making the
+transactional request the most lenient one in the service — with no compile
+error to show for it. The context key is private, like the request snapshot's.
 
 **Order: `New` → `Attach` → every `Bind` → `Register`.** Both steps are guarded,
 loudly:
@@ -323,9 +343,12 @@ would skip registration and silently document that node's payloads as a `$ref`
 to the first component.
 
 `Get`, `Hydrate` and `List` each build a fresh
-`&include.Ctx{Context: ctx, Registry: a.Graph(), Request: requestOf(ctx)}`, so a
-Wire function, guard or fetcher sees the request snapshot the middleware stored
-(and tolerates its absence off the HTTP path).
+`&include.Ctx{Context: ctx, Registry: a.Graph(), Request: requestOf(ctx),
+Policies: …}`, so a Wire function, guard or fetcher sees the request snapshot
+the middleware stored (and tolerates its absence off the HTTP path). The
+policies are the API's own (`WithPolicies`), with
+`FetchConcurrency = include.FetchConcurrencySequential` forced on top when the
+handler's context came through `WithSequentialFetches`.
 
 **Error mapping.** An `*include.Error` (found with `errors.As`) becomes
 `humav2.NewError(e.Status, e.Error())`: a bad `?include` / `?sort` / `?page` /

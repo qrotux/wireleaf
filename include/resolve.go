@@ -190,6 +190,33 @@ const (
 	FetcherContractStrict
 )
 
+// FetchConcurrencyPolicy controls whether a node's DIRECT edges are fetched
+// one after another or together. It is the PARENT's setting: Book's policy
+// decides how Book.author, Book.reviews and Book.publisher are loaded; what
+// happens inside Author is Author's policy. It governs the FETCH calls alone —
+// Enrich, Wire, Guard, Marshal and the JSON assembly stay single-threaded
+// under every value.
+//
+// The node's declaration and Ctx.Policies.FetchConcurrency are two sides of
+// one decision: a level's edges are fetched together only when NEITHER says
+// Sequential and AT LEAST ONE says Parallel. Either side can veto; either can
+// enable.
+type FetchConcurrencyPolicy int
+
+const (
+	// FetchConcurrencyInherit states no opinion, leaving the decision to the
+	// other side. Both sides silent means sequential.
+	FetchConcurrencyInherit FetchConcurrencyPolicy = iota
+	// FetchConcurrencySequential vetoes parallel loading.
+	FetchConcurrencySequential
+	// FetchConcurrencyParallel asks for the level's fetches to run together.
+	FetchConcurrencyParallel
+)
+
+// defaultMaxConcurrentEdgeFetches is the ceiling a zero
+// Policies.MaxConcurrentEdgeFetches resolves to.
+const defaultMaxConcurrentEdgeFetches = 8
+
 // Policies is the engine-wide MATERIALIZE-time fallback set, carried on Ctx
 // (the resolve-time policies stay on Options). The zero value is the
 // permissive default for every field, so a zero Ctx is fully permissive.
@@ -206,6 +233,20 @@ type Policies struct {
 	MissingForeign MissingForeignPolicy
 	// FetcherContract applies engine-wide, never per edge.
 	FetcherContract FetcherContractPolicy
+	// FetchConcurrency is the REQUEST's half of the parallel-loading decision
+	// (see FetchConcurrencyPolicy). The zero value has no opinion: a level stays
+	// sequential unless a node opts into Parallel, so a zero Policies is not on
+	// its own a guarantee of sequential loading. FetchConcurrencySequential is
+	// the request-wide off switch that beats every node declaration.
+	FetchConcurrency FetchConcurrencyPolicy
+	// MaxConcurrentEdgeFetches caps how many EDGE fetches one hydration runs
+	// at once. It counts the FetchByIDs and FetchByParents calls the engine
+	// makes for child edges and nothing else: the ROOT fetch belongs to the
+	// caller, and the database calls an Enrich hook or a loader.Loader makes
+	// are invisible to the engine. 0 means the default of 8; a value below 2
+	// disables parallel loading, one fetch at a time being what the sequential
+	// engine already does.
+	MaxConcurrentEdgeFetches int
 }
 
 // Options bundles the engine-wide RESOLVE-time configuration.
