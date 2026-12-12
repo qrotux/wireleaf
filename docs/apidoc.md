@@ -447,20 +447,27 @@ Contracts and gotchas:
 - **`default` and `examples` of the discriminator are not carried** into the
   arms: they describe the discriminator's whole range, and in an arm that
   holds a single `const` another value's default would contradict it.
-- **Arms are open** — no `additionalProperties`, like every object the
-  reflector emits (README "Boundaries"). `oneOf` stays exclusive through the
-  discriminator's `const`, so an event carrying another arm's property (the
-  `"comment":null` Go writes for a field without `omitempty`) still matches one
-  arm. Close an arm with the DSL if you need it closed
-  (`s.Set("oneOf.0.additionalProperties", false)`); it then rejects those nulls
-  too.
+- **Arms are open while `T` is open** — no `additionalProperties`, like every
+  object the reflector emits by default (README "Boundaries"). `oneOf` stays
+  exclusive through the discriminator's `const`, so an event carrying another
+  arm's property (the `"comment":null` Go writes for a field without
+  `omitempty`) still matches one arm. A closed `T` (`reflector.Reflector`'s
+  `CloseObjects`, or a `_` field with `additionalProperties:"false"`) closes
+  every arm with `additionalProperties: false`, but only if every arm field is
+  `omitempty`, that is, not required in `T`. Otherwise it is the own-keyword
+  error below: a closed arm would reject the `null` Go writes for another
+  arm's field without `omitempty`. Close an arm with the DSL if you need it
+  closed regardless (`s.Set("oneOf.0.additionalProperties", false)`); it then
+  rejects those nulls too.
 - **An opaque arm field** (`json.RawMessage`) stays `{}`: the arm requires the
   property to be present but cannot forbid `null`.
 - **`T`'s own keywords.** `title`, `description`, `deprecated` and `x-`
-  extensions of `T`'s object move onto the `oneOf` wrapper. Any other keyword
-  on it (`additionalProperties` from a `_` field, `minProperties`, `default`,
-  `examples`, `readOnly`, …) is an error: spread over the arms it would change
-  their meaning, and dropping it would be silent.
+  extensions of `T`'s object move onto the `oneOf` wrapper, and
+  `additionalProperties: false` moves onto every arm when every arm field is
+  optional (above). Any other keyword on it (`additionalProperties` otherwise,
+  `minProperties`, `default`, `examples`, `readOnly`, …) is an error: spread
+  over the arms it would change their meaning, and dropping it would be
+  silent.
 - **Shared nodes.** The common properties' schema nodes are shared by pointer
   between the arms, as in `EmitComponents` output: treat the result as
   immutable, except for the arm objects themselves, which are fresh. Each

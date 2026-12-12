@@ -293,3 +293,32 @@ func TestFieldUnionPromotedDiscriminator(t *testing.T) {
 		}
 	}
 }
+
+func TestFieldUnionUnderCloseObjects(t *testing.T) {
+	s, err := apidoc.FieldUnionOf[TypedEvent]("type", apidoc.Arm(TypedKindItem, "item"), apidoc.Arm(TypedKindStream, "stream")).
+		Schema(&reflector.Reflector{CloseObjects: true}, apidoc.NewComponents())
+	if err != nil {
+		t.Fatalf("Schema: %v", err)
+	}
+	got, err := s.IR().MarshalJSON()
+	if err != nil {
+		t.Fatalf("MarshalJSON: %v", err)
+	}
+	const want = `{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"item"},"item":{"$ref":"#/components/schemas/UnionItem"}},"required":["type","item"],"additionalProperties":false},{"type":"object","properties":{"type":{"type":"string","const":"stream"},"stream":{"$ref":"#/components/schemas/UnionStream"}},"required":["type","stream"],"additionalProperties":false}]}`
+	if string(got) != want {
+		t.Fatalf("bytes differ\n got: %s\nwant: %s", got, want)
+	}
+}
+
+// UnionEvent's comment has no omitempty, so it is required in T and a closed arm cannot forbid it.
+func TestFieldUnionUnderCloseObjectsWithRequiredArmField(t *testing.T) {
+	_, err := apidoc.FieldUnionOf[UnionEvent]("type",
+		apidoc.Arm("item", "item"),
+		apidoc.Arm("stream", "stream"),
+		apidoc.Arm("artifact_comment", "comment")).
+		Schema(&reflector.Reflector{CloseObjects: true}, apidoc.NewComponents())
+	const want = "apidoc: FieldUnion[UnionEvent]: UnionEvent's own keyword(s) additionalProperties cannot be distributed over the arms"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %q", err, want)
+	}
+}

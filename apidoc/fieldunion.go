@@ -79,7 +79,9 @@ func (u FieldUnion) check() error {
 //
 // It never binds T and ignores a binding c already holds for T: bind T to the
 // union's component with RegisterType so that references to T reach the union.
-// Nodes are shared between the arms, so treat the result as immutable.
+// When T sets additionalProperties to false and no arm field is required in T,
+// every arm is closed too. Nodes are shared between the arms, so treat the
+// result as immutable.
 func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	if c == nil {
 		return Schema{}, fmt.Errorf("apidoc: FieldUnion.Schema: nil Components")
@@ -103,7 +105,8 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	if top.Kind != KindObject {
 		return fail("%s reflects to a %s, not an object", name, top.Kind)
 	}
-	if own, err := ownKeywords(top); err != nil {
+	closeArms := top.AdditionalProperties == false && !armFieldRequired(top, u.Arms)
+	if own, err := ownKeywords(top, closeArms); err != nil {
 		return Schema{}, fmt.Errorf("apidoc: FieldUnion[%s]: %w", name, err)
 	} else if len(own) > 0 {
 		return fail("%s's own keyword(s) %s cannot be distributed over the arms", name, strings.Join(own, ", "))
@@ -178,7 +181,11 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 				props = append(props, p)
 			}
 		}
-		arms[j] = Schema{n: newObject(props)}
+		arm := newObject(props)
+		if closeArms {
+			arm.AdditionalProperties = false
+		}
+		arms[j] = Schema{n: arm}
 	}
 	w := OneOf(arms...)
 	w.n.Title, w.n.Description, w.n.Deprecated = top.Title, top.Description, top.Deprecated
@@ -189,13 +196,26 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	return w, nil
 }
 
+// armFieldRequired reports whether some arm's field is a required property of
+// top, whose null in another arm's payload a closed arm would reject. A field
+// top lacks counts as not required: Schema reports it later.
+func armFieldRequired(top *IRNode, arms []FieldArm) bool {
+	return slices.ContainsFunc(arms, func(a FieldArm) bool {
+		return slices.ContainsFunc(top.Props, func(p Prop) bool { return p.Name == a.Field && p.Required })
+	})
+}
+
 // ownKeywords lists, sorted, the keywords of top other than its object
-// structure and the metadata Schema moves onto the oneOf.
-func ownKeywords(top *IRNode) ([]string, error) {
+// structure, the metadata Schema moves onto the oneOf and, when closeArms is
+// set, the additionalProperties Schema moves onto every arm.
+func ownKeywords(top *IRNode, closeArms bool) ([]string, error) {
 	rest := top.shallowClone()
 	rest.Kind, rest.Types, rest.Props = 0, nil, nil
 	rest.Title, rest.Description, rest.Deprecated = "", "", false
 	rest.Extensions, rest.extRefs = nil, nil
+	if closeArms {
+		rest.AdditionalProperties = nil
+	}
 	b, err := rest.MarshalJSON()
 	if err != nil {
 		return nil, err

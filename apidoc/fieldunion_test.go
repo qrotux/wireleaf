@@ -68,6 +68,17 @@ func fuDefaultTop() *IRNode {
 	return fuTop(newScalar("string"), irNullableRef("fuItem"))
 }
 
+// fuOptionalTop is fuDefaultTop with both arm fields optional, as omitempty fields reflect.
+func fuOptionalTop() *IRNode {
+	top := fuDefaultTop()
+	for i := range top.Props {
+		if p := top.Props[i].Name; p == "item" || p == "note" {
+			top.Props[i].Required = false
+		}
+	}
+	return top
+}
+
 func fuUnion(arms ...FieldArm) FieldUnion {
 	if len(arms) == 0 {
 		arms = []FieldArm{Arm("item", "item"), Arm("note", "note")}
@@ -492,5 +503,55 @@ func TestFieldUnionIgnoresBindingOfT(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFieldUnionClosedTopWithOptionalArmFields(t *testing.T) {
+	open, err := fuUnion().Schema(fixedReflector{top: fuOptionalTop(), aux: fuItemAux()}, NewComponents())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedTop := fuOptionalTop()
+	closedTop.AdditionalProperties = false
+	closed, err := fuUnion().Schema(fixedReflector{top: closedTop, aux: fuItemAux()}, NewComponents())
+	if err != nil {
+		t.Fatalf("Schema: %v", err)
+	}
+	openArms, closedArms := open.IR().OneOf, closed.IR().OneOf
+	if len(closedArms) != len(openArms) {
+		t.Fatalf("arms = %d, want %d", len(closedArms), len(openArms))
+	}
+	for i := range openArms {
+		openArms[i].AdditionalProperties = false
+		want, err := openArms[i].MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := closedArms[i].MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("arm %d\n got: %s\nwant: %s", i, got, want)
+		}
+	}
+	if ap := closed.IR().AdditionalProperties; ap != nil {
+		t.Fatalf("oneOf wrapper additionalProperties = %v, want none", ap)
+	}
+}
+
+// A closed arm would reject the null Go writes for a required arm field of another arm.
+func TestFieldUnionClosedTopWithRequiredArmFieldKeepsTheError(t *testing.T) {
+	top := fuOptionalTop()
+	for i := range top.Props {
+		if top.Props[i].Name == "note" {
+			top.Props[i].Required = true
+		}
+	}
+	top.AdditionalProperties = false
+	_, err := fuUnion().Schema(fixedReflector{top: top, aux: fuItemAux()}, NewComponents())
+	const want = "apidoc: FieldUnion[fuEvent]: fuEvent's own keyword(s) additionalProperties cannot be distributed over the arms"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %q", err, want)
 	}
 }
