@@ -613,6 +613,26 @@ func toInt(v any) (int, bool) {
 // RefTo is a bare $ref to a named component.
 func RefTo(component string) Schema { return Schema{n: newRef(component)} }
 
+// StringEnum is a string enum over values, in declaration order.
+func StringEnum[S ~string](values ...S) Schema {
+	if len(values) == 0 {
+		panic("apidoc: StringEnum: need at least one value")
+	}
+	// Members are converted to string: a named string type in Enum would make
+	// RegisterReflected's DeepEqual disagree with the same enum from an enum tag.
+	members := make([]any, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for i, v := range values {
+		s := string(v)
+		if _, dup := seen[s]; dup {
+			panic(fmt.Sprintf("apidoc: StringEnum: duplicate value %q", s))
+		}
+		seen[s] = struct{}{}
+		members[i] = s
+	}
+	return Schema{n: newEnum("string", false, members...)}
+}
+
 // AllOf composes parts by reference (single-owner convention).
 func AllOf(parts ...Schema) Schema { return Schema{n: newAllOf(armNodes("AllOf", parts)...)} }
 

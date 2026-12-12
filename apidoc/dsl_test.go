@@ -421,3 +421,31 @@ func TestDSLNullableOpaqueProperty(t *testing.T) {
 		t.Fatalf("not idempotent:\n once=%v\ntwice=%v", once, twice)
 	}
 }
+
+func TestStringEnumKeepsDeclarationOrder(t *testing.T) {
+	type st string
+	n := StringEnum(st("queued"), st("sending"), st("sent")).IR()
+	got, err := n.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"string","enum":["queued","sending","sent"]}`
+	if string(got) != want {
+		t.Fatalf("bytes = %s, want %s", got, want)
+	}
+	if reflect.TypeOf(n.Enum[0]) != reflect.TypeFor[string]() {
+		t.Fatalf("enum member type = %T, want string", n.Enum[0])
+	}
+}
+
+func TestStringEnumPanicsOnEmpty(t *testing.T) {
+	assertPanicsWith(t, "apidoc: StringEnum: need at least one value", func() {
+		StringEnum[string]()
+	})
+}
+
+func TestStringEnumPanicsOnDuplicate(t *testing.T) {
+	assertPanicsWith(t, `apidoc: StringEnum: duplicate value "a"`, func() {
+		StringEnum("a", "b", "a")
+	})
+}
