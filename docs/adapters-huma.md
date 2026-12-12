@@ -88,6 +88,50 @@ Two services can share one router: `Config()` returns the config by value, so
 moving `cfg.OpenAPIPath` / `cfg.DocsPath` aside before handing it to the router
 adapter keeps the two documents from colliding.
 
+## Without a graph
+
+A service with no resource graph skips `New`, `Attach`, `Bind` and the
+wireleaf `Register`: they need a graph. It builds the config with `NewConfig`,
+hands it to any huma router adapter and registers operations with huma's own
+`Register`, decorated by `Op`.
+
+The order is **`NewConfig(title, version, WithReflector(...), WithErrorType(...))`
+→ optionally blank `cfg.OpenAPIPath` / `cfg.DocsPath` → `humago.New(mux, cfg)`
+→ `humav2.Register(api, Op(op, Errors(...)), h)` → `ApplyRequestBodyDoc` for
+every `RawBody` operation**. A blanked `OpenAPIPath` or `DocsPath` leaves the
+document and the docs page to the application.
+
+Replacing `huma.NewError` is the application's decision. `WithErrorType` only
+documents the `Error` component from the type the replacement returns; without
+the replacement huma's own error responses keep `ErrorModel` and no longer match
+the document.
+
+```go
+optionalByTag := func(f reflect.StructField) apidoc.Verdict {
+	if f.Tag.Get("note") == "optional" {
+		return apidoc.VerdictOptional
+	}
+	return apidoc.DefaultNullability(f)
+}
+cfg := wfhuma.NewConfig("Notes", "1.0.0",
+	wfhuma.WithReflector(&reflector.Reflector{Nullability: optionalByTag, CloseObjects: true}),
+	wfhuma.WithErrorType(reflect.TypeFor[NoteError]()))
+api := humago.New(mux, cfg)
+
+humav2.Register(api, wfhuma.Op(humav2.Operation{
+	OperationID: "get-note", Method: http.MethodGet, Path: "/notes/{id}",
+}, wfhuma.Errors(wfhuma.ErrorDef{Status: 404, Code: "NOTE_NOT_FOUND", Message: "no such note"})), getNote)
+
+humav2.Register(api, humav2.Operation{
+	OperationID: "post-raw", Method: http.MethodPost, Path: "/notes/raw",
+}, postRaw) // input struct{ RawBody []byte }: huma does not parse the body
+wfhuma.ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/notes/raw", reflect.TypeFor[NoteInput]())
+```
+
+`CloseObjects` makes every reflected object `additionalProperties: false`, so
+huma answers an extra request key with 422. The runnable version is
+`TestGraphlessServiceOnServeMux`.
+
 ## Config (config.go)
 
 ```go

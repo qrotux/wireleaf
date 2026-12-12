@@ -342,6 +342,8 @@ wfhuma.Register(a, humav2.Operation{
 
 `wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema. `wfhuma.WithConfig(wfhuma.WithErrorType(reflect.TypeFor[AppError]()))` reflects the `Error` component from the application's own error type, which its replacement of `huma.NewError` returns.
 
+A service without a graph can use the doc layer alone: `NewConfig` with `WithReflector` and `WithErrorType`, `Op` and huma's own `Register`. The setup order and a code sketch are in [docs/adapters-huma.md](docs/adapters-huma.md#without-a-graph).
+
 `listBooksInput` embeds `wfhuma.ListQuery`; `book.Inputs()` documents the list
 parameters from the node's declaration and `book.List` enforces the same one,
 so the document and the 400s cannot drift. Field documentation uses huma's
