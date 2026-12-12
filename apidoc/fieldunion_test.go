@@ -12,10 +12,39 @@ type fuItem struct{ ID string }
 type fuNote struct{ Body string }
 
 type fuEvent struct {
-	Type string
-	Rev  int64
-	Item *fuItem
-	Note *fuNote
+	Type string  `json:"type"`
+	Rev  int64   `json:"rev,omitempty"`
+	Item *fuItem `json:"item,omitempty"`
+	Note *fuNote `json:"note,omitempty"`
+}
+
+// fuValueEvent's item is a struct value, which omitempty never leaves out.
+type fuValueEvent struct {
+	Type string  `json:"type"`
+	Item fuItem  `json:"item,omitempty"`
+	Note *fuNote `json:"note,omitempty"`
+}
+
+type fuZeroEvent struct {
+	Type string  `json:"type"`
+	Item fuItem  `json:"item,omitzero"`
+	Note *fuNote `json:"note,omitempty"`
+}
+
+type fuArrayEvent struct {
+	Type string    `json:"type"`
+	Item [2]string `json:"item,omitempty"`
+	Note *fuNote   `json:"note,omitempty"`
+}
+
+type fuEmbeddedItem struct {
+	Item *fuItem `json:"item,omitempty"`
+}
+
+type fuPromotedEvent struct {
+	Type string `json:"type"`
+	fuEmbeddedItem
+	Note *fuNote `json:"note,omitempty"`
 }
 
 // fixedReflector returns a hand-built top under the name overrides give the
@@ -551,6 +580,53 @@ func TestFieldUnionClosedTopWithRequiredArmFieldKeepsTheError(t *testing.T) {
 	top.AdditionalProperties = false
 	_, err := fuUnion().Schema(fixedReflector{top: top, aux: fuItemAux()}, NewComponents())
 	const want = "apidoc: FieldUnion[fuEvent]: fuEvent's own keyword(s) additionalProperties cannot be distributed over the arms"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %q", err, want)
+	}
+}
+
+func fuClosedOptionalTop() *IRNode {
+	top := fuOptionalTop()
+	top.AdditionalProperties = false
+	return top
+}
+
+func TestFieldUnionClosedTopWithStructValueArmField(t *testing.T) {
+	u := FieldUnion{Type: reflect.TypeFor[fuValueEvent](), Discriminator: "type", Arms: []FieldArm{Arm("item", "item"), Arm("note", "note")}}
+	_, err := u.Schema(fixedReflector{top: fuClosedOptionalTop(), aux: fuItemAux()}, NewComponents())
+	const want = "apidoc: FieldUnion[fuValueEvent]: fuValueEvent's own keyword(s) additionalProperties cannot be distributed over the arms"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %q", err, want)
+	}
+}
+
+func TestFieldUnionClosedTopWithOmitzeroArmField(t *testing.T) {
+	u := FieldUnion{Type: reflect.TypeFor[fuZeroEvent](), Discriminator: "type", Arms: []FieldArm{Arm("item", "item"), Arm("note", "note")}}
+	s, err := u.Schema(fixedReflector{top: fuClosedOptionalTop(), aux: fuItemAux()}, NewComponents())
+	if err != nil {
+		t.Fatalf("Schema: %v", err)
+	}
+	for i, arm := range s.IR().OneOf {
+		if arm.AdditionalProperties != false {
+			t.Fatalf("arm %d additionalProperties = %v, want false", i, arm.AdditionalProperties)
+		}
+	}
+}
+
+// A promoted arm field is not looked up through the embed, so it counts as one Go may write.
+func TestFieldUnionClosedTopWithPromotedArmField(t *testing.T) {
+	u := FieldUnion{Type: reflect.TypeFor[fuPromotedEvent](), Discriminator: "type", Arms: []FieldArm{Arm("item", "item"), Arm("note", "note")}}
+	_, err := u.Schema(fixedReflector{top: fuClosedOptionalTop(), aux: fuItemAux()}, NewComponents())
+	const want = "apidoc: FieldUnion[fuPromotedEvent]: fuPromotedEvent's own keyword(s) additionalProperties cannot be distributed over the arms"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %q", err, want)
+	}
+}
+
+func TestFieldUnionClosedTopWithNonEmptyArrayArmField(t *testing.T) {
+	u := FieldUnion{Type: reflect.TypeFor[fuArrayEvent](), Discriminator: "type", Arms: []FieldArm{Arm("item", "item"), Arm("note", "note")}}
+	_, err := u.Schema(fixedReflector{top: fuClosedOptionalTop(), aux: fuItemAux()}, NewComponents())
+	const want = "apidoc: FieldUnion[fuArrayEvent]: fuArrayEvent's own keyword(s) additionalProperties cannot be distributed over the arms"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v\nwant %q", err, want)
 	}

@@ -79,9 +79,9 @@ func (u FieldUnion) check() error {
 //
 // It never binds T and ignores a binding c already holds for T: bind T to the
 // union's component with RegisterType so that references to T reach the union.
-// When T sets additionalProperties to false and no arm field is required in T,
-// every arm is closed too. Nodes are shared between the arms, so treat the
-// result as immutable.
+// When T sets additionalProperties to false and encoding/json may leave out
+// every arm field, every arm is closed too. Nodes are shared between the arms,
+// so treat the result as immutable.
 func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	if c == nil {
 		return Schema{}, fmt.Errorf("apidoc: FieldUnion.Schema: nil Components")
@@ -105,7 +105,7 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	if top.Kind != KindObject {
 		return fail("%s reflects to a %s, not an object", name, top.Kind)
 	}
-	closeArms := top.AdditionalProperties == false && !armFieldRequired(top, u.Arms)
+	closeArms := top.AdditionalProperties == false && armFieldsOmitted(top, d, u.Arms)
 	if own, err := ownKeywords(top, closeArms); err != nil {
 		return Schema{}, fmt.Errorf("apidoc: FieldUnion[%s]: %w", name, err)
 	} else if len(own) > 0 {
@@ -196,13 +196,74 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	return w, nil
 }
 
-// armFieldRequired reports whether some arm's field is a required property of
-// top, whose null in another arm's payload a closed arm would reject. A field
-// top lacks counts as not required: Schema reports it later.
-func armFieldRequired(top *IRNode, arms []FieldArm) bool {
-	return slices.ContainsFunc(arms, func(a FieldArm) bool {
-		return slices.ContainsFunc(top.Props, func(p Prop) bool { return p.Name == a.Field && p.Required })
-	})
+// armFieldsOmitted reports whether every arm field is optional in top and left
+// out by encoding/json when empty, so that a closed arm never meets another
+// arm's field in real output. A field top lacks passes: Schema reports it
+// later.
+func armFieldsOmitted(top *IRNode, d reflect.Type, arms []FieldArm) bool {
+	for _, a := range arms {
+		i := slices.IndexFunc(top.Props, func(p Prop) bool { return p.Name == a.Field })
+		if i >= 0 && (top.Props[i].Required || !goOmits(d, a.Field)) {
+			return false
+		}
+	}
+	return true
+}
+
+// goOmits reports whether exactly one direct field of struct d encodes as
+// property name and encoding/json can leave it out. A field promoted through
+// an embed is not resolved and reports false.
+func goOmits(d reflect.Type, name string) bool {
+	var match []reflect.StructField
+	for i := range d.NumField() {
+		f := d.Field(i)
+		tag := f.Tag.Get("json")
+		if tag == "-" {
+			continue
+		}
+		tagName, _, _ := strings.Cut(tag, ",")
+		ft := DerefType(f.Type)
+		if f.Anonymous {
+			if tagName == "" && ft.Kind() == reflect.Struct {
+				continue // flattened: its fields are promoted
+			}
+			if !f.IsExported() && ft.Kind() != reflect.Struct {
+				continue
+			}
+		} else if !f.IsExported() {
+			continue
+		}
+		if tagName == "" {
+			tagName = f.Name
+		}
+		if tagName == name {
+			match = append(match, f)
+		}
+	}
+	if len(match) != 1 {
+		return false
+	}
+	f := match[0]
+	_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+	optList := strings.Split(opts, ",")
+	if slices.Contains(optList, "omitzero") {
+		return true
+	}
+	if !slices.Contains(optList, "omitempty") {
+		return false
+	}
+	// The kinds encoding/json's omitempty can find empty; an array only when it
+	// has no elements.
+	switch f.Type.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		return true
+	case reflect.Array:
+		return f.Type.Len() == 0
+	}
+	return false
 }
 
 // ownKeywords lists, sorted, the keywords of top other than its object

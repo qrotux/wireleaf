@@ -453,21 +453,25 @@ Contracts and gotchas:
   arm's property (the `"comment":null` Go writes for a field without
   `omitempty`) still matches one arm. A closed `T` (`reflector.Reflector`'s
   `CloseObjects`, or a `_` field with `additionalProperties:"false"`) closes
-  every arm with `additionalProperties: false`, but only if every arm field is
-  `omitempty`, that is, not required in `T`. Otherwise it is the own-keyword
-  error below: a closed arm would reject the `null` Go writes for another
-  arm's field without `omitempty`. Close an arm with the DSL if you need it
-  closed regardless (`s.Set("oneOf.0.additionalProperties", false)`); it then
-  rejects those nulls too.
+  every arm with `additionalProperties: false`, but only if Go really omits
+  every arm field: each is a direct field of `T`, not required in `T`, and
+  either a pointer or another kind `omitempty` can find empty (not a struct
+  value, not a non-empty array such as `[2]string`) under `omitempty`, or any
+  kind under `omitzero`. Otherwise it is the own-keyword error below: a closed
+  arm would reject the value Go writes for another arm's field (`null` without
+  `omitempty`, `{…}` for a struct value or `[…]` for a non-empty array under
+  `omitempty`). Close an arm with the DSL if you need it closed
+  regardless (`s.Set("oneOf.0.additionalProperties", false)`); it then
+  rejects those values too.
 - **An opaque arm field** (`json.RawMessage`) stays `{}`: the arm requires the
   property to be present but cannot forbid `null`.
 - **`T`'s own keywords.** `title`, `description`, `deprecated` and `x-`
   extensions of `T`'s object move onto the `oneOf` wrapper, and
-  `additionalProperties: false` moves onto every arm when every arm field is
-  optional (above). Any other keyword on it (`additionalProperties` otherwise,
-  `minProperties`, `default`, `examples`, `readOnly`, …) is an error: spread
-  over the arms it would change their meaning, and dropping it would be
-  silent.
+  `additionalProperties: false` moves onto every arm when Go really omits
+  every arm field (above). Any other keyword on it (`additionalProperties`
+  otherwise, `minProperties`, `default`, `examples`, `readOnly`, …) is an
+  error: spread over the arms it would change their meaning, and dropping it
+  would be silent.
 - **Shared nodes.** The common properties' schema nodes are shared by pointer
   between the arms, as in `EmitComponents` output: treat the result as
   immutable, except for the arm objects themselves, which are fresh. Each
