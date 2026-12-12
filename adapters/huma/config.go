@@ -100,6 +100,7 @@ type ConfigOpt func(*configOpts)
 
 type configOpts struct {
 	components *apidoc.Components
+	reflector  apidoc.Reflector
 }
 
 // WithRegistry makes the document's schema registry the wireleaf bridge over c
@@ -110,6 +111,26 @@ func WithRegistry(c *apidoc.Components) ConfigOpt {
 	return func(o *configOpts) { o.components = c }
 }
 
+// WithReflector sets the reflector for every schema of the document — graph
+// components, bodies, Error; a nil r keeps the default.
+func WithReflector(r apidoc.Reflector) ConfigOpt {
+	return func(o *configOpts) { o.reflector = r }
+}
+
+// resolveConfigOpts applies opts and fills the default reflector.
+func resolveConfigOpts(opts []ConfigOpt) configOpts {
+	o := configOpts{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&o)
+		}
+	}
+	if o.reflector == nil {
+		o.reflector = &reflector.Reflector{}
+	}
+	return o
+}
+
 // NewConfig returns the huma configuration for an wireleaf-backed API: one
 // document, one component set, one reflector.
 //
@@ -117,18 +138,13 @@ func WithRegistry(c *apidoc.Components) ConfigOpt {
 // component set here, because the operation layer references them by name.
 func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 	enableStrictCasing()
-	o := configOpts{}
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&o)
-		}
-	}
+	o := resolveConfigOpts(opts)
 	c := o.components
 	if c == nil {
 		c = apidoc.NewComponents()
 	}
 	registerLibraryComponents(c)
-	bridge := NewRegistry(c, &reflector.Reflector{})
+	bridge := NewRegistry(c, o.reflector)
 
 	return humav2.Config{
 		OpenAPI: &humav2.OpenAPI{

@@ -93,6 +93,7 @@ adapter keeps the two documents from colliding.
 ```go
 func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config
 func WithRegistry(c *apidoc.Components) ConfigOpt
+func WithReflector(r apidoc.Reflector) ConfigOpt   // nil keeps &reflector.Reflector{}
 func BridgeOf(oapi *humav2.OpenAPI) *Registry   // panics if not NewConfig-built
 ```
 
@@ -118,6 +119,9 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   `sync.Once`. Gotcha: this is a huma package global, so it changes validation
   for *every* huma API in the process; an application wanting case-insensitive
   matching must reset it after building the config.
+- **One reflector.** `New` passes the reflector from
+  `WithConfig(WithReflector(r))` to both the graph emission and the bridge, and
+  it is the only reflector of the document.
 - **Library components installed** on the component set: `CursorPagination`,
   `CursorPaginationTotal`, `PagePagination`, `Error` (exported name constants
   `*Component`). Idempotent for identical re-registration; a conflicting

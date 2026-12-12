@@ -13,7 +13,6 @@ import (
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/graph"
 	"github.com/qrotux/wireleaf/include"
-	"github.com/qrotux/wireleaf/reflector"
 )
 
 // API is the wiring object of a wireleaf-backed huma service: the compiled
@@ -83,8 +82,9 @@ func New(g *graph.Graph, opts include.Options, title, version string, o ...Optio
 			f(&ao)
 		}
 	}
+	co := resolveConfigOpts(ao.cfg)
 	c := apidoc.NewComponents()
-	frags, err := apidoc.EmitComponents(&reflector.Reflector{}, g.Roots())
+	frags, err := apidoc.EmitComponents(co.reflector, g.Roots())
 	if err != nil {
 		panic(fmt.Sprintf("adapters/huma: emitting graph components: %v", err))
 	}
@@ -97,7 +97,10 @@ func New(g *graph.Graph, opts include.Options, title, version string, o ...Optio
 		}
 		c.Add(name, frags[name])
 	}
+	// Last, so NewConfig sees the instance that emitted the graph even when the
+	// caller passed no reflector.
 	cfgOpts := append([]ConfigOpt{WithRegistry(c)}, ao.cfg...)
+	cfgOpts = append(cfgOpts, WithReflector(co.reflector))
 	return &API{
 		g: g, opts: opts, c: c, syntax: ao.syntax, policies: ao.policies,
 		cfg:      NewConfig(title, version, cfgOpts...),

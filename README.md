@@ -340,6 +340,8 @@ wfhuma.Register(a, humav2.Operation{
 }, book.Inputs()) // ?sort/?page/?limit/?where from the node's graph.Inputs
 ```
 
+`wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema.
+
 `listBooksInput` embeds `wfhuma.ListQuery`; `book.Inputs()` documents the list
 parameters from the node's declaration and `book.List` enforces the same one,
 so the document and the 400s cannot drift. Field documentation uses huma's
