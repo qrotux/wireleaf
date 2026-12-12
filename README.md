@@ -449,6 +449,99 @@ them with `-race`). `apidoc/reflectortest` does the same for a custom
 your components with an independent validator so the document is checked
 against a real implementation, not against wireleaf's own reading of the spec.
 
+## Wire contract without a graph
+
+The graph is optional. An application whose wire types are plain Go structs
+(events on a stream, messages on a queue) gets the same typed components from
+the reflector alone: `ReflectComponents` renders the structs, a `Components`
+set holds them next to hand-declared schemas and checks every `$ref`
+(`Verify`), and `Merge` writes them into a document's `components/schemas`.
+Four tools cover what plain reflection cannot say:
+
+- **`apidoc.StringEnum(values...)`** declares a string enum from typed Go
+  constants (`type MessageState string`), in declaration order, so the
+  constants stay the one source of the values. Register it under a name and
+  point fields at it.
+- **The `component:"Name"` struct tag** (reflector) replaces a field's plain
+  value with a `$ref` to a named component — the element of a slice, the value
+  of a map. Annotations (`doc`, `title`, …) stay on the `$ref`; nullability and
+  `required` stay the policy's verdict; a constraint tag next to it is an
+  error. See [`docs/reflector.md`](docs/reflector.md).
+- **`apidoc.FieldUnionOf[T](discriminator, arms...)`** documents a sum type
+  that ONE struct carries: a string discriminator, common properties, and one
+  property per variant. `Schema` composes one object per arm into a `oneOf`,
+  each pinning the discriminator with `const` and requiring its own property.
+  See [`docs/apidoc.md` → Field unions](docs/apidoc.md#field-unions).
+- **`Reflector.StrictMarshalers`** makes reflection fail on every reachable
+  type that writes its own JSON (`MarshalJSON`, or `MarshalText` without
+  `UnmarshalText`) while its schema comes from its Go fields;
+  `Reflector.Marshalers` acknowledges the ones whose bytes you have described
+  with a delta.
+
+```go
+type MessageState string
+
+const (
+	StateQueued MessageState = "queued"
+	StateSent   MessageState = "sent"
+)
+
+type Item struct {
+	ID    string       `json:"id"`
+	State MessageState `json:"state" component:"MessageState"`
+}
+type Comment struct {
+	Body string `json:"body"`
+}
+type Event struct {
+	Type    string   `json:"type"`
+	Item    *Item    `json:"item,omitempty"`
+	Comment *Comment `json:"comment,omitempty"`
+}
+type Batch struct {
+	Events []Event `json:"events"`
+}
+
+refl := &reflector.Reflector{StrictMarshalers: true}
+c := apidoc.NewComponents()
+c.Add("MessageState", apidoc.StringEnum(StateQueued, StateSent))
+
+ev, err := apidoc.FieldUnionOf[Event]("type",
+	apidoc.Arm("item", "item"),
+	apidoc.Arm("artifact_comment", "comment"),
+).Schema(refl, c) // registers Item and Comment into c
+if err != nil {
+	return err
+}
+c.Add("Event", ev)
+c.RegisterType(reflect.TypeFor[Event](), "Event") // a reference to Event reaches the union
+
+out, err := refl.ReflectComponents([]reflect.Type{reflect.TypeFor[Batch]()}, c.TypeNames())
+if err != nil {
+	return err
+}
+for _, name := range slices.Sorted(maps.Keys(out)) {
+	if _, bound := c.TypeOf(name); bound {
+		continue // c already owns this name: the union, not the flat struct
+	}
+	if err := c.RegisterReflected(name, out[name], nil); err != nil {
+		return err
+	}
+}
+if err := c.Verify(); err != nil {
+	return err
+}
+schemas := map[string]any{}
+if err := c.Merge(schemas); err != nil {
+	return err
+}
+```
+
+`Batch.events` comes out as an array of `$ref` to `Event`, the `oneOf`. Without
+the `RegisterType` line the loop would try to register the flat `Event` struct
+under the union's name and fail with `component "Event" re-registered with a
+different schema`.
+
 ## Policies
 
 Everything policy-shaped is an explicit option, and the zero value is the
@@ -650,6 +743,18 @@ Known, deliberate limits — read these before porting an existing huma service.
   *document* is byte-identical either way, but huma performs **no request-body
   validation** against such a component — silently. Bind a struct type if you
   need the body validated.
+- **A `StringEnum` behind a `component` tag is not validated by huma.** The
+  enum component has no struct type, so it falls under "Components not bound
+  to a struct type are served opaque — and unvalidated": the served document
+  carries the enum, but huma's runtime validation does not enforce it.
+- **The engine's own `ref` tag passes through.** `ref:"X"` (and `items.ref`,
+  `additionalProperties.ref`) still yields a `$ref` silently, with none of the
+  `component` tag's checks. The supported path is `component`; see
+  [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries).
+- **`component` replaces plain values only.** A value that already reflects to
+  a component of its own (a named struct, a named slice or map, `[]Inner`) is a
+  reflection error under the tag; such a type is named through `overrides` or a
+  `Components` binding instead.
 - **Null arms are documented as `{"type":"null","enum":[null]}`.** In
   huma-served schemas the null arm of a nullable reference carries the
   redundant-looking `"enum":[null]`. It is an equivalent form — the set of

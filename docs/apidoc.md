@@ -116,6 +116,7 @@ Constructors:
 | Constructor | Contract |
 | --- | --- |
 | `RefTo(component string) Schema` | bare `$ref` to a named component. |
+| `StringEnum[S ~string](values ...S) Schema` | non-null string enum, `{"type":"string","enum":[…]}`, in declaration order; members are stored as plain `string`, so the component equals the same enum reflected from an `enum` tag. No value or a duplicate value panics. Null belongs to the property that references the component. |
 | `AllOf(parts ...Schema) Schema`, `OneOf(...)`, `AnyOf(...)` | combinator over the parts' nodes, composed **by reference**; an empty part panics. |
 | `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null"}]`; idempotent when inner is already an anyOf with a null arm. |
 | `RawFragment(m map[string]any) Schema` | hand-built fragment → typed IR, **forgiving** mode; panics on an unconvertible fragment. Properties are ordered by **sorted key** (a Go map has no order). |
@@ -396,6 +397,125 @@ reflected inline with every binding of `c` as a name override, so a nested
 struct `c` binds (a graph node's wire type) is `$ref`'d under its bound name,
 and every other auxiliary is registered into `c` (no owner type) so no `$ref`
 is left dangling.
+
+## Field unions
+
+```go
+type FieldArm struct {
+    Value string // the discriminator's value for this arm
+    Field string // the JSON property name the arm fills, not the Go field name
+}
+func Arm[S ~string](value S, field string) FieldArm
+type FieldUnion struct {
+    Type          reflect.Type
+    Discriminator string
+    Arms          []FieldArm
+}
+func FieldUnionOf[T any](discriminator string, arms ...FieldArm) FieldUnion   // panics on an invalid declaration
+func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error)
+```
+
+A `FieldUnion` is a sum type carried by **one** struct `T`: a string
+discriminator, common properties, and one property per variant — the shape of
+an event whose `type` says which of `item`, `stream` or `comment` is set.
+`Schema` reflects `T` once and composes one object per arm into a `oneOf`, in
+declaration order. `field` is the property's **JSON name**, not the Go field
+name (`Arm(EventArtifactComment, "comment")`); `Arm` takes any string-kinded
+value (typically a typed constant) and stores it as a plain `string`. Two arms
+may fill the same field.
+`T` is reflected the way a `Union` variant is: every binding of `c` is a name
+override, and every auxiliary component the reflector emits is registered into
+`c` unless `c` already binds its name. `T` itself never becomes a component,
+and `Schema` ignores a binding `c` holds for `T`.
+
+Each arm is an object over `T`'s properties, in `T`'s order:
+
+| Property of `T` | In the arm |
+| --- | --- |
+| the discriminator | required, `{"type":"string","const":<value>}`, keeping the property's title, description, `deprecated`, `readOnly`, `writeOnly` and `x-` extensions |
+| the arm's own field | required and non-null: a pointer field's `anyOf[$ref, null]` becomes the bare `$ref` |
+| another arm's field | absent |
+| every other property | as reflected — the same schema node, the same `required` flag |
+
+Contracts and gotchas:
+
+- **The discriminator** must reflect to a string or a string enum. Against an
+  enum, every arm's `Value` must be a member, which catches a typo in an arm.
+  A discriminator under a `component` tag is a `$ref`: `Schema` resolves it
+  through `c`, so register the component (typically a `StringEnum`) **before**
+  calling `Schema`. A second `$ref` behind it is not followed.
+- **`default` and `examples` of the discriminator are not carried** into the
+  arms: they describe the discriminator's whole range, and in an arm that
+  holds a single `const` another value's default would contradict it.
+- **Arms are open** — no `additionalProperties`, like every object the
+  reflector emits (README "Boundaries"). `oneOf` stays exclusive through the
+  discriminator's `const`, so an event carrying another arm's property (the
+  `"comment":null` Go writes for a field without `omitempty`) still matches one
+  arm. Close an arm with the DSL if you need it closed
+  (`s.Set("oneOf.0.additionalProperties", false)`); it then rejects those nulls
+  too.
+- **An opaque arm field** (`json.RawMessage`) stays `{}`: the arm requires the
+  property to be present but cannot forbid `null`.
+- **`T`'s own keywords.** `title`, `description`, `deprecated` and `x-`
+  extensions of `T`'s object move onto the `oneOf` wrapper. Any other keyword
+  on it (`additionalProperties` from a `_` field, `minProperties`, `default`,
+  `examples`, `readOnly`, …) is an error: spread over the arms it would change
+  their meaning, and dropping it would be silent.
+- **Shared nodes.** The common properties' schema nodes are shared by pointer
+  between the arms, as in `EmitComponents` output: treat the result as
+  immutable, except for the arm objects themselves, which are fresh. Each
+  `Schema` call reflects `T` anew, so two calls share nothing.
+
+Errors. A declaration check runs in `FieldUnionOf`, which panics with
+`apidoc: FieldUnionOf[<pkg.T>]("<discriminator>"): <msg>`, and again in `Schema`
+(a struct literal bypasses the constructor), which returns
+`apidoc: FieldUnion[<T>]: <msg>`. Its messages: `type … is not a named struct`
+(an anonymous struct has no component name), `discriminator is empty`,
+`need at least 2 arms, got N`, `arm "…": field is empty`,
+`arm "…": field is the discriminator`, `duplicate arm value "…"`. `Schema`
+then returns the first error in this order, every one but the first under the
+`apidoc: FieldUnion[<T>]: ` prefix:
+
+- `apidoc: FieldUnion.Schema: nil Components` (before the declaration check);
+- the reflector's error, or a conflicting registration of an auxiliary into `c`;
+- `<T> reflects to a <kind>, not an object`;
+- `<T>'s own keyword(s) <list> cannot be distributed over the arms`;
+- `discriminator "…" is not a property of <T> (have …)`;
+- `discriminator "…" refers to component "…", which c does not hold; register it before calling Schema`;
+- `discriminator "…" is not a string property (got …)`;
+- `arm "…": value is not in the discriminator's enum [...]`;
+- `arm "…": field "…" is not a property of <T> (have …)`.
+
+**Bind `T` to the union.** A struct that holds `T` (`Batch{Events []Event}`)
+reflects `T` as a `$ref` to `Event` plus a flat auxiliary component `Event`.
+`FieldUnion` does not bind `T` — you choose the name, as with `Union` — so bind
+it yourself after registering the union:
+
+```go
+s, err := apidoc.FieldUnionOf[Event]("type", …).Schema(refl, c)
+c.Add("Event", s)
+c.RegisterType(reflect.TypeFor[Event](), "Event")
+```
+
+From then on every reflection that runs through `c`'s bindings refers to the
+union and never registers the flat form: `Union.Schema`, `FieldUnion.Schema`,
+the huma bridge, and your own loop if it skips bound names:
+
+```go
+out, err := refl.ReflectComponents(types, c.TypeNames())
+for _, name := range slices.Sorted(maps.Keys(out)) {
+	if _, bound := c.TypeOf(name); bound {
+		continue // c already owns this name: the union, not the flat struct
+	}
+	if err := c.RegisterReflected(name, out[name], nil); err != nil { … }
+}
+```
+
+Unbound under the **same** name, the flat registration fails loudly
+(`component "Event" re-registered with a different schema`; `Add` panics).
+Unbound under **another** name (`EventUnion`), nothing fails: the set holds
+both the flat `Event` and `EventUnion`, and every reference to `T` points at
+the flat form. Bind `T`.
 
 ## Include paths and input parameters
 

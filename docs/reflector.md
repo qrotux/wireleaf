@@ -27,6 +27,15 @@ type Reflector struct {
     // Nullability decides, per struct field, whether the field is required
     // and whether it admits null. nil means apidoc.DefaultNullability.
     Nullability apidoc.NullabilityPolicy
+
+    // StrictMarshalers makes ReflectComponents fail on every reachable type that
+    // writes its own JSON but is reflected from its Go fields, unless Marshalers
+    // acknowledges it.
+    StrictMarshalers bool
+
+    // Marshalers acknowledges types whose MarshalJSON output the caller has
+    // described; keys are normalized through apidoc.DerefType.
+    Marshalers map[reflect.Type]bool
 }
 
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error)
@@ -51,7 +60,8 @@ func ReflectType(t reflect.Type) apidoc.Schema
   `ReflectComponents` when declaration order or exact numeric types matter.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
-calls; every `ReflectComponents` call builds its own engine.
+calls; every `ReflectComponents` call builds its own engine. `StrictMarshalers`
+and `Marshalers` are described under "Strict marshalers".
 
 ### Registering with apidoc / graph
 
@@ -133,6 +143,68 @@ declaration stands.
 `additionalProperties: false` is never synthesized for structs (see the README
 "Boundaries" section for why that is canon).
 
+### The `component` tag
+
+`component:"Name"` replaces a field's plain value with a `$ref` to the
+component `Name` — one you register yourself, typically an
+`apidoc.StringEnum`. The reflector does not check that the component exists:
+an unknown name or a typo surfaces in `Components.Verify`
+(`apidoc: 1 unresolved $ref(s): <Owner> -> <Name>`).
+
+**What is replaced** follows the engine's schema of the field, not its Go
+kind: the items of an array, else the values of a map, else the property
+itself. `json.RawMessage` and `[]byte` reflect without `items`, so they are
+replaced whole; pointers are transparent. Unprefixed container tags
+(`minItems`, `maxItems`, `uniqueItems`, `const`, …) stay on the array or map.
+
+| Field | Property |
+| --- | --- |
+| `S string` `` `json:"s" component:"MessageState" doc:"the state"` `` | `{"$ref":"#/components/schemas/MessageState","description":"the state"}` |
+| `P *string` `` `json:"p" component:"MessageState"` `` | `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null"}]}` |
+| `L []string` `` `json:"l" component:"TagKind" minItems:"1"` `` | `{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/TagKind"}}` |
+| `LP []*string` `` `json:"lp" component:"TagKind"` `` | `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null"}]}}` |
+| `M map[string]string` `` `json:"m" component:"V"` `` | `{"type":"object","additionalProperties":{"$ref":"#/components/schemas/V"}}` |
+
+**What survives** is the target's metadata: `title`, `description` (`doc`
+included), `deprecated`, `readOnly`, `writeOnly`, `default` and `examples` move
+onto the `$ref` (`items.description` onto an element's `$ref`). On a property,
+`required` and null stay the policy's verdict, and a nullable reference carries
+its annotations on the `anyOf` wrapper (see "Nullability"). No verdict reaches
+an element or a map value: one whose schema admits null (`[]*string`) becomes
+`anyOf[$ref, {"type":"null"}]`, annotations on the wrapper.
+
+**Errors.** The first three are checked on a tagged field, in this order; the
+fourth guards embedded structs:
+
+1. `reflector: <path>: component tag "…" is not a component name (want ^[A-Za-z0-9._-]+$)` —
+   an empty value or a character outside the OpenAPI component-key alphabet
+   (a full `#/components/schemas/X` pointer, say).
+2. `reflector: <path>: component tag cannot combine with <tags>: the $ref replaces the value they constrain` —
+   every conflicting tag of the field, sorted. A tag conflicts when it sets a
+   structural or validation keyword on the target (`iD`, `schema`, `ref`,
+   `comment`, `multipleOf`, `maximum`, `exclusiveMaximum`, `minimum`,
+   `exclusiveMinimum`, `maxLength`, `minLength`, `pattern`, `maxItems`,
+   `minItems`, `uniqueItems`, `maxProperties`, `minProperties`, `format`,
+   `contentMediaType`, `contentEncoding`, `enum`, `const` — under the target's
+   prefix, so `items.pattern` on a slice); when it sets such a keyword, or an
+   annotation, anywhere below the target (`items.items.format` on
+   `[][]string`, `additionalProperties.items.title` on `map[string][]string`),
+   which the replacement would drop; or when it is an unprefixed `enum` or
+   `ref` on a slice or map. The check reads the field's tags, not the schema:
+   a keyword the engine derives from the type (`minimum` of a `uint`, `format`
+   of `time.Time` or `[]byte`) is replaced silently — that is what the tag is
+   for.
+3. `reflector: <path>: component tag on a value that reflects to component "…"; the tag replaces plain values only` —
+   the target already holds a `$ref`: a named struct, a named slice or map
+   (`type Tags []string`), `[]Inner`, `map[string]Inner`, a type with a
+   non-trivial schema of its own. Replacing it would leave that component an
+   orphan in the output; name the type through `overrides` instead.
+4. `reflector: <path>: component tag on an embedded struct that is flattened; tag its fields instead` —
+   the engine walks a flattened embed's fields in place and would never see the
+   tag.
+
+The engine's own `ref` tag is not this mechanism; see "Known boundaries".
+
 ## Rejected constructs (`rejectExotica`)
 
 An unmodelled construct is a bug to surface, not something to drop. Conversion
@@ -163,10 +235,10 @@ component name of *that* type only; every other type keeps its Go name.
 
 A name is claimed only by a type that **becomes a definition** and by a reached
 type with an **explicit `overrides` entry** — including the `Components`
-bindings that `Union.Schema` and the huma bridge pass as overrides. A trivial
-named scalar (`type State string`) is inlined, so two of them from different
-packages do not collide, and a scalar never pushes a same-named struct aside:
-the struct keeps the name. A scalar with an override does claim its name, yet
+bindings that `Union.Schema`, `FieldUnion.Schema` and the huma bridge pass as
+overrides. A trivial named scalar (`type State string`) is inlined, so two of
+them from different packages do not collide, and a scalar never pushes a
+same-named struct aside: the struct keeps the name. A scalar with an override does claim its name, yet
 it is still inlined as `{"type":"string"}` rather than turned into a `$ref`.
 Two named collections (`type Labels []string` in two packages) or two structs
 with one name both become definitions, and remain an error.
@@ -191,6 +263,62 @@ fragment, and therefore the component, is byte-identical between runs.
 
 An array whose items are typeless (or absent) gets the empty Opaque fragment
 as its `items`.
+
+## Strict marshalers
+
+A type with its own `MarshalJSON` is still reflected from its Go fields, so the
+document can describe bytes the type never writes. `StrictMarshalers: true`
+turns that silent mismatch into an error. Every reachable type (a root, a
+field, an element, a map value, an anonymous struct) is reported when it, or a
+pointer to it, implements:
+
+- `json.Marshaler`; or
+- `encoding.TextMarshaler` without `encoding.TextUnmarshaler` and without
+  `json.Marshaler`. The engine reflects a text marshaler as a string only when
+  it also unmarshals text; otherwise it walks the fields or the kind, while
+  `encoding/json` writes the `MarshalText` output as a string. A scalar-kinded
+  type (`type Code int`) with `MarshalText` alone is reported too.
+
+A promoted method counts: `type Outer struct{ Inner; B int }` with
+`Inner.MarshalJSON` is reported as `Outer`, because `encoding/json` calls that
+method for the whole of `Outer`. All roots of one `ReflectComponents` call are
+collected into one error, each type once, sorted by name — the full import path
+and type name, or the Go type string of an anonymous type:
+
+```
+reflector: StrictMarshalers: N type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: <pkg.Type> (json.Marshaler), <pkg.Type> (encoding.TextMarshaler)
+```
+
+**Acknowledging.** Put the type in `Marshalers` once its real bytes are
+described (a `Set` delta on the component, or a hand-built schema). Keys are
+normalized through `apidoc.DerefType`, so acknowledging `*T` covers `T`; only
+`true` entries acknowledge. An entry for a type that is not a marshaler or is
+never reached is not an error.
+
+**Not reported:**
+
+- types the reflector already maps: `time.Time` and the engine's date type
+  (`string`, `format: date`);
+- `json.RawMessage` and interfaces — typeless, any bytes match;
+- types that declare their own schema to the engine (Exposers) — the schema
+  does not come from their fields;
+- a type reached only under a `component` tag: its schema is replaced by the
+  `$ref`. The same type reached elsewhere is reported;
+- map keys: the engine reflects only values, and a JSON object key is always a
+  string.
+
+The default is off: with `StrictMarshalers` false `Marshalers` is not read and
+the output is unchanged. `Reflect[T]`, `ReflectType` and the bridge `NewConfig`
+builds use a zero `Reflector`, so they never run the check.
+
+## Known boundaries
+
+- **The engine's `ref` tag passes through.** `ref:"X"` on a field (and
+  `items.ref`, `additionalProperties.ref`) yields a `$ref` silently, with none
+  of the `component` tag's checks: no name check, no conflict check, no guard
+  against a value that already reflects to a component. The supported way to
+  point a field at a named component is `component`; combining both on one
+  field is an error.
 
 ## Conformance
 
