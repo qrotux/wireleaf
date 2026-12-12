@@ -139,8 +139,13 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 		return fail("discriminator %q is not a string property (got %s)", u.Discriminator, got)
 	}
 	if kind.Kind == KindEnum {
+		// A type whose Enum() returns typed constants yields members of that
+		// named type, so a member matches by its string value.
 		for _, a := range u.Arms {
-			if !slices.Contains(kind.Enum, any(a.Value)) {
+			if !slices.ContainsFunc(kind.Enum, func(m any) bool {
+				v := reflect.ValueOf(m)
+				return v.Kind() == reflect.String && v.String() == a.Value
+			}) {
 				return fail("arm %q: value is not in the discriminator's enum %v", a.Value, kind.Enum)
 			}
 		}

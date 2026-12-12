@@ -49,6 +49,21 @@ type PromotedEvent struct {
 	Stream *UnionStream `json:"stream,omitempty"`
 }
 
+type TypedEventKind string
+
+const (
+	TypedKindItem   TypedEventKind = "item"
+	TypedKindStream TypedEventKind = "stream"
+)
+
+func (TypedEventKind) Enum() []any { return []any{TypedKindItem, TypedKindStream} }
+
+type TypedEvent struct {
+	Type   TypedEventKind `json:"type"`
+	Item   *UnionItem     `json:"item,omitempty"`
+	Stream *UnionStream   `json:"stream,omitempty"`
+}
+
 const fieldUnionGolden = `{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"item"},"rev":{"type":"integer"},"item":{"$ref":"#/components/schemas/UnionItem"}},"required":["type","item"]},{"type":"object","properties":{"type":{"type":"string","const":"stream"},"rev":{"type":"integer"},"stream":{"$ref":"#/components/schemas/UnionStream"}},"required":["type","stream"]},{"type":"object","properties":{"type":{"type":"string","const":"artifact_comment"},"rev":{"type":"integer"},"comment":{"$ref":"#/components/schemas/UnionComment"}},"required":["type","comment"]}]}`
 
 func unionEventSchema(c *apidoc.Components) (apidoc.Schema, error) {
@@ -222,6 +237,25 @@ func TestFieldUnionDiscriminatorWithComponentTag(t *testing.T) {
 	const want = `refers to component "EventKind", which c does not hold; register it before calling Schema`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want containing %q", err, want)
+	}
+}
+
+// The reflector copies Enum() members verbatim, so the discriminator's enum
+// holds TypedEventKind values while every arm value is a plain string.
+func TestFieldUnionTypedEnumDiscriminator(t *testing.T) {
+	s, err := apidoc.FieldUnionOf[TypedEvent]("type", apidoc.Arm(TypedKindItem, "item"), apidoc.Arm(TypedKindStream, "stream")).
+		Schema(&reflector.Reflector{}, apidoc.NewComponents())
+	if err != nil {
+		t.Fatalf("Schema: %v", err)
+	}
+	arms := s.IR().OneOf
+	if len(arms) != 2 {
+		t.Fatalf("arms = %d, want 2", len(arms))
+	}
+	for i, want := range []string{"item", "stream"} {
+		if got := armProp(t, arms[i], "type").Const; got != want {
+			t.Fatalf("arm %d const = %v, want %q", i, got, want)
+		}
 	}
 }
 

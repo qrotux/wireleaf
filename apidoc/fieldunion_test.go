@@ -417,6 +417,25 @@ func TestFieldUnionDiscriminatorEnum(t *testing.T) {
 		}
 	})
 
+	// A type whose Enum() returns typed constants yields members of that
+	// named type, not plain strings.
+	t.Run("typed enum members", func(t *testing.T) {
+		type fuKind string
+		top := fuTop(&IRNode{Kind: KindEnum, Types: []string{"string"}, Enum: []any{fuKind("item"), fuKind("note")}}, irNullableRef("fuItem"))
+		s, err := fuUnion().Schema(fixedReflector{top: top, aux: fuItemAux()}, NewComponents())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := findProp(s.IR().OneOf[0], "type")
+		if got, want := irJSON(t, p.Schema), `{"type":"string","const":"item"}`; got != want {
+			t.Fatalf("discriminator = %s, want %s", got, want)
+		}
+		_, err = fuUnion(Arm("item", "item"), Arm("bogus", "note")).Schema(fixedReflector{top: top, aux: fuItemAux()}, NewComponents())
+		if want := `apidoc: FieldUnion[fuEvent]: arm "bogus": value is not in the discriminator's enum [item note]`; err == nil || err.Error() != want {
+			t.Fatalf("err = %v\nwant %q", err, want)
+		}
+	})
+
 	refDisc := func() *IRNode {
 		n := newRef("EventKind")
 		n.Description = "kind"
