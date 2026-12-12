@@ -669,6 +669,12 @@ func TestIRNonNull(t *testing.T) {
 		{"anyOf of a null-only enum and null", func() *IRNode {
 			return newAnyOf(&IRNode{Kind: KindEnum, Types: []string{"null"}, Enum: []any{nil}}, newScalar("null"))
 		}, ""},
+		{"null-only enum arm beside one arm", func() *IRNode {
+			return newAnyOf(&IRNode{Kind: KindEnum, Types: []string{"null"}, Enum: []any{nil}}, x)
+		}, `{"type":"integer"}`},
+		{"null-only enum arm beside two arms", func() *IRNode {
+			return newAnyOf(&IRNode{Kind: KindEnum, Types: []string{"null"}, Enum: []any{nil}}, a, b)
+		}, `{"anyOf":[{"$ref":"#/components/schemas/A"},{"$ref":"#/components/schemas/B"}]}`},
 		{"opaque arm stays wrapped", func() *IRNode { return newAnyOf(opaque(), newScalar("null")) }, `{"anyOf":[{}]}`},
 		{"validating wrapper stays a combinator", func() *IRNode {
 			n := newAnyOf(newRef("User"), newScalar("null"))

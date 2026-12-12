@@ -565,16 +565,15 @@ func irNonNull(n *IRNode) *IRNode {
 		if len(n.AllOf) > 0 || !hasNullArm(arms) {
 			return n
 		}
+		// An arm still null-typed after stripOwnNull admits only null: a bare
+		// null or a null-only enum, say.
 		var kept []*IRNode
 		for _, a := range arms {
-			if a.Kind == KindScalar && slices.Equal(a.Types, []string{"null"}) {
-				continue
+			if s := stripOwnNull(a); !s.isNullType() {
+				kept = append(kept, s)
 			}
-			kept = append(kept, stripOwnNull(a))
 		}
-		// An arm that admits only null (a null-only enum, say) survives the
-		// filter above, but it still leaves nothing non-null to return.
-		if !slices.ContainsFunc(kept, func(a *IRNode) bool { return !a.isNullType() }) {
+		if len(kept) == 0 {
 			return n
 		}
 		rest := n.shallowClone()
