@@ -383,7 +383,9 @@ func (b *Registry) registerDerived(t reflect.Type, hint string, ir *apidoc.IRNod
 // there: componentWorthy is huma's rule, not the reflector's, and the two
 // differ on url.URL, humav2.SchemaProvider and encoding.TextUnmarshaler. The
 // consequence of a disagreement is a missing owner type for an auxiliary, which
-// degrades that component to opaque serving (see schemaFor), never a wrong one.
+// degrades that component to opaque serving (see schemaFor); when two reached
+// types share a name, the first one found owns it, and that may be a type the
+// reflector inlined.
 func auxTypes(t reflect.Type) map[string]reflect.Type {
 	out := map[string]reflect.Type{}
 	seen := map[reflect.Type]bool{}

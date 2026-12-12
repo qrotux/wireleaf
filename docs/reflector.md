@@ -156,6 +156,16 @@ because silently emitting one component for two shapes would make the survivor
 depend on input order. The fix is the `overrides` map: an entry forces the
 component name of *that* type only; every other type keeps its Go name.
 
+A name is claimed only by a type that **becomes a definition** and by a reached
+type with an **explicit `overrides` entry** — including the `Components`
+bindings that `Union.Schema` and the huma bridge pass as overrides. A trivial
+named scalar (`type State string`) is inlined, so two of them from different
+packages do not collide, and a scalar never pushes a same-named struct aside:
+the struct keeps the name. A scalar with an override does claim its name, yet
+it is still inlined as `{"type":"string"}` rather than turned into a `$ref`.
+Two named collections (`type Labels []string` in two packages) or two structs
+with one name both become definitions, and remain an error.
+
 An **anonymous struct** has no type name, so it yields no definition: it is
 inlined where it appears, and as a root type it is simply absent from the
 result map — an override cannot rescue it. Name the type if you need the

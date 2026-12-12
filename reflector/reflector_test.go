@@ -2,9 +2,14 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"maps"
+	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/swaggest/jsonschema-go"
 
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/apidoc/reflectortest"
@@ -302,6 +307,192 @@ func TestOverrideCollisionIsAnError(t *testing.T) {
 	}
 }
 
+// the golden pins the output of calls that claim no colliding name; a naming change must leave these bytes intact.
+func TestNamingChangeIsMonotonic(t *testing.T) {
+	want, err := os.ReadFile("testdata/naming_monotonic.golden")
+	if err != nil {
+		t.Fatalf("read golden: %v", err)
+	}
+	if got := renderNamingCases(t); got != string(want) {
+		t.Errorf("naming output drifted from the golden:\n got: %s\nwant: %s", got, want)
+	}
+}
+
+func renderNamingCases(t *testing.T) string {
+	t.Helper()
+	typesOf := func(vs ...any) []reflect.Type {
+		out := make([]reflect.Type, len(vs))
+		for i, v := range vs {
+			out[i] = reflect.TypeOf(v)
+		}
+		return out
+	}
+	var lines []string
+	for _, tc := range []struct {
+		name      string
+		types     []reflect.Type
+		overrides map[reflect.Type]string
+	}{
+		{"fixtures", reflectortest.FixtureTypes(), nil},
+		{"fixtures-override", reflectortest.FixtureTypes(), map[reflect.Type]string{reflect.TypeOf(reflectortest.NamingTopA{}): reflectortest.NamingOverrideName}},
+		{"doc", typesOf(docTagHolder{}), nil},
+		{"typeless", typesOf(typelessHolder{}, refInNotHolder{}, xLinkedHolder{}), nil},
+		{"shadow", typesOf(ShadowOuter{}, ShadowTie{}), nil},
+		{"parity", typesOf(bytesParityFixture{}), nil},
+		{"dup-local", typesOf(Dup{}), nil},
+		{"dup-other", typesOf(collide.Dup{}), nil},
+	} {
+		out, err := (&reflector.Reflector{}).ReflectComponents(tc.types, tc.overrides)
+		if err != nil {
+			t.Fatalf("%s: ReflectComponents: %v", tc.name, err)
+		}
+		for _, name := range slices.Sorted(maps.Keys(out)) {
+			b, err := out[name].MarshalJSON()
+			if err != nil {
+				t.Fatalf("%s/%s: marshal: %v", tc.name, name, err)
+			}
+			lines = append(lines, tc.name+"/"+name+"="+string(b))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// State, Status, Label and Labels share their names with collide's types.
+type State string
+
+type Status struct {
+	X int `json:"x"`
+}
+
+type Label string
+
+type Labels []string
+
+type stateHolder struct {
+	A State         `json:"a"`
+	B collide.State `json:"b"`
+}
+
+type labelHolder struct {
+	S Label         `json:"s"`
+	T collide.Label `json:"t"`
+}
+
+type labelHolderRev struct {
+	T collide.Label `json:"t"`
+	S Label         `json:"s"`
+}
+
+type labelsHolder struct {
+	A Labels         `json:"a"`
+	B collide.Labels `json:"b"`
+}
+
+type labelsHolderRev struct {
+	B collide.Labels `json:"b"`
+	A Labels         `json:"a"`
+}
+
+type statusHolder struct {
+	A collide.Status `json:"a"`
+	B Status         `json:"b"`
+}
+
+type statusScalarHolder struct {
+	A collide.Status `json:"a"`
+}
+
+func propJSON(t *testing.T, out map[string]*apidoc.IRNode, comp, prop string) string {
+	t.Helper()
+	n := out[comp]
+	if n == nil {
+		t.Fatalf("no %s component: %v", comp, out)
+	}
+	p, ok := propOf(n, prop)
+	if !ok {
+		t.Fatalf("%s: no property %q (%s)", comp, prop, names(n))
+	}
+	b, err := p.Schema.MarshalJSON()
+	if err != nil {
+		t.Fatalf("%s.%s: marshal: %v", comp, prop, err)
+	}
+	return string(b)
+}
+
+func TestInlinedNamedScalarsClaimNoName(t *testing.T) {
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(stateHolder{})}, nil)
+	if err != nil {
+		t.Fatalf("two inlined scalars named State must not collide: %v", err)
+	}
+	for _, prop := range []string{"a", "b"} {
+		if got := propJSON(t, out, "stateHolder", prop); got != `{"type":"string"}` {
+			t.Errorf("property %q = %s, want {\"type\":\"string\"}", prop, got)
+		}
+	}
+}
+
+func TestInlinedScalarYieldsNameToDefinition(t *testing.T) {
+	for _, holder := range []any{labelHolder{}, labelHolderRev{}} {
+		ht := reflect.TypeOf(holder)
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{ht}, nil)
+		if err != nil {
+			t.Fatalf("%v: an inlined scalar must not claim the name of a definition: %v", ht, err)
+		}
+		if n := out["Label"]; n == nil || n.Kind != apidoc.KindObject {
+			t.Errorf("%v: want Label to be the object component, got %+v", ht, n)
+		}
+		if _, ok := out["LabelType2"]; ok {
+			t.Errorf("%v: the definition was renamed to LabelType2", ht)
+		}
+		if got := propJSON(t, out, ht.Name(), "s"); got != `{"type":"string"}` {
+			t.Errorf("%v: property s = %s, want {\"type\":\"string\"}", ht, got)
+		}
+		if got := propJSON(t, out, ht.Name(), "t"); got != `{"$ref":"#/components/schemas/Label"}` {
+			t.Errorf("%v: property t = %s, want a $ref to Label", ht, got)
+		}
+	}
+}
+
+func TestNamedContainersStillCollide(t *testing.T) {
+	var errs []error
+	for _, holder := range []any{labelsHolder{}, labelsHolderRev{}} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(holder)}, nil)
+		if err == nil || !strings.Contains(err.Error(), `component name "Labels" claimed by both`) {
+			t.Fatalf("%T: two named slices called Labels must collide, got: %v", holder, err)
+		}
+		errs = append(errs, err)
+	}
+	if errs[0].Error() != errs[1].Error() {
+		t.Errorf("the collision message depends on field order:\n%v\n%v", errs[0], errs[1])
+	}
+}
+
+func TestOverriddenInlinedScalarClaimsName(t *testing.T) {
+	types := []reflect.Type{reflect.TypeOf(statusHolder{})}
+	ov := map[reflect.Type]string{reflect.TypeOf(collide.Status("")): "Status"}
+	_, err := (&reflector.Reflector{}).ReflectComponents(types, ov)
+	if err == nil || !strings.Contains(err.Error(), `"Status" claimed by both`) {
+		t.Errorf("an overridden scalar must claim its name against a same-named definition, got: %v", err)
+	}
+	if _, err := (&reflector.Reflector{}).ReflectComponents(types, nil); err != nil {
+		t.Errorf("without the override the inlined scalar claims no name: %v", err)
+	}
+}
+
+func TestOverrideBoundScalarStaysInline(t *testing.T) {
+	ov := map[reflect.Type]string{reflect.TypeOf(collide.Status("")): "Status"}
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(statusScalarHolder{})}, ov)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	if got := propJSON(t, out, "statusScalarHolder", "a"); got != `{"type":"string"}` {
+		t.Errorf("property a = %s, want {\"type\":\"string\"}", got)
+	}
+	if _, ok := out["Status"]; ok {
+		t.Errorf("an overridden inlined scalar must not become a Status component")
+	}
+}
+
 // ---------------------------------------------------------------------------
 // shadowed embedded fields (encoding/json depth dominance)
 // ---------------------------------------------------------------------------
@@ -574,4 +765,39 @@ func TestDocTagDisagreementIsAnError(t *testing.T) {
 
 type docTagConflictHolder struct {
 	Inner docTagConflict `json:"inner"`
+}
+
+type virtualHolder struct {
+	V jsonschema.Struct `json:"v"`
+}
+
+type embedsVirtual struct {
+	jsonschema.Struct
+}
+
+type embedsVirtualHolder struct {
+	V embedsVirtual `json:"v"`
+}
+
+// A jsonschema.Struct value is named by the engine itself ("struct<N>"), never
+// through the name hook; the component must keep that name so the $ref to it
+// resolves.
+func TestEngineNamedDefinitionKeepsItsName(t *testing.T) {
+	for _, holder := range []any{virtualHolder{}, embedsVirtualHolder{}} {
+		ht := reflect.TypeOf(holder)
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{ht}, nil)
+		if err != nil {
+			t.Fatalf("%v: ReflectComponents: %v", ht, err)
+		}
+		if _, ok := out[""]; ok {
+			t.Errorf("%v: a definition was emitted under the empty name", ht)
+		}
+		p, ok := propOf(out[ht.Name()], "v")
+		if !ok || p.Schema.Kind != apidoc.KindRef {
+			t.Fatalf("%v: want property v to be a $ref, got %+v", ht, p.Schema)
+		}
+		if _, ok := out[p.Schema.Ref]; !ok {
+			t.Errorf("%v: property v references %q, which is not among the components", ht, p.Schema.Ref)
+		}
+	}
 }

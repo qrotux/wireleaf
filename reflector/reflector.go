@@ -29,6 +29,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/swaggest/jsonschema-go"
@@ -76,15 +77,21 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 	e := &engine{
 		policy:    r.policy(),
 		overrides: overrides,
+		internal:  map[reflect.Type]string{},
 		defTypes:  map[string]reflect.Type{},
+		final:     map[string]string{},
 		defs:      map[string]jsonschema.Schema{},
 	}
 	if err := e.collect(types); err != nil {
 		return nil, err
 	}
+	if err := e.checkNames(); err != nil {
+		return nil, err
+	}
 	out := make(map[string]*apidoc.IRNode, len(e.defs))
-	for name, s := range e.defs {
-		n, err := e.convert(&s, e.defTypes[name], name)
+	for internal, s := range e.defs {
+		name := e.refName(internal)
+		n, err := e.convert(&s, e.defTypes[internal], name)
 		if err != nil {
 			return nil, err
 		}
@@ -104,14 +111,15 @@ type engine struct {
 	policy    apidoc.NullabilityPolicy
 	overrides map[reflect.Type]string
 
-	// defTypes maps a component name back to the Go type it came from — the
+	// internal maps every type the engine asked a name for to its internal name.
+	internal map[reflect.Type]string
+	// defTypes maps an internal name back to the Go type it came from — the
 	// engine's property map has no order, so conversion re-walks the struct.
 	defTypes map[string]reflect.Type
-	// defs holds the collected engine schemas, deduped by component name.
+	// final maps an internal name to the component name it is emitted under.
+	final map[string]string
+	// defs holds the collected engine schemas, deduped by internal name.
 	defs map[string]jsonschema.Schema
-	// nameErr parks the first component-name collision: the engine's def-name
-	// hook cannot fail, so the error is raised by collect right after.
-	nameErr error
 }
 
 // collect runs the engine once per top type, gathering every definition.
@@ -128,10 +136,20 @@ func (e *engine) collect(types []reflect.Type) error {
 				e.defs[name] = schema
 			}
 		}),
+		// The engine asks for a name for every named type, inlined scalars
+		// included, and settles a clash itself with a "Type2" suffix, which would
+		// silently rename a struct after a same-named scalar. A unique internal
+		// name per type leaves the engine nothing to settle; ":" lies outside the
+		// component-name alphabet, so it never meets a real name.
 		jsonschema.InterceptDefName(func(t reflect.Type, defaultDefName string) string {
-			name := e.defName(t, defaultDefName)
-			e.bindName(name, t)
-			return name
+			if internal, ok := e.internal[t]; ok {
+				return internal
+			}
+			internal := "wireleaf:" + strconv.Itoa(len(e.internal))
+			e.internal[t] = internal
+			e.defTypes[internal] = t
+			e.final[internal] = e.defName(t, defaultDefName)
+			return internal
 		}),
 		// The POLICY owns nullability: strip whatever the engine
 		// added, then re-derive it per field during conversion.
@@ -173,27 +191,54 @@ func (e *engine) collect(types []reflect.Type) error {
 		if _, err := jr.Reflect(reflect.New(st).Elem().Interface(), opts...); err != nil {
 			return fmt.Errorf("reflector: reflecting %v: %w", st, err)
 		}
-		if e.nameErr != nil {
-			return e.nameErr
-		}
 	}
 	return nil
 }
 
-// bindName binds a component name to the type that claimed it. Two DIFFERENT
-// types claiming one name (the same type name in two packages, or an override
-// colliding with a Go type name) would silently emit one component for two
-// shapes — and which one survives would depend on input order — so it is a hard
-// error instead.
-func (e *engine) bindName(name string, t reflect.Type) {
-	prev, ok := e.defTypes[name]
-	if ok && prev != t {
-		if e.nameErr == nil {
-			e.nameErr = fmt.Errorf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", name, prev, t)
+// checkNames refuses two DIFFERENT types claiming one component name, since one
+// component would silently stand for two shapes; a name is claimed by every
+// collected definition and by every reached type with an explicit override,
+// inlined or not.
+func (e *engine) checkNames() error {
+	claims := map[string][]reflect.Type{}
+	claim := func(name string, t reflect.Type) {
+		if !slices.Contains(claims[name], t) {
+			claims[name] = append(claims[name], t)
 		}
-		return
 	}
-	e.defTypes[name] = t
+	for internal := range e.defs {
+		claim(e.refName(internal), e.defTypes[internal])
+	}
+	for t, internal := range e.internal {
+		if e.overrides[t] != "" {
+			claim(e.final[internal], t)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(claims)) {
+		ts := claims[name]
+		if len(ts) < 2 {
+			continue
+		}
+		// A definition named by a jsonschema.Struct value has no Go type here.
+		key := func(t reflect.Type) string {
+			if t == nil {
+				return ""
+			}
+			return t.PkgPath() + "." + t.Name()
+		}
+		slices.SortFunc(ts, func(a, b reflect.Type) int { return strings.Compare(key(a), key(b)) })
+		return fmt.Errorf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", name, ts[0], ts[1])
+	}
+	return nil
+}
+
+// refName maps an internal name to its component name; any other name (one a
+// raw schema passes through the engine) is returned as is.
+func (e *engine) refName(name string) string {
+	if final, ok := e.final[name]; ok {
+		return final
+	}
+	return name
 }
 
 // defName is the component name for a type: an override when one applies, the
@@ -222,7 +267,7 @@ func (e *engine) convert(s *jsonschema.Schema, t reflect.Type, path string) (*ap
 	if err := rejectExotica(s, path); err != nil {
 		return nil, err
 	}
-	ext, err := extensions(s, path)
+	ext, err := e.extensions(s, path)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +280,7 @@ func (e *engine) convert(s *jsonschema.Schema, t reflect.Type, path string) (*ap
 		if len(s.Properties) > 0 || s.Items != nil || len(s.Enum) > 0 || hasArms(s) {
 			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
 		}
-		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: strings.TrimPrefix(*s.Ref, defPrefix)}
+		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: e.refName(strings.TrimPrefix(*s.Ref, defPrefix))}
 
 	case hasArms(s):
 		n, err = e.combinator(s, path)
@@ -272,7 +317,7 @@ func (e *engine) convert(s *jsonschema.Schema, t reflect.Type, path string) (*ap
 		// bytes, because the IR invariants forbid annotations ON an Opaque
 		// node, which makes the fragment the only representable shape. Nothing
 		// is dropped and nothing is refused.
-		raw, err := opaqueBytes(s)
+		raw, err := e.opaqueBytes(s)
 		if err != nil {
 			return nil, fmt.Errorf("reflector: %s: %w", path, err)
 		}
@@ -494,7 +539,7 @@ func rejectExotica(s *jsonschema.Schema, path string) error {
 //     marshaller merges ExtraProperties in map-iteration order. encoding/json
 //     writes map keys SORTED, which is what makes the fragment — and therefore
 //     the whole component — byte-identical between two runs.
-func opaqueBytes(s *jsonschema.Schema) (json.RawMessage, error) {
+func (e *engine) opaqueBytes(s *jsonschema.Schema) (json.RawMessage, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return nil, fmt.Errorf("typeless schema is not serializable: %w", err)
@@ -506,7 +551,7 @@ func opaqueBytes(s *jsonschema.Schema) (json.RawMessage, error) {
 	if len(m) == 0 {
 		return json.RawMessage("{}"), nil
 	}
-	out, err := json.Marshal(rewriteRefs(m))
+	out, err := json.Marshal(rewriteRefs(m, e.refName))
 	if err != nil {
 		return nil, fmt.Errorf("typeless schema is not serializable: %w", err)
 	}
@@ -514,26 +559,26 @@ func opaqueBytes(s *jsonschema.Schema) (json.RawMessage, error) {
 }
 
 // rewriteRefs walks a decoded JSON value and moves every "$ref" from the
-// engine's definitions location to the document's component location. Values
-// that are not refs are returned untouched.
-func rewriteRefs(v any) any {
+// engine's definitions location to the document's component location, passing
+// the bare name through rename. Values that are not refs are returned untouched.
+func rewriteRefs(v any, rename func(string) string) any {
 	switch t := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, sub := range t {
 			if k == "$ref" {
 				if s, ok := sub.(string); ok {
-					out[k] = apidoc.RefPrefix + strings.TrimPrefix(s, defPrefix)
+					out[k] = apidoc.RefPrefix + rename(strings.TrimPrefix(s, defPrefix))
 					continue
 				}
 			}
-			out[k] = rewriteRefs(sub)
+			out[k] = rewriteRefs(sub, rename)
 		}
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, sub := range t {
-			out[i] = rewriteRefs(sub)
+			out[i] = rewriteRefs(sub, rename)
 		}
 		return out
 	default:
@@ -543,7 +588,7 @@ func rewriteRefs(v any) any {
 
 // extensions splits the engine's unmatched keys: "x-" keys are document-only
 // Extensions, anything else is a keyword the IR should have modelled.
-func extensions(s *jsonschema.Schema, path string) (map[string]any, error) {
+func (e *engine) extensions(s *jsonschema.Schema, path string) (map[string]any, error) {
 	if len(s.ExtraProperties) == 0 {
 		return nil, nil
 	}
@@ -554,7 +599,7 @@ func extensions(s *jsonschema.Schema, path string) (map[string]any, error) {
 		}
 		// An extension value is arbitrary JSON and may carry a "$ref"; it is
 		// rewritten into document coordinates like every other ref.
-		out[k] = rewriteRefs(v)
+		out[k] = rewriteRefs(v, e.refName)
 	}
 	return out, nil
 }
