@@ -229,8 +229,13 @@ func (b *Registry) MarshalYAML() (any, error) { return b.Map(), nil }
 // registration
 // ---------------------------------------------------------------------------
 
-// reflectAndRegister reflects t through the canonical reflector and registers
-// every component it produced. Returns the top component's name.
+// reflectAndRegister reflects t into the component huma's namer gives it.
+func (b *Registry) reflectAndRegister(t reflect.Type, hint string) string {
+	return b.reflectAndRegisterAs(t, componentName(t, hint))
+}
+
+// reflectAndRegisterAs reflects t through the canonical reflector into the
+// component name and registers every component it produced. Returns name.
 //
 // The reflector names a nested struct after its Go type, but the shared set
 // may already bind that type under another name (a graph node is Book, its
@@ -239,9 +244,8 @@ func (b *Registry) MarshalYAML() (any, error) { return b.Map(), nil }
 // reflector emits under that name is SKIPPED: the set's version (stitched with
 // edges, or hand-assembled) is the authority, and re-registering the raw
 // reflection would be a second writer for the same fact.
-func (b *Registry) reflectAndRegister(t reflect.Type, hint string) string {
+func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 	b.assertNoNodeWrappers(t)
-	name := componentName(t, hint)
 	overrides := b.c.TypeNames()
 	overrides[t] = name
 	comps, err := b.r.ReflectComponents([]reflect.Type{t}, overrides)

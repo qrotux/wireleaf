@@ -94,6 +94,7 @@ adapter keeps the two documents from colliding.
 func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config
 func WithRegistry(c *apidoc.Components) ConfigOpt
 func WithReflector(r apidoc.Reflector) ConfigOpt   // nil keeps &reflector.Reflector{}
+func WithErrorType(t reflect.Type) ConfigOpt       // nil keeps the opaque Error
 func BridgeOf(oapi *humav2.OpenAPI) *Registry   // panics if not NewConfig-built
 ```
 
@@ -124,8 +125,25 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   it is the only reflector of the document.
 - **Library components installed** on the component set: `CursorPagination`,
   `CursorPaginationTotal`, `PagePagination`, `Error` (exported name constants
-  `*Component`). Idempotent for identical re-registration; a conflicting
-  application component squatting a name panics.
+  `*Component`). Without `WithErrorType`, `Error` is the opaque
+  `{code, message}` fragment. Idempotent for identical re-registration; a
+  conflicting application component squatting a name panics, and so does
+  mixing the opaque and a reflected `Error` over one component set.
+- **`WithErrorType(t)`** reflects `Error` from `t` (pointer or value of a named
+  struct; anything else panics): its nested structs become components alongside
+  it, and `t` is bound to `"Error"`, so huma resolves the type to that
+  component. Replacing `huma.NewError` so it returns `t` is the application's
+  job: without the swap, huma's own error responses still `$ref` `ErrorModel`.
+  huma adds those responses at `Register`: `500` when `Operation.Errors` is
+  non-empty, `422` as well when the operation also has any parameter (path,
+  query, header or cookie) or a body, and `default` when `Operation.Errors` is
+  empty and there is at most one response. `Errors(...)` writes `Responses`,
+  not `Operation.Errors`, so on its own it triggers none of them.
+- **Error type versus node wire types.** Under `New`, the error type must not
+  reach a node wire type: reflecting it registers that wire type under its Go
+  name before `Bind` binds it, and `Bind` panics. With `NewConfig` +
+  `WithRegistry` after `RegisterNode`, the wire type is already bound and the
+  error type may reach it.
 
 There are deliberately **no knobs** for `AllowAdditionalPropertiesByDefault` /
 `FieldsOptionalByDefault`: huma applies them only to its own map registry, so
@@ -453,7 +471,9 @@ errors or parameters into the next.
   huma status error with status `d.Status` and message `"CODE: message"`, plus
   `" (detail)"` when `detail` is non-empty. Declaring the def once and using it
   both in `Errors(...)` and in the handler keeps the document and the response
-  from drifting apart.
+  from drifting apart. It goes through `huma.NewError`, so the body has the
+  shape `NewError` returns: huma's `ErrorModel` unless the application
+  replaces `NewError`.
 - **`IncludeParam`** appends an optional `include` query parameter of type
   string whose valid paths are enumerated from the graph itself (depth-first
   walk over includable edges bounded by `include.DefaultLimits`; use

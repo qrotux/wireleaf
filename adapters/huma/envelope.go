@@ -135,17 +135,24 @@ var libraryComponents = []string{CursorPaginationComponent, CursorPaginationTota
 // identical re-registration (two WithRegistry installs over one Components) and
 // an ERROR for a conflicting one (an application component squatting the name).
 // The pagination components are bound to their Go wire types so the bridge can
-// serve them typed; Error has no wire type and is served as one opaque fragment.
+// serve them typed; this Error has no wire type and is served as one opaque
+// fragment, unlike the one WithErrorType reflects from an application type.
 func registerLibraryComponents(c *apidoc.Components) {
-	install := func(name string, frag map[string]any, t reflect.Type) {
-		if err := c.RegisterReflected(name, apidoc.RawFragment(frag).IR(), t); err != nil {
-			panic(fmt.Sprintf("adapters/huma: installing library component %q: %v", name, err))
-		}
+	registerPaginationComponents(c)
+	installLibraryComponent(c, ErrorComponent, errorFragment(), nil)
+}
+
+// registerPaginationComponents installs the three pagination blocks on c.
+func registerPaginationComponents(c *apidoc.Components) {
+	installLibraryComponent(c, CursorPaginationComponent, cursorPaginationFragment(false), reflect.TypeFor[CursorPagination]())
+	installLibraryComponent(c, CursorPaginationTotalComponent, cursorPaginationFragment(true), reflect.TypeFor[CursorPaginationTotal]())
+	installLibraryComponent(c, PagePaginationComponent, pagePaginationFragment(), reflect.TypeFor[PagePagination]())
+}
+
+func installLibraryComponent(c *apidoc.Components, name string, frag map[string]any, t reflect.Type) {
+	if err := c.RegisterReflected(name, apidoc.RawFragment(frag).IR(), t); err != nil {
+		panic(fmt.Sprintf("adapters/huma: installing library component %q: %v", name, err))
 	}
-	install(CursorPaginationComponent, cursorPaginationFragment(false), reflect.TypeFor[CursorPagination]())
-	install(CursorPaginationTotalComponent, cursorPaginationFragment(true), reflect.TypeFor[CursorPaginationTotal]())
-	install(PagePaginationComponent, pagePaginationFragment(), reflect.TypeFor[PagePagination]())
-	install(ErrorComponent, errorFragment(), nil)
 }
 
 // ---------------------------------------------------------------------------

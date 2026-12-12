@@ -42,7 +42,9 @@ type ErrorDef struct {
 // Err returns the runtime error this catalogue entry documents: a huma status
 // error carrying Status and "CODE: message", plus " (detail)" when detail is
 // not empty. Declaring the def once and using it both in Errors(...) and in
-// the handler keeps the document and the responses from drifting apart.
+// the handler keeps the document and the responses from drifting apart. It
+// builds the error through huma.NewError, so the body has the shape NewError
+// returns: huma's ErrorModel unless the application replaces NewError.
 func (d ErrorDef) Err(detail string) error {
 	msg := d.Code + ": " + d.Message
 	if detail != "" {

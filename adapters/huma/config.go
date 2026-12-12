@@ -29,7 +29,9 @@ package huma
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"reflect"
 	"sync"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
@@ -101,6 +103,7 @@ type ConfigOpt func(*configOpts)
 type configOpts struct {
 	components *apidoc.Components
 	reflector  apidoc.Reflector
+	errorType  reflect.Type // dereferenced: RegisterReflected binds exactly this type to "Error" for TypeName lookups
 }
 
 // WithRegistry makes the document's schema registry the wireleaf bridge over c
@@ -115,6 +118,19 @@ func WithRegistry(c *apidoc.Components) ConfigOpt {
 // components, bodies, Error; a nil r keeps the default.
 func WithReflector(r apidoc.Reflector) ConfigOpt {
 	return func(o *configOpts) { o.reflector = r }
+}
+
+// WithErrorType reflects the Error component from t, the type the application's
+// huma.NewError returns; a nil t keeps the default Error.
+func WithErrorType(t reflect.Type) ConfigOpt {
+	if t == nil {
+		return func(*configOpts) {}
+	}
+	d := apidoc.DerefType(t)
+	if d.Kind() != reflect.Struct || d.Name() == "" {
+		panic(fmt.Sprintf("adapters/huma: WithErrorType: %v is not a named struct", t))
+	}
+	return func(o *configOpts) { o.errorType = d }
 }
 
 // resolveConfigOpts applies opts and fills the default reflector.
@@ -135,7 +151,8 @@ func resolveConfigOpts(opts []ConfigOpt) configOpts {
 // document, one component set, one reflector.
 //
 // The library components (the pagination blocks and Error) are installed on the
-// component set here, because the operation layer references them by name.
+// component set here, because the operation layer references them by name;
+// WithErrorType reflects Error from the application's type instead.
 func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 	enableStrictCasing()
 	o := resolveConfigOpts(opts)
@@ -143,8 +160,13 @@ func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 	if c == nil {
 		c = apidoc.NewComponents()
 	}
-	registerLibraryComponents(c)
-	bridge := NewRegistry(c, o.reflector)
+	bridge := NewRegistry(c, o.reflector).(*Registry)
+	if o.errorType == nil {
+		registerLibraryComponents(c)
+	} else {
+		registerPaginationComponents(c)
+		bridge.reflectAndRegisterAs(o.errorType, ErrorComponent)
+	}
 
 	return humav2.Config{
 		OpenAPI: &humav2.OpenAPI{

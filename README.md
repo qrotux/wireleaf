@@ -340,7 +340,7 @@ wfhuma.Register(a, humav2.Operation{
 }, book.Inputs()) // ?sort/?page/?limit/?where from the node's graph.Inputs
 ```
 
-`wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema.
+`wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema. `wfhuma.WithConfig(wfhuma.WithErrorType(reflect.TypeFor[AppError]()))` reflects the `Error` component from the application's own error type, which its replacement of `huma.NewError` returns.
 
 `listBooksInput` embeds `wfhuma.ListQuery`; `book.Inputs()` documents the list
 parameters from the node's declaration and `book.List` enforces the same one,
