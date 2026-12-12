@@ -4,9 +4,9 @@ go 1.26
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.39.1
-	github.com/qrotux/wireleaf v0.3.0
-	github.com/qrotux/wireleaf/adapters/huma v0.3.0
-	github.com/qrotux/wireleaf/reflector v0.3.0
+	github.com/qrotux/wireleaf v0.4.0
+	github.com/qrotux/wireleaf/adapters/huma v0.4.0
+	github.com/qrotux/wireleaf/reflector v0.4.0
 )
 
 require (
