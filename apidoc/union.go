@@ -85,30 +85,42 @@ func variantSchema(r Reflector, c *Components, t reflect.Type) (Schema, error) {
 	if name, ok := c.TypeName(d); ok {
 		return RefTo(name), nil
 	}
-	// The arm is named after its Go type so the top fragment can be picked out
-	// of the result regardless of the implementation's default naming; every
-	// binding c holds goes along so nested bound types keep their names.
+	top, err := reflectInline(r, c, d, "union variant "+d.Name())
+	if err != nil {
+		return Schema{}, err
+	}
+	return Schema{n: top}, nil
+}
+
+// reflectInline reflects struct d as a standalone object: every binding c holds
+// goes in as a name override, d itself is named after its Go type, and every
+// auxiliary the reflector emits is registered into c unless c already binds its name.
+// label prefixes every error it returns.
+func reflectInline(r Reflector, c *Components, d reflect.Type, label string) (*IRNode, error) {
+	// Naming d after its Go type picks the top fragment out of the result
+	// regardless of the implementation's default naming, and outranks a binding
+	// c may hold for d itself.
 	name := d.Name()
 	overrides := c.TypeNames()
 	overrides[d] = name
 	out, err := r.ReflectComponents([]reflect.Type{d}, overrides)
 	if err != nil {
-		return Schema{}, fmt.Errorf("apidoc: union variant %s: %w", name, err)
+		return nil, fmt.Errorf("apidoc: %s: %w", label, err)
 	}
 	top, ok := out[name]
 	if !ok || top == nil {
-		return Schema{}, fmt.Errorf("apidoc: union variant %s: reflector emitted no top component", name)
+		return nil, fmt.Errorf("apidoc: %s: reflector emitted no top component", label)
 	}
 	for _, aux := range slices.Sorted(maps.Keys(out)) {
 		if aux == name {
-			continue // the arm itself is inlined into the oneOf, never a component
+			continue // d itself is inlined by the caller, never a component
 		}
 		if _, bound := c.TypeOf(aux); bound {
 			continue // named by an override: c already owns this component
 		}
 		if err := c.RegisterReflected(aux, out[aux], nil); err != nil {
-			return Schema{}, fmt.Errorf("apidoc: union variant %s: %w", name, err)
+			return nil, fmt.Errorf("apidoc: %s: %w", label, err)
 		}
 	}
-	return Schema{n: top}, nil
+	return top, nil
 }

@@ -232,3 +232,30 @@ func TestUnionSchemaRejectsNilComponents(t *testing.T) {
 		t.Fatal("nil Components must error")
 	}
 }
+
+// noTopReflector succeeds without emitting any component.
+type noTopReflector struct{}
+
+func (noTopReflector) ReflectComponents([]reflect.Type, map[reflect.Type]string) (map[string]*IRNode, error) {
+	return map[string]*IRNode{}, nil
+}
+
+// The two reflection failures keep their exact "union variant" wording; the
+// other Union tests only check that an error occurs.
+func TestUnionSchemaMessagesUnchanged(t *testing.T) {
+	u := UnionOf("status", Variant[unionCreated]{201}, Variant[unionAccepted]{202})
+	for name, tc := range map[string]struct {
+		r    Reflector
+		want string
+	}{
+		"reflector error": {stubReflector{err: errors.New("boom")}, "apidoc: union variant unionCreated: boom"},
+		"no top":          {noTopReflector{}, "apidoc: union variant unionCreated: reflector emitted no top component"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := u.Schema(tc.r, NewComponents())
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
