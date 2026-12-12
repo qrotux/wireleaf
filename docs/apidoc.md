@@ -116,7 +116,7 @@ Constructors:
 | Constructor | Contract |
 | --- | --- |
 | `RefTo(component string) Schema` | bare `$ref` to a named component. |
-| `StringEnum[S ~string](values ...S) Schema` | non-null string enum, `{"type":"string","enum":[…]}`, in declaration order; members are stored as plain `string`, so the component equals the same enum reflected from an `enum` tag. No value or a duplicate value panics. Null belongs to the property that references the component. |
+| `StringEnum[S ~string](values ...S) Schema` | non-null string enum, `{"type":"string","enum":[…]}`, in declaration order; members are stored as plain `string`, so the component equals the same enum reflected from an `enum` tag, but not one reflected from a type whose `Enum()` returns typed values (`RegisterReflected` then fails with "re-registered with a different schema"). No value or a duplicate value panics. Null belongs to the property that references the component. |
 | `AllOf(parts ...Schema) Schema`, `OneOf(...)`, `AnyOf(...)` | combinator over the parts' nodes, composed **by reference**; an empty part panics. |
 | `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null"}]`; idempotent when inner is already an anyOf with a null arm. |
 | `RawFragment(m map[string]any) Schema` | hand-built fragment → typed IR, **forgiving** mode; panics on an unconvertible fragment. Properties are ordered by **sorted key** (a Go map has no order). |
