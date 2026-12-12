@@ -515,7 +515,8 @@ checks one sample. `format` and `contentEncoding`/`contentMediaType` are
 turned into assertions, and a dangling component ref fails compilation with
 the component named. Run it in your test suite whenever the emitted document
 changes (`bash scripts/go.sh -C apidoc/crosscheck test ./...` for the module's
-own tests). Caveat: component names share one namespace with any
+own tests). The module's tests drive the real `reflector`; its production
+code does not import it. Caveat: component names share one namespace with any
 component-local `$defs`.
 
 ### reflectortest/
