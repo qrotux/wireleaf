@@ -29,10 +29,10 @@ package huma
 // additional-properties and required-ness are the canonical reflector's verdict,
 // and NewConfig exposes neither option.
 //
-// NOTE — the canonical reflector deliberately does NOT emit
-// "additionalProperties": false, while stock huma does for structs. A body
-// validated by wireleaf's components therefore accepts unknown properties where
-// stock huma would have rejected them. That is canon, not an oversight.
+// NOTE — by default the canonical reflector does NOT emit
+// "additionalProperties": false, while stock huma does for structs, so a body
+// validated by wireleaf's components accepts unknown properties where stock huma
+// would have rejected them. reflector.Reflector.CloseObjects turns it on.
 
 import (
 	"encoding"

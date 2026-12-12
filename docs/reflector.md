@@ -36,6 +36,10 @@ type Reflector struct {
     // Marshalers acknowledges types whose MarshalJSON output the caller has
     // described; keys are normalized through apidoc.DerefType.
     Marshalers map[reflect.Type]bool
+
+    // CloseObjects sets additionalProperties to false on every object schema
+    // ReflectComponents returns that does not set it.
+    CloseObjects bool
 }
 
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error)
@@ -61,7 +65,8 @@ func ReflectType(t reflect.Type) apidoc.Schema
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
 calls; every `ReflectComponents` call builds its own engine. `StrictMarshalers`
-and `Marshalers` are described under "Strict marshalers".
+and `Marshalers` are described under "Strict marshalers", `CloseObjects` under
+"Closed objects".
 
 ### Registering with apidoc / graph
 
@@ -140,8 +145,9 @@ declaration stands.
   different text is a reflection error.
 
 `required` from the engine's `required` tag is ignored — the policy decides.
-`additionalProperties: false` is never synthesized for structs (see the README
-"Boundaries" section for why that is canon).
+`additionalProperties: false` is never synthesized for structs unless
+`CloseObjects` is set (see "Closed objects" and the README "Boundaries"
+section).
 
 ### The `component` tag
 
@@ -308,8 +314,51 @@ never reached is not an error.
   string.
 
 The default is off: with `StrictMarshalers` false `Marshalers` is not read and
-the output is unchanged. `Reflect[T]`, `ReflectType` and the bridge `NewConfig`
-builds use a zero `Reflector`, so they never run the check.
+the output is unchanged. `Reflect[T]`, `ReflectType` and, by default, the bridge
+`NewConfig` builds use a zero `Reflector`, so they never run the check;
+`WithReflector` replaces the bridge's.
+
+## Closed objects
+
+`CloseObjects: true` sets `additionalProperties: false` on every object schema
+`ReflectComponents` returns that does not set it: each component, the objects
+nested in it (an anonymous struct, `struct{}`), and the objects under its
+`items`, `anyOf`/`oneOf`/`allOf`, `not` and an `additionalProperties` schema.
+It leaves alone:
+
+- an `additionalProperties` that is already a boolean;
+- a typed map's object itself: its `additionalProperties` is the value schema
+  (`map[string]Leaf` → `{"$ref":…}`), which the pass descends into instead;
+- the `{}` value of `map[string]any`, which is opaque, not an object.
+
+The pass runs after conversion and before validation of each component. It
+returns a fresh tree and never writes to the converted nodes, so a node shared
+with another tree keeps its shape there. The default is off, and with it off
+the output is unchanged.
+
+**Not closed today.** The pass closes exactly what the reflector returns.
+Objects assembled after reflection stay open:
+
+- the edge-value shapes `apidoc` builds around a target: the to-many
+  `{items, hasMore, nextCursor}` object, the in-array row, the `Envelope`
+  wrappers;
+- computed-edge schemas;
+- the huma adapter's derived `{data…}` envelopes. A body struct that matches
+  the adapter's `{data}` convention is derived by the bridge, not reflected,
+  so it stays open; only a body struct outside the convention reaches the
+  reflector and is closed;
+- hand-built fragments, such as the adapter's pagination schemas.
+
+**In-array edges.** The engine splices the target into each `ArrayPath`
+element under `subField`. If the element struct does not declare `subField`,
+its closed schema no longer matches the hydrated response: a JSON Schema
+validator reports `additional properties '<subField>' not allowed`. Declare
+`subField` as an `omitempty` field of the element struct (for `subField`
+`"product"`, a `Product *ProductWire` field tagged `json:"product,omitempty"`)
+and the element admits it.
+
+**`FieldUnion`.** A closed `T` meets `apidoc.FieldUnion`'s rule on `T`'s own
+keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 
 ## Known boundaries
 

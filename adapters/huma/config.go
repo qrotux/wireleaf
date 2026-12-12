@@ -50,10 +50,11 @@ var strictCasingOnce sync.Once
 // rule: a property name is matched byte-for-byte, and the emitted document says
 // exactly that. Left at huma's default, the runtime and the document DISAGREE IN
 // BOTH DIRECTIONS — the unsafe one included: a document that allows an extra
-// "A" alongside a declared "a" (no "additionalProperties":false) is accepted by
-// the 2020-12 validator and REJECTED by huma, which case-folds "A" onto "a" and
-// validates it against the wrong subschema. wireleaf's documents are the
-// contract, so the runtime is made to agree with them.
+// "A" alongside a declared "a" (by default the reflector writes no
+// "additionalProperties":false; reflector.Reflector.CloseObjects turns it on)
+// is accepted by the 2020-12 validator and REJECTED by huma, which case-folds
+// "A" onto "a" and validates it against the wrong subschema. wireleaf's
+// documents are the contract, so the runtime is made to agree with them.
 //
 // NOTE — the effect is PROCESS-GLOBAL: huma keeps the flag in a package
 // variable, not in Config, so this changes validation for every huma API in the

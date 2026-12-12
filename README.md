@@ -723,12 +723,15 @@ Known, deliberate limits — read these before porting an existing huma service.
   ships case-*insensitive* matching, under which the runtime and the document
   disagree. The flag is a huma package variable, so this affects **every** huma
   API in the process, wireleaf-backed or not.
-- **`additionalProperties` is not emitted.** The canonical reflector
-  deliberately writes no `"additionalProperties": false`, while stock huma does
-  for structs. A body validated against wireleaf's components therefore accepts
-  unknown properties where stock huma would have rejected them. That is canon,
-  not an oversight — tighten a specific object with the `apidoc` DSL if you
-  need it closed.
+- **`additionalProperties` is not emitted by default.** The canonical
+  reflector writes no `"additionalProperties": false` unless
+  `reflector.Reflector.CloseObjects` is set, while stock huma does for structs.
+  By default a body validated against wireleaf's components therefore accepts
+  unknown properties where stock huma would have rejected them. `CloseObjects`
+  closes every object the reflector returns, but not the shapes assembled after
+  it (edge values, derived `{data}` envelopes); see
+  [`docs/reflector.md` → Closed objects](docs/reflector.md#closed-objects).
+  Tighten a specific object with the `apidoc` DSL otherwise.
 - **Config knobs that do not reach the bridge.** huma's
   `AllowAdditionalPropertiesByDefault` and `FieldsOptionalByDefault` are applied
   by huma only to its own `mapRegistry` and are inert here;

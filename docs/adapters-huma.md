@@ -149,8 +149,10 @@ There are deliberately **no knobs** for `AllowAdditionalPropertiesByDefault` /
 `FieldsOptionalByDefault`: huma applies them only to its own map registry, so
 they would be silently inert against the bridge. Required-ness and
 additional-properties are the canonical reflector's verdict. Note the migration
-gotcha: the reflector does *not* emit `additionalProperties: false`, so bodies
-accept unknown properties where stock huma rejects them.
+gotcha: by default the reflector does *not* emit `additionalProperties: false`,
+so bodies accept unknown properties where stock huma rejects them; pass
+`WithReflector(&reflector.Reflector{CloseObjects: true})` to close every
+reflected object ([`docs/reflector.md` → Closed objects](reflector.md#closed-objects)).
 
 ## The Registry bridge (registry.go)
 

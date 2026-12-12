@@ -59,6 +59,10 @@ type Reflector struct {
 	// Marshalers acknowledges types whose MarshalJSON output the caller has
 	// described; keys are normalized through apidoc.DerefType.
 	Marshalers map[reflect.Type]bool
+
+	// CloseObjects sets additionalProperties to false on every object schema
+	// ReflectComponents returns that does not set it.
+	CloseObjects bool
 }
 
 var _ apidoc.Reflector = (*Reflector)(nil)
@@ -116,6 +120,9 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 		n, err := e.convert(&s, e.defTypes[internal], name)
 		if err != nil {
 			return nil, err
+		}
+		if r != nil && r.CloseObjects {
+			n = closeObjects(n)
 		}
 		if err := apidoc.ValidateComponent(name, n); err != nil {
 			return nil, fmt.Errorf("reflector: %w", err)
