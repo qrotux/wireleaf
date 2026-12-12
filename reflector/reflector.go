@@ -171,17 +171,14 @@ func (e *engine) collect(types []reflect.Type) error {
 				return nil
 			}
 			if d := params.PropertySchema.Description; d != nil && *d != doc {
-				// params.Path starts at the "#" document root, which names
-				// nothing a Go author recognises.
-				path := params.Path
-				if len(path) > 0 && path[0] == "#" {
-					path = path[1:]
-				}
-				return fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", strings.Join(append(append([]string{}, path...), params.Name), "."), doc, *d)
+				return fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", propPath(params), doc, *d)
 			}
 			params.PropertySchema.Description = &doc
 			return nil
 		}),
+		// Runs after the doc hook, so a description from `doc` is already on
+		// the value the tag replaces.
+		jsonschema.InterceptProp(e.componentHook),
 	}
 	for _, t := range types {
 		st := apidoc.DerefType(t)
@@ -359,6 +356,9 @@ func (e *engine) object(s *jsonschema.Schema, t reflect.Type, types []string, pa
 	}
 	st := apidoc.DerefType(t)
 	if st != nil && st.Kind() == reflect.Struct {
+		if err := e.checkFlattenedComponentTags(st, path); err != nil {
+			return nil, err
+		}
 		for _, f := range jsonFields(st) {
 			sub, ok := s.Properties[f.name]
 			if !ok || sub.TypeObject == nil {
