@@ -1,0 +1,324 @@
+package reflector_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/swaggest/jsonschema-go"
+
+	"github.com/qrotux/wireleaf/reflector"
+)
+
+type marValue struct {
+	A int `json:"a"`
+}
+
+func (marValue) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type marPointer struct {
+	A int `json:"a"`
+}
+
+func (*marPointer) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type marCode int
+
+func (marCode) MarshalJSON() ([]byte, error) { return []byte(`"c"`), nil }
+
+type marElem struct {
+	A int `json:"a"`
+}
+
+func (marElem) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type marMapVal struct {
+	A int `json:"a"`
+}
+
+func (marMapVal) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type MarshalingInner struct {
+	X int `json:"x"`
+}
+
+func (MarshalingInner) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type PromotedOuter struct {
+	MarshalingInner
+	B int `json:"b"`
+}
+
+type marRoot struct {
+	Value    marValue             `json:"value"`
+	Pointer  marPointer           `json:"pointer"`
+	Code     marCode              `json:"code"`
+	Elems    []marElem            `json:"elems"`
+	Vals     map[string]marMapVal `json:"vals"`
+	Promoted PromotedOuter        `json:"promoted"`
+	Anon     struct {
+		MarshalingInner
+	} `json:"anon"`
+	Again marValue `json:"again"`
+}
+
+func (marRoot) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type marSecondRoot struct {
+	Value marValue `json:"value"`
+}
+
+type marAck struct {
+	A int `json:"a"`
+}
+
+func (marAck) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+type marAckHolder struct {
+	A marAck `json:"a"`
+}
+
+type marExposer struct {
+	A int `json:"a"`
+}
+
+func (marExposer) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.String)
+	return s, nil
+}
+
+func (marExposer) MarshalJSON() ([]byte, error) { return []byte(`"e"`), nil }
+
+type marExcluded struct {
+	T  time.Time       `json:"t"`
+	PT *time.Time      `json:"pt"`
+	R  json.RawMessage `json:"r"`
+	M  json.Marshaler  `json:"m"`
+	E  marExposer      `json:"e"`
+}
+
+type marText struct {
+	A int `json:"a"`
+}
+
+func (marText) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+type marTextInt int
+
+func (marTextInt) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+type marTextBoth struct {
+	A int `json:"a"`
+}
+
+func (marTextBoth) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+func (*marTextBoth) UnmarshalText([]byte) error { return nil }
+
+type marTextJSON struct {
+	A int `json:"a"`
+}
+
+func (marTextJSON) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+func (marTextJSON) MarshalJSON() ([]byte, error) { return []byte(`"t"`), nil }
+
+type marTextKey int
+
+func (marTextKey) MarshalText() ([]byte, error) { return []byte("k"), nil }
+
+type marTextRoot struct {
+	Text  marText            `json:"text"`
+	Int   marTextInt         `json:"int"`
+	Both  marTextBoth        `json:"both"`
+	JSON  marTextJSON        `json:"json"`
+	Keyed map[marTextKey]int `json:"keyed"`
+}
+
+type marState string
+
+func (marState) MarshalJSON() ([]byte, error) { return []byte(`"s"`), nil }
+
+type marTagOnly struct {
+	S marState `json:"s" component:"MessageState"`
+}
+
+type marTagAndPlain struct {
+	S marState `json:"s" component:"MessageState"`
+	T marState `json:"t"`
+}
+
+type marAfterTag struct {
+	S string   `json:"s" component:"MessageState"`
+	V marValue `json:"v"`
+}
+
+type marAfterTaggedSlice struct {
+	L []string `json:"l" component:"TagKind"`
+	V marValue `json:"v"`
+}
+
+// marTestPkg is the package path the report names this file's types under.
+const marTestPkg = "github.com/qrotux/wireleaf/reflector_test."
+
+// marWant is the exact StrictMarshalers error for entries already in report
+// order.
+func marWant(entries ...string) string {
+	return "reflector: StrictMarshalers: " + strconv.Itoa(len(entries)) +
+		" type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write;" +
+		" acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: " +
+		strings.Join(entries, ", ")
+}
+
+func strictErr(t *testing.T, r *reflector.Reflector, roots ...reflect.Type) error {
+	t.Helper()
+	out, err := r.ReflectComponents(roots, nil)
+	if err != nil && out != nil {
+		t.Errorf("want a nil component map alongside the error, got %d components", len(out))
+	}
+	return err
+}
+
+func TestStrictMarshalersReportsEveryType(t *testing.T) {
+	anon := reflect.TypeOf(struct{ MarshalingInner }{}).String()
+	want := marWant(
+		marTestPkg+"PromotedOuter (json.Marshaler)",
+		marTestPkg+"marCode (json.Marshaler)",
+		marTestPkg+"marElem (json.Marshaler)",
+		marTestPkg+"marMapVal (json.Marshaler)",
+		marTestPkg+"marPointer (json.Marshaler)",
+		marTestPkg+"marRoot (json.Marshaler)",
+		marTestPkg+"marValue (json.Marshaler)",
+		anon+" (json.Marshaler)",
+	)
+	err := strictErr(t, &reflector.Reflector{StrictMarshalers: true},
+		reflect.TypeFor[marRoot](), reflect.TypeFor[marSecondRoot]())
+	if err == nil || err.Error() != want {
+		t.Fatalf("got  %v\nwant %s", err, want)
+	}
+}
+
+func TestStrictMarshalersAcknowledged(t *testing.T) {
+	root := reflect.TypeFor[marAckHolder]()
+	ack := reflect.TypeFor[marAck]()
+	for _, c := range []struct {
+		name string
+		acks map[reflect.Type]bool
+		want string
+	}{
+		{"value", map[reflect.Type]bool{ack: true}, ""},
+		{"pointer", map[reflect.Type]bool{reflect.PointerTo(ack): true}, ""},
+		{"false", map[reflect.Type]bool{ack: false}, marWant(marTestPkg + "marAck (json.Marshaler)")},
+		// An acknowledgement of a type that is not a marshaler, or is never
+		// reached, is not an error.
+		{"extra", map[reflect.Type]bool{ack: true, reflect.TypeFor[Inner](): true, reflect.TypeFor[marCode](): true}, ""},
+	} {
+		err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: c.acks}, root)
+		if c.want == "" && err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if c.want != "" && (err == nil || err.Error() != c.want) {
+			t.Errorf("%s:\n got  %v\n want %s", c.name, err, c.want)
+		}
+	}
+}
+
+func TestStrictMarshalersExclusions(t *testing.T) {
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marExcluded]()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStrictMarshalersTextMarshaler(t *testing.T) {
+	root := reflect.TypeFor[marTextRoot]()
+	want := marWant(
+		marTestPkg+"marText (encoding.TextMarshaler)",
+		marTestPkg+"marTextInt (encoding.TextMarshaler)",
+		marTestPkg+"marTextJSON (json.Marshaler)",
+	)
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err == nil || err.Error() != want {
+		t.Fatalf("got  %v\nwant %s", err, want)
+	}
+	acks := map[reflect.Type]bool{
+		reflect.TypeFor[marText]():     true,
+		reflect.TypeFor[marTextInt]():  true,
+		reflect.TypeFor[marTextJSON](): true,
+	}
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: acks}, root); err != nil {
+		t.Fatalf("acknowledged: %v", err)
+	}
+}
+
+func TestStrictMarshalersComponentTag(t *testing.T) {
+	r := &reflector.Reflector{StrictMarshalers: true}
+	if err := strictErr(t, r, reflect.TypeFor[marTagOnly]()); err != nil {
+		t.Errorf("only under the tag: %v", err)
+	}
+	want := marWant(marTestPkg + "marState (json.Marshaler)")
+	if err := strictErr(t, r, reflect.TypeFor[marTagAndPlain]()); err == nil || err.Error() != want {
+		t.Errorf("also untagged:\n got  %v\n want %s", err, want)
+	}
+}
+
+// A tag inside a tagged value leaves the outer hook's decrement pending when
+// reflection fails; the guard pins that the counter does not leak into the
+// next call or into a sibling field.
+func TestStrictMarshalersComponentDepthGuard(t *testing.T) {
+	wantValue := marWant(marTestPkg + "marValue (json.Marshaler)")
+
+	nested := reflect.TypeOf(struct {
+		F struct {
+			G string `json:"g" component:"Y"`
+		} `json:"f" component:"X"`
+	}{})
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, nested); err == nil || !strings.Contains(err.Error(), "reflects to component") {
+		t.Errorf("nested tags: got %v, want the reflects-to-component error", err)
+	}
+
+	r := &reflector.Reflector{StrictMarshalers: true}
+	midWalk := reflect.TypeOf(struct {
+		F struct {
+			G string `json:"g" component:"a b"`
+		} `json:"f" component:"X"`
+	}{})
+	if err := strictErr(t, r, midWalk); err == nil || !strings.Contains(err.Error(), `component tag "a b" is not a component name`) {
+		t.Errorf("error mid-walk: got %v, want the invalid-name error", err)
+	}
+	if err := strictErr(t, r, reflect.TypeFor[marAfterTag]()); err == nil || err.Error() != wantValue {
+		t.Errorf("same Reflector after an error:\n got  %v\n want %s", err, wantValue)
+	}
+
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marAfterTaggedSlice]()); err == nil || err.Error() != wantValue {
+		t.Errorf("sibling after a tagged field:\n got  %v\n want %s", err, wantValue)
+	}
+}
+
+func TestStrictMarshalersOffByDefault(t *testing.T) {
+	roots := []reflect.Type{
+		reflect.TypeFor[marRoot](), reflect.TypeFor[marSecondRoot](), reflect.TypeFor[marAckHolder](),
+		reflect.TypeFor[marExcluded](), reflect.TypeFor[marTextRoot](), reflect.TypeFor[marTagAndPlain](),
+		reflect.TypeFor[marTagOnly](), reflect.TypeFor[marAfterTag](), reflect.TypeFor[marAfterTaggedSlice](),
+	}
+	off, err := (&reflector.Reflector{}).ReflectComponents(roots, nil)
+	if err != nil {
+		t.Fatalf("zero Reflector: %v", err)
+	}
+	acks := map[reflect.Type]bool{}
+	for _, v := range []any{
+		marRoot{}, marValue{}, marPointer{}, marCode(0), marElem{}, marMapVal{}, PromotedOuter{},
+		struct{ MarshalingInner }{}, marAck{}, marText{}, marTextInt(0), marTextJSON{}, marState(""),
+	} {
+		acks[reflect.TypeOf(v)] = true
+	}
+	strict, err := (&reflector.Reflector{StrictMarshalers: true, Marshalers: acks}).ReflectComponents(roots, nil)
+	if err != nil {
+		t.Fatalf("strict, all acknowledged: %v", err)
+	}
+	if !reflect.DeepEqual(off, strict) {
+		t.Fatal("StrictMarshalers changes the reflected components")
+	}
+}

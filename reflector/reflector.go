@@ -50,6 +50,15 @@ type Reflector struct {
 	// Nullability decides, per struct field, whether the field is required and
 	// whether it admits null. nil means apidoc.DefaultNullability.
 	Nullability apidoc.NullabilityPolicy
+
+	// StrictMarshalers makes ReflectComponents fail on every reachable type that
+	// writes its own JSON but is reflected from its Go fields, unless Marshalers
+	// acknowledges it.
+	StrictMarshalers bool
+
+	// Marshalers acknowledges types whose MarshalJSON output the caller has
+	// described; keys are normalized through apidoc.DerefType.
+	Marshalers map[reflect.Type]bool
 }
 
 var _ apidoc.Reflector = (*Reflector)(nil)
@@ -82,10 +91,23 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 		final:     map[string]string{},
 		defs:      map[string]jsonschema.Schema{},
 	}
+	if r != nil && r.StrictMarshalers {
+		e.strict = true
+		e.acked = map[reflect.Type]bool{}
+		for t, ok := range r.Marshalers {
+			if ok {
+				e.acked[apidoc.DerefType(t)] = true
+			}
+		}
+		e.marshalers = map[reflect.Type]string{}
+	}
 	if err := e.collect(types); err != nil {
 		return nil, err
 	}
 	if err := e.checkNames(); err != nil {
+		return nil, err
+	}
+	if err := e.marshalerErr(); err != nil {
 		return nil, err
 	}
 	out := make(map[string]*apidoc.IRNode, len(e.defs))
@@ -120,6 +142,14 @@ type engine struct {
 	final map[string]string
 	// defs holds the collected engine schemas, deduped by internal name.
 	defs map[string]jsonschema.Schema
+
+	strict bool
+	acked  map[reflect.Type]bool
+	// marshalers maps every type recordMarshaler records to the interface it
+	// writes its own JSON through.
+	marshalers map[reflect.Type]string
+	// componentDepth counts the `component`-tagged fields the walk is inside.
+	componentDepth int
 }
 
 // collect runs the engine once per top type, gathering every definition.
@@ -179,6 +209,9 @@ func (e *engine) collect(types []reflect.Type) error {
 		// Runs after the doc hook, so a description from `doc` is already on
 		// the value the tag replaces.
 		jsonschema.InterceptProp(e.componentHook),
+	}
+	if e.strict {
+		opts = append(opts, jsonschema.InterceptSchema(e.recordMarshaler))
 	}
 	for _, t := range types {
 		st := apidoc.DerefType(t)

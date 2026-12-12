@@ -47,9 +47,14 @@ func propPath(params jsonschema.InterceptPropParams) string {
 
 // componentHook is the InterceptProp option behind the `component` tag.
 func (e *engine) componentHook(params jsonschema.InterceptPropParams) error {
-	if _, ok := params.Field.Tag.Lookup("component"); !ok || !params.Processed {
+	if _, ok := params.Field.Tag.Lookup("component"); !ok {
 		return nil
 	}
+	if !params.Processed {
+		e.componentDepth++
+		return nil
+	}
+	e.componentDepth--
 	return e.applyComponentTag(params)
 }
 
