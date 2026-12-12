@@ -20,6 +20,7 @@ var (
 	textMarshalerType   = reflect.TypeFor[encoding.TextMarshaler]()
 	textUnmarshalerType = reflect.TypeFor[encoding.TextUnmarshaler]()
 	timeType            = reflect.TypeFor[time.Time]()
+	dateType            = reflect.TypeFor[jsonschema.Date]()
 	// Matched by identity, not by name: on the current toolchain
 	// json.RawMessage prints as jsontext.Value.
 	rawMessageType = reflect.TypeFor[json.RawMessage]()
@@ -35,9 +36,10 @@ func implements(t, iface reflect.Type) bool {
 // reflected schema may not describe.
 func marshalerCase(t reflect.Type) (string, bool) {
 	switch {
-	// time.Time already reflects as date-time, json.RawMessage and interfaces
-	// as the typeless schema that admits any bytes.
-	case t == timeType || t == rawMessageType || t.Kind() == reflect.Interface:
+	// The reflector already maps time.Time to date-time and jsonschema.Date to
+	// date; json.RawMessage and interfaces reflect as the typeless schema that
+	// admits any bytes.
+	case t == timeType || t == dateType || t == rawMessageType || t.Kind() == reflect.Interface:
 		return "", false
 	case implements(t, jsonMarshalerType):
 		return "json.Marshaler", true

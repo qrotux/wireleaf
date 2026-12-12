@@ -94,11 +94,13 @@ func (marExposer) JSONSchema() (jsonschema.Schema, error) {
 func (marExposer) MarshalJSON() ([]byte, error) { return []byte(`"e"`), nil }
 
 type marExcluded struct {
-	T  time.Time       `json:"t"`
-	PT *time.Time      `json:"pt"`
-	R  json.RawMessage `json:"r"`
-	M  json.Marshaler  `json:"m"`
-	E  marExposer      `json:"e"`
+	T  time.Time        `json:"t"`
+	PT *time.Time       `json:"pt"`
+	D  jsonschema.Date  `json:"d"`
+	PD *jsonschema.Date `json:"pd"`
+	R  json.RawMessage  `json:"r"`
+	M  json.Marshaler   `json:"m"`
+	E  marExposer       `json:"e"`
 }
 
 type marText struct {
