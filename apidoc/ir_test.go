@@ -3,6 +3,7 @@ package apidoc
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -503,4 +504,99 @@ func TestIROpaque(t *testing.T) {
 			t.Fatalf("got %+v", n.opaqueRefs)
 		}
 	})
+}
+
+func TestNullableRefKeepsAnnotations(t *testing.T) {
+	marshal := func(t *testing.T, n *IRNode) string {
+		t.Helper()
+		b, err := n.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	t.Run("annotation moves to the wrapper, validation stays on the arm", func(t *testing.T) {
+		got := marshal(t, irNullable(&IRNode{Kind: KindRef, Ref: "User", Description: "owner", Pattern: "^u"}))
+		want := `{"anyOf":[{"$ref":"#/components/schemas/User","pattern":"^u"},{"type":"null"}],"description":"owner"}`
+		if got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
+	})
+
+	t.Run("bare ref is unchanged", func(t *testing.T) {
+		n := irNullable(newRef("User"))
+		want := `{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null"}]}`
+		if got := marshal(t, n); got != want {
+			t.Fatalf("got  %s\nwant %s", got, want)
+		}
+		if !reflect.DeepEqual(n, irNullableRef("User")) {
+			t.Fatalf("differs from irNullableRef: %+v", n)
+		}
+	})
+
+	t.Run("DSL Nullable on a described ref property", func(t *testing.T) {
+		s := RawFragment(map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"owner": map[string]any{"$ref": RefPrefix + "User", "description": "owner"},
+			},
+		}).Nullable("owner")
+		b, err := s.IR().Props[0].Schema.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null"}],"description":"owner"}`
+		if string(b) != want {
+			t.Fatalf("got  %s\nwant %s", b, want)
+		}
+	})
+
+	t.Run("extension and its refs move to the wrapper", func(t *testing.T) {
+		in := newRef("User")
+		if err := in.SetExtension("x-link", map[string]any{"$ref": RefPrefix + "Other"}); err != nil {
+			t.Fatal(err)
+		}
+		w := irNullable(in)
+		if _, ok := w.Extensions["x-link"]; !ok {
+			t.Fatalf("wrapper lacks the extension: %+v", w.Extensions)
+		}
+		if _, ok := w.AnyOf[0].Extensions["x-link"]; ok {
+			t.Fatalf("arm kept the extension: %+v", w.AnyOf[0].Extensions)
+		}
+		if !slices.Contains(refsOf(w), "Other") {
+			t.Fatalf("refsOf(wrapper) = %v, want it to contain Other", refsOf(w))
+		}
+	})
+
+	t.Run("argument is not mutated", func(t *testing.T) {
+		in := &IRNode{Kind: KindRef, Ref: "User", Description: "owner", Pattern: "^u"}
+		if err := in.SetExtension("x-a", 1); err != nil {
+			t.Fatal(err)
+		}
+		before := in.shallowClone()
+		irNullable(in)
+		if !reflect.DeepEqual(in, before) {
+			t.Fatalf("argument mutated: %+v, was %+v", in, before)
+		}
+	})
+
+	t.Run("idempotent for a described ref", func(t *testing.T) {
+		x := &IRNode{Kind: KindRef, Ref: "User", Description: "owner"}
+		once := irNullable(x)
+		if twice := irNullable(once); !reflect.DeepEqual(twice, once) {
+			t.Fatalf("not idempotent: %+v vs %+v", twice, once)
+		}
+	})
+}
+
+func TestNullableRefValidationSiblingStaysOnArm(t *testing.T) {
+	b, err := irNullable(&IRNode{Kind: KindRef, Ref: "User", Format: "uuid"}).MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"anyOf":[{"$ref":"#/components/schemas/User","format":"uuid"},{"type":"null"}]}`
+	if string(b) != want {
+		t.Fatalf("got  %s\nwant %s", b, want)
+	}
 }

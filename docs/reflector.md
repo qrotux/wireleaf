@@ -83,7 +83,8 @@ Nullability and required-ness are the **policy's** verdict, never the engine's.
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
 `{"type":["T","null"]}`; a nullable component reference becomes
-`anyOf[$ref, {"type":"null"}]`. The keyword `nullable` is never emitted.
+`anyOf[$ref, {"type":"null"}]`, and a `doc` tag on a `*Struct` field lands on
+the wrapper (`{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`). The keyword `nullable` is never emitted.
 
 **Precedence gotcha:** at the *property* level the policy overrides an
 Exposer's own declared null — the engine's null type is stripped and re-derived

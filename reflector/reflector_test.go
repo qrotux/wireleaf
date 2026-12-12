@@ -801,3 +801,27 @@ func TestEngineNamedDefinitionKeepsItsName(t *testing.T) {
 		}
 	}
 }
+
+type DocInner struct {
+	X string `json:"x"`
+}
+
+type docRefHolder struct {
+	P *DocInner `json:"p" doc:"the p"`
+}
+
+func TestNullableStructRefKeepsDoc(t *testing.T) {
+	got, err := (&reflector.Reflector{}).ReflectComponents(
+		[]reflect.Type{reflect.TypeOf(docRefHolder{})}, nil)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	b, err := json.Marshal(got["docRefHolder"].Props[0].Schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"anyOf":[{"$ref":"#/components/schemas/DocInner"},{"type":"null"}],"description":"the p"}`
+	if string(b) != want {
+		t.Fatalf("got  %s\nwant %s", b, want)
+	}
+}

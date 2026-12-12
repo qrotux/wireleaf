@@ -588,3 +588,65 @@ func TestSchemaForRequiredToOneLeafIsBareRef(t *testing.T) {
 		t.Errorf("requested edge missing from required = %v", req)
 	}
 }
+
+type nrInner struct {
+	Zip string `json:"zip"`
+}
+
+type nrNullHolder struct {
+	P *nrInner `json:"p"`
+}
+
+type nrOptHolder struct {
+	P *nrInner `json:"p,omitempty"`
+}
+
+// formatRefReflector emits a holder whose property p is a ref carrying a
+// validating sibling, nullable for nrNullHolder and optional for nrOptHolder.
+type formatRefReflector struct{}
+
+func (formatRefReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*IRNode, error) {
+	out := map[string]*IRNode{
+		"nrInner": newObject([]Prop{{Name: "zip", Schema: newScalar("string"), Required: true}}),
+	}
+	for _, t := range types {
+		t = DerefType(t)
+		name, ok := overrides[t]
+		if !ok {
+			name = t.Name()
+		}
+		ref := &IRNode{Kind: KindRef, Ref: "nrInner", Format: "uuid"}
+		switch t {
+		case reflect.TypeOf(nrNullHolder{}):
+			out[name] = newObject([]Prop{{Name: "p", Schema: Nullable(ref), Required: true}})
+		case reflect.TypeOf(nrOptHolder{}):
+			out[name] = newObject([]Prop{{Name: "p", Schema: ref, Required: false}})
+		}
+	}
+	return out, nil
+}
+
+func TestNullableRefSiblingMatchesOmitempty(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		wire any
+	}{
+		{"nrNullHolder", nrNullHolder{}},
+		{"nrOptHolder", nrOptHolder{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n := &emitRes{name: tc.name, wire: tc.wire, edges: map[string]include.Edge{}}
+			out, err := EmitComponents(formatRefReflector{}, []include.Resource{n})
+			if err != nil {
+				t.Fatalf("EmitComponents: %v", err)
+			}
+			if _, ok := out["nrInner"]; !ok {
+				t.Fatalf("nrInner was inlined: %v", slices.Sorted(maps.Keys(out)))
+			}
+			_, _, err = EmitComponent(formatRefReflector{}, n)
+			if err == nil || !strings.Contains(err.Error(), "survive inlining") {
+				t.Fatalf("EmitComponent err = %v, want one containing %q", err, "survive inlining")
+			}
+		})
+	}
+}

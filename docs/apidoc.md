@@ -88,6 +88,14 @@ null); else `VerdictPlain`. Callers must filter `json:"-"` and unexported
 fields first. Known approximation: `omitempty` on a non-omittable kind (e.g.
 `time.Time`) is documented as optional though the encoder always emits it.
 
+A nullable reference with annotations (`title`, `description`, `default`,
+`examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them
+on the wrapper: `{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`.
+Validating siblings (`format`, `pattern`, …) stay on the `$ref` arm; a bare
+reference is unchanged. An arm with a validating sibling is not a bare
+reference, so `EmitComponents` keeps the helper type a component, as it does for
+an `omitempty` field.
+
 ## Schema construction
 
 `Schema` is a fluent wrapper over one `*IRNode`. **Delta methods mutate the
@@ -142,7 +150,7 @@ not argument order:
 
 | Method | Contract |
 | --- | --- |
-| `Nullable(keys ...string)` | folds `"null"` in using the canonical idiom per shape (below). Idempotent. An opaque property is wrapped via `AnyOfNull` instead of transformed. |
+| `Nullable(keys ...string)` | folds `"null"` in using the canonical idiom per shape (below); an annotated `$ref` keeps its annotations on the `anyOf` wrapper. Idempotent. An opaque property is wrapped via `AnyOfNull` instead of transformed. |
 | `AnyOfNull(keys ...string)` | rewrites each property to `anyOf[<current>, {"type":"null"}]` regardless of shape. |
 | `NullableEnum(key string, values ...string)` | replaces the property with a nullable string enum — `"null"` joins the type list **and** a `null` member joins the enum (without it the enum makes the null type unreachable). |
 | `Enum(key string, values ...string)` | replaces the property with a non-null string enum. |

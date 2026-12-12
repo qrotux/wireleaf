@@ -474,7 +474,11 @@ func irNullableRef(name string) *IRNode {
 // appended-to slice copied first. It is idempotent:
 //   - scalar/enum/array/object: "null" appended to Types once (an enum also
 //     gains a null member, without which the null type stays unreachable);
-//   - ref: wrapped in the canonical anyOf idiom;
+//   - ref: wrapped in the canonical anyOf idiom; the metadata (title,
+//     description, default, examples, deprecated, readOnly, writeOnly and
+//     x-extensions) moves to the wrapper while validating siblings stay on the
+//     $ref arm. Without metadata the arm is a bare reference, so
+//     EmitComponents inlining is unchanged;
 //   - anyOf/oneOf: a null arm is appended unless one is already present;
 //   - allOf: the whole node is wrapped in anyOf[allOf, null] -- appending a
 //     null arm to an allOf would make the schema unsatisfiable;
@@ -485,7 +489,11 @@ func irNullable(n *IRNode) *IRNode {
 	}
 	switch n.Kind {
 	case KindRef:
-		return irNullableRef(n.Ref)
+		arm := n.shallowClone()
+		clearMetadata(arm)
+		w := newAnyOf(arm, newScalar("null"))
+		copyMetadata(w, n)
+		return w
 	case KindOpaque:
 		return n
 	case KindCombinator:
@@ -538,6 +546,52 @@ func irNullable(n *IRNode) *IRNode {
 // otherwise have to keep its own copy of these rules.
 func Nullable(n *IRNode) *IRNode {
 	return irNullable(n)
+}
+
+// copyMetadata moves the non-empty annotation fields of src onto dst; an empty
+// src field never overwrites dst, and src extensions win key by key.
+func copyMetadata(dst, src *IRNode) {
+	if src.Title != "" {
+		dst.Title = src.Title
+	}
+	if src.Description != "" {
+		dst.Description = src.Description
+	}
+	if src.Default != nil {
+		dst.Default = src.Default
+	}
+	if len(src.Examples) > 0 {
+		dst.Examples = src.Examples
+	}
+	if src.Deprecated {
+		dst.Deprecated = true
+	}
+	if src.ReadOnly {
+		dst.ReadOnly = true
+	}
+	if src.WriteOnly {
+		dst.WriteOnly = true
+	}
+	if len(src.Extensions) > 0 {
+		merged := maps.Clone(dst.Extensions)
+		if merged == nil {
+			merged = make(map[string]any, len(src.Extensions))
+		}
+		maps.Copy(merged, src.Extensions)
+		dst.Extensions = merged
+		// SetExtension is skipped: irNullable has no error path and src keys
+		// were validated when they were written.
+		dst.extRefs = collectRefs(dst.Extensions)
+	}
+}
+
+// clearMetadata zeroes every field copyMetadata carries, including the
+// extension reference cache.
+func clearMetadata(n *IRNode) {
+	n.Title, n.Description = "", ""
+	n.Default, n.Examples = nil, nil
+	n.Deprecated, n.ReadOnly, n.WriteOnly = false, false, false
+	n.Extensions, n.extRefs = nil, nil
 }
 
 // hasNullArm reports whether one of arms is (or admits) the bare null type.
