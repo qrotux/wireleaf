@@ -2,6 +2,7 @@ package apidoc
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -122,6 +123,8 @@ func deepCopyIR(n *IRNode) *IRNode {
 	c.Examples = append([]any(nil), n.Examples...)
 	c.Opaque = append(json.RawMessage(nil), n.Opaque...)
 	c.opaqueRefs = append([]string(nil), n.opaqueRefs...)
+	c.Extensions = maps.Clone(n.Extensions)
+	c.extRefs = slices.Clone(n.extRefs)
 	if n.Props != nil {
 		c.Props = make([]Prop, len(n.Props))
 		for i, p := range n.Props {
@@ -598,5 +601,162 @@ func TestNullableRefValidationSiblingStaysOnArm(t *testing.T) {
 	want := `{"anyOf":[{"$ref":"#/components/schemas/User","format":"uuid"},{"type":"null"}]}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
+	}
+}
+
+func TestIRNonNull(t *testing.T) {
+	// The builders run inside subtests and on the parent alike, so they panic
+	// instead of calling FailNow on a *testing.T they do not own.
+	ptrInt := func(i int) *int { return &i }
+	withExt := func(n *IRNode, key string, v any) *IRNode {
+		if err := n.SetExtension(key, v); err != nil {
+			panic(err)
+		}
+		return n
+	}
+	opaque := func() *IRNode {
+		n, err := newOpaque([]byte("{}"))
+		if err != nil {
+			panic(err)
+		}
+		return n
+	}
+	a, b := newRef("A"), newRef("B")
+	x := newScalar("integer")
+
+	// want "" means the argument itself comes back.
+	cases := []struct {
+		name string
+		in   func() *IRNode
+		want string
+	}{
+		{"ref", func() *IRNode { return newRef("User") }, ""},
+		{"opaque", opaque, ""},
+		{"nullable scalar", func() *IRNode { return newScalar("string", "null") }, `{"type":"string"}`},
+		{"null-only scalar", func() *IRNode { return newScalar("null") }, ""},
+		{"nullable enum", func() *IRNode { return newEnum("string", true, "a") }, `{"type":"string","enum":["a"]}`},
+		{"null-only enum", func() *IRNode { return &IRNode{Kind: KindEnum, Types: []string{"null"}, Enum: []any{nil}} }, ""},
+		{"nullable array", func() *IRNode {
+			n := newArray(newScalar("string"))
+			n.Types = []string{"array", "null"}
+			return n
+		}, `{"type":"array","items":{"type":"string"}}`},
+		{"nullable object", func() *IRNode {
+			n := newObject([]Prop{{Name: "a", Schema: newScalar("string"), Required: true}})
+			n.Types = []string{"object", "null"}
+			return n
+		}, `{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`},
+		{"nullable ref", func() *IRNode { return irNullable(newRef("User")) }, `{"$ref":"#/components/schemas/User"}`},
+		{"nullable described ref", func() *IRNode {
+			return irNullable(&IRNode{Kind: KindRef, Ref: "User", Description: "owner"})
+		}, `{"$ref":"#/components/schemas/User","description":"owner"}`},
+		{"conflicting metadata keeps the wrapper", func() *IRNode {
+			n := newAnyOf(&IRNode{Kind: KindRef, Ref: "User", Description: "a"}, newScalar("null"))
+			n.Description = "b"
+			return n
+		}, `{"anyOf":[{"$ref":"#/components/schemas/User","description":"a"}],"description":"b"}`},
+		{"oneOf drops the null arm", func() *IRNode { return newOneOf(a, b, newScalar("null")) },
+			`{"oneOf":[{"$ref":"#/components/schemas/A"},{"$ref":"#/components/schemas/B"}]}`},
+		{"anyOf drops the null arm", func() *IRNode { return newAnyOf(a, b, newScalar("null")) },
+			`{"anyOf":[{"$ref":"#/components/schemas/A"},{"$ref":"#/components/schemas/B"}]}`},
+		{"arm loses its own null", func() *IRNode { return newAnyOf(newScalar("string", "null"), x) },
+			`{"anyOf":[{"type":"string"},{"type":"integer"}]}`},
+		{"nullable allOf", func() *IRNode { return irNullable(newAllOf(a, b)) },
+			`{"allOf":[{"$ref":"#/components/schemas/A"},{"$ref":"#/components/schemas/B"}]}`},
+		{"anyOf without null", func() *IRNode { return newAnyOf(a, b) }, ""},
+		{"allOf", func() *IRNode { return newAllOf(a, b) }, ""},
+		{"anyOf of null only", func() *IRNode { return newAnyOf(newScalar("null")) }, ""},
+		{"anyOf of a null-only enum and null", func() *IRNode {
+			return newAnyOf(&IRNode{Kind: KindEnum, Types: []string{"null"}, Enum: []any{nil}}, newScalar("null"))
+		}, ""},
+		{"opaque arm stays wrapped", func() *IRNode { return newAnyOf(opaque(), newScalar("null")) }, `{"anyOf":[{}]}`},
+		{"validating wrapper stays a combinator", func() *IRNode {
+			n := newAnyOf(newRef("User"), newScalar("null"))
+			n.MinProperties = ptrInt(1)
+			return n
+		}, `{"minProperties":1,"anyOf":[{"$ref":"#/components/schemas/User"}]}`},
+		{"conflicting extension keeps the wrapper", func() *IRNode {
+			arm := withExt(newRef("User"), "x-a", 1)
+			return withExt(newAnyOf(arm, newScalar("null")), "x-a", 2)
+		}, `{"anyOf":[{"$ref":"#/components/schemas/User","x-a":1}],"x-a":2}`},
+		{"extensions merge onto the arm", func() *IRNode {
+			arm := withExt(&IRNode{Kind: KindRef, Ref: "User", Description: "a"}, "x-b", true)
+			return withExt(newAnyOf(arm, newScalar("null")), "x-a", true)
+		}, `{"$ref":"#/components/schemas/User","description":"a","x-a":true,"x-b":true}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.in()
+			before := deepCopyIR(in)
+			got := irNonNull(in)
+			if !reflect.DeepEqual(in, before) {
+				t.Fatalf("argument mutated: before %+v, after %+v", before, in)
+			}
+			if tc.want == "" {
+				if got != in {
+					t.Fatalf("got a new node %+v, want the argument back", got)
+				}
+				return
+			}
+			if got == in {
+				t.Fatal("got the argument back, want a copy")
+			}
+			if err := got.checkInvariants(); err != nil {
+				t.Fatal(err)
+			}
+			b, err := got.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != tc.want {
+				t.Fatalf("got  %s\nwant %s", b, tc.want)
+			}
+		})
+	}
+
+	t.Run("nil", func(t *testing.T) {
+		if irNonNull(nil) != nil {
+			t.Fatal("expected nil")
+		}
+	})
+
+	t.Run("extension refs follow the metadata onto the arm", func(t *testing.T) {
+		in := withExt(newAnyOf(newRef("User"), newScalar("null")), "x-link", map[string]any{"$ref": RefPrefix + "Other"})
+		got := irNonNull(in)
+		if got.Kind != KindRef {
+			t.Fatalf("got %v, want the ref arm", got.Kind)
+		}
+		if _, ok := got.Extensions["x-link"]; !ok {
+			t.Fatalf("arm lacks the extension: %+v", got.Extensions)
+		}
+		if !slices.Contains(refsOf(got), "Other") {
+			t.Fatalf("refsOf(got) = %v, want it to contain Other", refsOf(got))
+		}
+	})
+}
+
+// TestIRNonNullInvertsNullable pins the round trip over every null-free shape
+// except a single-arm combinator, which irNonNull collapses into its arm.
+func TestIRNonNullInvertsNullable(t *testing.T) {
+	extended := newRef("User")
+	if err := extended.SetExtension("x-a", map[string]any{"$ref": RefPrefix + "Other"}); err != nil {
+		t.Fatal(err)
+	}
+	a, b := newRef("A"), newRef("B")
+	for _, s := range []*IRNode{
+		newScalar("string"),
+		newEnum("string", false, "a", "b"),
+		newArray(newScalar("string")),
+		newObject([]Prop{{Name: "a", Schema: newScalar("string"), Required: true}}),
+		newRef("User"),
+		{Kind: KindRef, Ref: "User", Description: "owner", Format: "uuid"},
+		extended,
+		newAnyOf(a, b),
+		newOneOf(a, b),
+		newAllOf(a, b),
+	} {
+		if got := irNonNull(irNullable(s)); !reflect.DeepEqual(got, s) {
+			t.Errorf("irNonNull(irNullable(s)) = %+v, want %+v", got, s)
+		}
 	}
 }

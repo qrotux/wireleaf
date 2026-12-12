@@ -548,6 +548,113 @@ func Nullable(n *IRNode) *IRNode {
 	return irNullable(n)
 }
 
+// irNonNull is the inverse of irNullable over its output shapes: it returns n
+// without the null it admits, never mutating n.
+func irNonNull(n *IRNode) *IRNode {
+	if n == nil {
+		return nil
+	}
+	switch n.Kind {
+	case KindRef, KindOpaque:
+		return n
+	case KindCombinator:
+		arms := n.AnyOf
+		if len(n.OneOf) > 0 {
+			arms = n.OneOf
+		}
+		if len(n.AllOf) > 0 || !hasNullArm(arms) {
+			return n
+		}
+		var kept []*IRNode
+		for _, a := range arms {
+			if a.Kind == KindScalar && slices.Equal(a.Types, []string{"null"}) {
+				continue
+			}
+			kept = append(kept, stripOwnNull(a))
+		}
+		// An arm that admits only null (a null-only enum, say) survives the
+		// filter above, but it still leaves nothing non-null to return.
+		if !slices.ContainsFunc(kept, func(a *IRNode) bool { return !a.isNullType() }) {
+			return n
+		}
+		rest := n.shallowClone()
+		rest.AnyOf, rest.OneOf = nil, nil
+		clearMetadata(rest)
+		if len(kept) == 1 && kept[0].Kind != KindOpaque &&
+			reflect.DeepEqual(rest, &IRNode{Kind: KindCombinator}) && !metadataConflicts(n, kept[0]) {
+			out := kept[0].shallowClone()
+			copyMetadata(out, n)
+			return out
+		}
+		out := n.shallowClone()
+		if len(n.OneOf) > 0 {
+			out.OneOf = kept
+		} else {
+			out.AnyOf = kept
+		}
+		return out
+	default:
+		return stripOwnNull(n)
+	}
+}
+
+// stripOwnNull drops "null" from n's Types (and the null member from an enum)
+// without descending into children. A node that would be left with no type or
+// no enum member is returned as is: null is all it admits.
+func stripOwnNull(n *IRNode) *IRNode {
+	if !n.isNullType() {
+		return n
+	}
+	var types []string
+	for _, t := range n.Types {
+		if t != "null" {
+			types = append(types, t)
+		}
+	}
+	if len(types) == 0 {
+		return n
+	}
+	out := n.shallowClone()
+	out.Types = types
+	if n.Kind == KindEnum {
+		var enum []any
+		for _, v := range n.Enum {
+			if v != nil {
+				enum = append(enum, v)
+			}
+		}
+		if len(enum) == 0 {
+			return n
+		}
+		out.Enum = enum
+	}
+	return out
+}
+
+// metadataConflicts reports whether a and b both set some metadata field or
+// extension key, to different values. The boolean flags never conflict: a set
+// flag means the same on both nodes.
+func metadataConflicts(a, b *IRNode) bool {
+	if a.Title != "" && b.Title != "" && a.Title != b.Title {
+		return true
+	}
+	if a.Description != "" && b.Description != "" && a.Description != b.Description {
+		return true
+	}
+	if a.Default != nil && b.Default != nil && !reflect.DeepEqual(a.Default, b.Default) {
+		return true
+	}
+	if len(a.Examples) > 0 && len(b.Examples) > 0 && !reflect.DeepEqual(a.Examples, b.Examples) {
+		return true
+	}
+	for k, av := range a.Extensions {
+		if bv, ok := b.Extensions[k]; ok && !reflect.DeepEqual(av, bv) {
+			return true
+		}
+	}
+	return false
+}
+
 // copyMetadata moves the non-empty annotation fields of src onto dst; an empty
 // src field never overwrites dst, and src extensions win key by key.
 func copyMetadata(dst, src *IRNode) {
