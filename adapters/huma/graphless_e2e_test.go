@@ -167,6 +167,9 @@ func TestGraphlessServiceOnServeMux(t *testing.T) {
 		if got := schema("NoteBody")["additionalProperties"]; got != false {
 			t.Errorf("NoteBody.additionalProperties = %v, want false", got)
 		}
+		if got := schema("Error")["additionalProperties"]; got != false {
+			t.Errorf("Error.additionalProperties = %v, want false", got)
+		}
 		rec := do(http.MethodGet, "/notes/n1", "")
 		var m map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
@@ -176,6 +179,9 @@ func TestGraphlessServiceOnServeMux(t *testing.T) {
 		extra, _ := json.Marshal(m)
 		if err := docValidator(t, components, "NoteBody").Validate(extra); err == nil {
 			t.Errorf("response with an extra key validates: %s", extra)
+		}
+		if rec := do(http.MethodPut, "/notes/x", `{"title":"a","parent":null}`); rec.Code != http.StatusOK {
+			t.Errorf("PUT valid body: %d %s, want 200", rec.Code, rec.Body)
 		}
 		if rec := do(http.MethodPut, "/notes/n1", `{"title":"a","parent":null,"extra":1}`); rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("PUT extra key: %d %s, want 422", rec.Code, rec.Body)
