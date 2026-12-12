@@ -289,6 +289,9 @@ func (e *engine) convert(s *jsonschema.Schema, t reflect.Type, path string) (*ap
 		}
 
 	case len(s.Enum) > 0:
+		if enumKindMismatch(s) {
+			return nil, fmt.Errorf("reflector: %s: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", path)
+		}
 		if len(types) == 0 {
 			return nil, fmt.Errorf("reflector: %s: enum without a type is not canonical", path)
 		}
@@ -865,4 +868,28 @@ func intVal(v int64) *int {
 	}
 	n := int(v)
 	return &n
+}
+
+// enumKindMismatch reports an enum on an array or object schema whose
+// non-nil member is not of the container's JSON kind: such an enum almost
+// always meant its elements.
+func enumKindMismatch(s *jsonschema.Schema) bool {
+	var open byte
+	switch {
+	case s.Items != nil:
+		open = '['
+	case len(s.Properties) > 0 || s.AdditionalProperties != nil:
+		open = '{'
+	default:
+		return false
+	}
+	for _, m := range s.Enum {
+		if m == nil {
+			continue
+		}
+		if b, err := json.Marshal(m); err == nil && len(b) > 0 && b[0] != open {
+			return true
+		}
+	}
+	return false
 }

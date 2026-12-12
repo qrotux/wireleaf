@@ -116,7 +116,11 @@ declaration stands.
 - **Constraint tags** are parsed by the engine and land in the IR's typed
   fields: `minimum`/`maximum`, `minLength`/`maxLength`/`pattern`, `format`,
   `title`/`description`, `enum:"a,b"` (an enum tag yields a `KindEnum` node;
-  an enum without a type is an error), plus `const`, `default`, `examples`,
+  an enum without a type is an error; an `enum` on an array or map whose
+  values are of another JSON type, including a named slice with `Enum()`, is
+  a reflection error — put the values on the elements with `items.enum` /
+  `additionalProperties.enum`; an enum of the container's own kind, such as
+  `enum:"[[1,2]]"` on `[]int`, is accepted), plus `const`, `default`, `examples`,
   `readOnly`/`writeOnly`/`deprecated`, item/property counts, `uniqueItems`,
   `contentEncoding`/`contentMediaType`. `x-…` keys go into IR Extensions (any
   `$ref` inside an extension value is rewritten into document coordinates so

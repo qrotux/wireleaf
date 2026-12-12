@@ -825,3 +825,76 @@ func TestNullableStructRefKeepsDoc(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
 }
+
+type enumOfArrays struct {
+	L []int `json:"l" enum:"[[1,2],[3,4]]"`
+}
+
+type enumOfObjects struct {
+	M map[string]int `json:"m" enum:"[{\"a\":1}]"`
+}
+
+func TestEnumOfContainerValuesStillPasses(t *testing.T) {
+	got, err := (&reflector.Reflector{}).ReflectComponents(
+		[]reflect.Type{reflect.TypeOf(enumOfArrays{}), reflect.TypeOf(enumOfObjects{})}, nil)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	if g, want := propJSON(t, got, "enumOfArrays", "l"), `{"type":"array","enum":[[1,2],[3,4]]}`; g != want {
+		t.Fatalf("got  %s\nwant %s", g, want)
+	}
+}
+
+type enumOnSlice struct {
+	L []string `json:"l" enum:"a,b"`
+}
+
+type enumOnMap struct {
+	M map[string]string `json:"m" enum:"a,b"`
+}
+
+type EnumKinds []string
+
+func (EnumKinds) Enum() []any { return []any{"a", "b"} }
+
+type enumKindsHolder struct {
+	K EnumKinds `json:"k"`
+}
+
+type enumOnElements struct {
+	L []string          `json:"l" items.enum:"a,b"`
+	M map[string]string `json:"m" additionalProperties.enum:"a,b"`
+}
+
+func TestEnumOnContainerIsAnError(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		typ  any
+		want string
+	}{
+		{"slice", enumOnSlice{}, "reflector: enumOnSlice.l: enum on an array or object"},
+		{"map", enumOnMap{}, "reflector: enumOnMap.m: enum on an array or object"},
+		{"named slice", enumKindsHolder{}, "reflector: EnumKinds: enum on an array or object"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(c.typ)}, nil)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, c.want)
+			}
+			if !strings.Contains(err.Error(), "lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum") {
+				t.Fatalf("err = %v: message tail differs", err)
+			}
+		})
+	}
+
+	got, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(enumOnElements{})}, nil)
+	if err != nil {
+		t.Fatalf("elements: %v", err)
+	}
+	if g, want := propJSON(t, got, "enumOnElements", "l"), `{"type":"array","items":{"type":"string","enum":["a","b"]}}`; g != want {
+		t.Fatalf("l: got  %s\nwant %s", g, want)
+	}
+	if g, want := propJSON(t, got, "enumOnElements", "m"), `{"type":"object","additionalProperties":{"type":"string","enum":["a","b"]}}`; g != want {
+		t.Fatalf("m: got  %s\nwant %s", g, want)
+	}
+}
