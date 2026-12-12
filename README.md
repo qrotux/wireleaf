@@ -380,7 +380,7 @@ needs.
 | core | `.` | **nothing** | `include` (the engine) and `include/filters` (the two shipped filter syntaxes), `graph` (the typed builder, `Compile`), `loader` (the request-scoped batch loader), `apidoc` (the doc core and IR), `jsonsplice`, plus the `graph/loadertest` and `apidoc/reflectortest` harnesses. |
 | reflector | `reflector` | `jsonschema-go` | `*reflector.Reflector` — the canonical `apidoc.Reflector`: Go struct → wireleaf IR, with the nullability policy, naming, and constraint mapping the whole stack agrees on. |
 | crosscheck | `apidoc/crosscheck` | `santhosh-tekuri/jsonschema/v6`, `reflector` (tests only) | Test-only: compiles an emitted component set with a real draft-2020-12 validator and validates instances against it. |
-| huma adapter | `adapters/huma` | huma, reflector | The `API` facade (`New`, `Attach`, `Bind` → `Bound[W]` with `Get`/`Hydrate`/`List`/`ListQuery`/`Page[W]`, `Register`), `NewConfig` / `WithRegistry`, the `Registry` bridge, `Op` and its decorators, the envelope and `Node[W]` types, `BuildInto`. |
+| huma adapter | `adapters/huma` | huma, reflector | The `API` facade (`New`, `Attach`, `Bind` → `Bound[W]` with `Get`/`Hydrate`/`List`/`ListQuery`/`Page[W]`, `Register`), `NewConfig` / `WithRegistry` / `WithReflector` / `WithErrorType`, the `Registry` bridge, `Op` and its decorators, the envelope and `Node[W]` types, `BuildInto`. |
 | examples | `examples` | core, reflector, huma adapter | `basic`, `policies`, `costlimit`, `filter`, `huma`, `declarative`, `modular` — runnable programs, `basic` is the quick-start. |
 
 An application on another documentation stack implements `apidoc.Reflector`

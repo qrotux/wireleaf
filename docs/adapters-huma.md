@@ -103,8 +103,8 @@ document and the docs page to the application.
 
 Replacing `huma.NewError` is the application's decision. `WithErrorType` only
 documents the `Error` component from the type the replacement returns; without
-the replacement huma's own error responses keep `ErrorModel` and no longer match
-the document.
+the replacement huma's own error responses keep `ErrorModel`, and errors built
+through `NewError` for `Errors(...)` statuses no longer match `Error`.
 
 ```go
 optionalByTag := func(f reflect.StructField) apidoc.Verdict {
