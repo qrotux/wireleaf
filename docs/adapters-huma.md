@@ -245,7 +245,10 @@ such a name is skipped, since the set's version is the authority.
 Contracts and gotchas:
 
 - **Anonymous structs cannot become components** — the reflector inlines them,
-  and the bridge panics with a message telling you to name the body type.
+  and the bridge panics with a message telling you to name the body type. A named
+  type whose schema the reflector inlines (a struct that declares a trivial schema
+  of its own, used as a top-level body or a slice element) stops the same way, and
+  the message says to wrap it in a named struct or give it a huma `SchemaProvider`.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would
@@ -624,7 +627,7 @@ does not, which is one more reason it is the shipped path.
 ## Build-time panics vs request-time behavior
 
 Panics (all at wiring/startup time): nil `Components`/`Reflector`, reflection or
-registration failure, anonymous body structs, node wrappers reaching the
+registration failure, anonymous body structs and named types whose schema the reflector inlines, node wrappers reaching the
 reflector, unregistered `Node[W]`, `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
 clash, and wiring checks; `toHuma` on unrepresentable type arrays (surfaced as a

@@ -1,13 +1,19 @@
 package huma
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/qrotux/wireleaf/adapters/huma/internal/collide"
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -319,5 +325,27 @@ func TestBridgeNestedTypeKeepsExistingBinding(t *testing.T) {
 	}
 	if err := c.Verify(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type bodyOut[B any] struct{ Body B }
+
+func TestTrivialSchemaBodyPanicNamesTheCause(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	register := func() {
+		humav2.Register(api, humav2.Operation{OperationID: "get-addrs", Method: http.MethodGet, Path: "/addrs"},
+			func(context.Context, *struct{}) (*bodyOut[[]collide.Addr], error) {
+				return &bodyOut[[]collide.Addr]{}, nil
+			})
+	}
+	assertPanicsWith(t, "inlines this type's schema", register)
+
+	var msg string
+	func() {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		register()
+	}()
+	if strings.Contains(msg, "anonymous struct") {
+		t.Fatalf("panic blames an anonymous struct: %q", msg)
 	}
 }

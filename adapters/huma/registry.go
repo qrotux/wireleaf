@@ -253,12 +253,15 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 		panic(fmt.Sprintf("adapters/huma: reflecting %v into component %q: %v", t, name, err))
 	}
 	if _, ok := comps[name]; !ok {
-		// The usual cause is an ANONYMOUS struct: the reflection engine inlines
-		// a root anonymous struct instead of defining it, so the requested name
-		// is never produced. Naming the type is the fix, and the message says so
-		// rather than leaving a caller to infer it from a missing key.
+		// The reflector inlines instead of defining both a root anonymous struct and
+		// a type with a trivial schema of its own, so the requested name is never produced.
+		if t.Name() == "" {
+			panic(fmt.Sprintf("adapters/huma: reflector did not return the requested component %q for %v "+
+				"(an anonymous struct cannot be reflected into a component — use a named body type)", name, t))
+		}
 		panic(fmt.Sprintf("adapters/huma: reflector did not return the requested component %q for %v "+
-			"(an anonymous struct cannot be reflected into a component — use a named body type)", name, t))
+			"(the reflector inlines this type's schema instead of defining a component, as for a type that "+
+			"declares a trivial schema of its own; wrap it in a named struct or give it a huma SchemaProvider)", name, t))
 	}
 	names := make([]string, 0, len(comps))
 	for n := range comps {

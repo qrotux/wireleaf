@@ -1,0 +1,19 @@
+// Package collide exists only for the adapter's tests: its types share their
+// NAMES with types of the test package, which is how a component-name claim from
+// two packages is exercised.
+package collide
+
+import "encoding/json"
+
+// Addr declares a trivial schema of its own, so the reflector inlines it
+// instead of defining a component.
+type Addr struct{ v string }
+
+// JSONSchemaBytes returns the trivial string schema Addr declares.
+func (Addr) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"string"}`), nil }
+
+// MarshalJSON encodes Addr as a JSON string.
+func (a Addr) MarshalJSON() ([]byte, error) { return json.Marshal(a.v) }
+
+// UnmarshalJSON decodes a JSON string into Addr.
+func (a *Addr) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &a.v) }
