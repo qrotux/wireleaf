@@ -416,9 +416,9 @@ func listAuthors(_ *include.Ctx, args include.QueryArgs) (include.ListPage, erro
 
 // ------------------------------------------------------------------ the catalogue
 
-// An ErrorDef is declared once and used twice: Errors(def) puts it in the
-// document, def.Err(detail) returns the matching runtime error — so the
-// responses cannot drift from what the document promises.
+// An ErrorDef is declared once and used twice: Errors(def) documents the type
+// huma.NewError returns, and def.Err(detail) is built by huma.NewError, so the
+// response cannot drift from the document.
 var (
 	errBookNotFound  = wfhuma.ErrorDef{Status: 404, Code: "BOOK_NOT_FOUND", Message: "no such book"}
 	errAuthorUnknown = wfhuma.ErrorDef{Status: 409, Code: "AUTHOR_UNKNOWN", Message: "no such author"}

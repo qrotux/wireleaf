@@ -128,8 +128,9 @@ var libraryComponents = []string{CursorPaginationComponent, CursorPaginationTota
 
 // registerLibraryComponents installs the pagination blocks and the Error
 // component on c. NewConfig calls it at wiring time, because a derived envelope
-// $refs a pagination component and Errors() $refs Error — a document that uses
-// either must own it.
+// $refs a pagination component, and Error keeps its name reserved and stays a
+// target for hand-built responses. Under stock huma, nothing references Error
+// and the served document prunes it.
 //
 // Registration goes through RegisterReflected, which is IDEMPOTENT for an
 // identical re-registration (two WithRegistry installs over one Components) and

@@ -121,8 +121,8 @@ func WithReflector(r apidoc.Reflector) ConfigOpt {
 	return func(o *configOpts) { o.reflector = r }
 }
 
-// WithErrorType reflects the Error component from t, the type the application's
-// huma.NewError returns; a nil t keeps the default Error.
+// WithErrorType names t's component Error, which Errors() documents only when
+// huma.NewError returns t; a nil t keeps the default Error.
 func WithErrorType(t reflect.Type) ConfigOpt {
 	if t == nil {
 		return func(*configOpts) {}
@@ -152,8 +152,10 @@ func resolveConfigOpts(opts []ConfigOpt) configOpts {
 // document, one component set, one reflector.
 //
 // The library components (the pagination blocks and Error) are installed on the
-// component set here, because the operation layer references them by name;
-// WithErrorType reflects Error from the application's type instead.
+// component set here: derived envelopes $ref the pagination blocks, and Error
+// keeps its name reserved; WithErrorType reflects Error from the application's
+// type instead. NewConfig also installs the filing hook that fills Errors()
+// responses.
 func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 	enableStrictCasing()
 	o := resolveConfigOpts(opts)
@@ -176,7 +178,8 @@ func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 				Title:   title,
 				Version: version,
 			},
-			Components: &humav2.Components{Schemas: bridge},
+			Components:     &humav2.Components{Schemas: bridge},
+			OnAddOperation: []humav2.AddOpFunc{fillErrorResponses},
 		},
 		OpenAPIPath: "/openapi",
 		DocsPath:    "/docs",

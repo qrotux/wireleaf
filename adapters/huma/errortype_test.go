@@ -16,7 +16,8 @@ import (
 )
 
 // NoteError is an application error type. It must not implement
-// ContentTypeFilter: Errors() documents its responses as application/json.
+// ContentTypeFilter, because the tests that use it expect application/json
+// error responses.
 type NoteError struct {
 	Status  int               `json:"-"`
 	Code    string            `json:"code"`
@@ -47,6 +48,147 @@ func swapNewError(t *testing.T) {
 }
 
 var noteErrorType = reflect.TypeFor[NoteError]()
+
+// VndError implements ContentTypeFilter, so huma serves and documents it under its own media type.
+type VndError struct {
+	Status  int    `json:"-"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e VndError) Error() string             { return e.Code + ": " + e.Message }
+func (e VndError) GetStatus() int            { return e.Status }
+func (e VndError) ContentType(string) string { return "application/vnd.err+json" }
+
+// AppErr does not implement ContentTypeFilter, so huma documents it as application/json.
+type AppErr struct {
+	Status  int    `json:"-"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e AppErr) Error() string  { return e.Code + ": " + e.Message }
+func (e AppErr) GetStatus() int { return e.Status }
+
+// swapNewErrorTo makes huma build every error through mk for the rest of the test.
+func swapNewErrorTo(t *testing.T, mk func(status int, msg string) humav2.StatusError) {
+	t.Helper()
+	prev := humav2.NewError
+	humav2.NewError = func(s int, msg string, _ ...error) humav2.StatusError { return mk(s, msg) }
+	t.Cleanup(func() { humav2.NewError = prev })
+}
+
+func newVndError(s int, msg string) humav2.StatusError { return &VndError{Status: s, Message: msg} }
+
+// problemErrorModel is the error content stock huma documents for every error response.
+var problemErrorModel = map[string]any{"application/problem+json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/ErrorModel"}}}
+
+var noteNotFound = ErrorDef{404, "NOTE_NOT_FOUND", "no such note"}
+
+func registerNote(api humav2.API, op humav2.Operation) {
+	humav2.Register(api, op, func(context.Context, *struct {
+		ID string `path:"id"`
+	}) (*bodyOut[CompatPong], error) {
+		return &bodyOut[CompatPong]{}, nil
+	})
+}
+
+func registerPong(api humav2.API, op humav2.Operation) {
+	humav2.Register(api, op, func(context.Context, *struct{}) (*bodyOut[CompatPong], error) {
+		return &bodyOut[CompatPong]{}, nil
+	})
+}
+
+func getNoteOp() humav2.Operation {
+	return humav2.Operation{OperationID: "get-note", Method: http.MethodGet, Path: "/notes/{id}"}
+}
+
+func errorContent(t *testing.T, doc map[string]any, path, method, status string) map[string]any {
+	t.Helper()
+	return dig(t, doc, "paths", path, method, "responses", status, "content")
+}
+
+func TestErrorsFollowStockNewError(t *testing.T) {
+	cfg := NewConfig("t", "1")
+	_, api := humatest.New(t, cfg)
+	op := getNoteOp()
+	op.Errors = []int{409}
+	humav2.Register(api, Op(op, Errors(noteNotFound)), func(context.Context, *struct {
+		ID string `path:"id"`
+	}) (*bodyOut[CompatPong], error) {
+		return nil, noteNotFound.Err("")
+	})
+
+	doc := servedDoc(t, api)
+	for _, status := range []string{"404", "409", "422", "500"} {
+		if got := errorContent(t, doc, "/notes/{id}", "get", status); !reflect.DeepEqual(got, problemErrorModel) {
+			t.Errorf("%s content = %v, want %v", status, got, problemErrorModel)
+		}
+	}
+	if _, ok := dig(t, doc, "components", "schemas")["Error"]; ok {
+		t.Errorf("served schemas carry the unreferenced Error")
+	}
+
+	resp := api.Get("/notes/x")
+	if resp.Code != http.StatusNotFound {
+		t.Fatalf("GET /notes/x = %d: %s", resp.Code, resp.Body.String())
+	}
+	if ct := resp.Header().Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("Content-Type = %q, want application/problem+json", ct)
+	}
+	if err := docValidator(t, BridgeOf(cfg.OpenAPI).Components(), "ErrorModel").Validate(resp.Body.Bytes()); err != nil {
+		t.Errorf("404 body %s does not validate against ErrorModel: %v", resp.Body.String(), err)
+	}
+}
+
+func TestErrorsFollowFilteringErrorType(t *testing.T) {
+	swapNewErrorTo(t, newVndError)
+	_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(reflect.TypeFor[VndError]())))
+	registerNote(api, Op(getNoteOp(), Errors(noteNotFound)))
+
+	want := map[string]any{"application/vnd.err+json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Error"}}}
+	if got := errorContent(t, servedDoc(t, api), "/notes/{id}", "get", "404"); !reflect.DeepEqual(got, want) {
+		t.Errorf("404 content = %v, want %v", got, want)
+	}
+}
+
+func TestErrorsFollowSwappedNewErrorWithoutErrorType(t *testing.T) {
+	swapNewErrorTo(t, func(s int, msg string) humav2.StatusError { return &AppErr{Status: s, Message: msg} })
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerNote(api, Op(getNoteOp(), Errors(noteNotFound)))
+
+	doc := servedDoc(t, api)
+	want := map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/AppErr"}}}
+	if got := errorContent(t, doc, "/notes/{id}", "get", "404"); !reflect.DeepEqual(got, want) {
+		t.Errorf("404 content = %v, want %v", got, want)
+	}
+	if _, ok := dig(t, doc, "components", "schemas")["Error"]; ok {
+		t.Errorf("served schemas carry the unreferenced Error")
+	}
+}
+
+func TestErrorsWithErrorTypeButStockNewError(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(noteErrorType)))
+	registerNote(api, Op(getNoteOp(), Errors(noteNotFound)))
+
+	if got := errorContent(t, servedDoc(t, api), "/notes/{id}", "get", "404"); !reflect.DeepEqual(got, problemErrorModel) {
+		t.Errorf("404 content = %v, want %v", got, problemErrorModel)
+	}
+}
+
+// VndError's own media type separates sampling at filing from sampling at decoration; NoteError's
+// filled content equals the placeholder, so a test built on it would pass with or without the fill.
+func TestErrorsSampleNewErrorAtRegister(t *testing.T) {
+	op := Op(getNoteOp(), Errors(noteNotFound))
+	swapNewErrorTo(t, newVndError)
+	_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(reflect.TypeFor[VndError]())))
+	registerNote(api, op)
+
+	want := map[string]any{"application/vnd.err+json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Error"}}}
+	if got := errorContent(t, servedDoc(t, api), "/notes/{id}", "get", "404"); !reflect.DeepEqual(got, want) {
+		t.Errorf("404 content = %v, want %v", got, want)
+	}
+}
 
 func TestWithErrorTypeOwnsErrorComponent(t *testing.T) {
 	c := apidoc.NewComponents()

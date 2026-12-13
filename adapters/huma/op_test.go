@@ -3,15 +3,19 @@ package huma
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/humatest"
 
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/include"
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 // ---------------------------------------------------------------------------
@@ -263,13 +267,17 @@ func TestOpDecorationsAreServed(t *testing.T) {
 	if resp404["description"] != "BOOK_NOT_FOUND (HTTP 404): no such book" {
 		t.Errorf("404 description not served: %#v", resp404)
 	}
-	if ref := dig(t, resp404, "content", "application/json", "schema")["$ref"]; ref != apidoc.RefPrefix+ErrorComponent {
-		t.Errorf("404 schema = %v, want $ref Error", ref)
+	if got := dig(t, resp404, "content"); !reflect.DeepEqual(got, problemErrorModel) {
+		t.Errorf("404 content = %v, want %v", got, problemErrorModel)
 	}
-	// The Error component is reachable from the operation, so huma's pruning
-	// keeps it in the served document.
-	if _, ok := dig(t, doc, "components", "schemas")[ErrorComponent]; !ok {
-		t.Errorf("Error component missing from the served doc")
+	// The operation references ErrorModel, so huma's pruning keeps it and
+	// drops the unreferenced Error.
+	schemas := dig(t, doc, "components", "schemas")
+	if _, ok := schemas["ErrorModel"]; !ok {
+		t.Errorf("ErrorModel component missing from the served doc")
+	}
+	if _, ok := schemas[ErrorComponent]; ok {
+		t.Errorf("served doc carries the unreferenced Error component")
 	}
 	params, _ := op["parameters"].([]any)
 	var found map[string]any
@@ -578,5 +586,86 @@ func TestErrorsMergeKeepsAMessageWithTheSeparator(t *testing.T) {
 	op := Op(humav2.Operation{}, Errors(a), Errors(a, b))
 	if got, want := op.Responses["404"].Description, "A (HTTP 404): gone; try later; B (HTTP 404): b"; got != want {
 		t.Fatalf("description = %q, want %q", got, want)
+	}
+}
+
+// Each Op clones the Responses map but shares the template's *Response, so a
+// fill that wrote through it would turn /b's merge into a replacement.
+func TestErrorsFillLeavesTemplateUntouched(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	tmpl := Op(humav2.Operation{Method: http.MethodGet}, Errors(noteNotFound))
+	route := func(id, path string) OpOpt {
+		return func(op *humav2.Operation) { op.OperationID, op.Path = id, path }
+	}
+	registerPong(api, Op(tmpl, route("get-a", "/a")))
+	registerPong(api, Op(tmpl, route("get-b", "/b"), Errors(ErrorDef{404, "NOTE_GONE", "note deleted"})))
+
+	doc := servedDoc(t, api)
+	for _, p := range []string{"/a", "/b"} {
+		if got := errorContent(t, doc, p, "get", "404"); !reflect.DeepEqual(got, problemErrorModel) {
+			t.Errorf("%s 404 content = %v, want %v", p, got, problemErrorModel)
+		}
+	}
+	want := "NOTE_NOT_FOUND (HTTP 404): no such note; NOTE_GONE (HTTP 404): note deleted"
+	if got := dig(t, doc, "paths", "/b", "get", "responses", "404")["description"]; got != want {
+		t.Errorf("/b 404 description = %q, want %q", got, want)
+	}
+	r := tmpl.Responses["404"]
+	if !isErrorRefResponse(r) {
+		t.Errorf("template 404 is no longer the placeholder: %#v", r)
+	}
+	if keys := slices.Collect(maps.Keys(r.Content)); !slices.Equal(keys, []string{"application/json"}) {
+		t.Errorf("template 404 media types = %v, want [application/json]", keys)
+	}
+}
+
+// A group files one copy of the operation per prefix, each through AddOperation.
+func TestErrorsFilledUnderGroupPrefix(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	grp := humav2.NewGroup(api, "/v1", "/v2")
+	registerNote(grp, Op(getNoteOp(), Errors(noteNotFound)))
+
+	doc := servedDoc(t, api)
+	for _, p := range []string{"/v1/notes/{id}", "/v2/notes/{id}"} {
+		if got := errorContent(t, doc, p, "get", "404"); !reflect.DeepEqual(got, problemErrorModel) {
+			t.Errorf("%s 404 content = %v, want %v", p, got, problemErrorModel)
+		}
+	}
+}
+
+// The fill is NewConfig's filing hook: a hand-built config serves the placeholder.
+func TestErrorsUnfilledWithoutNewConfig(t *testing.T) {
+	cfg := humav2.DefaultConfig("t", "1")
+	c := apidoc.NewComponents()
+	registerLibraryComponents(c)
+	cfg.Components.Schemas = NewRegistry(c, &reflector.Reflector{})
+	_, api := humatest.New(t, cfg)
+	registerNote(api, Op(getNoteOp(), Errors(noteNotFound)))
+
+	want := map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Error"}}}
+	if got := errorContent(t, servedDoc(t, api), "/notes/{id}", "get", "404"); !reflect.DeepEqual(got, want) {
+		t.Errorf("404 content = %v, want %v", got, want)
+	}
+}
+
+// A response the application put in place of the placeholder, or removed, is its own.
+func TestErrorsFillLeavesReplacedResponseAlone(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerPong(api, Op(humav2.Operation{OperationID: "get-r", Method: http.MethodGet, Path: "/r"}, Errors(noteNotFound),
+		func(op *humav2.Operation) {
+			op.Responses["404"] = &humav2.Response{Description: "custom", Content: map[string]*humav2.MediaType{
+				"application/json": {Schema: &humav2.Schema{Type: "string"}},
+			}}
+		}))
+	registerPong(api, Op(humav2.Operation{OperationID: "get-d", Method: http.MethodGet, Path: "/d"}, Errors(noteNotFound),
+		func(op *humav2.Operation) { delete(op.Responses, "404") }))
+
+	doc := servedDoc(t, api)
+	want := map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "string"}}}
+	if got := errorContent(t, doc, "/r", "get", "404"); !reflect.DeepEqual(got, want) {
+		t.Errorf("/r 404 content = %v, want %v", got, want)
+	}
+	if _, ok := dig(t, doc, "paths", "/d", "get", "responses")["404"]; ok {
+		t.Errorf("/d serves a 404 its decorator deleted")
 	}
 }

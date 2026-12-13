@@ -41,10 +41,8 @@ type ErrorDef struct {
 
 // Err returns the runtime error this catalogue entry documents: a huma status
 // error carrying Status and "CODE: message", plus " (detail)" when detail is
-// not empty. Declaring the def once and using it both in Errors(...) and in
-// the handler keeps the document and the responses from drifting apart. It
-// builds the error through huma.NewError, so the body has the shape NewError
-// returns: huma's ErrorModel unless the application replaces NewError.
+// not empty. Under NewConfig, the response Errors(...) documents and this
+// error agree by construction, because both come from huma.NewError.
 func (d ErrorDef) Err(detail string) error {
 	msg := d.Code + ": " + d.Message
 	if detail != "" {
@@ -79,8 +77,10 @@ func Op(base humav2.Operation, opts ...OpOpt) humav2.Operation {
 
 // Errors documents the operation's declared error surface: one response per
 // STATUS (sorted), whose description joins every code returned with that status
-// as "CODE (HTTP n): message" with "; ", and whose body is a $ref to the Error
-// component.
+// as "CODE (HTTP n): message" with "; ", and whose body is a placeholder that
+// NewConfig's filing hook replaces with the schema and media type of the type
+// huma.NewError returns. Without that hook the placeholder, an application/json
+// $ref to Error, is served.
 //
 // One response per status, not per code, because OpenAPI keys responses by
 // status: two codes sharing a status are one response with a compound
@@ -150,6 +150,45 @@ const metaErrorDefs = "wireleaf:error-defs"
 func isErrorRefResponse(r *humav2.Response) bool {
 	mt := r.Content["application/json"]
 	return mt != nil && mt.Schema != nil && mt.Schema.Ref == apidoc.RefPrefix+ErrorComponent
+}
+
+// fillErrorResponses runs at filing, so it samples huma.NewError at the moment
+// huma's own error responses do. It writes copies because a template's
+// placeholder *Response is shared by every operation built from it.
+func fillErrorResponses(oapi *humav2.OpenAPI, op *humav2.Operation) {
+	defs, _ := op.Metadata[metaErrorDefs].([]ErrorDef)
+	if len(defs) == 0 {
+		return
+	}
+	probe := humav2.NewError(0, "")
+	ct := "application/json"
+	if f, ok := probe.(humav2.ContentTypeFilter); ok {
+		ct = f.ContentType(ct)
+	}
+	et := apidoc.DerefType(reflect.TypeOf(probe))
+	hint := et.Name()
+	if hint == "" {
+		hint = "Error"
+	}
+	schema := oapi.Components.Schemas.Schema(et, true, hint)
+
+	responses := maps.Clone(op.Responses)
+	var done []int
+	for _, def := range defs {
+		if slices.Contains(done, def.Status) {
+			continue
+		}
+		done = append(done, def.Status)
+		key := strconv.Itoa(def.Status)
+		r := responses[key]
+		if r == nil || !isErrorRefResponse(r) {
+			continue
+		}
+		cp := *r
+		cp.Content = map[string]*humav2.MediaType{ct: {Schema: schema}}
+		responses[key] = &cp
+	}
+	op.Responses = responses
 }
 
 // IncludeParam appends the ?include= query parameter for res: an optional

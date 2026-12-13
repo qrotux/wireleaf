@@ -97,20 +97,21 @@ hands it to any huma router adapter and registers operations with huma's own
 
 The order is **`NewConfig(title, version, WithReflector(...), WithErrorType(...))`
 → optionally blank `cfg.OpenAPIPath` / `cfg.DocsPath` → `humago.New(mux, cfg)`
-→ `humav2.Register(api, Op(op, Errors(...)), h)` → `ApplyRequestBodyDoc` for
-every `RawBody` operation**. A blanked `OpenAPIPath` or `DocsPath` leaves the
-document and the docs page to the application.
+→ `huma.NewError` final → `humav2.Register(api, Op(op, Errors(...)), h)` →
+`ApplyRequestBodyDoc` for every `RawBody` operation**. A blanked `OpenAPIPath`
+or `DocsPath` leaves the document and the docs page to the application.
 
-Replacing `huma.NewError` is the application's decision. `WithErrorType` only
-documents the `Error` component from the type the replacement returns; without
-the replacement huma's own error responses keep `ErrorModel`, and errors built
-through `NewError` for `Errors(...)` statuses no longer match `Error`. huma
-reflects the error responses it adds itself (`default`, `422`, `500`) from the
-type `NewError` returns, but writes its own runtime errors (validation, a handler
-error that is not a `StatusError`, failed negotiation) through
-`huma.NewErrorWithContext`, whose default calls `NewError`. Replacing
-`NewError` alone covers both; an application that also replaces
-`NewErrorWithContext` must return the same type from it.
+`Errors(...)` documents the type `huma.NewError` returns, with its media type,
+filled when huma files the operation. Replacing `NewError` stays the
+application's decision. `WithErrorType(T)` names `T`'s component `Error` and
+does not make `NewError` return `T`; if `NewError` returns another type,
+`Errors(...)` documents that type. `NewError` must be final before the first
+`Register`. huma reflects the error responses it adds itself (`default`,
+`422`, `500`) from the type `NewError` returns, but writes its own runtime
+errors (validation, a handler error that is not a `StatusError`, failed
+negotiation) through `huma.NewErrorWithContext`, whose default calls
+`NewError`. Replacing `NewError` alone covers both; an application that also
+replaces `NewErrorWithContext` must return the same type from it.
 
 Name bindings go on the component set before the bridge reflects any type that
 reaches them: before `NewConfig` when the error type reaches the bound type,
@@ -136,6 +137,11 @@ cfg := wfhuma.NewConfig("Notes", "1.0.0",
 	wfhuma.WithReflector(&reflector.Reflector{Nullability: optionalByTag, CloseObjects: true}),
 	wfhuma.WithErrorType(reflect.TypeFor[NoteError]()))
 api := humago.New(mux, cfg)
+
+// Without this, Errors(...) and huma's own error responses document ErrorModel.
+humav2.NewError = func(status int, msg string, errs ...error) humav2.StatusError {
+	return &NoteError{Status: status, Code: "ERR", Message: msg}
+}
 
 humav2.Register(api, wfhuma.Op(humav2.Operation{
 	OperationID: "get-note", Method: http.MethodGet, Path: "/notes/{id}",
@@ -199,14 +205,17 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
 - **Library components installed** on the component set: `CursorPagination`,
   `CursorPaginationTotal`, `PagePagination`, `Error` (exported name constants
   `*Component`). Without `WithErrorType`, `Error` is the opaque
-  `{code, message}` fragment. Idempotent for identical re-registration; a
-  conflicting application component squatting a name panics, and so does
-  mixing the opaque and a reflected `Error` over one component set.
+  `{code, message}` fragment; it stays installed, but with stock `NewError`
+  nothing references it and huma's served document prunes it. Idempotent for
+  identical re-registration; a conflicting application component squatting a
+  name panics, and so does mixing the opaque and a reflected `Error` over one
+  component set.
 - **`WithErrorType(t)`** reflects `Error` from `t` (pointer or value of a named
   struct; anything else panics): its nested structs become components alongside
   it, and `t` is bound to `"Error"`, so huma resolves the type to that
-  component. Replacing `huma.NewError` so it returns `t` is the application's
-  job: without the swap, huma's own error responses still `$ref` `ErrorModel`.
+  component. It does not make `huma.NewError` return `t`: huma's own error
+  responses and `Errors(...)` document `Error` only when `NewError` returns
+  `t`, and otherwise the type `NewError` returns (`ErrorModel` on stock huma).
   huma adds those responses at `Register`: `500` when `Operation.Errors` is
   non-empty, `422` as well when the operation also has any parameter (path,
   query, header or cookie) or a body, and `default` when `Operation.Errors` is
@@ -547,22 +556,28 @@ append allocates. A shared base template therefore cannot leak one route's
 errors or parameters into the next.
 
 - **`Errors`** merges by status (sorted): codes sharing a status join into one
-  description as `"CODE (HTTP n): message"` separated by `"; "`, and the body
-  is a `$ref` to the `Error` component. Two `Errors` calls (or a base template
-  plus an `Errors` call) contributing to the same status merge their
-  **declarations** — kept in `Operation.Metadata`, never re-parsed from the
-  rendered description, so a message containing `"; "` survives — instead of
-  one overwriting the other; a duplicate def is not repeated. A pre-existing
-  response at that status whose body is not the
-  `Error` `$ref` is treated as the application's own and is replaced, not
-  merged into. No last-writer-wins on distinct codes.
+  description as `"CODE (HTTP n): message"` separated by `"; "`. The body is
+  the schema huma uses for `NewError`'s type, with its media type:
+  `application/problem+json` `$ref ErrorModel` on stock huma, `$ref Error`
+  when `WithErrorType` names the type `NewError` returns. The hook `NewConfig`
+  installs fills it when huma files the operation. Without `NewConfig` (a
+  hand-built `NewRegistry`, `BuildInto`) the placeholder, an
+  `application/json` `$ref Error`, stays. The placeholder also stays when the
+  application replaces `cfg.OpenAPI.OnAddOperation` instead of appending to
+  it, or uses an `OperationDocumenter` that files operations without
+  `AddOperation`. Merging works on declarations, before filing: two `Errors`
+  calls (or a base template plus an `Errors` call) contributing to the same
+  status merge their **declarations** — kept in `Operation.Metadata`, never
+  re-parsed from the rendered description, so a message containing `"; "`
+  survives — instead of one overwriting the other; a duplicate def is not
+  repeated. A response at that status that is not the placeholder is the
+  application's own: `Errors` replaces it instead of merging into it, and the
+  filing hook leaves it alone. No last-writer-wins on distinct codes.
 - **`ErrorDef.Err(detail)`** returns the runtime error the def documents: a
   huma status error with status `d.Status` and message `"CODE: message"`, plus
-  `" (detail)"` when `detail` is non-empty. Declaring the def once and using it
-  both in `Errors(...)` and in the handler keeps the document and the response
-  from drifting apart. It goes through `huma.NewError`, so the body has the
-  shape `NewError` returns: huma's `ErrorModel` unless the application
-  replaces `NewError`.
+  `" (detail)"` when `detail` is non-empty. It goes through `huma.NewError`,
+  so under `NewConfig` the documented response and the runtime error agree by
+  construction.
 - **`IncludeParam`** appends an optional `include` query parameter of type
   string whose valid paths are enumerated from the graph itself (depth-first
   walk over includable edges bounded by `include.DefaultLimits`; use

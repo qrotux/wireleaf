@@ -340,7 +340,7 @@ wfhuma.Register(a, humav2.Operation{
 }, book.Inputs()) // ?sort/?page/?limit/?where from the node's graph.Inputs
 ```
 
-`wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema. `wfhuma.WithConfig(wfhuma.WithErrorType(reflect.TypeFor[AppError]()))` reflects the `Error` component from the application's own error type, which its replacement of `huma.NewError` returns.
+`wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema. `wfhuma.WithConfig(wfhuma.WithErrorType(reflect.TypeFor[AppError]()))` names the application's error type `Error`, and `Errors(...)` documents whatever `huma.NewError` returns (huma's `ErrorModel` as `application/problem+json` on stock huma).
 
 A service without a graph can use the doc layer alone: `NewConfig` with `WithReflector` and `WithErrorType`, `Op` and huma's own `Register`. The setup order and a code sketch are in [docs/adapters-huma.md](docs/adapters-huma.md#without-a-graph).
 
@@ -354,9 +354,9 @@ whole surface.
 `NewConfig` builds huma's config directly rather than from `DefaultConfig`: the
 `SchemaLinkTransformer` (which injects a `$schema` field into every body) and
 the `/schemas` route it points at are deliberately absent, because the emitted
-document is the contract a client is generated from. It also installs the
-library components (`Error`, the pagination blocks) that `Op`'s decorators
-`$ref`.
+document is the contract a client is generated from. It installs the library
+components (`Error`, the pagination blocks) and a filing hook that makes
+`Errors(...)` document the type `huma.NewError` returns.
 
 `Op` takes its base operation **by value** and detaches `Responses` and
 `Parameters`, so a shared base template cannot leak one route's errors into the
