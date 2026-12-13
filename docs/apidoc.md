@@ -204,7 +204,7 @@ alongside the requested tops, deduped by name; `overrides` forces the
 component name for the given types; `IRNode.Ref` carries the bare name, never
 `RefPrefix`. The canonical reflector also emits a pointer element of a slice,
 array or map in the `Nullable` form (`[]*string` items
-`{"type":["string","null"]}`, `[]*T` items `anyOf[$ref, {"type":"null"}]`);
+`{"type":["string","null"]}`, `[]*Leaf` items `anyOf[$ref, {"type":"null"}]`);
 `reflectortest` does not check this. Returning IR rather than maps is what
 preserves property order and opaque bytes end to end. `apidoc.Nullable` exists
 so an implementation need not reimplement the widening rules, and
