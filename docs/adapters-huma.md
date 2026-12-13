@@ -661,13 +661,17 @@ does not, which is one more reason it is the shipped path.
 
 ## Build-time panics vs request-time behavior
 
-Panics (all at wiring/startup time): nil `Components`/`Reflector`, reflection or
+Panics (at wiring/startup time, except a component conversion error, below): nil `Components`/`Reflector`, reflection or
 registration failure, anonymous body structs and named types whose schema the reflector inlines, a reached struct named like a component the set binds to another type, node wrappers reaching the
 reflector, unregistered `Node[W]`, `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
-clash, and wiring checks; `toHuma` on unrepresentable type arrays (surfaced as a
-panic by its wiring-time callers). At request time nothing new panics: schema
-conversion is cached, and validation follows the served document (strict
+clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as a
+panic at wiring time for query-parameter and declared request-body schemas).
+For a component, `Registry.schemaFor` converts on use and caches only a
+successful conversion: a struct-bound component (served typed) whose type array
+has no huma form panics on every validated request and every document fetch,
+while a component served opaque never goes through `toHuma`. Otherwise nothing
+new panics at request time, and validation follows the served document (strict
 casing, open objects).
 
 ## Versions
