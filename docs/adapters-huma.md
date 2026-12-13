@@ -104,7 +104,22 @@ document and the docs page to the application.
 Replacing `huma.NewError` is the application's decision. `WithErrorType` only
 documents the `Error` component from the type the replacement returns; without
 the replacement huma's own error responses keep `ErrorModel`, and errors built
-through `NewError` for `Errors(...)` statuses no longer match `Error`.
+through `NewError` for `Errors(...)` statuses no longer match `Error`. huma
+reflects the error responses it adds itself (`default`, `422`, `500`) from the
+type `NewError` returns, but writes its own runtime errors (validation, a handler
+error that is not a `StatusError`, failed negotiation) through
+`huma.NewErrorWithContext`, whose default calls `NewError`. Replacing
+`NewError` alone covers both; an application that also replaces
+`NewErrorWithContext` must return the same type from it.
+
+Name bindings go on the component set before the bridge reflects any type that
+reaches them: before `NewConfig` when the error type reaches the bound type,
+before the first `humav2.Register` that reaches it otherwise. A binding is
+`RegisterType` on the set passed through `WithRegistry`, next to the component
+the application `Add`s under that name; the bridge `$ref`s the bound name and
+never reflects the type, so a binding without its component leaves the `$ref`
+dangling. A type the bridge has already reflected, at the top or nested, is
+bound to its Go name, and a later `RegisterType` to another name panics.
 
 ```go
 optionalByTag := func(f reflect.StructField) apidoc.Verdict {
@@ -131,6 +146,16 @@ wfhuma.ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/notes/raw", reflect
 `CloseObjects` makes every reflected object `additionalProperties: false`, so
 huma answers an extra request key with 422. The runnable version is
 `TestGraphlessServiceOnServeMux`.
+
+huma marks a `RawBody []byte` request body required, so an empty body answers
+400 until `ApplyRequestBodyDoc` writes `Required: false`. That write reaches
+the handler only for an operation registered on the API itself: under a
+`humav2.Group` with a prefix the document holds a copy of the operation, and an
+empty body stays a 400. An input with `RawBody` and no `Body` gets no default
+`MaxBodyBytes` or `BodyReadTimeout`, so the read is unbounded until the
+operation sets them. huma answers 413 once the body reaches `MaxBodyBytes`, so
+a body of exactly that size is refused and a limit of N bytes takes
+`MaxBodyBytes: N+1`.
 
 ## Config (config.go)
 
@@ -543,7 +568,10 @@ type ResponseHeader struct{ Name, Description string; Schema map[string]any; Req
   huma derives from a `RawBody []byte` input with bodyT's JSON schema — from
   bodyT's `apidoc.RequestBodyProvider` when it has one, else via the bridge with
   a per-operation naming hint (`<OperationID>RequestBody`, or method+path).
-  `Required` is always false: an absent body is the handler's concern.
+  The document's `Required` is always false. The handler sees that only when
+  the operation is registered on the API itself, because under a prefixed
+  `humav2.Group` huma's handler keeps its own required body and answers an
+  empty one with 400.
 - `ApplyResponseHeaders` attaches headers to already-emitted responses
   (copy-on-write — a shared `*Response` from a base template is shallow-copied,
   never written through). A status with no response yet gets a bare
