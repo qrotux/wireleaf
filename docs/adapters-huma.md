@@ -669,11 +669,12 @@ clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as
 panic at wiring time for query-parameter and declared request-body schemas).
 For a component, `Registry.schemaFor` converts on use and caches only a
 successful conversion: a struct-bound component (served typed) whose type array
-has no huma form panics on every validated request and every document fetch,
-and also at wiring time when a full schema is requested (`allowRef=false`, for
-example by huma's schema link transformer), while a component served opaque never goes through `toHuma`. Otherwise nothing
-new panics at request time, and validation follows the served document (strict
-casing, open objects).
+has no huma form panics on every validated request and every document fetch, and
+also at wiring time when a caller requests a full schema (`Registry.Schema` with
+`allowRef=false`) or resolves the reference during registration, as huma's
+schema link transformer does through `SchemaFromRef`, while a component served
+opaque never goes through `toHuma`. Otherwise nothing new panics at request
+time, and validation follows the served document (strict casing, open objects).
 
 ## Versions
 
