@@ -623,8 +623,13 @@ func TestErrorsFillLeavesTemplateUntouched(t *testing.T) {
 func TestErrorsFilledUnderGroupPrefix(t *testing.T) {
 	_, api := humatest.New(t, NewConfig("t", "1"))
 	grp := humav2.NewGroup(api, "/v1", "/v2")
-	registerNote(grp, Op(getNoteOp(), Errors(noteNotFound)))
+	op := Op(getNoteOp(), Errors(noteNotFound))
+	registerNote(grp, op)
 
+	// Register fills a copy: the caller's Responses map keeps the placeholder.
+	if !isErrorRefResponse(op.Responses["404"]) {
+		t.Errorf("caller's operation was filled: %#v", op.Responses["404"])
+	}
 	doc := servedDoc(t, api)
 	for _, p := range []string{"/v1/notes/{id}", "/v2/notes/{id}"} {
 		if got := errorContent(t, doc, p, "get", "404"); !reflect.DeepEqual(got, problemErrorModel) {
