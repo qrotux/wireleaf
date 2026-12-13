@@ -123,8 +123,8 @@ dangling. A type the bridge has already reflected, at the top or nested, is
 bound to its Go name, and a later `RegisterType` to another name panics. A
 reached struct that takes a name the set binds to another type (for example any
 other struct named `Error` that the reflector defines as a component, under
-`WithErrorType`) panics at wiring; rename it or bind it to a component of its
-own with `RegisterType`.
+`WithErrorType`) panics at wiring; rename it, or `Add` a component of its own
+and bind it with `RegisterType`.
 
 ```go
 optionalByTag := func(f reflect.StructField) apidoc.Verdict {
@@ -264,15 +264,20 @@ Contracts and gotchas:
   the message says to wrap it in a named struct or give it a huma `SchemaProvider`.
 - **An auxiliary component's owner** (the Go type the bridge serves and validates
   it as) is the reached type the reflector defined under that name. A same-named
-  type the reflector inlines is never bound to it, and as a top-level body or a
-  slice element it panics at wiring. When the reflector's answer is ambiguous, the
-  component gets no owner and is served opaque.
+  type the reflector inlines is not bound to it when a reached struct defines the
+  name, and as a top-level body or a slice element it panics at wiring. When the
+  reflector's answer is ambiguous, the component gets no owner and is served
+  opaque.
 - **A reached struct named like a bound component panics.** When the set binds a
   name to one type and a body reaches any other struct that the reflector defines
   as a component under that Go name (for example another `Error` under
   `WithErrorType`), the bridge panics at wiring instead of `$ref`ing it to the
-  other type's component; rename the struct or bind it to a component of its own
-  with `RegisterType`.
+  other type's component; rename the struct, or `Add` a component of its own and
+  bind it with `RegisterType`. Stock huma reflects `huma.ErrorModel` and
+  `huma.ErrorDetail` through the bridge on every `Register`, so those two names
+  are always bound: an application struct named `ErrorModel` or `ErrorDetail`
+  panics too, and the panic may name huma's type as the reaching side; rename
+  the application's type.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would
