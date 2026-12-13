@@ -114,9 +114,9 @@ func (e *engine) applyComponentTag(params jsonschema.InterceptPropParams) error 
 		Examples:    target.Examples,
 	}
 	if element && target.HasType(jsonschema.Null) {
-		// No field verdict reaches an element, so the engine's null stays, in
-		// the shape apidoc.Nullable gives a reference. A property's null is the
-		// policy's verdict, applied during conversion.
+		// An element whose own schema declares null keeps it, in the shape
+		// apidoc.Nullable gives a reference. A pointer element gets its null
+		// during conversion.
 		repl.AnyOf = []jsonschema.SchemaOrBool{
 			{TypeObject: &jsonschema.Schema{Ref: &ref}},
 			jsonschema.Null.ToSchemaOrBool(),

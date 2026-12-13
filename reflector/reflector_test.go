@@ -3,11 +3,13 @@ package reflector_test
 import (
 	"encoding/json"
 	"maps"
+	"net/netip"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/swaggest/jsonschema-go"
 
@@ -897,4 +899,374 @@ func TestEnumOnContainerIsAnError(t *testing.T) {
 	if g, want := propJSON(t, got, "enumOnElements", "m"), `{"type":"object","additionalProperties":{"type":"string","enum":["a","b"]}}`; g != want {
 		t.Fatalf("m: got  %s\nwant %s", g, want)
 	}
+}
+
+type elemLeaf struct {
+	A int `json:"a"`
+}
+
+type elemStatus string
+
+func (elemStatus) Enum() []any { return []any{"a", "b"} }
+
+type elemTags []string
+
+type elemDict map[string]int
+
+type elemMaybe *string
+
+type elemLeafMap map[string]*elemLeaf
+
+type elemNode struct {
+	Kids []*elemNode          `json:"kids"`
+	ByID map[string]*elemNode `json:"byId"`
+}
+
+type elemShapes struct {
+	MapPtr    map[string]*string   `json:"mapPtr"`
+	SlicePtr  []*string            `json:"slicePtr"`
+	ArrPtr    [2]*string           `json:"arrPtr"`
+	MapSlice  map[string][]*string `json:"mapSlice"`
+	SliceDeep [][]*int             `json:"sliceDeep"`
+	Named     []elemMaybe          `json:"named"`
+	PtrPtr    map[string]**string  `json:"ptrPtr"`
+	Time      []*time.Time         `json:"time"`
+	Text      []*netip.Addr        `json:"text"`
+	Enum      []*string            `json:"enum" items.enum:"x,y"`
+	Format    []*string            `json:"format" items.format:"email" items.description:"d"`
+	Anon      []*struct {
+		X int `json:"x"`
+	} `json:"anon"`
+	PtrSlice []*[]string          `json:"ptrSlice"`
+	PtrMap   []*map[string]int    `json:"ptrMap"`
+	Leaf     []*elemLeaf          `json:"leaf"`
+	LeafMap  map[string]*elemLeaf `json:"leafMap"`
+	Any      []*any               `json:"any"`
+	Raw      []*json.RawMessage   `json:"raw"`
+	Plain    []string             `json:"plain"`
+	PlainS   []elemLeaf           `json:"plainS"`
+	Nested   [][]string           `json:"nested"`
+}
+
+func TestPointerElementNullability(t *testing.T) {
+	checkCompProps(t, reflectComp(t, elemShapes{}), "elemShapes", []compPropWant{
+		{"mapPtr", `{"type":"object","additionalProperties":{"type":["string","null"]}}`, true},
+		{"slicePtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"arrPtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"mapSlice", `{"type":"object","additionalProperties":{"type":"array","items":{"type":["string","null"]}}}`, true},
+		{"sliceDeep", `{"type":"array","items":{"type":"array","items":{"type":["integer","null"]}}}`, true},
+		{"named", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"ptrPtr", `{"type":"object","additionalProperties":{"type":["string","null"]}}`, true},
+		{"time", `{"type":"array","items":{"type":["string","null"],"format":"date-time"}}`, true},
+		{"text", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"enum", `{"type":"array","items":{"type":["string","null"],"enum":["x","y",null]}}`, true},
+		{"format", `{"type":"array","items":{"type":["string","null"],"format":"email","description":"d"}}`, true},
+		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer"}},"required":["x"]}}`, true},
+		{"ptrSlice", `{"type":"array","items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
+		{"ptrMap", `{"type":"array","items":{"type":["object","null"],"additionalProperties":{"type":"integer"}}}`, true},
+		{"leaf", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"any", `{"type":"array","items":{}}`, true},
+		{"raw", `{"type":"array","items":{}}`, true},
+		{"plain", `{"type":"array","items":{"type":"string"}}`, true},
+		{"plainS", `{"type":"array","items":{"$ref":"#/components/schemas/elemLeaf"}}`, true},
+		{"nested", `{"type":"array","items":{"type":"array","items":{"type":"string"}}}`, true},
+	})
+}
+
+func TestPointerElementRecursiveType(t *testing.T) {
+	checkCompProps(t, reflectComp(t, elemNode{}), "elemNode", []compPropWant{
+		{"kids", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
+		{"byId", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
+	})
+}
+
+type elemNamedHolder struct {
+	V elemLeafMap `json:"v"`
+}
+
+// componentJSON is the emitted bytes of one component.
+func componentJSON(t *testing.T, out map[string]*apidoc.IRNode, name string) string {
+	t.Helper()
+	n := out[name]
+	if n == nil {
+		t.Fatalf("no %s component", name)
+	}
+	b, err := n.MarshalJSON()
+	if err != nil {
+		t.Fatalf("%s: marshal: %v", name, err)
+	}
+	return string(b)
+}
+
+func TestPointerElementNamedContainer(t *testing.T) {
+	out := reflectComp(t, elemNamedHolder{})
+	checkCompProps(t, out, "elemNamedHolder", []compPropWant{
+		{"v", `{"$ref":"#/components/schemas/elemLeafMap"}`, true},
+	})
+	want := `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`
+	if got := componentJSON(t, out, "elemLeafMap"); got != want {
+		t.Errorf("elemLeafMap:\n got  %s\n want %s", got, want)
+	}
+}
+
+type (
+	elemViaPtr struct {
+		S []*elemStatus        `json:"s"`
+		T []*elemTags          `json:"t"`
+		D map[string]*elemDict `json:"d"`
+	}
+	elemPlainStatus struct {
+		V elemStatus `json:"v"`
+	}
+	elemPtrStatus struct {
+		V []*elemStatus `json:"v"`
+	}
+	elemPtrProps struct {
+		P *elemStatus `json:"p"`
+		T *elemTags   `json:"t"`
+	}
+)
+
+// The engine nulls a pointer's schema before the schema becomes a shared
+// definition; this pins that the strip runs first.
+func TestPointerElementKeepsDefinitionClean(t *testing.T) {
+	clean := map[string]string{
+		"elemStatus": `{"type":"string","enum":["a","b"]}`,
+		"elemTags":   `{"type":"array","items":{"type":"string"}}`,
+		"elemDict":   `{"type":"object","additionalProperties":{"type":"integer"}}`,
+	}
+	out := reflectComp(t, elemViaPtr{})
+	for name, want := range clean {
+		if got := componentJSON(t, out, name); got != want {
+			t.Errorf("%s:\n got  %s\n want %s", name, got, want)
+		}
+	}
+	checkCompProps(t, out, "elemViaPtr", []compPropWant{
+		{"s", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null"}]}}`, true},
+		{"t", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null"}]}}`, true},
+		{"d", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemDict"},{"type":"null"}]}}`, true},
+	})
+
+	r := &reflector.Reflector{}
+	plain, ptr := reflect.TypeFor[elemPlainStatus](), reflect.TypeFor[elemPtrStatus]()
+	ab, err := r.ReflectComponents([]reflect.Type{plain, ptr}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ba, err := r.ReflectComponents([]reflect.Type{ptr, plain}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ab, ba) {
+		t.Errorf("output depends on input order: elemStatus %s vs %s", componentJSON(t, ab, "elemStatus"), componentJSON(t, ba, "elemStatus"))
+	}
+
+	props := reflectComp(t, elemPtrProps{})
+	checkCompProps(t, props, "elemPtrProps", []compPropWant{
+		{"p", `{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null"}]}`, true},
+		{"t", `{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null"}]}`, true},
+	})
+	for _, name := range []string{"elemStatus", "elemTags"} {
+		if got := componentJSON(t, props, name); got != clean[name] {
+			t.Errorf("%s via pointer property:\n got  %s\n want %s", name, got, clean[name])
+		}
+	}
+}
+
+type elemNullFirst string
+
+func (elemNullFirst) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.Null)
+	s.AddType(jsonschema.String)
+	return s, nil
+}
+
+type elemPlainExp string
+
+func (elemPlainExp) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.String)
+	return s, nil
+}
+
+type elemCode string
+
+func (elemCode) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.Null)
+	s.AddType(jsonschema.String)
+	s.Enum = []any{"a", "b"}
+	return s, nil
+}
+
+type elemIDs []*string
+
+func (elemIDs) JSONSchema() (jsonschema.Schema, error) {
+	var item, s jsonschema.Schema
+	item.AddType(jsonschema.String)
+	s.AddType(jsonschema.Array)
+	s.Items = &jsonschema.Items{SchemaOrBool: &jsonschema.SchemaOrBool{TypeObject: &item}}
+	return s, nil
+}
+
+// arrayOf wraps one item schema in an array schema.
+func arrayOf(item jsonschema.Schema) jsonschema.Schema {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.Array)
+	s.Items = &jsonschema.Items{SchemaOrBool: &jsonschema.SchemaOrBool{TypeObject: &item}}
+	return s
+}
+
+type elemGrid [][]*int
+
+func (elemGrid) JSONSchema() (jsonschema.Schema, error) {
+	var i jsonschema.Schema
+	i.AddType(jsonschema.Integer)
+	return arrayOf(arrayOf(i)), nil
+}
+
+type elemPtrRecv []*string
+
+func (*elemPtrRecv) JSONSchema() (jsonschema.Schema, error) {
+	var i jsonschema.Schema
+	i.AddType(jsonschema.String)
+	return arrayOf(i), nil
+}
+
+type elemRawVal []*string
+
+func (elemRawVal) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"array","items":{"type":"string"}}`), nil
+}
+
+type elemRawPtr []*string
+
+func (*elemRawPtr) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"array","items":{"type":"string"}}`), nil
+}
+
+type elemExpStruct struct {
+	L []*string `json:"l"`
+}
+
+func (elemExpStruct) JSONSchema() (jsonschema.Schema, error) {
+	var i, s jsonschema.Schema
+	i.AddType(jsonschema.String)
+	l := arrayOf(i)
+	s.AddType(jsonschema.Object)
+	s.Properties = map[string]jsonschema.SchemaOrBool{"l": {TypeObject: &l}}
+	return s, nil
+}
+
+type elemOne struct{}
+
+func (elemOne) JSONSchemaOneOf() []any { return []any{new(string), 1} }
+
+type elemDeclared struct {
+	Inline  []elemNullFirst  `json:"inline"`
+	PtrDecl []*elemNullFirst `json:"ptrDecl"`
+	PtrExp  []*elemPlainExp  `json:"ptrExp"`
+	Prop    elemNullFirst    `json:"prop"`
+	Codes   []elemCode       `json:"codes"`
+	IDs     elemIDs          `json:"ids"`
+	One     elemOne          `json:"one"`
+	Grid    elemGrid         `json:"grid"`
+	PtrRecv elemPtrRecv      `json:"ptrRecv"`
+	RawVal  elemRawVal       `json:"rawVal"`
+	RawPtr  elemRawPtr       `json:"rawPtr"`
+	ExpS    elemExpStruct    `json:"expS"`
+}
+
+// The engine's schema-setup hook stops the hook chain on an Exposer, so a
+// declared null never meets the pointer-null strip; the inline row breaks if the
+// strip ever runs on a declared schema. The declared containers below pin that a
+// declaration owns its elements at every depth, for every receiver kind.
+func TestDeclaredElementNullIsCanonical(t *testing.T) {
+	out := reflectComp(t, elemDeclared{})
+	checkCompProps(t, out, "elemDeclared", []compPropWant{
+		{"inline", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"ptrDecl", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"ptrExp", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"prop", `{"type":"string"}`, true},
+	})
+	for name, want := range map[string]string{
+		"elemCode":      `{"type":["string","null"],"enum":["a","b"]}`,
+		"elemIDs":       `{"type":"array","items":{"type":"string"}}`,
+		"elemOne":       `{"oneOf":[{"type":"string"},{"type":"integer"}]}`,
+		"elemGrid":      `{"type":"array","items":{"type":"array","items":{"type":"integer"}}}`,
+		"elemPtrRecv":   `{"type":"array","items":{"type":"string"}}`,
+		"elemRawVal":    `{"type":"array","items":{"type":"string"}}`,
+		"elemRawPtr":    `{"type":"array","items":{"type":"string"}}`,
+		"elemExpStruct": `{"type":"object","properties":{"l":{"type":"array","items":{"type":"string"}}},"required":["l"]}`,
+	} {
+		if got := componentJSON(t, out, name); got != want {
+			t.Errorf("%s:\n got  %s\n want %s", name, got, want)
+		}
+	}
+}
+
+type elemPolicy struct {
+	P *string   `json:"p"`
+	V []*string `json:"v"`
+}
+
+func TestElementNullabilityIgnoresPolicy(t *testing.T) {
+	r := &reflector.Reflector{Nullability: func(reflect.StructField) apidoc.Verdict { return apidoc.VerdictPlain }}
+	out, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[elemPolicy]()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, out, "elemPolicy", []compPropWant{
+		{"p", `{"type":"string"}`, true},
+		{"v", `{"type":"array","items":{"type":["string","null"]}}`, true},
+	})
+}
+
+type elemMarshaler struct {
+	A int `json:"a"`
+}
+
+func (elemMarshaler) MarshalJSON() ([]byte, error) { return []byte(`"x"`), nil }
+
+type elemOptions struct {
+	Opt  []*string `json:"opt,omitempty"`
+	Anon []*struct {
+		X int `json:"x"`
+	} `json:"anon"`
+	LeafMap map[string]*elemLeaf `json:"leafMap"`
+}
+
+type elemStrict struct {
+	V []*elemMarshaler `json:"v"`
+}
+
+func TestPointerElementWithReflectorOptions(t *testing.T) {
+	checkCompProps(t, reflectComp(t, elemOptions{}), "elemOptions", []compPropWant{
+		{"opt", `{"type":"array","items":{"type":["string","null"]}}`, false},
+	})
+
+	closed, err := (&reflector.Reflector{CloseObjects: true}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemOptions]()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, closed, "elemOptions", []compPropWant{
+		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":false}}`, true},
+		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+	})
+
+	_, err = (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()}, nil)
+	if err == nil || !strings.Contains(err.Error(), "reflector_test.elemMarshaler (json.Marshaler)") {
+		t.Errorf("StrictMarshalers on a pointer element: err = %v", err)
+	}
+
+	renamed, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()},
+		map[reflect.Type]string{reflect.TypeFor[elemMarshaler](): "Renamed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, renamed, "elemStrict", []compPropWant{
+		{"v", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
+	})
 }

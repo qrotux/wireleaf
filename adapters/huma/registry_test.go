@@ -556,3 +556,109 @@ func TestReachedLookalikeWithoutDefinitionIsSkipped(t *testing.T) {
 		t.Fatalf("Error = %#v, want the Added fragment", got.Map())
 	}
 }
+
+type PtrElemLeaf struct {
+	A int `json:"a"`
+}
+
+type PtrElemBody struct {
+	M map[string]*string `json:"m"`
+	S []*string          `json:"s"`
+	L []*PtrElemLeaf     `json:"l"`
+}
+
+type PtrElemIn struct{ Body PtrElemBody }
+
+// servedProps decodes the properties of one served component; fetching the
+// document forces the lazy component conversion.
+func servedProps(t *testing.T, api humatest.TestAPI, comp string) map[string]any {
+	t.Helper()
+	resp := api.Get("/openapi.json")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("GET /openapi.json: %d", resp.Code)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]any `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	s, ok := doc.Components.Schemas[comp]
+	if !ok {
+		t.Fatalf("no %s component served", comp)
+	}
+	return s.Properties
+}
+
+func TestPointerElementBodyServesAndValidates(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	var got *PtrElemBody
+	humav2.Register(api, humav2.Operation{OperationID: "post-elem", Method: http.MethodPost, Path: "/elem"},
+		func(_ context.Context, in *PtrElemIn) (*struct{}, error) {
+			got = &in.Body
+			return nil, nil
+		})
+
+	props := servedProps(t, api, "PtrElemBody")
+	for _, c := range []struct{ prop, key, want string }{
+		{"m", "additionalProperties", `{"type":["string","null"]}`},
+		{"s", "items", `{"type":["string","null"]}`},
+		{"l", "items", `{"anyOf":[{"$ref":"#/components/schemas/PtrElemLeaf"},{"enum":[null],"type":"null"}]}`},
+	} {
+		b, _ := json.Marshal(props[c.prop].(map[string]any)[c.key])
+		if string(b) != c.want {
+			t.Errorf("%s.%s = %s, want %s", c.prop, c.key, b, c.want)
+		}
+	}
+
+	resp := api.Post("/elem", strings.NewReader(`{"m":{"k":null},"s":[null,"x"],"l":[{"a":1},null]}`))
+	if resp.Code >= 300 {
+		t.Fatalf("null elements: %d %s", resp.Code, resp.Body.String())
+	}
+	if got == nil || got.M["k"] != nil || got.S[0] != nil || got.L[1] != nil {
+		t.Fatalf("handler did not receive the nil elements: %+v", got)
+	}
+
+	resp = api.Post("/elem", strings.NewReader(`{"m":{},"s":[1],"l":[]}`))
+	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), `"location":"body.s[0]"`) {
+		t.Fatalf("wrong element type: %d %s", resp.Code, resp.Body.String())
+	}
+}
+
+type PtrElemStatus string
+
+func (PtrElemStatus) Enum() []any { return []any{"a", "b"} }
+
+type PtrElemPlainHolder struct {
+	V PtrElemStatus `json:"v"`
+}
+
+type PtrElemPtrHolder struct {
+	V []*PtrElemStatus `json:"v"`
+}
+
+func TestPointerElementSharedDefinitionRegistersTwice(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	humav2.Register(api, humav2.Operation{OperationID: "post-plain", Method: http.MethodPost, Path: "/plain"},
+		func(context.Context, *struct{ Body PtrElemPlainHolder }) (*struct{}, error) { return nil, nil })
+	humav2.Register(api, humav2.Operation{OperationID: "post-ptr", Method: http.MethodPost, Path: "/ptr"},
+		func(context.Context, *struct{ Body PtrElemPtrHolder }) (*struct{}, error) { return nil, nil })
+	if resp := api.Get("/openapi.json"); resp.Code != http.StatusOK {
+		t.Fatalf("GET /openapi.json: %d", resp.Code)
+	}
+}
+
+func TestPointerElementRequestBodyDocServes(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	humav2.Register(api, humav2.Operation{OperationID: "post-raw-elem", Method: http.MethodPost, Path: "/raw-elem"},
+		func(context.Context, *struct{ RawBody []byte }) (*struct{}, error) { return nil, nil })
+	ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/raw-elem", reflect.TypeFor[PtrElemBody]())
+	b, _ := json.Marshal(servedProps(t, api, "PtrElemBody")["s"])
+	if want := `{"items":{"type":["string","null"]},"type":"array"}`; string(b) != want {
+		t.Errorf("s = %s, want %s", b, want)
+	}
+}

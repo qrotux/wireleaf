@@ -469,8 +469,9 @@ Four tools cover what plain reflection cannot say:
 - **The `component:"Name"` struct tag** (reflector) replaces a field's plain
   value with a `$ref` to a named component — the element of a slice, the value
   of a map. Annotations (`doc`, `title`, …) stay on the `$ref`; nullability and
-  `required` stay the policy's verdict; a constraint tag next to it is an
-  error. See [`docs/reflector.md`](docs/reflector.md).
+  `required` stay the policy's verdict, and a pointer element admits null; a
+  constraint tag next to it is an error. See
+  [`docs/reflector.md`](docs/reflector.md).
 - **`apidoc.FieldUnionOf[T](discriminator, arms...)`** documents a sum type
   that ONE struct carries: a string discriminator, common properties, and one
   property per variant. `Schema` composes one object per arm into a `oneOf`,

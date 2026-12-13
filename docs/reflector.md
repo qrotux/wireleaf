@@ -51,7 +51,10 @@ func ReflectType(t reflect.Type) apidoc.Schema
 - **`ReflectComponents`** is the `apidoc.Reflector` method and the primary
   path. It renders every requested type into a named component, *plus* every
   auxiliary component reachable from it (nested structs, through slices, maps
-  and pointers), deduped by name. The result is independent of input order.
+  and pointers), deduped by name. The result is independent of input order,
+  except for a named type whose own schema (Exposer, RawExposer, Preparer)
+  declares null and is reached both as a field and as an element, whose
+  definition then depends on reach order.
   Only struct types (possibly behind pointers) are accepted at the top level;
   anything else is an error.
 - **`Reflect[T]` / `ReflectType`** are one-type conveniences that run the same
@@ -84,7 +87,9 @@ the same instance via `wfhuma.WithRegistry`.
 
 ## Nullability
 
-Nullability and required-ness are the **policy's** verdict, never the engine's.
+A field's nullability and required-ness are the **policy's** verdict, and an
+element's nullability follows its Go type (see "Elements" below). Neither comes
+from the engine.
 `Reflector.Nullability` is an `apidoc.NullabilityPolicy`
 (`func(reflect.StructField) apidoc.Verdict`); `nil` means
 `apidoc.DefaultNullability`:
@@ -103,9 +108,23 @@ the wrapper (`{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`). Th
 
 **Precedence gotcha:** at the *property* level the policy overrides an
 Exposer's own declared null — the engine's null type is stripped and re-derived
-per field. Element-level nulls (array items, `additionalProperties` values,
-combinator arms) are untouched: no field verdict applies there, so the
-declaration stands.
+per field.
+
+**Elements.** No field verdict reaches an array item or an
+`additionalProperties` value, and a custom `NullabilityPolicy` governs fields
+only. An element whose Go type is a pointer admits null, because
+`encoding/json` writes `null` for a nil element: `[]*string` items are
+`{"type":["string","null"]}`, `[]*Leaf` items are
+`{"anyOf":[{"$ref":…},{"type":"null"}]}`. Nil slices and maps as elements
+(`[][]string`) stay non-null, as non-pointer slice and map fields do under
+`DefaultNullability`. Inside a schema that a type declares itself
+(`JSONSchema()` or `JSONSchemaBytes()` on a container or a struct, value or
+pointer receiver), elements keep their declared nullability at every depth,
+while the field policy still decides a declared struct's own properties. A
+`component`-tagged pointer element becomes `anyOf[$ref, {"type":"null"}]`. An
+element's own declared null stands, written null-last. The engine's pointer
+null on a template item of a sub-schema exposer (`JSONSchemaOneOf` returning
+`new(string)`) is dropped, because a template is not a wire element.
 
 ## What Go maps to what
 
@@ -121,8 +140,8 @@ declaration stands.
   type.
 - **Maps → object nodes** with `additionalProperties` set to the value type's
   schema.
-- **Pointers** deref transparently for shape; their nullability is a policy
-  question (above).
+- **Pointers** deref transparently for shape; a pointer field's nullability is
+  a policy question, and a pointer element's follows the element rule (above).
 - **Nested structs → `$ref`s** to auxiliary components emitted alongside the
   tops.
 - **`time.Time` → `{"type":"string","format":"date-time"}`**, inline — never a
@@ -176,8 +195,9 @@ included), `deprecated`, `readOnly`, `writeOnly`, `default` and `examples` move
 onto the `$ref` (`items.description` onto an element's `$ref`). On a property,
 `required` and null stay the policy's verdict, and a nullable reference carries
 its annotations on the `anyOf` wrapper (see "Nullability"). No verdict reaches
-an element or a map value: one whose schema admits null (`[]*string`) becomes
-`anyOf[$ref, {"type":"null"}]`, annotations on the wrapper.
+an element or a map value: a pointer element (`[]*string`), or one whose schema
+declares null, becomes `anyOf[$ref, {"type":"null"}]`, annotations on the
+wrapper.
 
 **Errors.** The first three are checked on a tagged field, in this order; the
 fourth guards embedded structs:

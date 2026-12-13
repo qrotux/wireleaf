@@ -449,3 +449,22 @@ func TestComponentTagConflictListCoversEngineTags(t *testing.T) {
 		}
 	}
 }
+
+type compPointerElem struct {
+	Anon []*struct {
+		X int `json:"x"`
+	} `json:"anon" component:"K"`
+	Raw      []*json.RawMessage `json:"raw" component:"K"`
+	Declared []*elemNullFirst   `json:"declared" component:"K"`
+}
+
+// A pointer element wraps its $ref once, whether or not the engine's target
+// carried a null.
+func TestComponentTagPointerElement(t *testing.T) {
+	want := `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/K"},{"type":"null"}]}}`
+	checkCompProps(t, reflectComp(t, compPointerElem{}), "compPointerElem", []compPropWant{
+		{"anon", want, true},
+		{"raw", want, true},
+		{"declared", want, true},
+	})
+}

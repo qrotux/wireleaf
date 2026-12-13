@@ -5,10 +5,10 @@
 // it is a HIDDEN engine — no jsonschema type appears in any exported identifier
 // here, and its draft-07 idioms are normalized to OAS 3.1 at the boundary:
 //
-//   - nullability is decided by the apidoc.NullabilityPolicy, never by the
-//     engine: a nullable scalar widens to {"type":["T","null"]}, a nullable
-//     component reference becomes anyOf[$ref,{"type":"null"}], and the keyword
-//     "nullable" is never emitted;
+//   - a field's nullability is decided by the apidoc.NullabilityPolicy and a
+//     pointer element's by its Go type, never by the engine: a nullable scalar
+//     widens to {"type":["T","null"]}, a nullable component reference becomes
+//     anyOf[$ref,{"type":"null"}], and the keyword "nullable" is never emitted;
 //   - required is the policy's verdict too (absence of an omit option), not the
 //     engine's `required` tag;
 //   - property ORDER is the struct's declaration order (embedded structs
@@ -85,7 +85,9 @@ func (r *Reflector) policy() apidoc.NullabilityPolicy {
 // the result map (an override cannot rescue it — the engine never defines it).
 // Callers that require a named component must therefore name the type.
 //
-// The result is independent of the order of types.
+// The result is independent of the order of types, except for a named type
+// whose own schema (Exposer, RawExposer, Preparer) declares null and is reached
+// both as a field and as an element: its definition then depends on reach order.
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	e := &engine{
 		policy:    r.policy(),
@@ -157,6 +159,9 @@ type engine struct {
 	marshalers map[reflect.Type]string
 	// componentDepth counts the `component`-tagged fields the walk is inside.
 	componentDepth int
+	// declaredDepth counts the types the conversion is inside whose schema they
+	// declare themselves.
+	declaredDepth int
 }
 
 // collect runs the engine once per top type, gathering every definition.
@@ -194,6 +199,16 @@ func (e *engine) collect(types []reflect.Type) error {
 			if params.Schema != nil {
 				params.Schema.RemoveType(jsonschema.Null)
 			}
+		}),
+		// The engine adds null to every pointer's schema before it knows where the
+		// schema lands, so a named type first reached through a pointer element
+		// would keep it in its shared definition. Properties get null back from the
+		// policy, elements from elementNull.
+		jsonschema.InterceptSchema(func(params jsonschema.InterceptSchemaParams) (bool, error) {
+			if !params.Processed {
+				params.Schema.RemoveType(jsonschema.Null)
+			}
+			return false, nil
 		}),
 		// `doc` is the tag dialect huma uses on input structs; accepting it on
 		// wire types and bodies gives the application ONE dialect. `description`
@@ -296,7 +311,9 @@ func (e *engine) defName(t reflect.Type, defaultDefName string) string {
 // ---------------------------------------------------------------------------
 
 // convert turns one engine schema into a typed IR node. t is the Go type the
-// schema was reflected from, used to recover property order; it may be nil.
+// schema was reflected from, used to recover property order and to decide
+// whether the node is a schema a type declares itself and whether its elements
+// admit null; it may be nil.
 func (e *engine) convert(s *jsonschema.Schema, t reflect.Type, path string) (*apidoc.IRNode, error) {
 	if s == nil {
 		return nil, fmt.Errorf("reflector: %s: nil schema", path)
@@ -307,6 +324,10 @@ func (e *engine) convert(s *jsonschema.Schema, t reflect.Type, path string) (*ap
 	ext, err := e.extensions(s, path)
 	if err != nil {
 		return nil, err
+	}
+	if dt := apidoc.DerefType(t); dt != nil && exposesSchema(dt) {
+		e.declaredDepth++
+		defer func() { e.declaredDepth-- }()
 	}
 
 	types := simpleTypes(s.Type)
@@ -435,7 +456,7 @@ func (e *engine) object(s *jsonschema.Schema, t reflect.Type, types []string, pa
 			if err != nil {
 				return nil, err
 			}
-			n.AdditionalProperties = ap
+			n.AdditionalProperties = e.elementNull(ap, t)
 		}
 	}
 	return n, nil
@@ -463,7 +484,7 @@ func (e *engine) array(s *jsonschema.Schema, t reflect.Type, types []string, pat
 		if err != nil {
 			return nil, err
 		}
-		n.Items = items
+		n.Items = e.elementNull(items, t)
 	}
 	return n, nil
 }
@@ -520,15 +541,10 @@ func (e *engine) combinator(s *jsonschema.Schema, path string) (*apidoc.IRNode, 
 // canonical nullability idioms
 // ---------------------------------------------------------------------------
 
-// stripNull removes the null TYPE the engine may have attached: the policy, not
-// the engine, decides nullability. The widening direction — re-adding null in
-// the canonical per-kind form — is apidoc.Nullable.
-//
-// PRECEDENCE: the nullability policy OVERRIDES an Exposer's own declared null at
-// the PROPERTY level — a field's presence/absence and its null-admission are the
-// wire facts encoding/json produces, and only the policy models those.
-// Element-level nulls (array items, additionalProperties, combinator arms) are
-// untouched: no field verdict applies there, so the Exposer's declaration stands.
+// stripNull removes the null type from a property's schema, whether the engine
+// or an Exposer declared it, because a field's null is the policy's verdict
+// alone. An element or a combinator arm keeps a declared null, and elementNull
+// adds a pointer element's.
 func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
 	if n == nil || !slices.Contains(n.Types, "null") {
 		return n
@@ -536,6 +552,35 @@ func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
 	c := *n
 	c.Types = slices.DeleteFunc(slices.Clone(n.Types), func(t string) bool { return t == "null" })
 	return &c
+}
+
+// elementNull widens a pointer element of a slice, array or map to admit null:
+// encoding/json writes null for a nil pointer element and no field option can
+// omit it. Inside a schema that a type declares itself (Exposer, RawExposer),
+// the declaration owns its elements, because such a type usually writes its own
+// bytes.
+func (e *engine) elementNull(n *apidoc.IRNode, container reflect.Type) *apidoc.IRNode {
+	if e.declaredDepth > 0 {
+		return n
+	}
+	ct := apidoc.DerefType(container)
+	if ct == nil {
+		return n
+	}
+	switch ct.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		if ct.Elem().Kind() == reflect.Pointer {
+			return apidoc.Nullable(n)
+		}
+	}
+	return n
+}
+
+func exposesSchema(t reflect.Type) bool {
+	exposer := reflect.TypeFor[jsonschema.Exposer]()
+	raw := reflect.TypeFor[jsonschema.RawExposer]()
+	pt := reflect.PointerTo(t)
+	return t.Implements(exposer) || t.Implements(raw) || pt.Implements(exposer) || pt.Implements(raw)
 }
 
 // ---------------------------------------------------------------------------
@@ -864,7 +909,8 @@ func reflectOne(orig reflect.Type) apidoc.Schema {
 // small helpers
 // ---------------------------------------------------------------------------
 
-// simpleTypes flattens the engine's type union into the IR's string slice.
+// simpleTypes flattens the engine's type union into the IR's string slice; null
+// goes last, the order apidoc.Nullable writes, whatever order a declaration used.
 func simpleTypes(t *jsonschema.Type) []string {
 	if t == nil {
 		return nil
@@ -873,8 +919,16 @@ func simpleTypes(t *jsonschema.Type) []string {
 		return []string{string(*t.SimpleTypes)}
 	}
 	out := make([]string, 0, len(t.SliceOfSimpleTypeValues))
+	null := false
 	for _, st := range t.SliceOfSimpleTypeValues {
+		if st == jsonschema.Null {
+			null = true
+			continue
+		}
 		out = append(out, string(st))
+	}
+	if null {
+		out = append(out, "null")
 	}
 	return out
 }
