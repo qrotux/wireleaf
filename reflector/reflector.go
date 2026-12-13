@@ -159,8 +159,8 @@ type engine struct {
 	marshalers map[reflect.Type]string
 	// componentDepth counts the `component`-tagged fields the walk is inside.
 	componentDepth int
-	// declaredDepth counts the types the conversion is inside whose schema they
-	// declare themselves.
+	// declaredDepth counts the enclosing nodes whose Go type declares its own
+	// schema (Exposer, RawExposer).
 	declaredDepth int
 }
 
