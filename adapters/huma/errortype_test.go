@@ -10,6 +10,7 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/qrotux/wireleaf/adapters/huma/internal/collide"
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/include"
 )
@@ -200,4 +201,46 @@ func TestWithErrorTypeReachingNodeWirePanicsAtBind(t *testing.T) {
 	a := New(edgeGraph(t), include.Options{}, "t", "1",
 		WithConfig(WithErrorType(reflect.TypeFor[NoteErrorWithBook]())))
 	assertPanicsWith(t, `cannot remap to "Book"`, func() { Bind[EdgeBookWire](a, "Book") })
+}
+
+type collideHolder struct {
+	Err collide.Error `json:"err"`
+}
+
+type collideListHolder struct {
+	Errs []*collide.Error `json:"errs"`
+}
+
+func TestReachedTypeNamedLikeBoundComponentPanics(t *testing.T) {
+	const want = `reaches collide.Error, which the reflector names "Error", a name the component set binds to another type`
+	t.Run("field", func(t *testing.T) {
+		_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(noteErrorType)))
+		assertPanicsWith(t, want, func() { getBody[collideHolder](api, "/holder") })
+	})
+	t.Run("slice", func(t *testing.T) {
+		_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(noteErrorType)))
+		assertPanicsWith(t, want, func() { getBody[collideListHolder](api, "/holder") })
+	})
+}
+
+type noteHolder struct {
+	Err NoteError `json:"err"`
+}
+
+func TestBoundTypeReachedKeepsItsComponent(t *testing.T) {
+	cfg := NewConfig("t", "1", WithErrorType(noteErrorType))
+	_, api := humatest.New(t, cfg)
+	getBody[noteHolder](api, "/note")
+
+	b := BridgeOf(cfg.OpenAPI)
+	holder := b.Map()["NoteHolder"]
+	if holder == nil {
+		t.Fatalf("NoteHolder component missing")
+	}
+	if got := holder.Properties["err"].Ref; got != apidoc.RefPrefix+"Error" {
+		t.Fatalf("err ref = %q, want the bound Error", got)
+	}
+	if _, ok := b.Components().Get("NoteError"); ok {
+		t.Fatalf("NoteError registered under its Go name as well")
+	}
 }

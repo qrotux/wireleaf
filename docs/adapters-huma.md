@@ -119,7 +119,11 @@ before the first `humav2.Register` that reaches it otherwise. A binding is
 the application `Add`s under that name; the bridge `$ref`s the bound name and
 never reflects the type, so a binding without its component leaves the `$ref`
 dangling. A type the bridge has already reflected, at the top or nested, is
-bound to its Go name, and a later `RegisterType` to another name panics.
+bound to its Go name, and a later `RegisterType` to another name panics. A
+reached struct that takes a name the set binds to another type (for example any
+other struct named `Error` that the reflector defines as a component, under
+`WithErrorType`) panics at wiring; rename it or bind it to a component of its
+own with `RegisterType`.
 
 ```go
 optionalByTag := func(f reflect.StructField) apidoc.Verdict {
@@ -254,6 +258,12 @@ Contracts and gotchas:
   type the reflector inlines is never bound to it, and as a top-level body or a
   slice element it panics at wiring. When the reflector's answer is ambiguous, the
   component gets no owner and is served opaque.
+- **A reached struct named like a bound component panics.** When the set binds a
+  name to one type and a body reaches any other struct that the reflector defines
+  as a component under that Go name (for example another `Error` under
+  `WithErrorType`), the bridge panics at wiring instead of `$ref`ing it to the
+  other type's component; rename the struct or bind it to a component of its own
+  with `RegisterType`.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would
@@ -632,7 +642,7 @@ does not, which is one more reason it is the shipped path.
 ## Build-time panics vs request-time behavior
 
 Panics (all at wiring/startup time): nil `Components`/`Reflector`, reflection or
-registration failure, anonymous body structs and named types whose schema the reflector inlines, node wrappers reaching the
+registration failure, anonymous body structs and named types whose schema the reflector inlines, a reached struct named like a component the set binds to another type, node wrappers reaching the
 reflector, unregistered `Node[W]`, `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
 clash, and wiring checks; `toHuma` on unrepresentable type arrays (surfaced as a

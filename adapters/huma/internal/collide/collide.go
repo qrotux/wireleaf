@@ -1,6 +1,6 @@
 // Package collide exists only for the adapter's tests: its types share their
-// NAMES with types of the test package, which is how a component-name claim from
-// two packages is exercised.
+// NAMES with types or component names of the test package, which is how a
+// component-name claim from two packages is exercised.
 package collide
 
 import "encoding/json"
@@ -17,3 +17,8 @@ func (a Addr) MarshalJSON() ([]byte, error) { return json.Marshal(a.v) }
 
 // UnmarshalJSON decodes a JSON string into Addr.
 func (a *Addr) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &a.v) }
+
+// Error shares its Go name with the component WithErrorType binds to the application's error type.
+type Error struct {
+	Reason string `json:"reason"`
+}

@@ -502,3 +502,57 @@ func TestAuxOwnerUnresolvedBindsNone(t *testing.T) {
 		})
 	}
 }
+
+type BookA struct {
+	T string `json:"t"`
+}
+
+type BookB struct {
+	T string `json:"t"`
+}
+
+type bookBHolder struct {
+	B BookB `json:"b"`
+}
+
+func TestSecondTypeBoundToOneNameStaysValid(t *testing.T) {
+	c := apidoc.NewComponents()
+	c.Add("Book", apidoc.RawFragment(map[string]any{"type": "object"}))
+	c.RegisterType(reflect.TypeFor[BookA](), "Book")
+	c.RegisterType(reflect.TypeFor[BookB](), "Book")
+	b := NewRegistry(c, &reflector.Reflector{}).(*Registry)
+
+	b.Schema(reflect.TypeFor[bookBHolder](), true, "")
+	holder := b.Map()["BookBHolder"]
+	if holder == nil {
+		t.Fatalf("BookBHolder component missing")
+	}
+	if got := holder.Properties["b"].Ref; got != apidoc.RefPrefix+"Book" {
+		t.Fatalf("b ref = %q, want the bound Book", got)
+	}
+}
+
+// Only positive evidence panics: a reached stranger whose solo reflection does
+// not define the bound name is skipped.
+func TestReachedLookalikeWithoutDefinitionIsSkipped(t *testing.T) {
+	c := apidoc.NewComponents()
+	c.Add("Error", apidoc.RawFragment(map[string]any{"type": "object"}))
+	c.RegisterType(noteErrorType, "Error")
+	stub := stubReflector{
+		top: reflect.TypeFor[collideHolder](),
+		aux: map[string]*apidoc.IRNode{"Error": apidoc.RawFragment(map[string]any{
+			"type":       "object",
+			"properties": map[string]any{"reason": map[string]any{"type": "string"}},
+		}).IR()},
+		solo: func(reflect.Type) (map[string]*apidoc.IRNode, error) { return map[string]*apidoc.IRNode{}, nil },
+	}
+
+	NewRegistry(c, stub).Schema(reflect.TypeFor[collideHolder](), true, "")
+	got, ok := c.Get("Error")
+	if !ok {
+		t.Fatalf("Error component missing")
+	}
+	if want := apidoc.RawFragment(map[string]any{"type": "object"}).IR(); !reflect.DeepEqual(got.IR(), want) {
+		t.Fatalf("Error = %#v, want the Added fragment", got.Map())
+	}
+}

@@ -243,7 +243,8 @@ func (b *Registry) reflectAndRegister(t reflect.Type, hint string) string {
 // override, so the top's $ref lands on the bound name — and the component the
 // reflector emits under that name is SKIPPED: the set's version (stitched with
 // edges, or hand-assembled) is the authority, and re-registering the raw
-// reflection would be a second writer for the same fact.
+// reflection would be a second writer for the same fact, unless a reached type
+// the set does not bind defines that name; that case panics.
 func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 	b.assertNoNodeWrappers(t)
 	overrides := b.c.TypeNames()
@@ -279,6 +280,13 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 		if n == name {
 			owner = t // the requested type owns the requested name, whatever it is called
 		} else if _, bound := b.c.TypeOf(n); bound {
+			// An unbound reached type that defines n alone would be $ref'd to another
+			// type's component; a mere name match without that definition is skipped.
+			for _, cand := range cands[n] {
+				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
+					panic(fmt.Sprintf("adapters/huma: %v reaches %v, which the reflector names %q, a name the component set binds to another type; rename the type or bind it to a component of its own with RegisterType", t, cand, n))
+				}
+			}
 			continue // named by an override: the set already owns this component
 		} else {
 			owner = b.ownerOf(n, cands[n], comps[n], overrides)
