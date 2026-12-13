@@ -619,7 +619,10 @@ func TestPointerElementBodyServesAndValidates(t *testing.T) {
 	if resp.Code >= 300 {
 		t.Fatalf("null elements: %d %s", resp.Code, resp.Body.String())
 	}
-	if got == nil || got.M["k"] != nil || got.S[0] != nil || got.L[1] != nil {
+	if got == nil {
+		t.Fatal("handler was not called")
+	}
+	if _, ok := got.M["k"]; !ok || got.M["k"] != nil || got.S[0] != nil || got.L[1] != nil {
 		t.Fatalf("handler did not receive the nil elements: %+v", got)
 	}
 
