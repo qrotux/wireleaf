@@ -249,6 +249,11 @@ Contracts and gotchas:
   type whose schema the reflector inlines (a struct that declares a trivial schema
   of its own, used as a top-level body or a slice element) stops the same way, and
   the message says to wrap it in a named struct or give it a huma `SchemaProvider`.
+- **An auxiliary component's owner** (the Go type the bridge serves and validates
+  it as) is the reached type the reflector defined under that name. A same-named
+  type the reflector inlines is never bound to it, and as a top-level body or a
+  slice element it panics at wiring. When the reflector's answer is ambiguous, the
+  component gets no owner and is served opaque.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would

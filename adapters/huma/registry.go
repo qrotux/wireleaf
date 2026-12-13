@@ -269,17 +269,19 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 	}
 	sort.Strings(names) // deterministic error on a conflicting set
 
-	// Every component gets its owning Go type, auxiliaries included. huma needs
-	// the type back for any component it serves as a response body (see
-	// schemaFor), and an auxiliary here is just a nested struct that another
-	// operation may well use as a body of its own.
-	owners := auxTypes(t)
+	// Every component gets its owning Go type when one is known, auxiliaries
+	// included. huma needs the type back for any component it serves as a
+	// response body (see schemaFor), and an auxiliary here is just a nested struct
+	// that another operation may well use as a body of its own.
+	cands := auxTypes(t)
 	for _, n := range names {
-		owner := owners[n]
+		var owner reflect.Type
 		if n == name {
 			owner = t // the requested type owns the requested name, whatever it is called
 		} else if _, bound := b.c.TypeOf(n); bound {
 			continue // named by an override: the set already owns this component
+		} else {
+			owner = b.ownerOf(n, cands[n], comps[n], overrides)
 		}
 		if err := b.c.RegisterReflected(n, comps[n], owner); err != nil {
 			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
@@ -390,11 +392,10 @@ func (b *Registry) registerDerived(t reflect.Type, hint string, ir *apidoc.IRNod
 // there: componentWorthy is huma's rule, not the reflector's, and the two
 // differ on url.URL, humav2.SchemaProvider and encoding.TextUnmarshaler. The
 // consequence of a disagreement is a missing owner type for an auxiliary, which
-// degrades that component to opaque serving (see schemaFor); when two reached
-// types share a name, the first one found owns it, and that may be a type the
-// reflector inlined.
-func auxTypes(t reflect.Type) map[string]reflect.Type {
-	out := map[string]reflect.Type{}
+// degrades that component to opaque serving (see schemaFor). Every reached type
+// is kept as a candidate for its name, in walk order; ownerOf picks the owner.
+func auxTypes(t reflect.Type) map[string][]reflect.Type {
+	out := map[string][]reflect.Type{}
 	seen := map[reflect.Type]bool{}
 	var walk func(reflect.Type)
 	walk = func(cur reflect.Type) {
@@ -413,9 +414,7 @@ func auxTypes(t reflect.Type) map[string]reflect.Type {
 				return
 			}
 			if n := cur.Name(); n != "" {
-				if _, taken := out[n]; !taken {
-					out[n] = cur
-				}
+				out[n] = append(out[n], cur)
 			}
 			for i := range cur.NumField() {
 				f := cur.Field(i)
@@ -428,6 +427,40 @@ func auxTypes(t reflect.Type) map[string]reflect.Type {
 	}
 	walk(t)
 	return out
+}
+
+// ownerOf returns the reached type the reflector defined under n, or nil when
+// not exactly one reached type defines it. Solo reflection is safe because a
+// definition does not depend on the referencing field, and a type the reflector
+// inlines defines nothing alone.
+func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, overrides map[reflect.Type]string) reflect.Type {
+	switch len(cands) {
+	case 0:
+		return nil
+	case 1:
+		return cands[0]
+	}
+	var owner reflect.Type
+	for _, cand := range cands {
+		if !b.definesAlone(cand, n, ir, overrides) {
+			continue
+		}
+		if owner != nil {
+			return nil
+		}
+		owner = cand
+	}
+	return owner
+}
+
+// definesAlone reports whether reflecting cand on its own defines n as ir.
+func (b *Registry) definesAlone(cand reflect.Type, n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
+	got, err := b.r.ReflectComponents([]reflect.Type{cand}, overrides)
+	if err != nil {
+		return false
+	}
+	def, ok := got[n]
+	return ok && reflect.DeepEqual(def, ir)
 }
 
 // ---------------------------------------------------------------------------

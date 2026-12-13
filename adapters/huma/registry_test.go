@@ -3,6 +3,7 @@ package huma
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -347,5 +348,157 @@ func TestTrivialSchemaBodyPanicNamesTheCause(t *testing.T) {
 	}()
 	if strings.Contains(msg, "anonymous struct") {
 		t.Fatalf("panic blames an anonymous struct: %q", msg)
+	}
+
+	// An auxiliary "Addr" owned by another type must not lend collide.Addr its $ref.
+	cfg := NewConfig("t", "1")
+	_, api = humatest.New(t, cfg)
+	getBody[ownerExposerFirst](api, "/owner")
+	assertPanicsWith(t, "inlines this type's schema", func() { getBody[[]collide.Addr](api, "/addrs") })
+}
+
+type Addr struct {
+	Street string `json:"street"`
+	City   string `json:"city"`
+}
+
+// The inlined collide.Addr comes first, so walk order cannot pick the owner.
+type ownerExposerFirst struct {
+	A collide.Addr `json:"a"`
+	B Addr         `json:"b"`
+}
+
+type ownerStructFirst struct {
+	B Addr         `json:"b"`
+	A collide.Addr `json:"a"`
+}
+
+func getBody[B any](api humatest.TestAPI, path string) {
+	humav2.Register(api, humav2.Operation{OperationID: "get" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodGet, Path: path},
+		func(context.Context, *struct{}) (*bodyOut[B], error) { return &bodyOut[B]{}, nil })
+}
+
+func TestAuxOwnerIsTheDefinedType(t *testing.T) {
+	cfg := NewConfig("t", "1")
+	_, api := humatest.New(t, cfg)
+	c := BridgeOf(cfg.OpenAPI).Components()
+	getBody[ownerExposerFirst](api, "/owner")
+
+	if n, ok := c.TypeName(reflect.TypeFor[Addr]()); !ok || n != "Addr" {
+		t.Fatalf("TypeName(Addr) = %q, %v; want \"Addr\", true", n, ok)
+	}
+	if n, ok := c.TypeName(reflect.TypeFor[collide.Addr]()); ok {
+		t.Fatalf("collide.Addr is bound to %q; the reflector inlines it", n)
+	}
+	if got, _ := c.TypeOf("Addr"); got != reflect.TypeFor[Addr]() {
+		t.Fatalf("TypeOf(Addr) = %v, want %v", got, reflect.TypeFor[Addr]())
+	}
+}
+
+func TestAuxOwnerSurvivesLaterRegistrations(t *testing.T) {
+	cfg := NewConfig("t", "1")
+	_, api := humatest.New(t, cfg)
+	getBody[ownerExposerFirst](api, "/owner")
+	// An unrecovered panic in humav2.Register would kill the test binary.
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("second registration panicked: %v", r)
+			}
+		}()
+		getBody[ownerStructFirst](api, "/struct")
+	}()
+	getBody[Addr](api, "/addr")
+
+	doc := servedDoc(t, api)
+	var node any = doc
+	for _, k := range []string{"paths", "/addr", "get", "responses", "200", "content", "application/json", "schema"} {
+		m, ok := node.(map[string]any)
+		if !ok {
+			t.Fatalf("served document has no %q on the way to the /addr response schema", k)
+		}
+		node = m[k]
+	}
+	got, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"$ref":"#/components/schemas/Addr"}`; string(got) != want {
+		t.Fatalf("/addr response schema = %s, want %s", got, want)
+	}
+}
+
+func TestAuxOwnerKeepsValidation(t *testing.T) {
+	cfg := NewConfig("t", "1")
+	_, api := humatest.New(t, cfg)
+	humav2.Register(api, humav2.Operation{OperationID: "put-owner", Method: http.MethodPut, Path: "/owner"},
+		func(_ context.Context, in *struct{ Body ownerExposerFirst }) (*bodyOut[ownerExposerFirst], error) {
+			return &bodyOut[ownerExposerFirst]{Body: in.Body}, nil
+		})
+
+	resp := api.Put("/owner", map[string]any{"a": "x", "b": map[string]any{"street": "s"}})
+	if resp.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422: %s", resp.Code, resp.Body.String())
+	}
+	for _, want := range []string{"expected required property city to be present", "body.b"} {
+		if !strings.Contains(resp.Body.String(), want) {
+			t.Fatalf("body does not contain %q: %s", want, resp.Body.String())
+		}
+	}
+}
+
+// stubReflector answers its top type with the requested name plus aux, and any other type through solo.
+type stubReflector struct {
+	top  reflect.Type
+	aux  map[string]*apidoc.IRNode
+	solo func(reflect.Type) (map[string]*apidoc.IRNode, error)
+}
+
+func (s stubReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	if types[0] != s.top {
+		return s.solo(types[0])
+	}
+	// Keyed by the override: huma's namer gives OwnerExposerFirst, not the Go name.
+	out := map[string]*apidoc.IRNode{overrides[s.top]: apidoc.RawFragment(map[string]any{"type": "object"}).IR()}
+	for n, ir := range s.aux {
+		out[n] = ir
+	}
+	return out, nil
+}
+
+func TestAuxOwnerUnresolvedBindsNone(t *testing.T) {
+	x := apidoc.RawFragment(map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"street": map[string]any{"type": "string"}},
+	}).IR()
+	for _, tc := range []struct {
+		name string
+		solo func(reflect.Type) (map[string]*apidoc.IRNode, error)
+	}{
+		{"both qualify", func(reflect.Type) (map[string]*apidoc.IRNode, error) {
+			return map[string]*apidoc.IRNode{"Addr": x}, nil
+		}},
+		{"none qualify", func(reflect.Type) (map[string]*apidoc.IRNode, error) {
+			return nil, errors.New("solo")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := apidoc.NewComponents()
+			stub := stubReflector{
+				top:  reflect.TypeFor[ownerExposerFirst](),
+				aux:  map[string]*apidoc.IRNode{"Addr": x},
+				solo: tc.solo,
+			}
+			b := NewRegistry(c, stub).(*Registry)
+			b.Schema(reflect.TypeFor[ownerExposerFirst](), true, "")
+
+			if got, ok := c.TypeOf("Addr"); ok {
+				t.Fatalf("Addr is bound to %v; an ambiguous owner binds none", got)
+			}
+			s := b.Map()["Addr"]
+			if s == nil || s.Type != "" || s.Extensions == nil {
+				t.Fatalf("Addr is not served opaque: %+v", s)
+			}
+		})
 	}
 }
