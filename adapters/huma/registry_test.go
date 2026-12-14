@@ -787,3 +787,56 @@ func TestEmbeddedSliceBodyServesAndValidates(t *testing.T) {
 		t.Errorf("POST /slice [\"a\"]: %d %s", resp.Code, resp.Body.String())
 	}
 }
+
+type DNCode string
+
+func (DNCode) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":["null","string"],"enum":["a","b"]}`), nil
+}
+
+type DNBox []DNCode
+
+func (DNBox) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"array","items":{"$ref":"#/definitions/DNCode"}}`), nil
+}
+
+type DNPropBody struct {
+	V DNCode `json:"v"`
+}
+type DNElemBody struct {
+	V []DNCode `json:"v"`
+}
+type DNBoxBody struct {
+	B DNBox `json:"b"`
+}
+type DNBoxCodeBody struct {
+	B DNBox  `json:"b"`
+	C DNCode `json:"c"`
+}
+
+func TestDeclaredNullComponentRegistersForBothReaches(t *testing.T) {
+	for _, propFirst := range []bool{true, false} {
+		_, api := humatest.New(t, NewConfig("t", "1"))
+		if propFirst {
+			registerBody[DNPropBody](api, "prop", "/prop")
+			registerBody[DNElemBody](api, "elem", "/elem")
+		} else {
+			registerBody[DNElemBody](api, "elem", "/elem")
+			registerBody[DNPropBody](api, "prop", "/prop")
+		}
+		if got, want := servedComponent(t, api, "DNCode"), `{"enum":["a","b"],"type":"string"}`; got != want {
+			t.Errorf("propFirst=%v: DNCode served %s, want %s", propFirst, got, want)
+		}
+		b, _ := json.Marshal(servedProps(t, api, "DNElemBody")["v"].(map[string]any)["items"])
+		if want := `{"anyOf":[{"$ref":"#/components/schemas/DNCode"},{"enum":[null],"type":"null"}]}`; string(b) != want {
+			t.Errorf("propFirst=%v: DNElemBody.v.items = %s, want %s", propFirst, b, want)
+		}
+	}
+
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerBody[DNBoxBody](api, "box", "/box")
+	registerBody[DNBoxCodeBody](api, "boxcode", "/boxcode")
+	if got, want := servedComponent(t, api, "DNBox"), `{"items":{"$ref":"#/components/schemas/DNCode"},"type":"array"}`; got != want {
+		t.Errorf("DNBox served %s, want %s", got, want)
+	}
+}

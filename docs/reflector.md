@@ -52,9 +52,14 @@ func ReflectType(t reflect.Type) apidoc.Schema
   path. It renders every requested type into a named component, *plus* every
   auxiliary component reachable from it (nested structs, through slices, maps
   and pointers), deduped by name. The result is independent of input order,
-  except for a named type whose own schema (Exposer, RawExposer, Preparer)
-  declares null and is reached both as a field and as an element, whose
-  definition then depends on reach order.
+  with three exceptions: a type whose schema methods (Exposer, RawExposer,
+  Preparer, `Enum`, `NamedEnum`, `Description`, `Title`, the
+  oneOf/anyOf/allOf/not/if/then/else exposers) the engine reads on the value
+  or one pointer only, when it is also reached behind two or more pointers; an
+  Exposer that returns a shared `jsonschema.Schema` value, which a property
+  reach edits in place, so a later call differs; and a field's
+  `items.`/`additionalProperties.` tags, which reach a named collection's
+  definition from its first reach only.
   Only struct types (possibly behind pointers) are accepted at the top level;
   anything else is an error.
 - **`Reflect[T]` / `ReflectType`** are one-type conveniences that run the same
@@ -67,9 +72,11 @@ func ReflectType(t reflect.Type) apidoc.Schema
   `ReflectComponents` when declaration order or exact numeric types matter.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
-calls; every `ReflectComponents` call builds its own engine. `StrictMarshalers`
-and `Marshalers` are described under "Strict marshalers", `CloseObjects` under
-"Closed objects".
+calls; every `ReflectComponents` call builds its own engine. An Exposer that
+returns a shared `jsonschema.Schema` value is the exception: a property reach
+removes the declared null from that value in place, so a later call sees the
+edited schema. `StrictMarshalers` and `Marshalers` are described under "Strict
+marshalers", `CloseObjects` under "Closed objects".
 
 ### Registering with apidoc / graph
 
@@ -122,9 +129,27 @@ only. An element whose Go type is a pointer admits null, because
 pointer receiver), elements keep their declared nullability at every depth,
 while the field policy still decides a declared struct's own properties. A
 `component`-tagged pointer element becomes `anyOf[$ref, {"type":"null"}]`. An
-element's own declared null stands, written null-last. The engine's pointer
-null on a template item of a sub-schema exposer (`JSONSchemaOneOf` returning
-`new(string)`) is dropped, because a template is not a wire element.
+element's own declared null stands, written null-last. When a type whose own
+schema (Exposer, RawExposer or Preparer) declares null next to another type in
+`type` becomes a component definition — a non-trivial schema, such as one with
+an enum — the definition carries no null, in every reach order. An item, a map
+value, a combinator arm or a `not` that references it becomes
+`anyOf[$ref, {"type":"null"}]`, while a property follows the policy: return
+`apidoc.VerdictNull` from a custom policy to carry the declared null on a
+field, which also makes it required. A trivial declarer is inlined and keeps
+its null as an element; a null-only declaration keeps its definition, and its
+references are not wrapped; a null declared through `anyOf` stays in the
+definition. Two references are not wrapped: one written inside a type's own
+declared schema, which belongs to that declaration (spell
+`{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
+a combinator that already has an inline `{"type":"null"}` arm (a `$ref` arm to
+a null-only definition does not count). A type reached only as a root, and any
+reference to the component from outside the reflector, see the definition
+without null. The declaration is read on a zero value, so a schema method that
+cannot run on one (it panics or fails there) gets no reference-level null. The
+engine's pointer null on a template item of a sub-schema exposer
+(`JSONSchemaOneOf` returning `new(string)`) is dropped, because a template is
+not a wire element.
 
 ## What Go maps to what
 
@@ -402,7 +427,10 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   of the `component` tag's checks: no name check, no conflict check, no guard
   against a value that already reflects to a component. The supported way to
   point a field at a named component is `component`; combining both on one
-  field is an error.
+  field is an error. A `$ref` the engine did not produce (this tag, or one a
+  Preparer writes) is wrapped as nullable only when the same call also reaches
+  the named type, so the holder can reflect differently in two calls, which
+  the huma bridge refuses as a re-registration.
 
 ## Conformance
 

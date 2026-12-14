@@ -45,7 +45,9 @@ const defPrefix = "#/definitions/"
 // Reflector renders Go wire structs into typed IR components.
 //
 // The zero value is ready to use and applies apidoc.DefaultNullability. It is
-// stateless between calls: every ReflectComponents call builds its own engine.
+// stateless between calls: every ReflectComponents call builds its own engine,
+// though an Exposer returning a shared schema value is edited in place by a
+// property reach.
 type Reflector struct {
 	// Nullability decides, per struct field, whether the field is required and
 	// whether it admits null. nil means apidoc.DefaultNullability.
@@ -85,18 +87,14 @@ func (r *Reflector) policy() apidoc.NullabilityPolicy {
 // the result map (an override cannot rescue it — the engine never defines it).
 // Callers that require a named component must therefore name the type.
 //
-// The result is independent of the order of types, except for a named type
-// whose own schema (Exposer, RawExposer, Preparer) declares null and is reached
-// both as a field and as an element: its definition then depends on reach order.
+// The result is independent of the order of types, except for a type whose
+// schema methods the engine reads on the value or one pointer only and that
+// is also reached behind two or more pointers, an Exposer that returns a
+// shared schema value (a property reach edits it in place, so a later call
+// differs), and a field's items./additionalProperties. tags, which reach a
+// named collection's definition from its first reach only.
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
-	e := &engine{
-		policy:    r.policy(),
-		overrides: overrides,
-		internal:  map[reflect.Type]string{},
-		defTypes:  map[string]reflect.Type{},
-		final:     map[string]string{},
-		defs:      map[string]jsonschema.Schema{},
-	}
+	e := newEngine(r.policy(), overrides)
 	if r != nil && r.StrictMarshalers {
 		e.strict = true
 		e.acked = map[reflect.Type]bool{}
@@ -122,6 +120,12 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 		n, err := e.convert(&s, e.defTypes[internal], name)
 		if err != nil {
 			return nil, err
+		}
+		// A definition never carries null in type: a field's null is the policy's
+		// and an element's is its reference's. A null-only declaration is left
+		// whole, since stripping it leaves no type.
+		if len(n.Types) != 1 || n.Types[0] != "null" {
+			n = stripNull(n)
 		}
 		if r != nil && r.CloseObjects {
 			n = closeObjects(n)
@@ -162,12 +166,47 @@ type engine struct {
 	// declaredDepth counts the enclosing nodes whose Go type declares its own
 	// schema (Exposer, RawExposer).
 	declaredDepth int
+
+	jr   *jsonschema.Reflector
+	opts []func(*jsonschema.ReflectContext)
+	// declNull records whether a type's own Exposer or RawExposer declares null in type next to another type.
+	declNull map[reflect.Type]bool
+	// nullDefs holds the component names whose type declares null in type next to another type.
+	nullDefs map[string]bool
+}
+
+func newEngine(policy apidoc.NullabilityPolicy, overrides map[reflect.Type]string) *engine {
+	return &engine{
+		policy:    policy,
+		overrides: overrides,
+		internal:  map[reflect.Type]string{},
+		defTypes:  map[string]reflect.Type{},
+		final:     map[string]string{},
+		defs:      map[string]jsonschema.Schema{},
+		declNull:  map[reflect.Type]bool{},
+		nullDefs:  map[string]bool{},
+	}
 }
 
 // collect runs the engine once per top type, gathering every definition.
 func (e *engine) collect(types []reflect.Type) error {
-	jr := &jsonschema.Reflector{}
-	opts := []func(*jsonschema.ReflectContext){
+	e.setup()
+	for _, t := range types {
+		st := apidoc.DerefType(t)
+		if st == nil || st.Kind() != reflect.Struct {
+			return fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
+		}
+		if _, err := e.jr.Reflect(reflect.New(st).Elem().Interface(), e.opts...); err != nil {
+			return fmt.Errorf("reflector: reflecting %v: %w", st, err)
+		}
+	}
+	e.markNullDefs()
+	return nil
+}
+
+func (e *engine) setup() {
+	e.jr = &jsonschema.Reflector{}
+	e.opts = []func(*jsonschema.ReflectContext){
 		jsonschema.RootRef,
 		jsonschema.DefinitionsPrefix(defPrefix),
 		// Untagged exported fields are serialized by encoding/json, so they are
@@ -191,6 +230,7 @@ func (e *engine) collect(types []reflect.Type) error {
 			if internal, ok := e.internal[t]; ok {
 				return internal
 			}
+			e.readDeclaration(t)
 			internal := "wireleaf:" + strconv.Itoa(len(e.internal))
 			e.internal[t] = internal
 			e.defTypes[internal] = t
@@ -240,18 +280,8 @@ func (e *engine) collect(types []reflect.Type) error {
 		jsonschema.InterceptProp(e.componentHook),
 	}
 	if e.strict {
-		opts = append(opts, jsonschema.InterceptSchema(e.recordMarshaler))
+		e.opts = append(e.opts, jsonschema.InterceptSchema(e.recordMarshaler))
 	}
-	for _, t := range types {
-		st := apidoc.DerefType(t)
-		if st == nil || st.Kind() != reflect.Struct {
-			return fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
-		}
-		if _, err := jr.Reflect(reflect.New(st).Elem().Interface(), opts...); err != nil {
-			return fmt.Errorf("reflector: reflecting %v: %w", st, err)
-		}
-	}
-	return nil
 }
 
 // checkNames refuses two DIFFERENT types claiming one component name, since one
@@ -311,6 +341,91 @@ func (e *engine) defName(t reflect.Type, defaultDefName string) string {
 		return n
 	}
 	return defaultDefName
+}
+
+// readDeclaration records whether t's own declaration puts null in type. It
+// runs at t's first reach, before a property reach can edit a shared declared
+// schema in place. A declaration that fails here declares no null; a real error
+// is the engine's to report right after.
+func (e *engine) readDeclaration(t reflect.Type) {
+	if s, ok, err := declaration(t); ok {
+		e.declNull[t] = err == nil && nullWithOther(s.Type)
+	}
+}
+
+// declaration calls t's own Exposer or RawExposer on a zero value, in the order
+// the engine's schema setup looks them up.
+func declaration(t reflect.Type) (jsonschema.Schema, bool, error) {
+	v, p := reflect.New(t).Elem().Interface(), reflect.New(t).Interface()
+	var s jsonschema.Schema
+	x, ok := v.(jsonschema.Exposer)
+	if !ok {
+		x, ok = p.(jsonschema.Exposer)
+	}
+	if ok {
+		err := zeroCall(func() (err error) { s, err = x.JSONSchema(); return err })
+		return s, true, err
+	}
+	raw, ok := v.(jsonschema.RawExposer)
+	if !ok {
+		raw, ok = p.(jsonschema.RawExposer)
+	}
+	if !ok {
+		return s, false, nil
+	}
+	var b []byte
+	if err := zeroCall(func() (err error) { b, err = raw.JSONSchemaBytes(); return err }); err != nil {
+		return s, true, err
+	}
+	err := json.Unmarshal(b, &s)
+	return s, true, err
+}
+
+// zeroCall runs f and returns a panic in it as an error.
+func zeroCall(f func() error) (err error) {
+	defer func() {
+		// The engine calls a template's method on its own value; a zero one may not support it.
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return f()
+}
+
+func nullWithOther(t *jsonschema.Type) bool {
+	return t != nil && t.SimpleTypes == nil && len(t.SliceOfSimpleTypeValues) > 1 &&
+		slices.Contains(t.SliceOfSimpleTypeValues, jsonschema.Null)
+}
+
+func (e *engine) markNullDefs() {
+	preparer := reflect.TypeFor[jsonschema.Preparer]()
+	for _, internal := range slices.Sorted(maps.Keys(e.defs)) {
+		t := e.defTypes[internal]
+		if t == nil {
+			continue
+		}
+		null, ok := e.declNull[t]
+		if !ok {
+			if !t.Implements(preparer) && !reflect.PointerTo(t).Implements(preparer) {
+				continue
+			}
+			// A Preparer edits the schema the engine reflected, so only the
+			// engine can reproduce it; a throwaway engine keeps the main pass's
+			// names, definitions and marshaler records untouched, and an element
+			// reach never shares its type with the stored definition.
+			x := newEngine(e.policy, e.overrides)
+			x.setup()
+			// The recover spans the whole Reflect: the engine has no hook around the Preparer call alone.
+			err := zeroCall(func() error {
+				_, err := x.jr.Reflect(reflect.New(reflect.SliceOf(t)).Elem().Interface(), x.opts...)
+				return err
+			})
+			null = err == nil && nullWithOther(x.defs[x.internal[t]].Type)
+		}
+		if null {
+			e.nullDefs[e.refName(internal)] = true
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -510,6 +625,12 @@ func (e *engine) combinator(s *jsonschema.Schema, path string) (*apidoc.IRNode, 
 			}
 			out = append(out, n)
 		}
+		// A second arm admitting null would make null match two oneOf arms.
+		if !slices.ContainsFunc(out, isNullArm) {
+			for i := range out {
+				out[i] = e.refNull(out[i])
+			}
+		}
 		return out, nil
 	}
 	n := &apidoc.IRNode{Kind: apidoc.KindCombinator}
@@ -548,10 +669,11 @@ func (e *engine) combinator(s *jsonschema.Schema, path string) (*apidoc.IRNode, 
 // canonical nullability idioms
 // ---------------------------------------------------------------------------
 
-// stripNull removes the null type from a property's schema, whether the engine
-// or an Exposer declared it, because a field's null is the policy's verdict
-// alone. An element or a combinator arm keeps a declared null, and elementNull
-// adds a pointer element's.
+// stripNull removes the null type from a property's schema or a definition,
+// whether the engine or an Exposer declared it: a field's null is the policy's
+// verdict alone, and a definition's is carried by its references. An element or
+// a combinator arm keeps a declared null, and elementNull adds a pointer
+// element's.
 func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
 	if n == nil || !slices.Contains(n.Types, "null") {
 		return n
@@ -565,8 +687,10 @@ func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
 // encoding/json writes null for a nil pointer element and no field option can
 // omit it. Inside a schema that a type declares itself (Exposer, RawExposer),
 // the declaration owns its elements, because such a type usually writes its own
-// bytes.
+// bytes. A reference to a type that declares null in its own type is wrapped
+// too, outside a declared schema.
 func (e *engine) elementNull(n *apidoc.IRNode, container reflect.Type) *apidoc.IRNode {
+	n = e.refNull(n)
 	if e.declaredDepth > 0 {
 		return n
 	}
@@ -581,6 +705,19 @@ func (e *engine) elementNull(n *apidoc.IRNode, container reflect.Type) *apidoc.I
 		}
 	}
 	return n
+}
+
+// refNull carries a referenced type's declared null to a non-property use site;
+// a reference written inside a declared schema belongs to that declaration.
+func (e *engine) refNull(n *apidoc.IRNode) *apidoc.IRNode {
+	if e.declaredDepth == 0 && n.Kind == apidoc.KindRef && e.nullDefs[n.Ref] {
+		return apidoc.Nullable(n)
+	}
+	return n
+}
+
+func isNullArm(n *apidoc.IRNode) bool {
+	return n.Kind == apidoc.KindScalar && slices.Equal(n.Types, []string{"null"})
 }
 
 func exposesSchema(t reflect.Type) bool {
@@ -749,7 +886,7 @@ func (e *engine) applyAnnotations(n *apidoc.IRNode, s *jsonschema.Schema, path s
 		if err != nil {
 			return err
 		}
-		n.Not = sub
+		n.Not = e.refNull(sub)
 	}
 	return nil
 }
