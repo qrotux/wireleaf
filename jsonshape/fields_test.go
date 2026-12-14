@@ -1,0 +1,861 @@
+package jsonshape
+
+import (
+	"bytes"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type StrList []string
+type PtrList []*string
+type Dict map[string]int
+type Arr [2]int
+type strList []string    //nolint:unused // fixture: an unexported non-struct embed
+type dict map[string]int //nolint:unused // fixture: an unexported non-struct embed
+
+type ES struct{ StrList }
+type EP struct{ PtrList }
+type EM struct{ Dict }
+type ESu struct{ strList } //nolint:unused // fixture: encoding/json skips this embed
+type EMu struct{ dict }    //nolint:unused // fixture: encoding/json skips this embed
+type ESp struct{ *StrList }
+type EMp struct{ *Dict }
+type ESt struct {
+	StrList `json:"tags"`
+}
+type ESo struct {
+	StrList `json:"tags,omitempty"`
+}
+type ESx struct {
+	StrList
+	A int `json:"a"`
+}
+type ESdash struct {
+	StrList `json:"-"`
+	A       int `json:"a"`
+}
+type EA struct{ Arr }
+
+type Inner struct {
+	X int    `json:"x"`
+	Y string `json:"y"`
+}
+type EmbPtr struct {
+	*Inner
+	Z int `json:"z"`
+}
+type EmbTagged struct {
+	Inner `json:"inner"`
+	Z     int `json:"z"`
+}
+type inner2 struct {
+	A int `json:"a"`
+}
+type EmbUnexp struct {
+	inner2
+	B int `json:"b"`
+}
+type EmbUnexpPtr struct {
+	*inner2
+	B int `json:"b"`
+}
+type Base struct {
+	X string `json:"x"`
+	K int    `json:"k"`
+}
+type Dom struct {
+	Base
+	X int `json:"x"`
+}
+type DomFirst struct {
+	X int `json:"x"`
+	Base
+}
+type T1 struct {
+	N int `json:"n"`
+}
+type T2 struct {
+	N string `json:"n"`
+}
+type T3 struct {
+	N int `json:"n"`
+}
+type T4 struct{ N string }
+type TieTag struct {
+	T3
+	T4
+}
+
+// T5's untagged N and T6's tagged "N" meet at one depth; the tagged one wins.
+type T5 struct{ N string }
+type T6 struct {
+	M int `json:"N"`
+}
+type TagWins struct {
+	T5
+	T6
+}
+
+type DiaL struct{ Inner }
+type DiaR struct{ Inner }
+
+// Tie and Diamond repeat a json key at one depth, which go vet's structtag
+// check refuses in a declaration, so they are built at run time. Tie is
+// struct{ T1; T2; Z int `json:"z"` }; Diamond embeds DiaL and DiaR, so Inner
+// reaches it twice at the same depth and both its fields drop.
+var (
+	tieType = reflect.StructOf([]reflect.StructField{
+		{Name: "T1", Type: reflect.TypeFor[T1](), Anonymous: true},
+		{Name: "T2", Type: reflect.TypeFor[T2](), Anonymous: true},
+		{Name: "Z", Type: reflect.TypeFor[int](), Tag: `json:"z"`},
+	})
+	diamondType = reflect.StructOf([]reflect.StructField{
+		{Name: "DiaL", Type: reflect.TypeFor[DiaL](), Anonymous: true},
+		{Name: "DiaR", Type: reflect.TypeFor[DiaR](), Anonymous: true},
+		{Name: "Z", Type: reflect.TypeFor[int](), Tag: `json:"z"`},
+	})
+)
+
+type inner struct{ X int }
+type Tg struct {
+	A     int `json:"its"`
+	inner `json:"in"`
+}
+
+type UTag struct {
+	strList `json:"tags"` //nolint:unused // fixture: encoding/json skips this embed, tag or not
+	A       int           `json:"a"`
+}
+
+type Cyc struct {
+	*Cyc
+	V int `json:"v"`
+}
+
+type Page[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
+}
+type GenEmb struct {
+	Page[int]
+	Z int `json:"z"`
+}
+
+type Stringly struct {
+	N int     `json:"n,string"`
+	B bool    `json:"b,string"`
+	F float64 `json:"f,string"`
+	P *int    `json:"p,string"`
+}
+
+type Lvl int
+
+func (Lvl) MarshalText() ([]byte, error) { return []byte("lvl"), nil }
+
+type NP *int
+
+type AppendInt int
+
+func (AppendInt) AppendText(b []byte) ([]byte, error) { return append(b, "app"...), nil }
+
+type Opts struct {
+	Skip   int       `json:"-"`
+	Dash   int       `json:"-,"` //nolint:staticcheck // fixture: the key "-"
+	Zero   int       `json:",omitzero"`
+	Both   []int     `json:"both,omitempty,omitzero"`
+	Ptr    *Inner    `json:"ptr,omitzero"`
+	Arr    Arr       `json:"arr,omitempty"`
+	Struct Inner     `json:"struct,omitempty"`
+	Str    string    `json:"str,string"`
+	Uptr   uintptr   `json:"uptr,string"`
+	PInt   *int      `json:"pint,omitempty,string"`
+	Text   Lvl       `json:"text,string"`
+	Named  NP        `json:"named,string"`
+	App    AppendInt `json:"app,string"`
+	Slice  []int     `json:"slice,string"` //nolint:staticcheck // fixture: string has no effect on a slice
+}
+
+// Codec shapes: each struct writes or reads through a codec method of its own
+// or one promoted from an embed.
+
+type CodecList []string
+
+func (c CodecList) MarshalJSON() ([]byte, error) { return json.Marshal([]string(c)) }
+
+type CodecM []string
+
+func (CodecM) MarshalJSON() ([]byte, error) { return []byte(`"m"`), nil }
+
+type CodecSym []string
+
+func (c CodecSym) MarshalJSON() ([]byte, error) { return json.Marshal([]string(c)) }
+func (c *CodecSym) UnmarshalJSON(b []byte) error {
+	return json.Unmarshal(b, (*[]string)(c))
+}
+
+type codecLow []string
+
+func (codecLow) MarshalJSON() ([]byte, error) { return []byte(`"u"`), nil }
+
+type CodecOneOrMany []string
+
+func (c *CodecOneOrMany) UnmarshalJSON(b []byte) error {
+	var one string
+	if json.Unmarshal(b, &one) == nil {
+		*c = CodecOneOrMany{one}
+		return nil
+	}
+	return json.Unmarshal(b, (*[]string)(c))
+}
+
+type CodecMoney int64
+
+func (CodecMoney) MarshalJSON() ([]byte, error) { return []byte(`"1.00"`), nil }
+
+type codLeaf struct {
+	X int `json:"x"`
+}
+
+type CodecKind string
+
+type ERaw struct{ json.RawMessage }
+type EAL struct{ CodecList }
+type EMJ struct {
+	CodecM
+	A int `json:"a"`
+}
+type SymEmb struct{ CodecSym }
+type UEmb struct{ codecLow }
+type MOEmb struct{ CodecM }
+type OMEmb struct{ CodecOneOrMany }
+type PAEmb struct{ *CodecList }
+type codInner struct{ CodecList }
+type NestA struct {
+	codInner
+	B int `json:"b"`
+}
+type OwnM struct {
+	CodecKind
+	A int `json:"a"`
+}
+
+func (OwnM) MarshalJSON() ([]byte, error) { return []byte(`"own"`), nil }
+
+type AliasU struct {
+	CodecKind
+	A int `json:"a"`
+}
+
+func (c *AliasU) UnmarshalJSON(b []byte) error {
+	type plain AliasU
+	return json.Unmarshal(b, (*plain)(c))
+}
+
+type MoneyEmb struct {
+	CodecMoney
+	Note string `json:"note"`
+}
+type IfaceEmb struct{ json.Marshaler }
+type SE struct {
+	*SE
+	CodecList
+}
+type OwnS struct {
+	codLeaf
+	A int `json:"a"`
+}
+
+func (OwnS) MarshalJSON() ([]byte, error) { return []byte(`"own"`), nil }
+
+// NoCodec sits next to a codec shape at the same depth. Its fields shadow every
+// codec method promoted from deeper and make one declared at that depth
+// ambiguous, so the wrapper has no codec method and encoding/json writes and
+// reads the shape's fields one level down.
+type NoCodec struct {
+	MarshalJSON       struct{} `json:"-"`
+	UnmarshalJSON     struct{} `json:"-"`
+	MarshalText       struct{} `json:"-"`
+	UnmarshalText     struct{} `json:"-"`
+	AppendText        struct{} `json:"-"`
+	MarshalJSONTo     struct{} `json:"-"`
+	UnmarshalJSONFrom struct{} `json:"-"`
+}
+
+type BareERaw struct {
+	ERaw
+	NoCodec
+}
+type BareEAL struct {
+	EAL
+	NoCodec
+}
+type BareEMJ struct {
+	EMJ
+	NoCodec
+}
+type BareSymEmb struct {
+	SymEmb
+	NoCodec
+}
+type BareUEmb struct {
+	UEmb
+	NoCodec
+}
+type BareMOEmb struct {
+	MOEmb
+	NoCodec
+}
+type BareOMEmb struct {
+	OMEmb
+	NoCodec
+}
+type BarePAEmb struct {
+	PAEmb
+	NoCodec
+}
+type BareNestA struct {
+	NestA
+	NoCodec
+}
+type BareOwnM struct {
+	OwnM
+	NoCodec
+}
+type BareAliasU struct {
+	AliasU
+	NoCodec
+}
+type BareMoneyEmb struct {
+	MoneyEmb
+	NoCodec
+}
+type BareIfaceEmb struct {
+	IfaceEmb
+	NoCodec
+}
+type BareSE struct {
+	SE
+	NoCodec
+}
+type BareOwnS struct {
+	OwnS
+	NoCodec
+}
+type BarePT struct {
+	PT
+	NoCodec
+}
+type BareMixed struct {
+	Mixed
+	NoCodec
+}
+
+type shape struct {
+	name string
+	typ  reflect.Type // the type Fields reads
+	// mk returns a pointer to the value the tests marshal: typ itself, or a
+	// Bare wrapper whose first field is typ. Unexported embedded pointers on
+	// the field paths are allocated by mk, because reflect cannot set them.
+	mk func() any
+}
+
+func plain[T any](name string) shape {
+	return shape{name, reflect.TypeFor[T](), func() any { return new(T) }}
+}
+
+func built(name string, typ reflect.Type) shape {
+	return shape{name, typ, func() any { return reflect.New(typ).Interface() }}
+}
+
+func bare[T, W any](name string) shape {
+	return shape{name, reflect.TypeFor[T](), func() any { return new(W) }}
+}
+
+var shapes = []shape{
+	plain[Dom]("Dom"),
+	plain[DomFirst]("DomFirst"),
+	built("Tie", tieType),
+	plain[TieTag]("TieTag"),
+	plain[TagWins]("TagWins"),
+	built("Diamond", diamondType),
+	plain[EmbTagged]("EmbTagged"),
+	plain[EmbUnexp]("EmbUnexp"),
+	plain[EmbPtr]("EmbPtr"),
+	{"EmbUnexpPtr", reflect.TypeFor[EmbUnexpPtr](), func() any { return &EmbUnexpPtr{inner2: &inner2{}} }},
+	plain[ES]("ES"),
+	plain[EP]("EP"),
+	plain[EM]("EM"),
+	plain[ESu]("ESu"),
+	plain[EMu]("EMu"),
+	plain[ESp]("ESp"),
+	plain[EMp]("EMp"),
+	plain[ESt]("ESt"),
+	plain[ESo]("ESo"),
+	plain[ESx]("ESx"),
+	plain[ESdash]("ESdash"),
+	plain[EA]("EA"),
+	plain[Stringly]("Stringly"),
+	plain[Opts]("Opts"),
+	plain[Tg]("Tg"),
+	plain[UTag]("UTag"),
+	plain[Cyc]("Cyc"),
+	plain[Page[Inner]]("Page"),
+	plain[GenEmb]("GenEmb"),
+	bare[ERaw, BareERaw]("ERaw"),
+	bare[EAL, BareEAL]("EAL"),
+	bare[EMJ, BareEMJ]("EMJ"),
+	bare[SymEmb, BareSymEmb]("SymEmb"),
+	bare[UEmb, BareUEmb]("UEmb"),
+	bare[MOEmb, BareMOEmb]("MOEmb"),
+	bare[OMEmb, BareOMEmb]("OMEmb"),
+	bare[PAEmb, BarePAEmb]("PAEmb"),
+	bare[NestA, BareNestA]("NestA"),
+	bare[OwnM, BareOwnM]("OwnM"),
+	bare[AliasU, BareAliasU]("AliasU"),
+	bare[MoneyEmb, BareMoneyEmb]("MoneyEmb"),
+	bare[IfaceEmb, BareIfaceEmb]("IfaceEmb"),
+	bare[SE, BareSE]("SE"),
+	bare[OwnS, BareOwnS]("OwnS"),
+	bare[PT, BarePT]("PT"),
+	bare[Mixed, BareMixed]("Mixed"),
+}
+
+// subject is one shape under test: the value to marshal and its fields, with
+// Index rebased onto that value.
+type subject struct {
+	outer  reflect.Type
+	fields []Field
+}
+
+func subjectOf(t *testing.T, s shape) subject {
+	t.Helper()
+	outer := reflect.TypeOf(s.mk()).Elem()
+	if CodecOf(outer) != (Codec{}) {
+		t.Fatalf("%v has codec methods %+v; wrap the shape in a Bare type", outer, CodecOf(outer))
+	}
+	fs := Fields(s.typ)
+	if outer != s.typ {
+		for i := range fs {
+			fs[i].Index = append([]int{0}, fs[i].Index...)
+		}
+	}
+	return subject{outer, fs}
+}
+
+// at walks index from the struct v points to. With alloc it allocates nil
+// embedded pointers on the way; without it a nil pointer fails the test.
+func at(t *testing.T, v reflect.Value, index []int, alloc bool) reflect.Value {
+	t.Helper()
+	v = v.Elem()
+	for _, i := range index {
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				if !alloc || !v.CanSet() {
+					t.Fatalf("nil embedded pointer %v on path %v", v.Type(), index)
+				}
+				v.Set(reflect.New(v.Type().Elem()))
+			}
+			v = v.Elem()
+		}
+		v = v.Field(i)
+	}
+	return v
+}
+
+var (
+	rawMessageType = reflect.TypeFor[json.RawMessage]()
+	vmType         = reflect.TypeFor[VM]()
+)
+
+// fill sets v to a non-zero value distinct from every other value the counter
+// produced. A read-only struct, reached through an unexported embed, is filled
+// through its exported fields.
+func fill(v reflect.Value, n *int) {
+	*n++
+	if !v.CanSet() {
+		if v.Kind() == reflect.Struct {
+			for i := range v.NumField() {
+				fill(v.Field(i), n)
+			}
+		}
+		return
+	}
+	if v.Type() == rawMessageType {
+		v.SetBytes([]byte(strconv.Itoa(*n)))
+		return
+	}
+	switch v.Kind() {
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(int64(*n))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		v.SetUint(uint64(*n))
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(float64(*n) + 0.5)
+	case reflect.String:
+		v.SetString("s" + strconv.Itoa(*n))
+	case reflect.Pointer:
+		p := reflect.New(v.Type().Elem())
+		fill(p.Elem(), n)
+		v.Set(p)
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 1, 1)
+		fill(s.Index(0), n)
+		v.Set(s)
+	case reflect.Array:
+		for i := range v.Len() {
+			fill(v.Index(i), n)
+		}
+	case reflect.Map:
+		m := reflect.MakeMap(v.Type())
+		k, e := reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fill(k, n)
+		fill(e, n)
+		m.SetMapIndex(k, e)
+		v.Set(m)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			fill(v.Field(i), n)
+		}
+	case reflect.Interface:
+		switch {
+		case vmType.Implements(v.Type()):
+			v.Set(reflect.ValueOf(VM{N: *n}))
+		case v.Type().NumMethod() == 0:
+			v.Set(reflect.ValueOf("s" + strconv.Itoa(*n)))
+		}
+	}
+}
+
+// equal compares two values with reflect.DeepEqual, descending into a struct
+// that is read-only because an unexported embed reaches it.
+func equal(a, b reflect.Value) bool {
+	if a.CanInterface() && b.CanInterface() {
+		return reflect.DeepEqual(a.Interface(), b.Interface())
+	}
+	if a.Kind() != reflect.Struct || a.Type() != b.Type() {
+		return false
+	}
+	for i := range a.NumField() {
+		if a.Type().Field(i).IsExported() && !equal(a.Field(i), b.Field(i)) {
+			return false
+		}
+	}
+	return true
+}
+
+func populated(t *testing.T, s shape, sub subject) reflect.Value {
+	t.Helper()
+	p := reflect.ValueOf(s.mk())
+	n := 0
+	for _, f := range sub.fields {
+		fill(at(t, p, f.Index, true), &n)
+	}
+	return p
+}
+
+// zero has every field at its zero value but every embedded pointer on a field
+// path allocated, so the options alone decide which keys are written.
+func zero(t *testing.T, s shape, sub subject) reflect.Value {
+	t.Helper()
+	p := reflect.ValueOf(s.mk())
+	for _, f := range sub.fields {
+		at(t, p, f.Index, true)
+	}
+	return p
+}
+
+type member struct {
+	key string
+	raw json.RawMessage
+}
+
+func members(t *testing.T, b []byte) []member {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("not an object: %s", b)
+	}
+	var out []member
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("reading a key of %s: %v", b, err)
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			t.Fatalf("reading a value of %s: %v", b, err)
+		}
+		out = append(out, member{tok.(string), raw})
+	}
+	return out
+}
+
+func keysOf(ms []member) []string {
+	keys := make([]string, len(ms))
+	for i, m := range ms {
+		keys[i] = m.key
+	}
+	return keys
+}
+
+func marshal(t *testing.T, v reflect.Value) []byte {
+	t.Helper()
+	b, err := json.Marshal(v.Elem().Interface())
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	return b
+}
+
+func tagOptions(f Field) string {
+	_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return opts
+}
+
+func hasOption(f Field, opt string) bool {
+	return slices.Contains(strings.Split(tagOptions(f), ","), opt)
+}
+
+// plainScalar reports whether the string option can only show as a quoted
+// value: a bool or number kind, behind at most one pointer of either kind,
+// with no codec method that writes it another way.
+func plainScalar(t reflect.Type) bool {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+	default:
+		return false
+	}
+	c := CodecOf(t)
+	return c.MarshalJSON == NoMethod && c.MarshalText == NoMethod && c.AppendText == NoMethod && c.MarshalJSONTo == NoMethod
+}
+
+// omittedWhenZero is encoding/json's empty-value rule applied to a zero value:
+// omitempty never omits a struct or a non-empty array.
+func omittedWhenZero(f Field) bool {
+	if f.OmitZero {
+		return true
+	}
+	if !f.OmitEmpty {
+		return false
+	}
+	switch f.Type.Kind() {
+	case reflect.Struct:
+		return false
+	case reflect.Array:
+		return f.Type.Len() == 0
+	}
+	return true
+}
+
+func TestFieldsKeysAndOrder(t *testing.T) {
+	for _, s := range shapes {
+		t.Run(s.name, func(t *testing.T) {
+			sub := subjectOf(t, s)
+			var names []string
+			for _, f := range sub.fields {
+				names = append(names, f.Name)
+				sf := sub.outer.FieldByIndex(f.Index)
+				if f.Type != sf.Type || f.Tag != sf.Tag {
+					t.Errorf("%s: Type %v, Tag %q; the field at %v has %v, %q", f.Name, f.Type, f.Tag, f.Index, sf.Type, sf.Tag)
+				}
+			}
+
+			p := populated(t, s, sub)
+			b := marshal(t, p)
+			ms := members(t, b)
+			if got := keysOf(ms); !slices.Equal(got, names) {
+				t.Fatalf("json.Marshal writes keys %q (%s), Fields reports %q", got, b, names)
+			}
+			for i, f := range sub.fields {
+				raw := ms[i].raw
+				switch {
+				case f.AsString:
+					plainBytes, err := json.Marshal(at(t, p, f.Index, false).Interface())
+					var inner string
+					if err != nil || json.Unmarshal(raw, &inner) != nil || inner != string(plainBytes) {
+						t.Errorf("%s: AsString, but json.Marshal writes %s, not %s quoted", f.Name, raw, plainBytes)
+					}
+				case raw[0] == '"' && hasOption(f, "string") && plainScalar(f.Type):
+					t.Errorf("%s: not AsString, but json.Marshal writes %s", f.Name, raw)
+				}
+			}
+
+			b = marshal(t, zero(t, s, sub))
+			var want []string
+			for _, f := range sub.fields {
+				if !omittedWhenZero(f) {
+					want = append(want, f.Name)
+				}
+			}
+			if got := keysOf(members(t, b)); !slices.Equal(got, want) {
+				t.Fatalf("zero value: json.Marshal writes keys %q (%s), Fields' options keep %q", got, b, want)
+			}
+		})
+	}
+}
+
+// survives reports whether the field's own bytes decode back to want, under
+// the field's json options. A field whose codec cannot read what it writes
+// fails this, and the round trip has nothing to compare for it.
+func survives(f Field, raw json.RawMessage, want reflect.Value) bool {
+	tag := `json:"v`
+	if opts := tagOptions(f); opts != "" {
+		tag += "," + opts
+	}
+	st := reflect.StructOf([]reflect.StructField{{Name: "V", Type: f.Type, Tag: reflect.StructTag(tag + `"`)}})
+	d := reflect.New(st)
+	in := append(append([]byte(`{"v":`), raw...), '}')
+	return json.Unmarshal(in, d.Interface()) == nil && equal(d.Elem().Field(0), want)
+}
+
+// writeOnly reports whether encoding/json cannot read back what it writes for
+// t: an interface, which it cannot allocate, or a codec that writes without
+// the matching read method.
+func writeOnly(t reflect.Type) bool {
+	if t.Kind() == reflect.Interface {
+		return true
+	}
+	c := CodecOf(t)
+	return c.MarshalJSON != NoMethod && c.UnmarshalJSON == NoMethod ||
+		c.MarshalText != NoMethod && c.UnmarshalText == NoMethod ||
+		V2() && c.AppendText != NoMethod && c.UnmarshalText == NoMethod
+}
+
+// crossesUnexportedPointer reports whether some field path goes through an
+// embedded pointer to an unexported struct, which encoding/json cannot
+// allocate on decode.
+func crossesUnexportedPointer(sub subject) bool {
+	for _, f := range sub.fields {
+		typ := sub.outer
+		for _, i := range f.Index {
+			if typ.Kind() == reflect.Pointer {
+				typ = typ.Elem()
+			}
+			sf := typ.Field(i)
+			if sf.Anonymous && !sf.IsExported() && sf.Type.Kind() == reflect.Pointer {
+				return true
+			}
+			typ = sf.Type
+		}
+	}
+	return false
+}
+
+func TestFieldsRoundTrip(t *testing.T) {
+	for _, s := range shapes {
+		t.Run(s.name, func(t *testing.T) {
+			sub := subjectOf(t, s)
+			p := populated(t, s, sub)
+			ms := members(t, marshal(t, p))
+			if len(ms) != len(sub.fields) {
+				t.Fatalf("json.Marshal writes keys %q, Fields reports %d fields", keysOf(ms), len(sub.fields))
+			}
+
+			kept := map[string]bool{}
+			var in bytes.Buffer
+			in.WriteByte('{')
+			for i, f := range sub.fields {
+				if !survives(f, ms[i].raw, at(t, p, f.Index, false)) {
+					if !writeOnly(f.Type) {
+						t.Errorf("%s: %s does not decode back to the value at %v", f.Name, ms[i].raw, f.Index)
+					}
+					t.Logf("%s: %s does not decode back on its own; left out", f.Name, ms[i].raw)
+					continue
+				}
+				if in.Len() > 1 {
+					in.WriteByte(',')
+				}
+				key, _ := json.Marshal(ms[i].key)
+				in.Write(key)
+				in.WriteByte(':')
+				in.Write(ms[i].raw)
+				kept[f.Name] = true
+			}
+			in.WriteByte('}')
+
+			fresh := reflect.ValueOf(s.mk())
+			dec := json.NewDecoder(bytes.NewReader(in.Bytes()))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(fresh.Interface()); err != nil {
+				t.Fatalf("decoding %s: %v", in.Bytes(), err)
+			}
+			for _, f := range sub.fields {
+				if kept[f.Name] && !equal(at(t, fresh, f.Index, false), at(t, p, f.Index, false)) {
+					t.Errorf("%s at %v does not survive the round trip through %s", f.Name, f.Index, in.Bytes())
+				}
+			}
+
+			err := json.Unmarshal(in.Bytes(), reflect.New(sub.outer).Interface())
+			if crosses := crossesUnexportedPointer(sub); (err != nil) != crosses {
+				t.Errorf("decoding into a zero value: err = %v, but a field path crosses a nil unexported embedded pointer: %v", err, crosses)
+			}
+		})
+	}
+}
+
+func TestFieldsNonStruct(t *testing.T) {
+	if got := Fields(reflect.TypeFor[int]()); got != nil {
+		t.Errorf("Fields(int) = %v, want nil", got)
+	}
+	if got := Fields(reflect.TypeFor[*StrList]()); got != nil {
+		t.Errorf("Fields(*StrList) = %v, want nil", got)
+	}
+	want := Fields(reflect.TypeFor[Dom]())
+	if got := Fields(reflect.TypeFor[**Dom]()); !reflect.DeepEqual(got, want) {
+		t.Errorf("Fields(**Dom) = %v, want Fields(Dom) = %v", got, want)
+	}
+}
+
+func TestFieldsReturnsFreshSlices(t *testing.T) {
+	typ := reflect.TypeFor[EmbPtr]()
+	first := Fields(typ)
+	want := slices.Clone(first)
+	for i := range want {
+		want[i].Index = slices.Clone(want[i].Index)
+	}
+	if len(first) == 0 || len(first[0].Index) < 2 {
+		t.Fatalf("Fields(EmbPtr) = %v, want a field behind the embedded pointer first", first)
+	}
+	first[0].Index[0] = 99
+	first[0].Name = "changed"
+	first[1] = Field{}
+	_ = append(first[:1], Field{Name: "appended"})
+	if got := Fields(typ); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after editing a returned slice, Fields = %v, want %v", got, want)
+	}
+}
+
+func TestFieldsConcurrent(t *testing.T) {
+	want := map[reflect.Type][]Field{}
+	for _, s := range shapes {
+		want[s.typ] = Fields(s.typ)
+	}
+	// An empty cache makes the goroutines race to fill it, not only read it.
+	fieldsCache.Clear()
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for _, s := range shapes {
+				if got := Fields(s.typ); !reflect.DeepEqual(got, want[s.typ]) {
+					t.Errorf("Fields(%v) = %v, want %v", s.typ, got, want[s.typ])
+				}
+				CodecOf(s.typ)
+			}
+		})
+	}
+	wg.Wait()
+}

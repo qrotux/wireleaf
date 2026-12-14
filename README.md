@@ -378,7 +378,7 @@ needs.
 | Module | Path | Depends on | What it holds |
 | --- | --- | --- | --- |
 | core | `.` | **nothing** | `include` (the engine) and `include/filters` (the two shipped filter syntaxes), `graph` (the typed builder, `Compile`), `loader` (the request-scoped batch loader), `apidoc` (the doc core and IR), `jsonsplice`, plus the `graph/loadertest` and `apidoc/reflectortest` harnesses. |
-| jsonshape | `jsonshape` | **nothing** (standard library) | `jsonshape.CodecOf` and `jsonshape.V2`: where a type declares its `encoding/json` codec methods, and whether the linked `encoding/json` also calls the `encoding/json/v2` ones. |
+| jsonshape | `jsonshape` | **nothing** (standard library) | `jsonshape.Fields`, `jsonshape.CodecOf` and `jsonshape.V2`: the struct fields `encoding/json` writes and reads, where a type declares its `encoding/json` codec methods, and whether the linked `encoding/json` also calls the `encoding/json/v2` ones. |
 | reflector | `reflector` | `jsonschema-go` | `*reflector.Reflector` — the canonical `apidoc.Reflector`: Go struct → wireleaf IR, with the nullability policy, naming, and constraint mapping the whole stack agrees on. |
 | crosscheck | `apidoc/crosscheck` | `santhosh-tekuri/jsonschema/v6`, `reflector` (tests only) | Test-only: compiles an emitted component set with a real draft-2020-12 validator and validates instances against it. |
 | huma adapter | `adapters/huma` | huma, reflector | The `API` facade (`New`, `Attach`, `Bind` → `Bound[W]` with `Get`/`Hydrate`/`List`/`ListQuery`/`Page[W]`, `Register`), `NewConfig` / `WithRegistry` / `WithReflector` / `WithErrorType`, the `Registry` bridge, `Op` and its decorators, the envelope and `Node[W]` types, `BuildInto`. |
@@ -392,12 +392,15 @@ this overview — lives in [`docs/`](docs/README.md).
 
 ### jsonshape
 
-`jsonshape` answers how `encoding/json` writes a type, from the linked
-implementation's own behaviour. `CodecOf(t)` returns, for each of seven codec
-methods, whether `T`, only `*T`, or neither declares it. `V2()` says whether the
-linked `encoding/json` is backed by `encoding/json/v2`. Go 1.27's default is;
-Go 1.26's, and any toolchain under `GOEXPERIMENT=nojsonv2`, is not. See
-[docs/jsonshape.md](docs/jsonshape.md).
+`jsonshape` answers how `encoding/json` writes and reads a type, from the
+linked implementation's own behaviour. `Fields(t)` returns the struct fields it
+writes and reads, in write order, with each field's JSON key, index path,
+declared type and options, after `encoding/json`'s embedding and dominance
+rules. `CodecOf(t)` returns, for each of seven codec methods, whether `T`, only
+`*T`, or neither declares it. `V2()` says whether the linked `encoding/json` is
+backed by `encoding/json/v2`. Go 1.27's default `encoding/json` is backed by it.
+Go 1.26's default is not, and neither is any toolchain under
+`GOEXPERIMENT=nojsonv2`. See [docs/jsonshape.md](docs/jsonshape.md).
 
 ## Key contracts
 
@@ -845,8 +848,9 @@ host without a Go toolchain (`bash scripts/go.sh -C reflector test ./...`).
 
 Inside the repo every module builds against the sibling checkouts via `replace`
 directives. External consumers resolve the versions pinned in each `go.mod`,
-so the nested modules are tagged alongside the core: `vX.Y.Z`, `jsonshape/vX.Y.Z`, `reflector/vX.Y.Z`,
-`apidoc/crosscheck/vX.Y.Z`, `adapters/huma/vX.Y.Z`.
+so the nested modules are tagged alongside the core: `vX.Y.Z`,
+`jsonshape/vX.Y.Z`, `reflector/vX.Y.Z`, `apidoc/crosscheck/vX.Y.Z`,
+`adapters/huma/vX.Y.Z`.
 
 ## License
 

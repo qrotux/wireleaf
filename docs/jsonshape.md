@@ -1,4 +1,4 @@
-# jsonshape: how encoding/json writes a Go type
+# jsonshape: how encoding/json writes and reads a Go type
 
 ## Overview
 
@@ -7,6 +7,18 @@ that reports facts about how the linked `encoding/json` treats a Go type. It
 imports nothing from wireleaf; `reflector` imports it.
 
 ```go
+type Field struct {
+	Name      string            // the JSON object key
+	Index     []int             // for reflect.Value.FieldByIndex; may cross embedded pointers
+	Type      reflect.Type      // the field's declared type
+	OmitEmpty bool              // the linked encoding/json omits the key for an empty value
+	OmitZero  bool              // the linked encoding/json omits the key for a zero value
+	AsString  bool              // the string option is in effect: the value is written as a JSON string
+	Tag       reflect.StructTag // the field's whole struct tag, for keys other than json
+}
+
+func Fields(t reflect.Type) []Field
+
 type Method uint8
 
 const (
@@ -28,6 +40,62 @@ type Codec struct {
 func CodecOf(t reflect.Type) Codec
 func V2() bool
 ```
+
+## Fields
+
+`Fields(t)` returns the fields `encoding/json` writes and reads for `t`, in the
+order it writes them. It dereferences pointers; for a non-struct type it
+returns nil. The rules are those of `encoding/json`'s `typeFields`:
+
+- **Visibility.** An exported field is included, an unexported one is skipped.
+  `json:"-"` skips a field; `json:"-,"` names it `-`.
+- **Embedding.** For an anonymous field whose type, after one pointer, is `T`:
+  - unexported and `T` is not a struct: skipped, whatever its tag says;
+  - `T` is a struct and the tag gives no valid name: its fields are walked in
+    place, exported or not, across a pointer embed too;
+  - `T` is a struct and the tag names it: an ordinary field under that name,
+    exported or not;
+  - `T` is not a struct and the field is exported: an ordinary field, named by
+    its tag or its type name.
+- **Dominance.** For each name, only the fields at the shallowest depth
+  compete. A single one wins. Among several, the one tagged with a name wins if
+  it is the only tagged one. Otherwise the name is dropped, together with the
+  deeper fields of that name. A struct embedded twice at the same depth, as in
+  a diamond, therefore drops its fields.
+- **Order.** The survivors come in index order: declaration order, with a
+  walked embed's fields in its place.
+- **Recursion.** An embed cycle (`type Cyc struct{ *Cyc; V int }`) is cut at
+  the first repeat.
+- **Names.** A tag name that the legacy `isValidTag` accepts is used as is; any
+  other falls back to the Go field name, or to a walk in place for an embedded
+  struct, which is the legacy rule. Go 1.27's default names some of these
+  differently (see below), and `Fields` does not follow it there.
+- **Options.** `OmitEmpty`, `OmitZero` and the `string` option are read word by
+  word, by exact match, as the legacy implementation reads them; any other
+  word is ignored. Go 1.27's default also honours some options with trailing
+  junk (see below), and `Fields` does not follow it there.
+- **`AsString`.** A recognised `string` takes effect only when the field's
+  type, after at most one unnamed pointer, is a bool, integer (`uintptr`
+  included), float or string kind, and `CodecOf` on that type reports no
+  `MarshalJSON` and no `MarshalText`. When `V2()`, a named pointer type to such
+  a kind (`type NP *int`) qualifies too, and the type must also have no
+  `MarshalJSONTo` and no `AppendText`. Otherwise `encoding/json` ignores the
+  option, and so does `AsString`. The codec check looks at the pointer form, so
+  a pointer-receiver marshaler counts even where `encoding/json` writes a
+  non-addressable value without it.
+
+`Fields` describes the struct's own fields whatever codec methods `t` has: when
+`t` writes or reads through its own or a promoted marshaler, `encoding/json`
+does not use these fields for `t`, and `CodecOf` says so.
+
+Every call returns a fresh slice with fresh `Index` slices, so a caller cannot
+edit the cached result. The cache is keyed by type and safe for concurrent use.
+
+**Reading.** On decode, `encoding/json` matches incoming keys against the same
+names case-insensitively; `Fields` reports the written name. Decoding a field
+reached through a nil embedded pointer to an unexported struct fails, because
+`encoding/json` cannot allocate that pointer. `Fields` still reports such
+fields, because they are written whenever the pointer is set.
 
 ## CodecOf
 

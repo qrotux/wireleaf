@@ -1,3 +1,3 @@
 // Package jsonshape reports how encoding/json writes and reads a Go type:
-// the codec methods of a type.
+// the fields of a struct and the codec methods of a type.
 package jsonshape
