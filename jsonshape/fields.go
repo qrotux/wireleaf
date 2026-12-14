@@ -24,10 +24,10 @@ var fieldsCache sync.Map // map[reflect.Type][]Field
 
 // Fields returns the fields encoding/json writes and reads for t, in the order
 // it writes them. It dereferences pointers; for a non-struct type it returns
-// nil. encoding/json matches incoming keys against these names
-// case-insensitively, and it fails to decode a field reached through a nil
-// embedded pointer to an unexported struct, which it still writes when the
-// pointer is set.
+// nil. On decode, encoding/json matches keys against these names
+// case-insensitively, unless Go 1.27's default meets a case:strict option, and
+// it fails on a field reached through a nil embedded pointer to an unexported
+// struct, which it still writes when the pointer is set.
 func Fields(t reflect.Type) []Field {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -97,10 +97,6 @@ func typeFields(t reflect.Type) []Field {
 				if tag == "-" {
 					continue
 				}
-				name, _, _ := strings.Cut(tag, ",")
-				if !isValidTag(name) {
-					name = ""
-				}
 				index := append(slices.Clone(q.index), i)
 
 				ft := sf.Type
@@ -108,7 +104,16 @@ func typeFields(t reflect.Type) []Field {
 					ft = ft.Elem()
 				}
 
-				if name != "" || !sf.Anonymous || ft.Kind() != reflect.Struct {
+				name, _, _ := strings.Cut(tag, ",")
+				walk := sf.Anonymous && ft.Kind() == reflect.Struct
+				switch {
+				case isValidTag(name):
+					walk = false
+				case name != "":
+					name, walk = probeName(tag, walk)
+				}
+
+				if !walk {
 					tagged := name != ""
 					if name == "" {
 						name = sf.Name
@@ -164,9 +169,9 @@ func typeFields(t reflect.Type) []Field {
 	return out
 }
 
-// optionsOf reads the options of a json tag for a field of type ft. Options
-// are matched as whole words, which is how the legacy encoding/json reads
-// them; any other word is ignored.
+// optionsOf reads the options of a json tag for a field of type ft. The three
+// words both implementations read are matched directly; any other option is
+// asked of the linked encoding/json.
 func optionsOf(tag string, ft reflect.Type) (omitEmpty, omitZero, asString bool) {
 	_, opts, _ := strings.Cut(tag, ",")
 	str := false
@@ -174,12 +179,16 @@ func optionsOf(tag string, ft reflect.Type) (omitEmpty, omitZero, asString bool)
 		var opt string
 		opt, opts, _ = strings.Cut(opts, ",")
 		switch opt {
+		case "":
 		case "omitempty":
 			omitEmpty = true
 		case "omitzero":
 			omitZero = true
 		case "string":
 			str = true
+		default:
+			e, z, s := probeOption(opt)
+			omitEmpty, omitZero, str = omitEmpty || e, omitZero || z, str || s
 		}
 	}
 	return omitEmpty, omitZero, str && quotable(ft)

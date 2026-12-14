@@ -66,14 +66,28 @@ returns nil. The rules are those of `encoding/json`'s `typeFields`:
   walked embed's fields in its place.
 - **Recursion.** An embed cycle (`type Cyc struct{ *Cyc; V int }`) is cut at
   the first repeat.
-- **Names.** A tag name that the legacy `isValidTag` accepts is used as is; any
-  other falls back to the Go field name, or to a walk in place for an embedded
-  struct, which is the legacy rule. Go 1.27's default names some of these
-  differently (see below), and `Fields` does not follow it there.
-- **Options.** `OmitEmpty`, `OmitZero` and the `string` option are read word by
-  word, by exact match, as the legacy implementation reads them; any other
-  word is ignored. Go 1.27's default also honours some options with trailing
-  junk (see below), and `Fields` does not follow it there.
+- **Names.** A tag name that the legacy `isValidTag` accepts is used as is, and
+  an empty one means the Go field name. Any other name is asked of the linked
+  `encoding/json`: `Fields` builds, with `reflect.StructOf`, a struct with one
+  field `JSONShapeProbe` that carries the original json tag unchanged, marshals
+  a non-zero value, and reads the one key written. The key `JSONShapeProbe`
+  means the Go field name; any other key is the name. For an embedded struct
+  the probe field is an anonymous `struct{ JSONShapeInner int }`, which has no
+  methods, and the key `JSONShapeInner` means a walk in place. Since a tag
+  name can itself come out as one of these keys, such a key is checked by a
+  second probe whose field is named differently: a key that follows the
+  rename belongs to the probe, one that stays is the tag's name. When
+  `reflect.StructOf` panics or `json.Marshal` fails, the legacy rule holds: the
+  Go field name, or a walk in place for an embedded struct. The answer is
+  cached per tag and per embed flag.
+- **Options.** `omitempty`, `omitzero` and `string` are matched as whole
+  words. Every other option, such as `omitempty=1` or ` omitempty` with a
+  leading space, is asked of the linked `encoding/json` on its own, through
+  the same probe with the option alone in the tag on an `int` field: a key
+  missing for `0` means an omit option is recognised, and the option's leading
+  word says which; `"1"` for `1` means `string` is recognised. A probe that
+  fails recognises nothing, which is the legacy rule. The answer is cached per
+  option.
 - **`AsString`.** A recognised `string` takes effect only when the field's
   type, after at most one unnamed pointer, is a bool, integer (`uintptr`
   included), float or string kind, and `CodecOf` on that type reports no
@@ -92,7 +106,8 @@ Every call returns a fresh slice with fresh `Index` slices, so a caller cannot
 edit the cached result. The cache is keyed by type and safe for concurrent use.
 
 **Reading.** On decode, `encoding/json` matches incoming keys against the same
-names case-insensitively; `Fields` reports the written name. Decoding a field
+names case-insensitively, except for a field tagged `case:strict` on Go 1.27's
+default (see Supported toolchains); `Fields` reports the written name. Decoding a field
 reached through a nil embedded pointer to an unexported struct fails, because
 `encoding/json` cannot allocate that pointer. `Fields` still reports such
 fields, because they are written whenever the pointer is set.
@@ -146,7 +161,8 @@ Go 1.27's default differs from the legacy implementation in these places:
 - `MarshalJSONTo` and `UnmarshalJSONFrom` are honoured, and `MarshalJSONTo`
   beats `MarshalJSON`;
 - option tokens with trailing junk (`omitempty=1`, `omitempty:1`,
-  `omitempty x`, `string=1`) are honoured by v2 and ignored by legacy;
+  `omitempty x`, `omitempty'`, a trailing tab, `omitzero=1`, `string=1`) are
+  honoured by v2 and ignored by legacy;
 - `,string` on a named pointer type (`type NP *int`) is honoured by v2 and not
   by legacy, and on an int with only `AppendText` v2 writes through
   `AppendText`;
@@ -155,13 +171,36 @@ Go 1.27's default differs from the legacy implementation in these places:
 
 The list is not claimed to be exhaustive. The two implementations agree on
 `json:",inline"`, `json:",unknown"`, a single-quoted name `'a,b'`, the tag
-names `a b`, `x%`, `ü`, `-,` and the empty name, `omitzero` with an `IsZero`
-method, `,string` on `*int` and on `string`, and `omitempty` on a struct.
+names `a b`, `x%`, `ü`, `-,` and the empty name, an option after a leading
+space, `omitzero` with an `IsZero` method, `,string` on `*int` and on
+`string`, and `omitempty` on a struct.
+
+`Fields` therefore reports different results on the two implementations in
+these places, each time as the linked one writes:
+
+- `Name`, for a tag name outside the legacy grammar, such as `it's`;
+- `OmitEmpty`, `OmitZero` and `AsString`, for an option outside the three
+  plain words, such as `omitempty=1`;
+- `AsString`, for `,string` on a named pointer type, on a type with only
+  `AppendText`, or on a type with `MarshalJSONTo`.
 
 ## Supported toolchains
 
-`jsonshape` is faithful to the linked `encoding/json` when that is the legacy
-implementation or Go 1.27's default.
+`jsonshape` follows the linked `encoding/json` when that is the legacy
+implementation or Go 1.27's default. Every rule above is shared by both,
+except names and options, which `Fields` asks the linked implementation, and
+`AsString`, which reads `V2`.
+
+Two known boundaries, both options that the probes, which report names,
+omission and quoting only, do not follow:
+
+- `embed` changes how a field is laid out. On Go 1.27's default, a struct
+  field tagged `json:",embed"` is written in place, while legacy and `Fields`
+  keep it as one field under its Go name; with a name, as in
+  `json:"h,embed"`, both implementations keep the key `h`.
+- `case:strict` changes how keys are read. On Go 1.27's default, a field
+  tagged `json:"a,case:strict"` decodes only from the key `a`, while legacy
+  also matches `A`. `Fields` has no field for it.
 
 **Go 1.26 with `GOEXPERIMENT=jsonv2` is not supported.** It is a third
 behaviour: it drops an `inline`-tagged struct field and honours single-quoted

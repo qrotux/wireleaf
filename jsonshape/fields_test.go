@@ -3,12 +3,14 @@ package jsonshape
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type StrList []string
@@ -123,7 +125,7 @@ var (
 
 type inner struct{ X int }
 type Tg struct {
-	A     int `json:"its"`
+	A     int `json:"it's"` //nolint:staticcheck // fixture: a name outside the legacy grammar
 	inner `json:"in"`
 }
 
@@ -135,6 +137,31 @@ type UTag struct {
 type Cyc struct {
 	*Cyc
 	V int `json:"v"`
+}
+
+type in struct{ X int }
+type In2 struct{ Y int }
+type zeroer struct{ A int }
+
+func (zeroer) IsZero() bool { return true }
+
+// S mixes tag names and options, some of which the two encoding/json
+// implementations read apart. Z and Arr are never written, whatever they hold.
+type S struct {
+	Bad  int `json:"it's"` //nolint:staticcheck // fixture: a name outside the legacy grammar
+	Sp   int `json:"a b"`
+	Uni  int `json:"ü"`
+	Dash int `json:"-,"` //nolint:staticcheck // fixture: the key "-"
+	Pct  int `json:"x%"`
+	Emp  int `json:""`
+	*in  `json:"pin"`
+	In2
+	Z   zeroer    `json:"z,omitzero"`
+	T   time.Time `json:"t,omitzero"`
+	PS  *int      `json:"ps,string"`
+	SS  string    `json:"ss,string"`
+	Arr [0]int    `json:"arr,omitempty"`
+	St  struct{}  `json:"st,omitempty"`
 }
 
 type Page[T any] struct {
@@ -402,6 +429,9 @@ var shapes = []shape{
 	plain[Stringly]("Stringly"),
 	plain[Opts]("Opts"),
 	plain[Tg]("Tg"),
+	// pin is allocated up front: encoding/json can write and fill it, but
+	// reflect cannot set an unexported embedded pointer.
+	{"S", reflect.TypeFor[S](), func() any { return &S{in: &in{}} }},
 	plain[UTag]("UTag"),
 	plain[Cyc]("Cyc"),
 	plain[Page[Inner]]("Page"),
@@ -469,24 +499,33 @@ func at(t *testing.T, v reflect.Value, index []int, alloc bool) reflect.Value {
 
 var (
 	rawMessageType = reflect.TypeFor[json.RawMessage]()
+	timeType       = reflect.TypeFor[time.Time]()
 	vmType         = reflect.TypeFor[VM]()
 )
 
 // fill sets v to a non-zero value distinct from every other value the counter
 // produced. A read-only struct, reached through an unexported embed, is filled
-// through its exported fields.
+// through its exported fields, and a read-only pointer through its target.
 func fill(v reflect.Value, n *int) {
 	*n++
 	if !v.CanSet() {
-		if v.Kind() == reflect.Struct {
+		switch {
+		case v.Kind() == reflect.Struct:
 			for i := range v.NumField() {
 				fill(v.Field(i), n)
 			}
+		case v.Kind() == reflect.Pointer && !v.IsNil():
+			fill(v.Elem(), n)
 		}
 		return
 	}
-	if v.Type() == rawMessageType {
+	switch v.Type() {
+	case rawMessageType:
 		v.SetBytes([]byte(strconv.Itoa(*n)))
+		return
+	case timeType:
+		// UTC, so the value decodes back DeepEqual.
+		v.Set(reflect.ValueOf(time.Unix(int64(*n), 0).UTC()))
 		return
 	}
 	switch v.Kind() {
@@ -534,12 +573,21 @@ func fill(v reflect.Value, n *int) {
 }
 
 // equal compares two values with reflect.DeepEqual, descending into a struct
-// that is read-only because an unexported embed reaches it.
+// or a pointer that is read-only because an unexported embed reaches it.
 func equal(a, b reflect.Value) bool {
 	if a.CanInterface() && b.CanInterface() {
 		return reflect.DeepEqual(a.Interface(), b.Interface())
 	}
-	if a.Kind() != reflect.Struct || a.Type() != b.Type() {
+	if a.Type() != b.Type() {
+		return false
+	}
+	if a.Kind() == reflect.Pointer {
+		if a.IsNil() || b.IsNil() {
+			return a.IsNil() == b.IsNil()
+		}
+		return equal(a.Elem(), b.Elem())
+	}
+	if a.Kind() != reflect.Struct {
 		return false
 	}
 	for i := range a.NumField() {
@@ -642,68 +690,125 @@ func plainScalar(t reflect.Type) bool {
 	return c.MarshalJSON == NoMethod && c.MarshalText == NoMethod && c.AppendText == NoMethod && c.MarshalJSONTo == NoMethod
 }
 
-// omittedWhenZero is encoding/json's empty-value rule applied to a zero value:
-// omitempty never omits a struct or a non-empty array.
-func omittedWhenZero(f Field) bool {
+// omits reports whether json.Marshal leaves out v under exactly the omit
+// options Fields reports for f. encoding/json answers, so an IsZero method or
+// a type that is always empty counts as it counts them.
+func omits(t *testing.T, f Field, v reflect.Value) bool {
+	t.Helper()
+	if !f.OmitEmpty && !f.OmitZero {
+		return false
+	}
+	if !v.CanInterface() {
+		t.Fatalf("%s: a read-only value cannot be copied to ask json.Marshal about its omit options", f.Name)
+	}
+	_, ok := writeAlone(t, f.Type, omitTag(f), v, false)
+	return !ok
+}
+
+// omitTag is a json tag naming the field v with exactly the omit options
+// Fields reports for f.
+func omitTag(f Field) string {
+	tag := "v"
+	if f.OmitEmpty {
+		tag += ",omitempty"
+	}
 	if f.OmitZero {
-		return true
+		tag += ",omitzero"
 	}
-	if !f.OmitEmpty {
-		return false
+	return tag
+}
+
+// writeAlone marshals a struct whose one field V has type ft, json tag tag and
+// value v, through a pointer when addressable is set, and returns the member
+// written for V, if any.
+func writeAlone(t *testing.T, ft reflect.Type, tag string, v reflect.Value, addressable bool) (member, bool) {
+	t.Helper()
+	st := reflect.StructOf([]reflect.StructField{{Name: "V", Type: ft, Tag: reflect.StructTag("json:" + strconv.Quote(tag))}})
+	p := reflect.New(st)
+	p.Elem().Field(0).Set(v)
+	carrier := p.Elem().Interface()
+	if addressable {
+		carrier = p.Interface()
 	}
-	switch f.Type.Kind() {
-	case reflect.Struct:
-		return false
-	case reflect.Array:
-		return f.Type.Len() == 0
+	b, err := json.Marshal(carrier)
+	if err != nil {
+		t.Fatalf("json.Marshal of a %v tagged %q: %v", ft, tag, err)
 	}
-	return true
+	switch ms := members(t, b); len(ms) {
+	case 0:
+		return member{}, false
+	case 1:
+		return ms[0], true
+	default:
+		t.Fatalf("json.Marshal of a %v tagged %q writes %s", ft, tag, b)
+	}
+	return member{}, false
+}
+
+// written returns the fields json.Marshal writes for the value p points to, in
+// order: those whose value their reported omit options keep.
+func written(t *testing.T, p reflect.Value, sub subject) []Field {
+	t.Helper()
+	var out []Field
+	for _, f := range sub.fields {
+		if !omits(t, f, at(t, p, f.Index, false)) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func namesOf(fs []Field) []string {
+	names := make([]string, len(fs))
+	for i, f := range fs {
+		names[i] = f.Name
+	}
+	return names
+}
+
+// checkKeysAndOrder compares the names, order and options Fields reports for a
+// shape with json.Marshal of a populated and of a zero value.
+func checkKeysAndOrder(t *testing.T, s shape) {
+	t.Helper()
+	sub := subjectOf(t, s)
+	for _, f := range sub.fields {
+		sf := sub.outer.FieldByIndex(f.Index)
+		if f.Type != sf.Type || f.Tag != sf.Tag {
+			t.Errorf("%s: Type %v, Tag %q; the field at %v has %v, %q", f.Name, f.Type, f.Tag, f.Index, sf.Type, sf.Tag)
+		}
+	}
+
+	p := populated(t, s, sub)
+	b := marshal(t, p)
+	ms := members(t, b)
+	fs := written(t, p, sub)
+	if got, want := keysOf(ms), namesOf(fs); !slices.Equal(got, want) {
+		t.Fatalf("json.Marshal writes keys %q (%s), Fields reports %q", got, b, want)
+	}
+	for i, f := range fs {
+		raw := ms[i].raw
+		switch {
+		case f.AsString:
+			plainBytes, err := json.Marshal(at(t, p, f.Index, false).Interface())
+			var inner string
+			if err != nil || json.Unmarshal(raw, &inner) != nil || inner != string(plainBytes) {
+				t.Errorf("%s: AsString, but json.Marshal writes %s, not %s quoted", f.Name, raw, plainBytes)
+			}
+		case raw[0] == '"' && hasOption(f, "string") && plainScalar(f.Type):
+			t.Errorf("%s: not AsString, but json.Marshal writes %s", f.Name, raw)
+		}
+	}
+
+	z := zero(t, s, sub)
+	b = marshal(t, z)
+	if got, want := keysOf(members(t, b)), namesOf(written(t, z, sub)); !slices.Equal(got, want) {
+		t.Fatalf("zero value: json.Marshal writes keys %q (%s), Fields' options keep %q", got, b, want)
+	}
 }
 
 func TestFieldsKeysAndOrder(t *testing.T) {
 	for _, s := range shapes {
-		t.Run(s.name, func(t *testing.T) {
-			sub := subjectOf(t, s)
-			var names []string
-			for _, f := range sub.fields {
-				names = append(names, f.Name)
-				sf := sub.outer.FieldByIndex(f.Index)
-				if f.Type != sf.Type || f.Tag != sf.Tag {
-					t.Errorf("%s: Type %v, Tag %q; the field at %v has %v, %q", f.Name, f.Type, f.Tag, f.Index, sf.Type, sf.Tag)
-				}
-			}
-
-			p := populated(t, s, sub)
-			b := marshal(t, p)
-			ms := members(t, b)
-			if got := keysOf(ms); !slices.Equal(got, names) {
-				t.Fatalf("json.Marshal writes keys %q (%s), Fields reports %q", got, b, names)
-			}
-			for i, f := range sub.fields {
-				raw := ms[i].raw
-				switch {
-				case f.AsString:
-					plainBytes, err := json.Marshal(at(t, p, f.Index, false).Interface())
-					var inner string
-					if err != nil || json.Unmarshal(raw, &inner) != nil || inner != string(plainBytes) {
-						t.Errorf("%s: AsString, but json.Marshal writes %s, not %s quoted", f.Name, raw, plainBytes)
-					}
-				case raw[0] == '"' && hasOption(f, "string") && plainScalar(f.Type):
-					t.Errorf("%s: not AsString, but json.Marshal writes %s", f.Name, raw)
-				}
-			}
-
-			b = marshal(t, zero(t, s, sub))
-			var want []string
-			for _, f := range sub.fields {
-				if !omittedWhenZero(f) {
-					want = append(want, f.Name)
-				}
-			}
-			if got := keysOf(members(t, b)); !slices.Equal(got, want) {
-				t.Fatalf("zero value: json.Marshal writes keys %q (%s), Fields' options keep %q", got, b, want)
-			}
-		})
+		t.Run(s.name, func(t *testing.T) { checkKeysAndOrder(t, s) })
 	}
 }
 
@@ -734,75 +839,98 @@ func writeOnly(t reflect.Type) bool {
 		V2() && c.AppendText != NoMethod && c.UnmarshalText == NoMethod
 }
 
-// crossesUnexportedPointer reports whether some field path goes through an
-// embedded pointer to an unexported struct, which encoding/json cannot
-// allocate on decode.
-func crossesUnexportedPointer(sub subject) bool {
+// unexportedPointers reports whether some field path goes through an embedded
+// pointer to an unexported struct, which encoding/json cannot allocate on
+// decode, and whether some path ends at one, which a tag names as a field.
+func unexportedPointers(sub subject) (crosses, ends bool) {
 	for _, f := range sub.fields {
 		typ := sub.outer
-		for _, i := range f.Index {
+		for k, i := range f.Index {
 			if typ.Kind() == reflect.Pointer {
 				typ = typ.Elem()
 			}
 			sf := typ.Field(i)
 			if sf.Anonymous && !sf.IsExported() && sf.Type.Kind() == reflect.Pointer {
-				return true
+				crosses = true
+				ends = ends || k == len(f.Index)-1
 			}
 			typ = sf.Type
 		}
 	}
-	return false
+	return crosses, ends
+}
+
+// decodePanics is json.Unmarshal with a panic reported apart from an error:
+// encoding/json panics on a nil embedded pointer to an unexported struct that
+// a tag names as a field, because reflect cannot set it.
+func decodePanics(b []byte, v any) (err error, panicked bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			err, panicked = fmt.Errorf("%v", r), true
+		}
+	}()
+	return json.Unmarshal(b, v), false
+}
+
+// checkRoundTrip writes a populated value of a shape, reads it back into a
+// fresh one and compares every field Fields reports through its Index.
+func checkRoundTrip(t *testing.T, s shape) {
+	t.Helper()
+	sub := subjectOf(t, s)
+	p := populated(t, s, sub)
+	ms := members(t, marshal(t, p))
+	fs := written(t, p, sub)
+	if got, want := keysOf(ms), namesOf(fs); !slices.Equal(got, want) {
+		t.Fatalf("json.Marshal writes keys %q, Fields reports %q", got, want)
+	}
+
+	kept := map[string]bool{}
+	var in bytes.Buffer
+	in.WriteByte('{')
+	for i, f := range fs {
+		if !survives(f, ms[i].raw, at(t, p, f.Index, false)) {
+			if !writeOnly(f.Type) {
+				t.Errorf("%s: %s does not decode back to the value at %v", f.Name, ms[i].raw, f.Index)
+			}
+			t.Logf("%s: %s does not decode back on its own; left out", f.Name, ms[i].raw)
+			continue
+		}
+		if in.Len() > 1 {
+			in.WriteByte(',')
+		}
+		key, _ := json.Marshal(ms[i].key)
+		in.Write(key)
+		in.WriteByte(':')
+		in.Write(ms[i].raw)
+		kept[f.Name] = true
+	}
+	in.WriteByte('}')
+
+	fresh := reflect.ValueOf(s.mk())
+	dec := json.NewDecoder(bytes.NewReader(in.Bytes()))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(fresh.Interface()); err != nil {
+		t.Fatalf("decoding %s: %v", in.Bytes(), err)
+	}
+	for _, f := range fs {
+		if kept[f.Name] && !equal(at(t, fresh, f.Index, false), at(t, p, f.Index, false)) {
+			t.Errorf("%s at %v does not survive the round trip through %s", f.Name, f.Index, in.Bytes())
+		}
+	}
+
+	err, panicked := decodePanics(in.Bytes(), reflect.New(sub.outer).Interface())
+	crosses, ends := unexportedPointers(sub)
+	if panicked && !ends {
+		t.Errorf("decoding into a zero value panics: %v", err)
+	}
+	if (err != nil) != crosses {
+		t.Errorf("decoding into a zero value: err = %v, but a field path crosses a nil unexported embedded pointer: %v", err, crosses)
+	}
 }
 
 func TestFieldsRoundTrip(t *testing.T) {
 	for _, s := range shapes {
-		t.Run(s.name, func(t *testing.T) {
-			sub := subjectOf(t, s)
-			p := populated(t, s, sub)
-			ms := members(t, marshal(t, p))
-			if len(ms) != len(sub.fields) {
-				t.Fatalf("json.Marshal writes keys %q, Fields reports %d fields", keysOf(ms), len(sub.fields))
-			}
-
-			kept := map[string]bool{}
-			var in bytes.Buffer
-			in.WriteByte('{')
-			for i, f := range sub.fields {
-				if !survives(f, ms[i].raw, at(t, p, f.Index, false)) {
-					if !writeOnly(f.Type) {
-						t.Errorf("%s: %s does not decode back to the value at %v", f.Name, ms[i].raw, f.Index)
-					}
-					t.Logf("%s: %s does not decode back on its own; left out", f.Name, ms[i].raw)
-					continue
-				}
-				if in.Len() > 1 {
-					in.WriteByte(',')
-				}
-				key, _ := json.Marshal(ms[i].key)
-				in.Write(key)
-				in.WriteByte(':')
-				in.Write(ms[i].raw)
-				kept[f.Name] = true
-			}
-			in.WriteByte('}')
-
-			fresh := reflect.ValueOf(s.mk())
-			dec := json.NewDecoder(bytes.NewReader(in.Bytes()))
-			dec.DisallowUnknownFields()
-			if err := dec.Decode(fresh.Interface()); err != nil {
-				t.Fatalf("decoding %s: %v", in.Bytes(), err)
-			}
-			for _, f := range sub.fields {
-				if kept[f.Name] && !equal(at(t, fresh, f.Index, false), at(t, p, f.Index, false)) {
-					t.Errorf("%s at %v does not survive the round trip through %s", f.Name, f.Index, in.Bytes())
-				}
-			}
-
-			err := json.Unmarshal(in.Bytes(), reflect.New(sub.outer).Interface())
-			if crosses := crossesUnexportedPointer(sub); (err != nil) != crosses {
-				t.Errorf("decoding into a zero value: err = %v, but a field path crosses a nil unexported embedded pointer: %v", err, crosses)
-			}
-		})
+		t.Run(s.name, func(t *testing.T) { checkRoundTrip(t, s) })
 	}
 }
 
@@ -839,23 +967,84 @@ func TestFieldsReturnsFreshSlices(t *testing.T) {
 }
 
 func TestFieldsConcurrent(t *testing.T) {
-	want := map[reflect.Type][]Field{}
+	// S and Tg carry a tag name only the name probe answers; this type carries
+	// options only the option probe answers.
+	types := []reflect.Type{reflect.StructOf([]reflect.StructField{
+		{Name: "V", Type: reflect.TypeFor[int](), Tag: `json:"v,omitempty=1,string=1"`},
+	})}
 	for _, s := range shapes {
-		want[s.typ] = Fields(s.typ)
+		types = append(types, s.typ)
 	}
-	// An empty cache makes the goroutines race to fill it, not only read it.
+	want := map[reflect.Type][]Field{}
+	for _, typ := range types {
+		want[typ] = Fields(typ)
+	}
+	// Empty caches make the goroutines race to fill them, not only read them.
 	fieldsCache.Clear()
+	nameCache.Clear()
+	optionCache.Clear()
 
 	var wg sync.WaitGroup
 	for range 16 {
 		wg.Go(func() {
-			for _, s := range shapes {
-				if got := Fields(s.typ); !reflect.DeepEqual(got, want[s.typ]) {
-					t.Errorf("Fields(%v) = %v, want %v", s.typ, got, want[s.typ])
+			for _, typ := range types {
+				if got := Fields(typ); !reflect.DeepEqual(got, want[typ]) {
+					t.Errorf("Fields(%v) = %v, want %v", typ, got, want[typ])
 				}
-				CodecOf(s.typ)
+				CodecOf(typ)
 			}
 		})
 	}
 	wg.Wait()
+}
+
+// checkOptions compares the options Fields reports for a field of type ft and
+// json tag tag with json.Marshal of each value, written through a pointer so
+// that a pointer-receiver marshaler counts. The key is written exactly when a
+// field with the reported omit options only writes it; a string option that
+// takes effect quotes the bytes written without it, one ignored changes none.
+func checkOptions(t *testing.T, ft reflect.Type, tag string, vals ...any) {
+	t.Helper()
+	fs := Fields(reflect.StructOf([]reflect.StructField{{Name: "V", Type: ft, Tag: reflect.StructTag("json:" + strconv.Quote(tag))}}))
+	if len(fs) != 1 {
+		t.Fatalf("%q on %v: Fields = %+v, want one field", tag, ft, fs)
+	}
+	f := fs[0]
+	for _, v := range vals {
+		rv := reflect.ValueOf(v)
+		got, ok := writeAlone(t, ft, tag, rv, true)
+		want, wantOK := writeAlone(t, ft, omitTag(f), rv, true)
+		var quoted string
+		switch {
+		case ok != wantOK:
+			t.Errorf("%q on %v = %#v: json.Marshal writes the key: %v; with the reported options %+v it would: %v", tag, ft, v, ok, f, wantOK)
+		case !ok:
+		case got.key != f.Name:
+			t.Errorf("%q on %v: json.Marshal writes the key %q, Fields reports %q", tag, ft, got.key, f.Name)
+		case f.AsString && string(want.raw) == "null":
+			// A nil pointer is null whatever the string option says.
+			if !bytes.Equal(got.raw, want.raw) {
+				t.Errorf("%q on %v = %#v: json.Marshal writes %s, not null", tag, ft, v, got.raw)
+			}
+		case f.AsString && (json.Unmarshal(got.raw, &quoted) != nil || quoted != string(want.raw)):
+			t.Errorf("%q on %v = %#v: AsString, but json.Marshal writes %s, not %s quoted", tag, ft, v, got.raw, want.raw)
+		case !f.AsString && !bytes.Equal(got.raw, want.raw):
+			t.Errorf("%q on %v = %#v: not AsString, but json.Marshal writes %s, not %s", tag, ft, v, got.raw, want.raw)
+		}
+	}
+}
+
+// PR has a pointer-receiver MarshalText, which encoding/json calls for an
+// addressable value instead of applying the string option.
+type PR int
+
+func (*PR) MarshalText() ([]byte, error) { return []byte("pr"), nil }
+
+func TestFieldsStringWithPointerMarshalText(t *testing.T) {
+	ft := reflect.TypeFor[PR]()
+	f := Fields(reflect.StructOf([]reflect.StructField{{Name: "V", Type: ft, Tag: `json:"v,string"`}}))[0]
+	if f.AsString {
+		t.Errorf("AsString on a ,string %v whose pointer has MarshalText", ft)
+	}
+	checkOptions(t, ft, "v,string", PR(0), PR(1))
 }
