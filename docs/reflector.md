@@ -136,6 +136,7 @@ null on a template item of a sub-schema exposer (`JSONSchemaOneOf` returning
   depth dominance — the unique shallowest field wins; a same-depth tie is
   broken in favour of a single json-tagged candidate; a tie that survives both
   rules drops the name, exactly as `encoding/json` does.
+  An embedded slice, map or array (named type, value or pointer) is not flattened: like `encoding/json`, the reflector makes it a regular property named after its type or its json tag, and skips an unexported one.
   A struct whose JSON codec (`json.Marshaler` or `json.Unmarshaler`, on the
   struct or its pointer) comes from an embedded non-struct type, directly or
   through embedded structs, reflects as `{}`: `encoding/json` reads or writes

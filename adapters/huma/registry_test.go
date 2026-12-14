@@ -754,3 +754,36 @@ func TestEmbeddedCodecBodyServes(t *testing.T) {
 		}
 	}
 }
+
+type EmbStrs []string
+type EmbDict map[string]int
+type EmbSliceBody struct{ EmbStrs }
+type EmbMapBody struct{ EmbDict }
+
+func TestEmbeddedSliceBodyServesAndValidates(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerBody[EmbSliceBody](api, "slice", "/slice")
+	registerBody[EmbMapBody](api, "map", "/map")
+	for name, want := range map[string]string{
+		"EmbSliceBody": `{"properties":{"EmbStrs":{"$ref":"#/components/schemas/EmbStrs"}},"required":["EmbStrs"],"type":"object"}`,
+		"EmbStrs":      `{"items":{"type":"string"},"type":"array"}`,
+		"EmbMapBody":   `{"properties":{"EmbDict":{"$ref":"#/components/schemas/EmbDict"}},"required":["EmbDict"],"type":"object"}`,
+		"EmbDict":      `{"additionalProperties":{"type":"integer"},"type":"object"}`,
+	} {
+		if got := servedComponent(t, api, name); got != want {
+			t.Errorf("%s served %s, want %s", name, got, want)
+		}
+	}
+	for _, c := range []struct{ path, body string }{
+		{"/slice", `{"EmbStrs":["a"]}`},
+		{"/map", `{"EmbDict":{"k":1}}`},
+	} {
+		if resp := api.Post(c.path, strings.NewReader(c.body)); resp.Code >= 300 {
+			t.Errorf("POST %s %s: %d %s", c.path, c.body, resp.Code, resp.Body.String())
+		}
+	}
+	resp := api.Post("/slice", strings.NewReader(`["a"]`))
+	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "expected object") {
+		t.Errorf("POST /slice [\"a\"]: %d %s", resp.Code, resp.Body.String())
+	}
+}

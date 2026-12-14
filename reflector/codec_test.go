@@ -73,6 +73,10 @@ type codMoney struct {
 }
 type codIface struct{ json.Marshaler }
 type codLeafs struct{ CodecLeaves }
+type codSelf struct {
+	*codSelf
+	CodecList
+}
 type codHolder struct {
 	E    codEAL              `json:"e"`
 	P    *codEAL             `json:"p"`
@@ -116,7 +120,7 @@ func (codFixed) JSONSchemaBytes() ([]byte, error) {
 // A struct whose JSON codec comes from an embedded non-struct type is described
 // as any value: its codec reads or writes bytes its fields do not describe.
 func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
-	for _, v := range []any{codEAL{}, codEMJ{}, codSym{}, codUEmb{}, codOM{}, codPA{}, codNest{}, codMoney{}, codIface{}, codLeafs{}, codRaw{}} {
+	for _, v := range []any{codEAL{}, codEMJ{}, codSym{}, codUEmb{}, codOM{}, codPA{}, codNest{}, codMoney{}, codIface{}, codLeafs{}, codSelf{codSelf: &codSelf{}}, codRaw{}} {
 		typ := reflect.TypeOf(v)
 		t.Run(typ.Name(), func(t *testing.T) {
 			for _, strict := range []bool{false, true} {

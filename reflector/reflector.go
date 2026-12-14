@@ -173,6 +173,10 @@ func (e *engine) collect(types []reflect.Type) error {
 		// Untagged exported fields are serialized by encoding/json, so they are
 		// part of the wire shape; the engine skips them without this.
 		jsonschema.ProcessWithoutTags,
+		// encoding/json writes an embedded slice, map or array as a field named
+		// after its type; without this the engine reflects the whole struct as
+		// the embedded collection.
+		jsonschema.SkipEmbeddedMapsSlices,
 		jsonschema.CollectDefinitions(func(name string, schema jsonschema.Schema) {
 			if _, seen := e.defs[name]; !seen {
 				e.defs[name] = schema
