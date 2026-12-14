@@ -161,13 +161,17 @@ not a wire element.
   depth dominance — the unique shallowest field wins; a same-depth tie is
   broken in favour of a single json-tagged candidate; a tie that survives both
   rules drops the name, exactly as `encoding/json` does.
-  An embedded slice, map or array (named type, value or pointer) is not flattened: like `encoding/json`, the reflector makes it a regular property named after its type or its json tag, and skips an unexported one.
+  An embedded slice, map or array (named type, value or pointer) is not
+  flattened: like `encoding/json`, the reflector makes it a regular property
+  named after its type or its json tag, and skips an unexported one. A
+  `JSONSchema` or `JSONSchemaBytes` promoted from the embedded type still wins
+  as the struct's declared schema.
   A struct whose JSON codec (`json.Marshaler` or `json.Unmarshaler`, on the
   struct or its pointer) comes from an embedded non-struct type, directly or
   through embedded structs, reflects as `{}`: `encoding/json` reads or writes
-  the whole struct through that codec, so its fields do not describe both directions
-  (`struct{ json.RawMessage }`, a struct embedding a slice or scalar type with
-  its own `MarshalJSON` or `UnmarshalJSON`). A `Set` delta, graph edge
+  the whole struct through that codec, so its fields do not describe both
+  directions (`struct{ json.RawMessage }`, a struct embedding a slice or scalar
+  type with its own `MarshalJSON` or `UnmarshalJSON`). A `Set` delta, graph edge
   stitching and `FieldUnion` fail on it, since they need an object, and
   components reached only through it are not emitted. For a precise schema give
   the struct `JSONSchemaBytes` or `JSONSchema`, which wins over this rule; a
