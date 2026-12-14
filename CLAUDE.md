@@ -1,6 +1,6 @@
 # wireleaf
 
-Go library: declare a resource graph once, get `?include=` hydration, OpenAPI 3.1 components and a huma v2 bridge from that one declaration. Five modules, zero-dependency core, v0.
+Go library: declare a resource graph once, get `?include=` hydration, OpenAPI 3.1 components and a huma v2 bridge from that one declaration. Six modules, zero-dependency core, v0.
 
 ## Where to look
 
@@ -15,11 +15,11 @@ Go library: declare a resource graph once, get `?include=` hydration, OpenAPI 3.
 
 ## Modules
 
-Five independent Go modules, no committed `go.work`. Inside the repo every nested module builds against its siblings through `replace` directives; consumers resolve the versions pinned in each `go.mod`.
+Six independent Go modules, no committed `go.work`. Inside the repo every nested module builds against its siblings through `replace` directives; consumers resolve the versions pinned in each `go.mod`.
 
-- **Import direction inside core**: `jsonsplice` ← `include` ← `apidoc` ← `graph`. `include` must not import `graph` or `apidoc`, even from tests (cycle); `include`'s engine tests use inline `Resource` implementations for that reason.
+- **Import direction inside core**: `jsonsplice` ← `include` ← `apidoc` ← `graph`. `include` must not import `graph` or `apidoc`, even from tests (cycle); `include`'s engine tests use inline `Resource` implementations for that reason. `jsonshape` imports nothing from wireleaf; `reflector` imports it.
 - **Core stays dependency-free.** A new third-party dependency belongs in a nested module or is a design decision to discuss first, never a silent `go get` in the root module.
-- **Version pins in nested `go.mod` files are bumped at release, not per change.** Tags are `vX.Y.Z`, `reflector/vX.Y.Z`, `apidoc/crosscheck/vX.Y.Z`, `adapters/huma/vX.Y.Z`. Do not touch the pseudo-versions in `require` blocks while working on a feature; the `replace` directives already make sibling changes visible.
+- **Version pins in nested `go.mod` files are bumped at release, not per change.** Tags are `vX.Y.Z`, `jsonshape/vX.Y.Z`, `reflector/vX.Y.Z`, `apidoc/crosscheck/vX.Y.Z`, `adapters/huma/vX.Y.Z`. Do not touch the pseudo-versions in `require` blocks while working on a feature; the `replace` directives already make sibling changes visible.
 - **A change in core is not verified until the nested modules pass too** — they compile against the sibling checkout, so `scripts/check.sh` is the only honest "green".
 
 ## Comments in code

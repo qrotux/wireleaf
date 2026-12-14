@@ -378,6 +378,7 @@ needs.
 | Module | Path | Depends on | What it holds |
 | --- | --- | --- | --- |
 | core | `.` | **nothing** | `include` (the engine) and `include/filters` (the two shipped filter syntaxes), `graph` (the typed builder, `Compile`), `loader` (the request-scoped batch loader), `apidoc` (the doc core and IR), `jsonsplice`, plus the `graph/loadertest` and `apidoc/reflectortest` harnesses. |
+| jsonshape | `jsonshape` | **nothing** (standard library) | `jsonshape.CodecOf` and `jsonshape.V2`: where a type declares its `encoding/json` codec methods, and whether the linked `encoding/json` also calls the `encoding/json/v2` ones. |
 | reflector | `reflector` | `jsonschema-go` | `*reflector.Reflector` — the canonical `apidoc.Reflector`: Go struct → wireleaf IR, with the nullability policy, naming, and constraint mapping the whole stack agrees on. |
 | crosscheck | `apidoc/crosscheck` | `santhosh-tekuri/jsonschema/v6`, `reflector` (tests only) | Test-only: compiles an emitted component set with a real draft-2020-12 validator and validates instances against it. |
 | huma adapter | `adapters/huma` | huma, reflector | The `API` facade (`New`, `Attach`, `Bind` → `Bound[W]` with `Get`/`Hydrate`/`List`/`ListQuery`/`Page[W]`, `Register`), `NewConfig` / `WithRegistry` / `WithReflector` / `WithErrorType`, the `Registry` bridge, `Op` and its decorators, the envelope and `Node[W]` types, `BuildInto`. |
@@ -388,6 +389,15 @@ itself and imports neither `reflector` nor `adapters/huma`.
 
 Per-package reference documentation — contracts, signatures, and gotchas beyond
 this overview — lives in [`docs/`](docs/README.md).
+
+### jsonshape
+
+`jsonshape` answers how `encoding/json` writes a type, from the linked
+implementation's own behaviour. `CodecOf(t)` returns, for each of seven codec
+methods, whether `T`, only `*T`, or neither declares it. `V2()` says whether the
+linked `encoding/json` is backed by `encoding/json/v2`. Go 1.27's default is;
+Go 1.26's, and any toolchain under `GOEXPERIMENT=nojsonv2`, is not. See
+[docs/jsonshape.md](docs/jsonshape.md).
 
 ## Key contracts
 
@@ -817,10 +827,11 @@ policies.MaxConcurrentEdgeFetches = n
 
 ## Development
 
-The five modules are independent (no `go.work`), so each is built from its own
+The six modules are independent (no `go.work`), so each is built from its own
 directory or with `go -C`. `scripts/check.sh` is the one-shot gate CI runs:
-gofmt, then `go vet` and the tests of every module. Extra arguments are passed
-to `go test` (`bash scripts/check.sh -race`).
+gofmt, then `go vet` and the tests of every module, run under the toolchain's
+default `encoding/json` and again under `GOEXPERIMENT=nojsonv2`. Extra arguments
+are passed to `go test` (`bash scripts/check.sh -race`).
 
 ```
 bash scripts/check.sh
@@ -834,7 +845,7 @@ host without a Go toolchain (`bash scripts/go.sh -C reflector test ./...`).
 
 Inside the repo every module builds against the sibling checkouts via `replace`
 directives. External consumers resolve the versions pinned in each `go.mod`,
-so the nested modules are tagged alongside the core: `vX.Y.Z`, `reflector/vX.Y.Z`,
+so the nested modules are tagged alongside the core: `vX.Y.Z`, `jsonshape/vX.Y.Z`, `reflector/vX.Y.Z`,
 `apidoc/crosscheck/vX.Y.Z`, `adapters/huma/vX.Y.Z`.
 
 ## License

@@ -22,11 +22,24 @@ jobs:
       - name: race
         run: bash scripts/check.sh -race
 
+  check-go127:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: '**/go.sum'
+      - name: gofmt + vet + tests (all modules)
+        run: bash scripts/check.sh
+      - name: race
+        run: bash scripts/check.sh -race
+
   lint:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        module: [".", "reflector", "apidoc/crosscheck", "adapters/huma", "examples"]
+        module: [".", "jsonshape", "reflector", "apidoc/crosscheck", "adapters/huma", "examples"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

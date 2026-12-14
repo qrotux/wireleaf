@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Полная проверка репозитория ОДНОЙ командой: gofmt + vet + tests по всем пяти
-# модулям. Модули независимы (нет go.work), поэтому обходим их по списку.
+# One-command gate: gofmt, then vet and tests of all six modules, which have no
+# go.work and are walked from a list. The module loop runs under the toolchain's
+# default encoding/json and again under GOEXPERIMENT=nojsonv2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MODULES=(. reflector apidoc/crosscheck adapters/huma examples)
+MODULES=(. jsonshape reflector apidoc/crosscheck adapters/huma examples)
 
 fmt=$(gofmt -l . | grep -v '^\.superpowers/' || true)
 if [ -n "$fmt" ]; then
@@ -13,9 +14,11 @@ if [ -n "$fmt" ]; then
   exit 1
 fi
 
-for m in "${MODULES[@]}"; do
-  echo "== $m"
-  go vet -C "$m" ./...
-  go test -C "$m" -count=1 "$@" ./...
+for exp in "" nojsonv2; do
+  for m in "${MODULES[@]}"; do
+    echo "== $m (GOEXPERIMENT=${exp:-default})"
+    GOEXPERIMENT="$exp" go vet -C "$m" ./...
+    GOEXPERIMENT="$exp" go test -C "$m" -count=1 "$@" ./...
+  done
 done
 echo "OK: fmt + vet + tests, all modules"
