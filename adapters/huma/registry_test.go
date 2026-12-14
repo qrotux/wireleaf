@@ -665,3 +665,92 @@ func TestPointerElementRequestBodyDocServes(t *testing.T) {
 		t.Errorf("s = %s, want %s", b, want)
 	}
 }
+
+// servedComponent returns one served component's bytes, sorted by key as huma
+// writes them; fetching the document forces the lazy component conversion.
+func servedComponent(t *testing.T, api humatest.TestAPI, comp string) string {
+	t.Helper()
+	resp := api.Get("/openapi.json")
+	if resp.Code != http.StatusOK {
+		t.Fatalf("GET /openapi.json: %d", resp.Code)
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]json.RawMessage `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	s, ok := doc.Components.Schemas[comp]
+	if !ok {
+		t.Fatalf("no %s component served", comp)
+	}
+	return string(s)
+}
+
+func registerBody[B any](api humav2.API, id, path string) {
+	humav2.Register(api, humav2.Operation{OperationID: id, Method: http.MethodPost, Path: path},
+		func(context.Context, *struct{ Body B }) (*struct{}, error) { return nil, nil })
+}
+
+type CodecOneOrMany []string
+
+func (c *CodecOneOrMany) UnmarshalJSON(b []byte) error {
+	var one string
+	if json.Unmarshal(b, &one) == nil {
+		*c = CodecOneOrMany{one}
+		return nil
+	}
+	return json.Unmarshal(b, (*[]string)(c))
+}
+
+type CodecMOnly []string
+
+func (CodecMOnly) MarshalJSON() ([]byte, error) { return []byte(`"m"`), nil }
+
+type CodecSym []string
+
+func (c CodecSym) MarshalJSON() ([]byte, error) { return json.Marshal([]string(c)) }
+func (c *CodecSym) UnmarshalJSON(b []byte) error {
+	return json.Unmarshal(b, (*[]string)(c))
+}
+
+type CodecOMBody struct{ CodecOneOrMany }
+type CodecMOBody struct{ CodecMOnly }
+type CodecRawBody struct{ json.RawMessage }
+type CodecSymBody struct{ CodecSym }
+type CodecFixedBody struct{ CodecSym }
+
+func (CodecFixedBody) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"array","items":{"type":"string"}}`), nil
+}
+
+func TestEmbeddedCodecBodyServes(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerBody[CodecOMBody](api, "om", "/om")
+	registerBody[CodecMOBody](api, "mo", "/mo")
+	registerBody[CodecRawBody](api, "raw", "/raw")
+	registerBody[CodecSymBody](api, "sym", "/sym")
+	registerBody[CodecFixedBody](api, "fixed", "/fixed")
+	for _, name := range []string{"CodecOMBody", "CodecMOBody", "CodecRawBody", "CodecSymBody"} {
+		if got := servedComponent(t, api, name); got != `{}` {
+			t.Errorf("%s served %s, want {}", name, got)
+		}
+	}
+	if got, want := servedComponent(t, api, "CodecFixedBody"), `{"items":{"type":"string"},"type":"array"}`; got != want {
+		t.Errorf("CodecFixedBody served %s, want %s", got, want)
+	}
+	for _, c := range []struct{ path, body string }{
+		{"/om", `"a"`},
+		{"/om", `["a"]`},
+		{"/mo", `{"CodecMOnly":["a"]}`},
+		{"/raw", `[1]`},
+		{"/sym", `["a"]`},
+		{"/fixed", `["a"]`},
+	} {
+		if resp := api.Post(c.path, strings.NewReader(c.body)); resp.Code >= 300 {
+			t.Errorf("POST %s %s: %d %s", c.path, c.body, resp.Code, resp.Body.String())
+		}
+	}
+}

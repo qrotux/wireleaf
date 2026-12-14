@@ -32,6 +32,52 @@ func implements(t, iface reflect.Type) bool {
 	return t.Implements(iface) || reflect.PointerTo(t).Implements(iface)
 }
 
+var jsonUnmarshalerType = reflect.TypeFor[json.Unmarshaler]()
+
+// opaqueCodec describes as any value a struct whose JSON codec comes from an
+// embedded non-struct type: encoding/json then reads or writes the whole
+// struct through that codec, whose bytes its Go fields do not describe.
+func opaqueCodec(params jsonschema.InterceptSchemaParams) (bool, error) {
+	if params.Processed || !params.Value.IsValid() {
+		return false, nil
+	}
+	t := apidoc.DerefType(params.Value.Type())
+	if t == nil || t.Kind() != reflect.Struct || !hasCodec(t) || !embedsCodec(t, map[reflect.Type]bool{}) {
+		return false, nil
+	}
+	*params.Schema = jsonschema.Schema{}
+	return true, nil
+}
+
+func hasCodec(t reflect.Type) bool {
+	return implements(t, jsonMarshalerType) || implements(t, jsonUnmarshalerType)
+}
+
+// embedsCodec reports whether a non-struct type reached through t's anonymous
+// fields, directly or through embedded structs, has a JSON codec; only
+// anonymous fields promote methods.
+func embedsCodec(t reflect.Type, seen map[reflect.Type]bool) bool {
+	if seen[t] {
+		return false
+	}
+	seen[t] = true
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.Anonymous {
+			continue
+		}
+		ft := apidoc.DerefType(f.Type)
+		if ft.Kind() == reflect.Struct {
+			if embedsCodec(ft, seen) {
+				return true
+			}
+		} else if hasCodec(ft) {
+			return true
+		}
+	}
+	return false
+}
+
 // marshalerCase names the interface through which t writes JSON that its
 // reflected schema may not describe.
 func marshalerCase(t reflect.Type) (string, bool) {

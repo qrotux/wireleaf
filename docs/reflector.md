@@ -136,6 +136,17 @@ null on a template item of a sub-schema exposer (`JSONSchemaOneOf` returning
   depth dominance — the unique shallowest field wins; a same-depth tie is
   broken in favour of a single json-tagged candidate; a tie that survives both
   rules drops the name, exactly as `encoding/json` does.
+  A struct whose JSON codec (`json.Marshaler` or `json.Unmarshaler`, on the
+  struct or its pointer) comes from an embedded non-struct type, directly or
+  through embedded structs, reflects as `{}`: `encoding/json` reads or writes
+  the whole struct through that codec, so its fields do not describe both directions
+  (`struct{ json.RawMessage }`, a struct embedding a slice or scalar type with
+  its own `MarshalJSON` or `UnmarshalJSON`). A `Set` delta, graph edge
+  stitching and `FieldUnion` fail on it, since they need an object, and
+  components reached only through it are not emitted. For a precise schema give
+  the struct `JSONSchemaBytes` or `JSONSchema`, which wins over this rule; a
+  Preparer on it is not applied. A struct that declares its own codec next to
+  embeds without one keeps the marshaler rule of "Strict marshalers".
 - **Slices and arrays → array nodes** with an `items` schema for the element
   type.
 - **Maps → object nodes** with `additionalProperties` set to the value type's
@@ -326,6 +337,9 @@ never reached is not an error.
 - types the reflector already maps: `time.Time` and the engine's date type
   (`string`, `format: date`);
 - `json.RawMessage` and interfaces — typeless, any bytes match;
+- a struct whose codec comes from an embedded non-struct type — it reflects as
+  `{}` (see "What Go maps to what"), so any bytes match; describe it with a
+  declared schema, since a `Set` delta cannot address an opaque schema;
 - types that declare their own schema to the engine (Exposers) — the schema
   does not come from their fields;
 - a type reached only under a `component` tag: its schema is replaced by the

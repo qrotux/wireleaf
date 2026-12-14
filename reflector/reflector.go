@@ -210,6 +210,9 @@ func (e *engine) collect(types []reflect.Type) error {
 			}
 			return false, nil
 		}),
+		// After the engine's own setup hook, so a declared schema wins; before
+		// recordMarshaler, so the typeless result is not reported.
+		jsonschema.InterceptSchema(opaqueCodec),
 		// `doc` is the tag dialect huma uses on input structs; accepting it on
 		// wire types and bodies gives the application ONE dialect. `description`
 		// stays for swaggest compatibility; the two disagreeing is a bug, not a
