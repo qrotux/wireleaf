@@ -508,8 +508,10 @@ against a real implementation, not against wireleaf's own reading of the spec.
 The graph is optional. An application whose wire types are plain Go structs
 (events on a stream, messages on a queue) gets the same typed components from
 the reflector alone: `ReflectComponents` renders the structs, a `Components`
-set holds them next to hand-declared schemas and checks every `$ref`
-(`Verify`), and `Merge` writes them into a document's `components/schemas`.
+set holds them next to hand-declared schemas, refuses a component name or
+`$ref` target outside the OpenAPI key pattern `^[a-zA-Z0-9._-]+$`
+(`apidoc.ErrInvalidComponentName`), checks every `$ref` (`Verify`), and `Merge`
+writes them into a document's `components/schemas`.
 Four tools cover what plain reflection cannot say:
 
 - **`apidoc.StringEnum(values...)`** declares a string enum from typed Go

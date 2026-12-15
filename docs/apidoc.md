@@ -240,22 +240,31 @@ input structs can share one tag dialect.
 
 ```go
 func NewComponents() *Components                       // zero value works too
-func (c *Components) Add(name string, s Schema)        // PANICS on duplicates and invalid IR
+func (c *Components) Add(name string, s Schema)        // PANICS on duplicates, invalid names and invalid IR
 func (c *Components) RegisterReflected(name string, n *IRNode, t reflect.Type) error
 func (c *Components) Get(name string) (Schema, bool)   // shares the stored node — read-only unless you own it
 func (c *Components) ExternalRefs(names ...string)
 func (c *Components) Verify() error
 func (c *Components) Merge(dst map[string]any) error
 func ValidateComponent(name string, n *IRNode) error
+func ValidateComponentName(name string) error
+var ErrInvalidComponentName error
 ```
 
+- Component names follow the OAS 3.1.1 Components Object key pattern
+  `^[a-zA-Z0-9._-]+$`. `Add`, `RegisterReflected` and `ValidateComponent`
+  refuse a name outside it, and a typed `$ref` target (`IRNode.Ref`) anywhere
+  in the component, with an error wrapping `ErrInvalidComponentName` (`Add`
+  panics with its text). A name is never sanitised: a renamed component would
+  no longer match the name its references use. `ValidateComponentName` is the
+  check on its own.
 - `Add` is declaration-time: a duplicate name or invariant-violating IR
   panics — two writers for one fact is a wiring bug. `RegisterReflected` is
   the bridge-facing sibling: an **identical** re-registration
   (`reflect.DeepEqual` over the IR) is a no-op, a conflicting one is an error;
   `t` may be nil for an auxiliary with no owning wire type.
-- `ValidateComponent` is the same recursive invariant walk registration runs,
-  exported so a `Reflector` (and `reflectortest`) can check output before
+- `ValidateComponent` is the same name check and recursive invariant walk
+  registration runs, exported so a `Reflector` (and `reflectortest`) can check output before
   handing it to assembly.
 - `Verify` reports **every** unresolved `$ref` at once. A ref resolves when it
   names a registered entry or an `ExternalRefs` whitelist member. The walk

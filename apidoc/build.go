@@ -12,9 +12,11 @@ package apidoc
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 )
 
@@ -59,8 +61,8 @@ func NewComponents() *Components { return &Components{} }
 
 // Add registers a named component fragment. Duplicate names PANIC — two writers
 // for one fact is a wiring bug, and a half-built document is worse than a loud
-// stop at declaration time. An IR that violates the Kind<->field invariants
-// panics for the same reason.
+// stop at declaration time. An invalid name (ValidateComponentName) or an IR
+// that violates the Kind<->field invariants panics for the same reason.
 //
 // The idempotent sibling used by the reflector bridge is RegisterReflected: an
 // identical re-registration there is a no-op, not a duplicate.
@@ -71,9 +73,6 @@ func (c *Components) Add(name string, s Schema) {
 }
 
 func (c *Components) add(name string, n *IRNode) error {
-	if name == "" {
-		return fmt.Errorf("apidoc: component name is empty")
-	}
 	if err := validateComponent(name, n); err != nil {
 		return err
 	}
@@ -99,9 +98,6 @@ func (c *Components) add(name string, n *IRNode) error {
 //
 // t may be nil (an auxiliary component with no owning wire type).
 func (c *Components) RegisterReflected(name string, n *IRNode, t reflect.Type) error {
-	if name == "" {
-		return fmt.Errorf("apidoc: component name is empty")
-	}
 	if err := validateComponent(name, n); err != nil {
 		return err
 	}
@@ -243,10 +239,27 @@ func (c *Components) NodeComponent(t reflect.Type) (string, bool) {
 // validation
 // ---------------------------------------------------------------------------
 
-// ValidateComponent reports whether n is a well-formed component schema: the
-// same RECURSIVE invariant walk Components.Add applies at registration time,
-// exported so a Reflector implementation (and the reflectortest contract suite)
-// can check its own output BEFORE handing it to assembly, where the same
+// ErrInvalidComponentName is the sentinel wrapped by every refusal of a component
+// name, or a $ref target, outside the OpenAPI Components Object key alphabet.
+var ErrInvalidComponentName = errors.New("invalid component name")
+
+// componentNameRE is the OAS 3.1.1 Components Object key pattern. A name
+// outside it breaks the JSON Pointer of every $ref to it, so it is refused,
+// never sanitised.
+var componentNameRE = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+
+// ValidateComponentName reports whether name is a legal Components Object key.
+func ValidateComponentName(name string) error {
+	if !componentNameRE.MatchString(name) {
+		return fmt.Errorf("apidoc: %w %q: want ^[a-zA-Z0-9._-]+$", ErrInvalidComponentName, name)
+	}
+	return nil
+}
+
+// ValidateComponent reports whether n is a well-formed component schema under
+// a legal name: the same RECURSIVE walk Components.Add applies at registration
+// time, exported so a Reflector implementation (and the reflectortest contract
+// suite) can check its own output BEFORE handing it to assembly, where the same
 // violation would surface as a registration error far from its cause.
 func ValidateComponent(name string, n *IRNode) error {
 	return validateComponent(name, n)
@@ -258,6 +271,9 @@ func ValidateComponent(name string, n *IRNode) error {
 // AdditionalProperties type check (nil | bool | *IRNode), which the serializer
 // would otherwise only discover mid-encode.
 func validateComponent(name string, n *IRNode) error {
+	if err := ValidateComponentName(name); err != nil {
+		return err
+	}
 	if n == nil {
 		return fmt.Errorf("apidoc: component %q has no schema", name)
 	}
@@ -273,6 +289,11 @@ func validateComponent(name string, n *IRNode) error {
 		seen[cur] = true
 		if err := cur.checkInvariants(); err != nil {
 			return fmt.Errorf("apidoc: component %q: %w", name, err)
+		}
+		if cur.Ref != "" {
+			if err := ValidateComponentName(cur.Ref); err != nil {
+				return fmt.Errorf("apidoc: component %q: $ref: %w", name, err)
+			}
 		}
 		// forEachChild only yields an *IRNode-shaped AdditionalProperties, so
 		// the nil|bool|*IRNode type check must run here, before descending.

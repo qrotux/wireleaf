@@ -2,6 +2,7 @@ package apidoc
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -105,6 +106,67 @@ func TestAddRejectsBadAdditionalProperties(t *testing.T) {
 	bad.AdditionalProperties = "yes" // nil | bool | *IRNode only
 	c := NewComponents()
 	assertPanics(t, func() { c.Add("Bad", Schema{n: bad}) })
+}
+
+// ---------------------------------------------------------------------------
+// component names
+// ---------------------------------------------------------------------------
+
+// OAS 3.1.1 Components Object: every key matches ^[a-zA-Z0-9\.\-_]+$. A name
+// outside it yields a broken JSON Pointer in every $ref to it.
+func TestValidateComponentName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ok   bool
+	}{
+		{"Book", true},
+		{"a.b-c_1", true},
+		{"", false},
+		{"a b", false},
+		{"a/b", false},
+		{"Ünit", false},
+		{"a~b", false},
+	} {
+		err := ValidateComponentName(tc.name)
+		if tc.ok {
+			if err != nil {
+				t.Errorf("ValidateComponentName(%q) = %v, want nil", tc.name, err)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrInvalidComponentName) {
+			t.Errorf("ValidateComponentName(%q) = %v, want ErrInvalidComponentName", tc.name, err)
+		}
+	}
+}
+
+func TestRegisterReflectedRefusesInvalidName(t *testing.T) {
+	c := NewComponents()
+	err := c.RegisterReflected("a b/c", newScalar("string"), nil)
+	if !errors.Is(err, ErrInvalidComponentName) {
+		t.Fatalf("RegisterReflected = %v, want ErrInvalidComponentName", err)
+	}
+	if _, ok := c.Get("a b/c"); ok {
+		t.Fatal("a refused name must not be registered")
+	}
+}
+
+func TestAddPanicsOnInvalidComponentName(t *testing.T) {
+	c := NewComponents()
+	assertPanicsWith(t, "invalid component name", func() {
+		c.Add("Ünit", RawFragment(map[string]any{"type": "object"}))
+	})
+}
+
+func TestRegisterReflectedRefusesInvalidRefTarget(t *testing.T) {
+	n := newObject([]Prop{{Name: "p", Schema: newRef("a b")}})
+	err := NewComponents().RegisterReflected("Holder", n, nil)
+	if !errors.Is(err, ErrInvalidComponentName) {
+		t.Fatalf("RegisterReflected = %v, want ErrInvalidComponentName", err)
+	}
+	if !strings.Contains(err.Error(), `component "Holder": $ref:`) {
+		t.Fatalf("error %q does not name the holding component and the $ref", err)
+	}
 }
 
 // ---------------------------------------------------------------------------
