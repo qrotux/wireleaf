@@ -157,3 +157,140 @@ func TestAuxTypesSkipsSubstitutedTypes(t *testing.T) {
 		}
 	}
 }
+
+// putBody registers PUT path with body type B and returns the request body schema the document serves.
+func putBody[B any](t *testing.T, api humatest.TestAPI, path string) string {
+	t.Helper()
+	humav2.Register(api, humav2.Operation{OperationID: "put" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodPut, Path: path},
+		func(context.Context, *struct{ Body B }) (*struct{}, error) { return nil, nil })
+	var node any = servedDoc(t, api)
+	for _, k := range []string{"paths", path, "put", "requestBody", "content", "application/json", "schema"} {
+		m, ok := node.(map[string]any)
+		if !ok {
+			t.Fatalf("served document has no %q on the way to the %s request schema", k, path)
+		}
+		node = m[k]
+	}
+	raw, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func TestSubstitutedBodyIsDescribedByAs(t *testing.T) {
+	api, bridge := substitutesAPI(t, map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[SubNullText](): {As: reflect.TypeFor[string](), Null: true},
+	})
+	// A bare body takes no null from Null: only an element does.
+	if got, want := putBody[SubNullText](t, api, "/bare"), `{"type":"string"}`; got != want {
+		t.Fatalf("/bare request schema = %s, want %s", got, want)
+	}
+	if _, ok := bridge.Components().Get("SubNullText"); ok {
+		t.Fatal("SubNullText became a component")
+	}
+	if r := api.Put("/bare", strings.NewReader(`"x"`)); r.Code >= 300 {
+		t.Fatalf(`"x" = %d: %s`, r.Code, r.Body.String())
+	}
+	if r := api.Put("/bare", strings.NewReader(`1`)); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("1 = %d (must be 422): %s", r.Code, r.Body.String())
+	}
+}
+
+func TestSubstitutedElementAdmitsNull(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[SubNullText](): {As: reflect.TypeFor[string](), Null: true},
+		reflect.TypeFor[SubRef]():      {As: reflect.TypeFor[SubTarget](), Null: true},
+	}
+	api, _ := substitutesAPI(t, subs)
+	if got, want := putBody[[]SubNullText](t, api, "/texts"), `{"items":{"type":["string","null"]},"type":["array","null"]}`; got != want {
+		t.Fatalf("/texts request schema = %s, want %s", got, want)
+	}
+	if r := api.Put("/texts", strings.NewReader(`[null,"x"]`)); r.Code >= 300 {
+		t.Fatalf(`[null,"x"] = %d: %s`, r.Code, r.Body.String())
+	}
+	if r := api.Put("/texts", strings.NewReader(`[1]`)); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("[1] = %d (must be 422): %s", r.Code, r.Body.String())
+	}
+
+	// The served document is built once, so the second body needs an API of its own.
+	api, _ = substitutesAPI(t, subs)
+	want := `{"items":{"anyOf":[{"$ref":"#/components/schemas/SubTarget"},{"enum":[null],"type":"null"}]},"type":["array","null"]}`
+	if got := putBody[[]SubRef](t, api, "/refs"); got != want {
+		t.Fatalf("/refs request schema = %s, want %s", got, want)
+	}
+	if r := api.Put("/refs", strings.NewReader(`[null,{"name":"x"}]`)); r.Code >= 300 {
+		t.Fatalf(`[null,{"name":"x"}] = %d: %s`, r.Code, r.Body.String())
+	}
+	if r := api.Put("/refs", strings.NewReader(`[{}]`)); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("[{}] = %d (must be 422): %s", r.Code, r.Body.String())
+	}
+}
+
+// SubTableText stands in for a library type the reflector's built-in table describes.
+type SubTableText struct {
+	String string
+	Valid  bool
+}
+
+func (n SubTableText) MarshalJSON() ([]byte, error) {
+	if !n.Valid {
+		return []byte("null"), nil
+	}
+	return json.Marshal(n.String)
+}
+
+func (n *SubTableText) UnmarshalJSON(b []byte) error {
+	if string(b) == "null" {
+		*n = SubTableText{}
+		return nil
+	}
+	n.Valid = true
+	return json.Unmarshal(b, &n.String)
+}
+
+// tableReflector reports SubTableText the way the built-in table reports a library type.
+type tableReflector struct{ *reflector.Reflector }
+
+func (r tableReflector) SubstituteOf(t reflect.Type) (reflector.Substitute, bool) {
+	if apidoc.DerefType(t) == reflect.TypeFor[SubTableText]() {
+		return reflector.Substitute{As: reflect.TypeFor[string](), Null: true}, true
+	}
+	return r.Reflector.SubstituteOf(t)
+}
+
+func TestTableTypeBodyIsDescribedByAs(t *testing.T) {
+	cfg := NewConfig("t", "1", WithReflector(tableReflector{&reflector.Reflector{}}))
+	_, api := humatest.New(t, cfg)
+	if got, want := putBody[SubTableText](t, api, "/table"), `{"type":"string"}`; got != want {
+		t.Fatalf("/table request schema = %s, want %s", got, want)
+	}
+	if _, ok := BridgeOf(cfg.OpenAPI).Components().Get("SubTableText"); ok {
+		t.Fatal("SubTableText is documented by its Go fields")
+	}
+}
+
+type SubEmbedded struct {
+	X string `json:"x"`
+}
+
+type subEmbedOnly struct{ SubEmbedded }
+
+type subEmbedAndField struct {
+	SubEmbedded
+	F SubEmbedded `json:"f"`
+}
+
+// An embedded type is never substituted, as in the reflector; a field of the same type still is.
+func TestAuxTypesKeepsEmbeddedTypes(t *testing.T) {
+	stub := stubSubstituter{reflect.TypeFor[SubEmbedded](): {As: reflect.TypeFor[SubTarget]()}}
+
+	got := auxTypes(reflect.TypeFor[subEmbedOnly](), stub)
+	if len(got["SubEmbedded"]) != 1 || len(got["SubTarget"]) != 0 {
+		t.Fatalf("embedded: candidates = %v, want SubEmbedded and no SubTarget", got)
+	}
+	got = auxTypes(reflect.TypeFor[subEmbedAndField](), stub)
+	if len(got["SubEmbedded"]) != 1 || len(got["SubTarget"]) != 1 {
+		t.Fatalf("embedded and field: candidates = %v, want one SubEmbedded and one SubTarget", got)
+	}
+}

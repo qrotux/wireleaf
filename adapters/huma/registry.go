@@ -126,14 +126,16 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 // Schema answers huma's schema request for t. Order matters:
 //  1. a type registered through RegisterTypeAlias resolves as its alias
 //     (the lookup recurses, so the alias walks the rest of this list);
-//  2. a node WRAPPER type resolves to the component its wire type owns;
-//  3. a type already bound to a component name resolves to that component;
-//  4. a struct matching the success-envelope convention (envelope.go) is
+//  2. a type the reflector substitutes resolves as its As, the same way;
+//  3. a node WRAPPER type resolves to the component its wire type owns;
+//  4. a type already bound to a component name resolves to that component;
+//  5. a struct matching the success-envelope convention (envelope.go) is
 //     DERIVED as an envelope — before any reflection, so the document describes
 //     the envelope rather than the Go field shape;
-//  5. a type wireleaf does not model as a component is generated inline by huma
-//     itself — see the boundary-idiom note at the top of this file;
-//  6. anything else is reflected through the canonical reflector and every
+//  6. a type wireleaf does not model as a component is generated inline by huma
+//     itself — see the boundary-idiom note at the top of this file — with
+//     null added to an element the reflector substitutes with Null;
+//  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
 // A reflection or registration failure PANICS: this runs at startup wiring
@@ -146,6 +148,11 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	}
 	if alias, ok := b.aliases[t]; ok {
 		return b.Schema(alias, allowRef, hint)
+	}
+	// The reflector refuses a substituted type as a root and walks As in its
+	// place; a bare body takes no null from Null, as no reach lifts it.
+	if sub, ok := b.substituteOf(t); ok {
+		return b.Schema(sub.As, allowRef, hint)
 	}
 	if name, ok := b.c.NodeComponent(t); ok {
 		return b.answer(name, allowRef)
@@ -160,7 +167,7 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 		return b.answer(b.registerDerived(t, hint, ir), allowRef)
 	}
 	if !componentWorthy(t) {
-		return humav2.SchemaFromType(b, orig)
+		return b.elementNull(t, humav2.SchemaFromType(b, orig))
 	}
 	return b.answer(b.reflectAndRegister(t, hint), allowRef)
 }
@@ -392,10 +399,40 @@ func (b *Registry) registerDerived(t reflect.Type, hint string, ir *apidoc.IRNod
 	return name
 }
 
-// substituter is the part of reflector.Reflector auxTypes follows; a reflector
-// without it substitutes nothing.
+// substituter is the part of reflector.Reflector the bridge follows; a
+// reflector without it substitutes nothing.
 type substituter interface {
 	SubstituteOf(reflect.Type) (reflector.Substitute, bool)
+}
+
+// substituteOf is the bridge reflector's substitute for t.
+func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
+	if sub, ok := b.r.(substituter); ok {
+		return sub.SubstituteOf(t)
+	}
+	return reflector.Substitute{}, false
+}
+
+// elementNull adds null to the items of s, huma's schema for the slice or
+// array t, when the reflector substitutes t's element with Null, as the
+// reflector does for such an element. The null arm of a $ref carries
+// "enum":[null] for the reason toHuma gives.
+func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
+	if (t.Kind() != reflect.Slice && t.Kind() != reflect.Array) || s.Items == nil {
+		return s
+	}
+	if sub, ok := b.substituteOf(t.Elem()); !ok || !sub.Null {
+		return s
+	}
+	switch {
+	case s.Items.Ref != "":
+		s.Items = &humav2.Schema{AnyOf: []*humav2.Schema{s.Items, {Type: "null", Enum: []any{nil}}}}
+	case s.Items.Type != "":
+		items := *s.Items
+		items.Nullable = true
+		s.Items = &items
+	}
+	return s
 }
 
 // auxTypes walks t's wire shape and indexes the struct types it reaches under
@@ -411,30 +448,37 @@ type substituter interface {
 // is kept as a candidate for its name, in walk order; ownerOf picks the owner.
 //
 // A type sub substitutes is walked as its As, so it is never a candidate; the
-// root keeps its own fields, as it does in the reflector. A nil sub substitutes
-// nothing.
+// root and an embedded field keep their own fields, as they do in the
+// reflector. A nil sub substitutes nothing.
 func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 	out := map[string][]reflect.Type{}
 	seen := map[reflect.Type]bool{}
 	root := apidoc.DerefType(t)
-	var walk func(reflect.Type)
-	walk = func(cur reflect.Type) {
+	subbed := map[reflect.Type]bool{}
+	var walk func(cur reflect.Type, embedded bool)
+	walk = func(cur reflect.Type, embedded bool) {
 		cur = apidoc.DerefType(cur)
-		if cur == nil || seen[cur] {
+		if cur == nil {
 			return
 		}
-		seen[cur] = true
-		if sub != nil && cur != root {
+		if sub != nil && cur != root && !embedded {
 			if s, ok := sub.SubstituteOf(cur); ok {
-				walk(s.As)
+				if !subbed[cur] {
+					subbed[cur] = true
+					walk(s.As, false)
+				}
 				return
 			}
 		}
+		if seen[cur] {
+			return
+		}
+		seen[cur] = true
 		switch cur.Kind() {
 		case reflect.Slice, reflect.Array:
-			walk(cur.Elem())
+			walk(cur.Elem(), false)
 		case reflect.Map:
-			walk(cur.Elem())
+			walk(cur.Elem(), false)
 		case reflect.Struct:
 			if !componentWorthy(cur) {
 				return
@@ -447,11 +491,11 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 				if !f.IsExported() || f.Tag.Get("json") == "-" {
 					continue
 				}
-				walk(f.Type)
+				walk(f.Type, f.Anonymous)
 			}
 		}
 	}
-	walk(t)
+	walk(t, false)
 	return out
 }
 

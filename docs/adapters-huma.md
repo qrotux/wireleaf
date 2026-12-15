@@ -161,6 +161,15 @@ huma answers an extra request key with 422. The runnable version is
 documents nil slices and maps as `null`; `apidoc.NilAsNull(optionalByTag)`
 layers it over a custom policy.
 
+A reflector with a `SubstituteOf` method, as `*reflector.Reflector` has, carries
+its substitutes (its `Substitutes` entries and its built-in table) into the
+bridge. A body that is itself a substituted type is documented and validated as
+its `As` type; it admits `null` only as the element of a top-level slice or
+array body whose entry is `Null`, never as a bare body. Owner indexing follows
+the substitutes too, so an `As` struct reached only through a substituted field
+is served typed. A reflector without `SubstituteOf` substitutes nothing on the
+bridge side.
+
 huma marks a `RawBody []byte` request body required, so an empty body answers
 400 until `ApplyRequestBodyDoc` writes `Required: false`. That write reaches
 the handler only for an operation registered on the API itself: under a
@@ -248,11 +257,12 @@ func (b *Registry) Components() *apidoc.Components
 ```
 
 `Schema(t, allowRef, hint)` resolution order: (1) `RegisterTypeAlias` aliases;
-(2) node wrapper types → `$ref` to W's component; (3) types already bound to a
-component name; (4) the success-envelope derivation (before any reflection);
-(5) non-component-worthy types (scalars, slices, maps, `time.Time`, `url.URL`,
+(2) types the reflector substitutes → resolved as their `As` type;
+(3) node wrapper types → `$ref` to W's component; (4) types already bound to a
+component name; (5) the success-envelope derivation (before any reflection);
+(6) non-component-worthy types (scalars, slices, maps, `time.Time`, `url.URL`,
 `SchemaProvider`/`TextUnmarshaler` implementors) → huma's own `SchemaFromType`,
-recursing back through the bridge; (6) everything else → canonical reflector,
+recursing back through the bridge; (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`
