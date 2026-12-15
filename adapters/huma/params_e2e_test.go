@@ -238,3 +238,19 @@ func TestParamsNotNull_Downgrade(t *testing.T) {
 		t.Errorf("3.0 tags type = %v, want array", s["type"])
 	}
 }
+
+// TestParamsNotNull_Template pins that a base template's parameter keeps its
+// null: Op shares the template's *Param values and backing array.
+func TestParamsNotNull_Template(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	schema := &humav2.Schema{Type: "array", Items: &humav2.Schema{Type: "string"}, Nullable: true}
+	param := &humav2.Param{Name: "tags", In: "query", Schema: schema}
+	base := humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x", Parameters: []*humav2.Param{param}}
+	humav2.Register(api, Op(base), func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
+	if got := typeJSON(t, paramSchema(t, docOp(t, api, "/x", "get"), "query", "tags")); got != `"array"` {
+		t.Errorf("query tags type = %s, want \"array\"", got)
+	}
+	if base.Parameters[0] != param || param.Schema != schema || !schema.Nullable {
+		t.Errorf("the template's parameter changed: %+v", base.Parameters[0])
+	}
+}

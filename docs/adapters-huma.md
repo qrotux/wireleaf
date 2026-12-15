@@ -251,8 +251,9 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   copy, so a `SchemaProvider` schema shared with a body keeps its null there,
   and huma's validation is unchanged. Only the top level changes: `items` and
   `additionalProperties` keep their null. A config assembled by hand around
-  `NewRegistry`, or one whose `OnAddOperation` the application replaces, does
-  not get the hook.
+  `NewRegistry`, one whose `OnAddOperation` the application replaces, or one
+  that uses an `OperationDocumenter` that files operations without
+  `AddOperation`, does not get the hook.
 - **One reflector.** `New` passes the reflector from
   `WithConfig(WithReflector(r))` to both the graph emission and the bridge, and
   it is the only reflector of the document.

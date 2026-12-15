@@ -195,11 +195,25 @@ func fillErrorResponses(oapi *humav2.OpenAPI, op *humav2.Operation) {
 // in a URL, header or cookie is a string and can never be JSON null. huma
 // builds a parameter schema through the same registry call as a body field,
 // so the null encoding/json writes for a nil slice or map reaches it there.
+// It writes copies of the *Param and of the slice because both may belong to
+// a base template passed to Op.
 func paramsNotNull(_ *humav2.OpenAPI, op *humav2.Operation) {
-	for _, p := range op.Parameters {
-		if p != nil && p.Schema != nil {
-			p.Schema = notNull(p.Schema)
+	cloned := false
+	for i, p := range op.Parameters {
+		if p == nil || p.Schema == nil {
+			continue
 		}
+		s := notNull(p.Schema)
+		if s == p.Schema {
+			continue
+		}
+		if !cloned {
+			op.Parameters = slices.Clone(op.Parameters)
+			cloned = true
+		}
+		cp := *p
+		cp.Schema = s
+		op.Parameters[i] = &cp
 	}
 }
 
