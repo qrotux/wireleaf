@@ -275,7 +275,8 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 	// included. huma needs the type back for any component it serves as a
 	// response body (see schemaFor), and an auxiliary here is just a nested struct
 	// that another operation may well use as a body of its own.
-	cands := auxTypes(t)
+	sub, _ := b.r.(substituter)
+	cands := auxTypes(t, sub)
 	for _, n := range names {
 		var owner reflect.Type
 		if n == name {
@@ -391,6 +392,12 @@ func (b *Registry) registerDerived(t reflect.Type, hint string, ir *apidoc.IRNod
 	return name
 }
 
+// substituter is the part of reflector.Reflector auxTypes follows; a reflector
+// without it substitutes nothing.
+type substituter interface {
+	SubstituteOf(reflect.Type) (reflector.Substitute, bool)
+}
+
 // auxTypes walks t's wire shape and indexes the struct types it reaches under
 // their reflector.ComponentName. It is how an auxiliary component gets its
 // owning type back: ReflectComponents returns names and IR, not types.
@@ -402,9 +409,14 @@ func (b *Registry) registerDerived(t reflect.Type, hint string, ir *apidoc.IRNod
 // consequence of a disagreement is a missing owner type for an auxiliary, which
 // degrades that component to opaque serving (see schemaFor). Every reached type
 // is kept as a candidate for its name, in walk order; ownerOf picks the owner.
-func auxTypes(t reflect.Type) map[string][]reflect.Type {
+//
+// A type sub substitutes is walked as its As, so it is never a candidate; the
+// root keeps its own fields, as it does in the reflector. A nil sub substitutes
+// nothing.
+func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 	out := map[string][]reflect.Type{}
 	seen := map[reflect.Type]bool{}
+	root := apidoc.DerefType(t)
 	var walk func(reflect.Type)
 	walk = func(cur reflect.Type) {
 		cur = apidoc.DerefType(cur)
@@ -412,6 +424,12 @@ func auxTypes(t reflect.Type) map[string][]reflect.Type {
 			return
 		}
 		seen[cur] = true
+		if sub != nil && cur != root {
+			if s, ok := sub.SubstituteOf(cur); ok {
+				walk(s.As)
+				return
+			}
+		}
 		switch cur.Kind() {
 		case reflect.Slice, reflect.Array:
 			walk(cur.Elem())
