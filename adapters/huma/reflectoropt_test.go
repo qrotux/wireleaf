@@ -2,6 +2,7 @@ package huma
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"slices"
@@ -86,5 +87,39 @@ func TestWithReflectorNilIsTheDefault(t *testing.T) {
 	r, ok := BridgeOf(cfg.OpenAPI).r.(*reflector.Reflector)
 	if !ok || r == nil {
 		t.Fatalf("bridge reflector = %T, want non-nil *reflector.Reflector", BridgeOf(cfg.OpenAPI).r)
+	}
+}
+
+type NilAsNullBody struct {
+	Name string   `json:"name"`
+	Tags []string `json:"tags"`
+}
+
+type nilAsNullIn struct{ Body NilAsNullBody }
+
+func nilAsNullBodySchema(t *testing.T, opts ...ConfigOpt) map[string]any {
+	t.Helper()
+	cfg := NewConfig("t", "1", opts...)
+	_, api := humatest.New(t, cfg)
+	humav2.Register(api, humav2.Operation{
+		OperationID: "put-tags", Method: http.MethodPut, Path: "/tags",
+	}, func(context.Context, *nilAsNullIn) (*struct{}, error) { return nil, nil })
+	frag, ok := BridgeOf(cfg.OpenAPI).Components().Get("NilAsNullBody")
+	if !ok {
+		t.Fatal("NilAsNullBody component missing")
+	}
+	return frag.Map()
+}
+
+func TestWithReflectorNilAsNull(t *testing.T) {
+	got := nilAsNullBodySchema(t, WithReflector(&reflector.Reflector{Nullability: apidoc.NilAsNull(nil)}))
+	def := nilAsNullBodySchema(t)
+
+	tags, _ := json.Marshal(got["properties"].(map[string]any)["tags"])
+	if want := `{"items":{"type":"string"},"type":["array","null"]}`; string(tags) != want {
+		t.Errorf("tags = %s, want %s", tags, want)
+	}
+	if !reflect.DeepEqual(got["required"], def["required"]) {
+		t.Errorf("required = %v, want the default reflector's %v", got["required"], def["required"])
 	}
 }
