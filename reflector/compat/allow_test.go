@@ -328,7 +328,8 @@ var untagged = sync.OnceValue(func() map[string]genCase {
 // refDefault is the reference engine's default output for c, with the
 // holder's component renamed so that holders of one pool type compare.
 func refDefault(c genCase) string {
-	_, ref := runBoth(configs[0], []reflect.Type{c.T})
+	_, l := configs[0].New()
+	ref := output(false)(l.ReflectComponents([]reflect.Type{c.T}, nil))
 	if ref == "error" {
 		return ref
 	}
@@ -370,7 +371,9 @@ func TestAllowlistPredicates(t *testing.T) {
 		// One flip per class of a node whose JSON type changes.
 		{find("Level", "field", ""), "default", "text-marshaler-string", ""},
 		{find("json.Number", "map", ""), "default", "json-number", ""},
-		{find("Mixed", "map", ""), "default", "map-value-mixed-receiver", ""},
+		// The old object's key, which the reference ignores behind its $ref, stays
+		// ignored: not mismatched.
+		{find("Mixed", "map", `additionalProperties.minProperties:"1"`), "default", "map-value-mixed-receiver", ""},
 		// The old array's keyword, which the reference applies beside the $ref.
 		{find("Blob", "field", `maxItems:"9"`), "default", "byte-slice-base64", "err-flipped-constraint"},
 		// An annotation on the removed element node is not mismatched.

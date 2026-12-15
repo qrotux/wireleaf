@@ -10,8 +10,7 @@ import (
 )
 
 // compatCases are the differential's shapes that need swaggest's own types or
-// a uuid, which internal/corpus cannot import, and the template shapes added
-// with them.
+// a uuid, which internal/corpus cannot import, and the template shapes.
 var compatCases = []corpus.Case{
 	{Name: "hk-X2", Group: "hook", T: reflect.TypeFor[HkX2]()},
 	{Name: "hk-X2P", Group: "hook", T: reflect.TypeFor[HkX2P]()},

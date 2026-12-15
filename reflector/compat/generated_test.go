@@ -53,8 +53,13 @@ func TestGeneratedDifferential(t *testing.T) {
 // error, a flip a listed class, and only strict-report judges a report.
 func judge(g genCase, d diffLine) string {
 	if d.NewlyFailing {
-		if _, ok := failSlug(g, d.Config); !ok {
+		slug, ok := failSlug(g, d.Config)
+		switch {
+		case !ok:
 			return "newly failing, and no accepted error covers it"
+		case strings.HasPrefix(d.Cur, "strict:") != strings.HasPrefix(slug, "err-strict-"):
+			// A report is accepted only as a report, an error only as an error.
+			return "newly failing, but " + slug + " names the other kind of failure"
 		}
 		return ""
 	}

@@ -19,46 +19,54 @@ import (
 type pool struct {
 	name, expr  string
 	node, value string
-	// embeddable is false for an unnamed type and for a predeclared one, whose
+	// embed is empty for an unnamed type and for a predeclared one, whose
 	// embed encoding/json skips as unexported.
-	embeddable bool
+	embed string
 }
 
+const (
+	// embedStruct: encoding/json walks the embedded struct's fields in place.
+	embedStruct = "struct"
+	// embedField: encoding/json writes the embed as a field named after its
+	// type, so a tag on it constrains that field.
+	embedField = "field"
+)
+
 var pools = []pool{
-	{"string", "string", "string", `"a"`, false},
-	{"int", "int", "integer", `1`, false},
-	{"float64", "float64", "number", `1.5`, false},
-	{"bool", "bool", "boolean", `true`, false},
-	{"[]string", "[]string", "array", `["a"]`, false},
-	{"map[string]int", "map[string]int", "object", `{"k":1}`, false},
-	{"StrList", "corpus.StrList", "array", `["a"]`, true},
-	{"Leaf", "corpus.Leaf", "object", `{"a":1}`, true},
-	{"Port", "corpus.Port", "integer", `1`, true},
-	{"Level", "corpus.Level", "integer", `1`, true},
-	{"VT", "corpus.VT", "object", `{"N":1}`, true},
-	{"PT", "corpus.PT", "object", `{"N":1}`, true},
-	{"PTU", "corpus.PTU", "string", `"a"`, true},
-	{"Mixed", "corpus.Mixed", "object", `{"N":1}`, true},
-	{"big.Int", "big.Int", "string", `"a"`, true},
-	{"json.Number", "json.Number", "string", `"a"`, true},
-	{"MyByte", "corpus.MyByte", "integer", `1`, true},
-	{"Blob", "corpus.Blob", "array", `[1,2]`, true},
-	{"Status", "corpus.Status", "string", `"a"`, true},
-	{"XS", "corpus.XS", "string", `"a"`, true},
-	{"OneS", "corpus.OneS", "string", `"a"`, true},
-	{"EnumS", "corpus.EnumS", "string", `"a"`, true},
-	{"DescS", "corpus.DescS", "string", `"a"`, true},
-	{"NE", "corpus.NE", "string", `"a"`, true},
-	{"TS", "corpus.TS", "string", `"a"`, true},
-	{"AnyS", "corpus.AnyS", "string", `"a"`, true},
-	{"AllS", "corpus.AllS", "object", `{"A":1}`, true},
-	{"NotS", "corpus.NotS", "object", `{"a":1}`, true},
-	{"IEnum", "corpus.IEnum", "string", `"a"`, true},
-	{"RefDesc", "corpus.RefDesc", "object", `{"a":1}`, true},
-	{"LevelEnum", "corpus.LevelEnum", "integer", `1`, true},
-	{"BlobEnum", "corpus.BlobEnum", "array", `[1,2]`, true},
-	{"MixedInt", "corpus.MixedInt", "integer", `1`, true},
-	{"PrepFlip", "PrepFlipText", "object", `{"n":1}`, true},
+	{"string", "string", "string", `"a"`, ""},
+	{"int", "int", "integer", `1`, ""},
+	{"float64", "float64", "number", `1.5`, ""},
+	{"bool", "bool", "boolean", `true`, ""},
+	{"[]string", "[]string", "array", `["a"]`, ""},
+	{"map[string]int", "map[string]int", "object", `{"k":1}`, ""},
+	{"StrList", "corpus.StrList", "array", `["a"]`, embedField},
+	{"Leaf", "corpus.Leaf", "object", `{"a":1}`, embedStruct},
+	{"Port", "corpus.Port", "integer", `1`, embedField},
+	{"Level", "corpus.Level", "integer", `1`, embedField},
+	{"VT", "corpus.VT", "object", `{"N":1}`, embedStruct},
+	{"PT", "corpus.PT", "object", `{"N":1}`, embedStruct},
+	{"PTU", "corpus.PTU", "string", `"a"`, embedStruct},
+	{"Mixed", "corpus.Mixed", "object", `{"N":1}`, embedStruct},
+	{"big.Int", "big.Int", "string", `"a"`, embedStruct},
+	{"json.Number", "json.Number", "string", `"a"`, embedField},
+	{"MyByte", "corpus.MyByte", "integer", `1`, embedField},
+	{"Blob", "corpus.Blob", "array", `[1,2]`, embedField},
+	{"Status", "corpus.Status", "string", `"a"`, embedField},
+	{"XS", "corpus.XS", "string", `"a"`, embedStruct},
+	{"OneS", "corpus.OneS", "string", `"a"`, embedStruct},
+	{"EnumS", "corpus.EnumS", "string", `"a"`, embedField},
+	{"DescS", "corpus.DescS", "string", `"a"`, embedField},
+	{"NE", "corpus.NE", "string", `"a"`, embedField},
+	{"TS", "corpus.TS", "string", `"a"`, embedField},
+	{"AnyS", "corpus.AnyS", "string", `"a"`, embedStruct},
+	{"AllS", "corpus.AllS", "object", `{"A":1}`, embedStruct},
+	{"NotS", "corpus.NotS", "object", `{"a":1}`, embedStruct},
+	{"IEnum", "corpus.IEnum", "string", `"a"`, embedField},
+	{"RefDesc", "corpus.RefDesc", "object", `{"a":1}`, embedStruct},
+	{"LevelEnum", "corpus.LevelEnum", "integer", `1`, embedField},
+	{"BlobEnum", "corpus.BlobEnum", "array", `[1,2]`, embedField},
+	{"MixedInt", "corpus.MixedInt", "integer", `1`, embedField},
+	{"PrepFlip", "PrepFlipText", "object", `{"n":1}`, embedStruct},
 }
 
 type position struct {
@@ -123,8 +131,10 @@ func main() {
 		n++
 		name := "G" + strconv.Itoa(n)
 		switch {
-		case pos.typ == nil:
+		case pos.typ == nil && tag == "":
 			fmt.Fprintf(&types, "type %s struct{ %s }\n", name, p.expr)
+		case pos.typ == nil:
+			fmt.Fprintf(&types, "type %s struct {\n\t%s `%s`\n}\n", name, p.expr, tag)
 		case tag == "":
 			fmt.Fprintf(&types, "type %s struct {\n\tF %s `json:\"f\"`\n}\n", name, pos.typ(p.expr))
 		default:
@@ -134,15 +144,15 @@ func main() {
 	}
 	for _, p := range pools {
 		for _, pos := range positions {
-			if pos.typ == nil {
-				// An embed gets no tag sets: an embedded struct is walked in
-				// place, so a tag on it has no node to target.
-				if p.embeddable {
-					add(p, pos, "")
-				}
+			if pos.typ == nil && p.embed == "" {
 				continue
 			}
 			add(p, pos, "")
+			if pos.typ == nil && p.embed == embedStruct {
+				// The struct's fields are walked in place, so a tag on the
+				// embed has no node to target.
+				continue
+			}
 			for _, k := range keys {
 				add(p, pos, pos.prefix+k.key+":"+strconv.Quote(tagValue(k.key, k.value, p)))
 			}
