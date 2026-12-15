@@ -626,8 +626,10 @@ A Preparer receives `T`'s own schema with references as
 `#/definitions/<component name>`; its result is read back by `T`'s fields, so a
 property it adds that matches no field is dropped and `required` stays the
 policy's. On an integer kind that input already holds the kind's `format` and,
-for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`; a Preparer that changes
-the type removes them itself, or they stay on the new type.
+for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
+result no longer admits `integer` (`type: string`), those keys are removed; a
+value the Preparer sets that differs from the kind's (`maximum: 100` on an
+`int8`) is its own and stays. A result that still admits `integer` keeps them.
 
 Each reach hands the Preparer its own `ReflectType` (`*T` at a pointer reach)
 and `Parent`, the enclosing schema; every other field of the argument comes

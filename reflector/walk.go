@@ -1086,17 +1086,7 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 		n.Kind, n.Types, n.Props, n.Items, n.AdditionalProperties, n.Enum = apidoc.KindCombinator, nil, nil, nil, nil, nil
 		// The kind's format and bounds belong to the replaced shape, not to
 		// the arms.
-		if k := integerSchema(t.Kind()); k != nil {
-			if n.Format == k.Format {
-				n.Format = ""
-			}
-			if derived(n.Minimum, k.Minimum) {
-				n.Minimum = nil
-			}
-			if derived(n.Maximum, k.Maximum) {
-				n.Maximum = nil
-			}
-		}
+		dropKindKeys(n, t)
 		n.OneOf = w.armsNull(groups[0].arms, ingestion{declared: w.bare})
 		n.AnyOf = w.armsNull(groups[1].arms, ingestion{declared: w.bare})
 		n.AllOf = w.armsNull(groups[2].arms, ingestion{declared: w.bare})
@@ -1207,7 +1197,33 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}
+	// The Preparer is handed the format and bounds t's kind derives; once it
+	// moves the type off integer they describe nothing, while a differing
+	// value is its own.
+	if integerSchema(t.Kind()) != nil && !slices.Contains(n.Types, "integer") {
+		c := *n
+		n = &c
+		dropKindKeys(n, t)
+	}
 	return n, nil
+}
+
+// dropKindKeys removes from n the format and bounds integerSchema derives
+// from t's kind; a differing value is not the kind's and stays.
+func dropKindKeys(n *apidoc.IRNode, t reflect.Type) {
+	k := integerSchema(t.Kind())
+	if k == nil {
+		return
+	}
+	if n.Format == k.Format {
+		n.Format = ""
+	}
+	if derived(n.Minimum, k.Minimum) {
+		n.Minimum = nil
+	}
+	if derived(n.Maximum, k.Maximum) {
+		n.Maximum = nil
+	}
 }
 
 // canonical reports the reach t's definition is built at: t itself, at no

@@ -210,7 +210,7 @@ func TestPreparerOwnsEnumType(t *testing.T) {
 	}{
 		{reflect.TypeFor[pbMixedHolder](), `{"pbMixed":{"type":["string","integer"],"enum":["a",1],"format":"int64"},` +
 			`"pbMixedHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbMixed"}},"required":["v"]}}`},
-		{reflect.TypeFor[pbPlainHolder](), `{"pbPlain":{"type":"string","enum":["a","b"],"format":"int64"},` +
+		{reflect.TypeFor[pbPlainHolder](), `{"pbPlain":{"type":"string","enum":["a","b"]},` +
 			`"pbPlainHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbPlain"}},"required":["v"]}}`},
 	} {
 		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[pbMixed](): true}}, c.root)
@@ -223,6 +223,51 @@ func TestPreparerOwnsEnumType(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := string(b); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}
+
+type (
+	// pbRetyped's Preparer moves its integer kind to the strings it writes.
+	pbRetyped       int32
+	pbRetypedHolder struct {
+		V pbRetyped `json:"v"`
+	}
+	// pbNumber's Preparer moves its integer kind to number under its own
+	// maximum.
+	pbNumber       int8
+	pbNumberHolder struct {
+		V pbNumber `json:"v"`
+	}
+)
+
+func (pbRetyped) MarshalJSON() ([]byte, error) { return []byte(`"x"`), nil }
+func (pbRetyped) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithType(jsonschema.String.Type())
+	s.WithEnum("x", "y")
+	return nil
+}
+func (pbNumber) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithType(jsonschema.Number.Type())
+	s.WithMaximum(100)
+	return nil
+}
+
+// TestPreparerRetypesIntegerKind pins that a Preparer moving an integer kind
+// off integer drops the format and bounds the kind derives, and keeps a bound
+// it sets itself.
+func TestPreparerRetypesIntegerKind(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[pbRetypedHolder](), `{"pbRetyped":{"type":"string","enum":["x","y"]},` +
+			`"pbRetypedHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbRetyped"}},"required":["v"]}}`},
+		{reflect.TypeFor[pbNumberHolder](), `{"pbNumber":{"type":"number","maximum":100},` +
+			`"pbNumberHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbNumber"}},"required":["v"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
 		}
 	}
