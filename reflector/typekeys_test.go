@@ -404,3 +404,172 @@ func TestEnumByNodeType(t *testing.T) {
 			"reflector: teInt8Wide.v: tag enum value 300 is out of range for int8", true},
 	})
 }
+
+type (
+	ikInt8Max struct {
+		V int8 `json:"v" maximum:"1000"`
+	}
+	ikInt8Min struct {
+		V int8 `json:"v" minimum:"-129"`
+	}
+	ikUint8Min struct {
+		V uint8 `json:"v" minimum:"-1"`
+	}
+	ikUint16ExclMin struct {
+		V uint16 `json:"v" exclusiveMinimum:"-1"`
+	}
+	ikInt8ExclMax struct {
+		V int8 `json:"v" exclusiveMaximum:"128"`
+	}
+	ikInt8Fraction struct {
+		V int8 `json:"v" maximum:"127.5"`
+	}
+	ikInt64Exp struct {
+		V int64 `json:"v" maximum:"1e19"`
+	}
+	ikInt64Max struct {
+		V int64 `json:"v" maximum:"9223372036854775807"`
+	}
+	ikInt64Min struct {
+		V int64 `json:"v" minimum:"-9223372036854775808"`
+	}
+	ikUint64Max struct {
+		V uint64 `json:"v" maximum:"18446744073709551615"`
+	}
+	ikIntExp struct {
+		V int `json:"v" maximum:"1e19"`
+	}
+	ikInt8Tighter struct {
+		V int8 `json:"v" maximum:"100"`
+	}
+	ikInt8Email struct {
+		V int8 `json:"v" format:"email"`
+	}
+	ikInt8Wider struct {
+		V int8 `json:"v" format:"int64"`
+	}
+	ikUint8Signed struct {
+		V uint8 `json:"v" format:"int8"`
+	}
+	ikInt8Clear struct {
+		V int8 `json:"v" format:"-"`
+	}
+	ikInt16Unsigned struct {
+		V int16 `json:"v" format:"uint16"`
+	}
+	ikInt64Unsigned struct {
+		V int64 `json:"v" format:"uint64"`
+	}
+	ikInt64Narrow struct {
+		V int64 `json:"v" format:"int32"`
+	}
+	ikIntDouble struct {
+		V int `json:"v" format:"double-int"`
+	}
+	ikUint32Narrow struct {
+		V uint32 `json:"v" format:"uint16"`
+	}
+	ikItems struct {
+		V []int8 `json:"v" items.maximum:"1000"`
+	}
+	ikValues struct {
+		V map[string]uint16 `json:"v" additionalProperties.format:"int8"`
+	}
+	ikPtr struct {
+		V *int8 `json:"v" maximum:"1000"`
+	}
+	tkSmall int8
+	ikNamed struct {
+		V tkSmall `json:"v" maximum:"1000"`
+	}
+	// ikCol has an Enum, which makes it a definition the field refers to.
+	ikCol    uint16
+	ikColMax struct {
+		V ikCol `json:"v" maximum:"70000"`
+	}
+	ikFloat struct {
+		V float64 `json:"v" maximum:"1e300"`
+	}
+	ikNumber struct {
+		V json.Number `json:"v" format:"email"`
+	}
+)
+
+func (ikCol) Enum() []any { return []any{1, 2} }
+
+// TestIntegerKindTags pins that a bound or format tag on a Go integer kind
+// may only tighten what the kind derives: a bound is judged on the float64
+// the document writes, a format by the Format Registry range it names.
+func TestIntegerKindTags(t *testing.T) {
+	const fmtTail = " is not an integer format within the range of "
+	prop := func(holder, node string) string {
+		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
+	}
+	checkReaches(t, []reachCase{
+		{"maximum above int8", roots(reflect.TypeFor[ikInt8Max]()),
+			"reflector: ikInt8Max.v: tag maximum value 1000 is out of range for int8", true},
+		{"minimum below int8", roots(reflect.TypeFor[ikInt8Min]()),
+			"reflector: ikInt8Min.v: tag minimum value -129 is out of range for int8", true},
+		{"negative minimum on uint8", roots(reflect.TypeFor[ikUint8Min]()),
+			"reflector: ikUint8Min.v: tag minimum value -1 is out of range for uint8", true},
+		{"negative exclusiveMinimum on uint16", roots(reflect.TypeFor[ikUint16ExclMin]()),
+			"reflector: ikUint16ExclMin.v: tag exclusiveMinimum value -1 is out of range for uint16", true},
+		// An exclusive bound is held to the same closed range.
+		{"exclusiveMaximum one past int8", roots(reflect.TypeFor[ikInt8ExclMax]()),
+			"reflector: ikInt8ExclMax.v: tag exclusiveMaximum value 128 is out of range for int8", true},
+		{"fractional maximum past int8", roots(reflect.TypeFor[ikInt8Fraction]()),
+			"reflector: ikInt8Fraction.v: tag maximum value 127.5 is out of range for int8", true},
+		{"exponent maximum above int64", roots(reflect.TypeFor[ikInt64Exp]()),
+			"reflector: ikInt64Exp.v: tag maximum value 1e19 is out of range for int64", true},
+		// Its float64 is 2^63.
+		{"largest int64 as maximum", roots(reflect.TypeFor[ikInt64Max]()),
+			"reflector: ikInt64Max.v: tag maximum value 9223372036854775807 is out of range for int64", true},
+		{"largest uint64 as maximum", roots(reflect.TypeFor[ikUint64Max]()),
+			"reflector: ikUint64Max.v: tag maximum value 18446744073709551615 is out of range for uint64", true},
+		{"exponent maximum above int", roots(reflect.TypeFor[ikIntExp]()),
+			"reflector: ikIntExp.v: tag maximum value 1e19 is out of range for int", true},
+		{"email format on int8", roots(reflect.TypeFor[ikInt8Email]()),
+			`reflector: ikInt8Email.v: tag format value "email"` + fmtTail + "int8; use int8", true},
+		{"wider format on int8", roots(reflect.TypeFor[ikInt8Wider]()),
+			`reflector: ikInt8Wider.v: tag format value "int64"` + fmtTail + "int8; use int8", true},
+		{"signed format on uint8", roots(reflect.TypeFor[ikUint8Signed]()),
+			`reflector: ikUint8Signed.v: tag format value "int8"` + fmtTail + "uint8; use uint8", true},
+		// "-" clears the derived format, which loosens it.
+		{"cleared format on int8", roots(reflect.TypeFor[ikInt8Clear]()),
+			`reflector: ikInt8Clear.v: tag format value "-"` + fmtTail + "int8; use int8", true},
+		{"unsigned format on int16", roots(reflect.TypeFor[ikInt16Unsigned]()),
+			`reflector: ikInt16Unsigned.v: tag format value "uint16"` + fmtTail + "int16; use int8, int16 or uint8", true},
+		{"uint64 format on int64", roots(reflect.TypeFor[ikInt64Unsigned]()),
+			`reflector: ikInt64Unsigned.v: tag format value "uint64"` + fmtTail +
+				"int64; use int8, int16, int32, int64, uint8, uint16, uint32 or double-int", true},
+		{"items maximum above int8", roots(reflect.TypeFor[ikItems]()),
+			"reflector: ikItems.v: tag items.maximum value 1000 is out of range for int8", true},
+		{"additionalProperties format on uint16", roots(reflect.TypeFor[ikValues]()),
+			`reflector: ikValues.v: tag additionalProperties.format value "int8"` + fmtTail + "uint16; use uint8 or uint16", true},
+		{"maximum above a pointer's int8", roots(reflect.TypeFor[ikPtr]()),
+			"reflector: ikPtr.v: tag maximum value 1000 is out of range for int8", true},
+		{"maximum above a named int8", roots(reflect.TypeFor[ikNamed]()),
+			"reflector: ikNamed.v: tag maximum value 1000 is out of range for int8", true},
+		{"maximum above a uint16 definition", roots(reflect.TypeFor[ikColMax]()),
+			"reflector: ikColMax.v: tag maximum value 70000 is out of range for uint16", true},
+
+		// A bound inside the range replaces the derived one; a tighter format
+		// leaves the derived bounds.
+		{"maximum inside int8", roots(reflect.TypeFor[ikInt8Tighter]()),
+			prop("ikInt8Tighter", `{"type":"integer","minimum":-128,"maximum":100,"format":"int8"}`), false},
+		// -2^63 is exact as a float64, written in its shortest form.
+		{"smallest int64 as minimum", roots(reflect.TypeFor[ikInt64Min]()),
+			prop("ikInt64Min", `{"type":"integer","minimum":-9223372036854776000,"format":"int64"}`), false},
+		{"int32 format on int64", roots(reflect.TypeFor[ikInt64Narrow]()),
+			prop("ikInt64Narrow", `{"type":"integer","format":"int32"}`), false},
+		{"double-int format on int", roots(reflect.TypeFor[ikIntDouble]()),
+			prop("ikIntDouble", `{"type":"integer","format":"double-int"}`), false},
+		{"uint16 format on uint32", roots(reflect.TypeFor[ikUint32Narrow]()),
+			prop("ikUint32Narrow", `{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint16"}`), false},
+		// No integer kind, no kind range.
+		{"maximum on float64", roots(reflect.TypeFor[ikFloat]()),
+			prop("ikFloat", `{"type":"number","maximum":1e+300}`), false},
+		{"email format on json.Number", roots(reflect.TypeFor[ikNumber]()),
+			prop("ikNumber", `{"type":"number","format":"email"}`), false},
+	})
+}

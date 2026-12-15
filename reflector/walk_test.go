@@ -898,7 +898,7 @@ type (
 		P      *int8             `json:"p"`
 		S      []uint16          `json:"s"`
 		M      map[string]uint32 `json:"m"`
-		Tagged int8              `json:"tagged" minimum:"1" maximum:"10" format:"x"`
+		Tagged int8              `json:"tagged" minimum:"1" maximum:"10" format:"int8"`
 		ID     wID               `json:"id"`
 		Level  *wLevel           `json:"level"`
 		Decl   wDeclID           `json:"decl"`
@@ -931,7 +931,7 @@ func TestIntegerKindsCarryFormatAndBounds(t *testing.T) {
 		`"p":{"type":["integer","null"],"minimum":-128,"maximum":127,"format":"int8"},` +
 		`"s":{"type":["array","null"],"items":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}},` +
 		`"m":{"type":["object","null"],"additionalProperties":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"}},` +
-		`"tagged":{"type":"integer","minimum":1,"maximum":10,"format":"x"},` +
+		`"tagged":{"type":"integer","minimum":1,"maximum":10,"format":"int8"},` +
 		`"id":{"type":"integer","format":"int64"},` +
 		`"level":{"type":["integer","null"],"minimum":0,"maximum":255,"format":"uint8"},` +
 		`"decl":{"$ref":"#/components/schemas/wDeclID"}},` +

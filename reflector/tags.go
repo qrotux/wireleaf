@@ -105,9 +105,9 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 }
 
 // applyTags writes the dialect's scalar keywords found under prefix onto n,
-// whose JSON types are types, except those settled at conversion, which it
-// returns.
-func (w *walker) applyTags(n *apidoc.IRNode, types []string, tag reflect.StructTag, prefix, path string) (*apidoc.IRNode, conversion, error) {
+// whose JSON types are types and Go type t, nil where no Go value kind
+// applies, except those settled at conversion, which it returns.
+func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, prefix, path string) (*apidoc.IRNode, conversion, error) {
 	kw := map[string]any{}
 	var (
 		errs []string
@@ -154,6 +154,12 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, tag reflect.StructT
 		return nil, c, w.dialectErr(errors.New(strings.Join(errs, ", ")))
 	}
 	if err := w.checkKeys(types, tag, prefix, path); err != nil {
+		return nil, c, err
+	}
+	if err := kindBound(t, types, tag, kw, prefix, path); err != nil {
+		return nil, c, err
+	}
+	if err := kindFormat(t, types, tag, prefix, path); err != nil {
 		return nil, c, err
 	}
 	for _, d := range dialectKeys {
@@ -430,7 +436,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
-	n, c, err := w.applyTags(n, types, f.Tag, "", path)
+	n, c, err := w.applyTags(n, types, t, f.Tag, "", path)
 	if err != nil {
 		return nil, none, err
 	}
@@ -566,7 +572,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		err       error
 	)
 	if s != nil {
-		if n, c, err = w.applyTags(n, n.Types, s.tag, s.prefix, s.path); err != nil {
+		if n, c, err = w.applyTags(n, n.Types, apidoc.DerefType(et), s.tag, s.prefix, s.path); err != nil {
 			return nil, err
 		}
 		if err = fixedLength(n, et, s.tag, s.prefix, s.path); err != nil {
@@ -680,7 +686,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 			}
 		}
 	}
-	n, c, err := w.applyTags(n, n.Types, f.Tag, "", path)
+	n, c, err := w.applyTags(n, n.Types, nil, f.Tag, "", path)
 	if err != nil {
 		return nil, none, err
 	}
@@ -783,7 +789,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 				c   conversion
 				err error
 			)
-			if n, c, err = w.applyTags(n, n.Types, f.Tag, "", path+"."+f.Name); err != nil {
+			if n, c, err = w.applyTags(n, n.Types, nil, f.Tag, "", path+"."+f.Name); err != nil {
 				return err
 			}
 			if conv.exotic == "" {

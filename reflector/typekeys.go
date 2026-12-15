@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"math/bits"
 	"reflect"
 	"slices"
 	"strconv"
@@ -172,6 +173,107 @@ func outOfRange(t reflect.Type, s string) bool {
 		return f < 0 || f >= math.Ldexp(1, t.Bits())
 	}
 	return false
+}
+
+// kindSize is the bit size and signedness of the integer kind k, 0 for
+// another kind.
+func kindSize(k reflect.Kind) (size int, signed bool) {
+	switch k {
+	case reflect.Int:
+		return bits.UintSize, true
+	case reflect.Int8:
+		return 8, true
+	case reflect.Int16:
+		return 16, true
+	case reflect.Int32:
+		return 32, true
+	case reflect.Int64:
+		return 64, true
+	case reflect.Uint:
+		return bits.UintSize, false
+	case reflect.Uint8:
+		return 8, false
+	case reflect.Uint16:
+		return 16, false
+	case reflect.Uint32:
+		return 32, false
+	case reflect.Uint64:
+		return 64, false
+	}
+	return 0, false
+}
+
+// kindChecked reports that t's integer kind bounds the tags of a node of
+// types, one that writes an integer.
+func kindChecked(t reflect.Type, types []string) bool {
+	return t != nil && kindType(t) == "integer" && slices.Contains(checkedTypes(types), "integer")
+}
+
+// kindBound refuses a bound tag under prefix, parsed into kw, that lies
+// outside t's integer kind range, judged on the float64 the document writes:
+// a 64-bit maximum is not exact there, so the limit above it is exclusive.
+func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[string]any, prefix, path string) error {
+	if !kindChecked(t, types) {
+		return nil
+	}
+	size, signed := kindSize(t.Kind())
+	lo, hi := 0.0, math.Ldexp(1, size)
+	if signed {
+		lo, hi = -math.Ldexp(1, size-1), math.Ldexp(1, size-1)
+	}
+	for _, key := range []string{"maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum"} {
+		f, ok := kw[key].(float64)
+		if ok && !(f >= lo && f < hi && (size == 64 || f <= hi-1)) {
+			return rangeErr(path, prefix+key, tag.Get(prefix+key), t.Kind().String())
+		}
+	}
+	return nil
+}
+
+// integerFormatRanges are the integer formats of the OpenAPI Format Registry
+// in the order an error lists them, each by the integer range it names;
+// double-int's ±(2^53-1) lies within 54 signed bits and no fewer.
+var integerFormatRanges = []struct {
+	name   string
+	size   int
+	signed bool
+}{
+	{"int8", 8, true}, {"int16", 16, true}, {"int32", 32, true}, {"int64", 64, true},
+	{"uint8", 8, false}, {"uint16", 16, false}, {"uint32", 32, false}, {"uint64", 64, false},
+	{"double-int", 54, true},
+}
+
+// integerFormats is the Format Registry integer formats whose range lies
+// within that of the integer kind k.
+func integerFormats(k reflect.Kind) []string {
+	size, signed := kindSize(k)
+	var out []string
+	for _, f := range integerFormatRanges {
+		if f.signed == signed && f.size <= size || !f.signed && signed && f.size < size {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
+// kindFormat refuses a format tag under prefix that names no integer format
+// within t's integer kind range, on a node written as an integer only: a
+// node that may also write a string takes a string format. "-", which clears
+// the derived format, is refused too.
+func kindFormat(t reflect.Type, types []string, tag reflect.StructTag, prefix, path string) error {
+	raw, ok := tag.Lookup(prefix + "format")
+	if !ok || !kindChecked(t, types) || !slices.Equal(checkedTypes(types), []string{"integer"}) {
+		return nil
+	}
+	formats := integerFormats(t.Kind())
+	if slices.Contains(formats, raw) {
+		return nil
+	}
+	use := formats[len(formats)-1]
+	if len(formats) > 1 {
+		use = strings.Join(formats[:len(formats)-1], ", ") + " or " + use
+	}
+	return fmt.Errorf("reflector: %s: tag %s value %q is not an integer format within the range of %s; use %s", path, prefix+"format", raw, t.Kind(), use)
 }
 
 // checkList checks each value of vals, the JSON array raw decoded, against

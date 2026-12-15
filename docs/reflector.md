@@ -377,8 +377,17 @@ error (see "Errors"): that nested map value has no component to refer to.
   maximum, `int64` is `{"type":"integer","format":"int64"}` and `uint64`
   `{"type":"integer","minimum":0,"format":"uint64"}`; `int` and `uint` follow
   the platform's word size. A 64-bit kind has no other bound, since its
-  maximum is not exact as a `float64`. A tag (`minimum`,
-  `maximum`, `format`) replaces the derived value. A named integer type
+  maximum is not exact as a `float64`. A bound tag (`minimum`, `maximum`,
+  `exclusiveMinimum`, `exclusiveMaximum`, at any prefix) replaces the derived
+  value when it lies within the kind's range, judged on the `float64` the
+  document writes: `maximum:"9223372036854775807"` on an `int64` is `2^63`
+  there and is refused, and an exclusive bound is held to the same closed
+  range. On a node written as an integer only, a `format` tag must name a
+  Format Registry integer format whose range lies within the kind's: `int32`
+  or `double-int` on an `int64`, `uint16` on a `uint32`. `email`, a wider
+  format (`int64` on an `int8`), a signed one on an unsigned kind and `-`,
+  which would clear the derived format, are refused. A tighter format keeps
+  the derived bounds. A named integer type
   (`type ID int64`, `type Level uint8`) stays inline: its kind's `format` and
   bounds count as annotations, while the same keywords in a declared schema
   make the type a definition. An integer type with an `Enum()` method keeps
@@ -556,6 +565,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | a `minItems` or `maxItems` tag other than `N` on a Go array `[N]T`, the field's own or under an element prefix (`maxItems:"5"` on a `[3]int` or on a field of `type Arr [3]int`, `items.minItems:"1"` on a `[][3]int`); `encoding/json` writes every element | `tag <k> <v> contradicts the fixed length <N> of <[3]int>` | drop the tag, or a tag equal to `N` |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, judged on the `float64` the document writes (`maximum:"1000"` on an `int8`, `items.minimum:"-1"` on a `[]uint8`, `maximum:"9223372036854775807"` on an `int64`, `2^63` as a `float64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
+| a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
@@ -568,7 +579,9 @@ of these is `reflector: <path>: …`, with its caller fix:
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
 field, `<Type>.<Field>` with the Go name for an embed field), `<k>` the key as
 written (`items.pattern`), `<int8>` the Go kind and `<[3]int>` the Go array
-type (`pkg.Arr` for a named one).
+type (`pkg.Arr` for a named one); the format error lists the accepted formats
+in the order `int8`, `int16`, `int32`, `int64`, `uint8`, `uint16`, `uint32`,
+`uint64`, `double-int`.
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
 value's JSON text, or the tag's text quoted (`"abc"`) when no type of the node
 reads it, and the articles are those of "Flipped nodes". The `Enum()`
@@ -670,9 +683,12 @@ gives `"default":"1"` and with `enum:"1,2"` gives `"enum":["1","2"]`.
 - a value of another type: `reflector: <path>: tag <k> value <v> is not
   <an integer>, the JSON type the field is written as`, `<v>` the value's
   JSON text, or the tag's text quoted when no type of the node reads it;
-- an integer value outside the kind's range, or a number beyond a
-  `float32`: `reflector: <path>: tag <k> value <v> is out of range for
-  <int8>`.
+- an integer value outside the kind's range, a bound tag outside it on the
+  `float64` the document writes, or a number beyond a `float32`:
+  `reflector: <path>: tag <k> value <v> is out of range for <int8>`;
+- on a node written as an integer only, a `format` tag that names no integer
+  format within the kind's range: `reflector: <path>: tag <k> value "<v>" is
+  not an integer format within the range of <int8>; use <int8>`.
 
 The article is that of the node's first type besides null. An
 `Enum()`/`NamedEnum()` value is judged by the node the type is written as
