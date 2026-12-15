@@ -481,7 +481,9 @@ the enum or a Preparer runs: they own the final schema.
 `Substitutes` is checked once per `ReflectComponents` call, before the walk.
 Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
 after its pointers, named as in "Strict marshalers"; when several entries are
-refused, the error names the first by that name.
+refused, the error names the first by that name. The last two rows, a key
+requested as a root and a `,string` option, are not part of that check: the
+walk raises them where it meets them.
 
 | Input | Error | Fix |
 | --- | --- | --- |
@@ -834,11 +836,14 @@ is: `Substitutes[time.Time]` leaves a `pgtype.Timestamptz` field a
 
 - A root. A `Substitutes` key requested as a root is an error; a table type
   requested as a root is walked by its Go fields, as without the table.
-- An embedded struct. `encoding/json` writes its fields in place, or the whole
-  parent through its promoted `MarshalJSON`, and the reflector describes the
-  embed as it does without substitutes. An embedded slice, map or scalar type,
-  which `encoding/json` writes as a property named after its type, is a field
-  like any other and is substituted.
+- An embedded struct `encoding/json` flattens (no json name). It writes the
+  struct's fields in place, or the whole parent through its promoted
+  `MarshalJSON`, and the reflector describes the embed as it does without
+  substitutes. An embedded slice, map or scalar type, or an embedded struct
+  with a json name, is written under a key and is substituted.
+- A field written in place under the `,embed` option (a map or
+  `json.RawMessage`, see "What Go maps to what"). Its own type is kept; only a
+  map's values are substituted.
 
 **The `,string` option.** `jsonshape` decides it by `K`'s own type, which `As`
 may not share. On a field whose type is a `Substitutes` key, an option
