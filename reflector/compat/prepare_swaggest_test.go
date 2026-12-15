@@ -45,7 +45,7 @@ func (pbPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
 // own schema before any null a reach adds, its properties' from the policy
 // and its pointer elements' alike.
 func TestPreparerSeesUnnulledSchema(t *testing.T) {
-	want := `{"pbLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"pbPrep":{"type":"object","properties":{` +
+	want := `{"pbLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"pbPrep":{"type":"object","properties":{` +
 		`"l":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}],"description":"ref=true type=null"},` +
 		`"s":{"type":["string","null"],"description":"ref=false type=\"string\""},` +
 		`"ls":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}]},"description":"ref=false type=\"array\" items ref=true type=null"}},` +
@@ -74,7 +74,7 @@ func (pbB) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 func TestPreparerDeclaredNullIsOrderIndependent(t *testing.T) {
 	want := `{"pbA":{"type":"object","properties":{"b":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/pbB"},{"type":"null"}]}}},"required":["b"]},` +
-		`"pbB":{"type":"object","properties":{"a":{"type":"array","items":{"$ref":"#/components/schemas/pbA"}},"x":{"type":"integer"}},"required":["a","x"]}}`
+		`"pbB":{"type":"object","properties":{"a":{"type":"array","items":{"$ref":"#/components/schemas/pbA"}},"x":{"type":"integer","format":"int64"}},"required":["a","x"]}}`
 	a, b := reflect.TypeFor[pbA](), reflect.TypeFor[pbB]()
 	for _, roots := range [][]reflect.Type{{a, b}, {b, a}} {
 		if got := walkJSON(t, nil, roots...); got != want {
@@ -208,9 +208,9 @@ func TestPreparerOwnsEnumType(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[pbMixedHolder](), `{"pbMixed":{"type":["string","integer"],"enum":["a",1]},` +
+		{reflect.TypeFor[pbMixedHolder](), `{"pbMixed":{"type":["string","integer"],"enum":["a",1],"format":"int64"},` +
 			`"pbMixedHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbMixed"}},"required":["v"]}}`},
-		{reflect.TypeFor[pbPlainHolder](), `{"pbPlain":{"type":"string","enum":["a","b"]},` +
+		{reflect.TypeFor[pbPlainHolder](), `{"pbPlain":{"type":"string","enum":["a","b"],"format":"int64"},` +
 			`"pbPlainHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbPlain"}},"required":["v"]}}`},
 	} {
 		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[pbMixed](): true}}, c.root)

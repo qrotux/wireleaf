@@ -263,9 +263,9 @@ func sameSchema(a, b *apidoc.IRNode) bool {
 // trivial reports whether a type's own schema stays inline, by swaggest's
 // IsTrivial and the $ref test before it: a $ref, or a scalar type with
 // annotations only. A contentEncoding counts as a constraint, like a format.
-// minimum 0 counts as an annotation on an unsigned kind, judged on t itself so
-// that a pointer reach decides the same as a value one; a declared schema has
-// no Go kind to swaggest, so any minimum counts there.
+// The format and bounds integerSchema derives from t's kind count as
+// annotations, judged on t itself so that a pointer reach decides the same as
+// a value one; a declared schema has no Go kind, so any of them counts there.
 func trivial(n *apidoc.IRNode, t reflect.Type) bool {
 	if n.Kind == apidoc.KindRef {
 		return true
@@ -276,14 +276,21 @@ func trivial(n *apidoc.IRNode, t reflect.Type) bool {
 	if len(n.Types) > 1 && !slices.Contains(n.Types, "null") {
 		return false
 	}
-	if n.Minimum != nil && (*n.Minimum != 0 || !isUnsigned(t.Kind()) || declares(t)) {
+	kind := &apidoc.IRNode{}
+	if k := integerSchema(t.Kind()); k != nil && !declares(t) {
+		kind = k
+	}
+	if !derived(n.Minimum, kind.Minimum) || !derived(n.Maximum, kind.Maximum) || n.Format != "" && n.Format != kind.Format {
 		return false
 	}
-	return n.Maximum == nil && n.ExclusiveMinimum == nil && n.ExclusiveMaximum == nil && n.MultipleOf == nil &&
-		isZero(n.MinLength) && n.MaxLength == nil && n.Pattern == "" && n.Format == "" && n.ContentEncoding == "" &&
+	return n.ExclusiveMinimum == nil && n.ExclusiveMaximum == nil && n.MultipleOf == nil &&
+		isZero(n.MinLength) && n.MaxLength == nil && n.Pattern == "" && n.ContentEncoding == "" &&
 		isZero(n.MinItems) && n.MaxItems == nil && !n.UniqueItems && isZero(n.MinProperties) && n.MaxProperties == nil &&
 		n.Const == nil && len(n.Enum) == 0 && n.Not == nil
 }
+
+// derived reports an absent bound v, or one equal to the kind-derived bound k.
+func derived(v, k *float64) bool { return v == nil || k != nil && *v == *k }
 
 // isZero reports an absent or zero lower bound, which swaggest cannot tell
 // apart.

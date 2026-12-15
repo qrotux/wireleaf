@@ -168,13 +168,13 @@ func roots(ts ...reflect.Type) []reflect.Type { return ts }
 func TestPreparerReachArguments(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"reflect type", roots(reflect.TypeFor[rpTitledHolder]()),
-			`{"rpTitled":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"],"title":"compat.rpTitled"},` +
+			`{"rpTitled":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"compat.rpTitled"},` +
 				`"rpTitledHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpTitled"},` +
-				`"p":{"type":["object","null"],"properties":{"a":{"type":"integer"}},"required":["a"],"title":"*compat.rpTitled"},` +
+				`"p":{"type":["object","null"],"properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"*compat.rpTitled"},` +
 				`"s":{"type":"array","items":{"$ref":"#/components/schemas/rpTitled"}}},"required":["v","p","s"]}}`, false},
 		{"reflect type, split", roots(reflect.TypeFor[rpTitledPtr](), reflect.TypeFor[rpTitledVal]()),
-			`{"rpTitled":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"],"title":"compat.rpTitled"},` +
-				`"rpTitledPtr":{"type":"object","properties":{"p":{"type":["object","null"],"properties":{"a":{"type":"integer"}},"required":["a"],"title":"*compat.rpTitled"}},"required":["p"]},` +
+			`{"rpTitled":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"compat.rpTitled"},` +
+				`"rpTitledPtr":{"type":"object","properties":{"p":{"type":["object","null"],"properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"*compat.rpTitled"}},"required":["p"]},` +
 				`"rpTitledVal":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpTitled"}},"required":["v"]}}`, false},
 		{"parent", roots(reflect.TypeFor[rpParentHolder]()),
 			`{"rpParent":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/components/schemas/rpParent"}},"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null"}]}},"required":["kids","next"]},` +
@@ -323,7 +323,7 @@ func (rpSeesXArmWithout) JSONSchemaOneOf() []any { return []any{rpSeesXSafeWitho
 func TestPreparerSeesParentAsReached(t *testing.T) {
 	const (
 		sx   = `"rpSeesX":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`
-		with = `"rpSeesXWith":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesX"},"x":{"type":"integer"}},"required":["w","x"]}`
+		with = `"rpSeesXWith":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesX"},"x":{"type":"integer","format":"int64"}},"required":["w","x"]}`
 	)
 	checkReaches(t, []reachCase{
 		{"two holders", roots(reflect.TypeFor[rpSeesXWith](), reflect.TypeFor[rpSeesXWithout]()),
@@ -331,11 +331,11 @@ func TestPreparerSeesParentAsReached(t *testing.T) {
 		{"one holder", roots(reflect.TypeFor[rpSeesXWith]()), `{` + sx + `,` + with + `}`, false},
 		{"property count", roots(reflect.TypeFor[rpCountsParentHolder]()),
 			`{"rpCountsParent":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"description":"0"},` +
-				`"rpCountsParentHolder":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpCountsParent"},"y":{"type":"integer"}},"required":["w","y"]}}`, false},
+				`"rpCountsParentHolder":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpCountsParent"},"y":{"type":"integer","format":"int64"}},"required":["w","y"]}}`, false},
 		{"templates", roots(reflect.TypeFor[rpSeesXArmWith](), reflect.TypeFor[rpSeesXArmWithout]()),
 			`{"rpSeesXArmWith":{"oneOf":[{"$ref":"#/components/schemas/rpSeesXSafeWith"}]},"rpSeesXArmWithout":{"oneOf":[{"$ref":"#/components/schemas/rpSeesXSafeWithout"}]},` +
 				`"rpSeesXSafe":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},` +
-				`"rpSeesXSafeWith":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesXSafe"},"x":{"type":"integer"}},"required":["w","x"]},` +
+				`"rpSeesXSafeWith":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesXSafe"},"x":{"type":"integer","format":"int64"}},"required":["w","x"]},` +
 				`"rpSeesXSafeWithout":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesXSafe"}},"required":["w"]}}`, false},
 	})
 }
@@ -345,13 +345,13 @@ func TestPreparerSeesParentAsReached(t *testing.T) {
 func TestPreparerInputMatchesEngine(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"input", roots(reflect.TypeFor[rpSeenHolder]()),
-			`{"rpArmed":{"oneOf":[{"type":"string"},{"type":"integer"}],` +
-				`"description":"{\"properties\":{\"a\":{\"type\":\"integer\"}},\"type\":\"object\",\"oneOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]}"},` +
-				`"rpSeen":{"type":"object","properties":{"a":{"type":"integer"},"b":{"type":"string"},"r":{"type":"integer"},` +
-				`"n":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"]}},"required":["a","r","n"],` +
-				`"description":"{\"required\":[\"r\"],\"properties\":{\"a\":{\"type\":\"integer\"},\"b\":{\"type\":\"string\"},` +
-				`\"n\":{\"required\":[\"x\"],\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"}},\"type\":\"object\"},` +
-				`\"r\":{\"type\":\"integer\"}},\"type\":\"object\"}"},` +
+			`{"rpArmed":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}],` +
+				`"description":"{\"properties\":{\"a\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\",\"oneOf\":[{\"type\":\"string\"},{\"type\":\"integer\",\"format\":\"int64\"}]}"},` +
+				`"rpSeen":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"b":{"type":"string"},"r":{"type":"integer","format":"int64"},` +
+				`"n":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"}},"required":["x","y"]}},"required":["a","r","n"],` +
+				`"description":"{\"required\":[\"r\"],\"properties\":{\"a\":{\"type\":\"integer\",\"format\":\"int64\"},\"b\":{\"type\":\"string\"},` +
+				`\"n\":{\"required\":[\"x\"],\"properties\":{\"x\":{\"type\":\"integer\",\"format\":\"int64\"},\"y\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\"},` +
+				`\"r\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\"}"},` +
 				`"rpSeenHolder":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/rpSeen"},"a":{"$ref":"#/components/schemas/rpArmed"}},"required":["s","a"]}}`, false},
 	})
 }

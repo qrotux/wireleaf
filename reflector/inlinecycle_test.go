@@ -174,7 +174,7 @@ func TestInlineCycleIsComponents(t *testing.T) {
 		want  string
 	}{
 		{"mutual", []reflect.Type{reflect.TypeFor[inlAH](), reflect.TypeFor[inlBH]()},
-			`{"inlA":{"type":"object","properties":{"bs":{"type":"array","items":{"$ref":"#/components/schemas/inlB"}},"c":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}},"required":["bs","c"]},` +
+			`{"inlA":{"type":"object","properties":{"bs":{"type":"array","items":{"$ref":"#/components/schemas/inlB"}},"c":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["bs","c"]},` +
 				holderJSON("inlAH", "inlA") + `,` +
 				`"inlB":{"type":"object","properties":{"a":{"anyOf":[{"$ref":"#/components/schemas/inlA"},{"type":"null"}]}},"required":["a"]},` +
 				holderJSON("inlBH", "inlB") + `}`},
@@ -245,12 +245,12 @@ func TestInlineWithoutCycleStaysInline(t *testing.T) {
 				`"inlWrapHolder":{"type":"object","properties":{"v":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/inlTree"}},"required":["t"]},` +
 				`"w":{"type":"array","items":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/inlTree"}},"required":["t"]}}},"required":["v","w"]}}`},
 		{reflect.TypeFor[inlLeafHolder](),
-			`{"inlLeafHolder":{"type":"object","properties":{"a":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]},` +
-				`"b":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}},` +
-				`"c":{"type":"object","additionalProperties":{"type":["object","null"],"properties":{"n":{"type":"integer"}},"required":["n"]}},` +
-				`"d":{"type":["object","null"],"properties":{"n":{"type":"integer"}},"required":["n"]}},"required":["a","b","c","d"]}}`},
+			`{"inlLeafHolder":{"type":"object","properties":{"a":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]},` +
+				`"b":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
+				`"c":{"type":"object","additionalProperties":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
+				`"d":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["a","b","c","d"]}}`},
 		{reflect.TypeFor[inlHeldHolder](),
-			`{"inlHeldArms":{"oneOf":[{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"]}},"required":["v"]}]},` +
+			`{"inlHeldArms":{"oneOf":[{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}},"required":["v"]}]},` +
 				`"inlHeldHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/inlHeldArms"}},"required":["a"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {

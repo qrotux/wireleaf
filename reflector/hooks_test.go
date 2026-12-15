@@ -94,8 +94,8 @@ func TestHooksBehindPointers(t *testing.T) {
 		{reflect.TypeFor[corpus.HkD1](), reflect.TypeFor[corpus.HkD2](), `"description":"described"`},
 		{reflect.TypeFor[corpus.HkT1](), reflect.TypeFor[corpus.HkT2](), `"title":"ts"`},
 		{reflect.TypeFor[hkPtrTitle1](), reflect.TypeFor[hkPtrTitle2](), `"title":"pt"`},
-		{reflect.TypeFor[corpus.HkO1](), reflect.TypeFor[corpus.HkO2](), `"oneOf":[{"type":"string"},{"type":"integer"}]`},
-		{reflect.TypeFor[corpus.HkAny1](), reflect.TypeFor[corpus.HkAny2](), `"anyOf":[{"type":"string"},{"type":"integer"}]`},
+		{reflect.TypeFor[corpus.HkO1](), reflect.TypeFor[corpus.HkO2](), `"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]`},
+		{reflect.TypeFor[corpus.HkAny1](), reflect.TypeFor[corpus.HkAny2](), `"anyOf":[{"type":"string"},{"type":"integer","format":"int64"}]`},
 		{reflect.TypeFor[corpus.HkAll1](), reflect.TypeFor[corpus.HkAll2](), `"allOf":[{"$ref":"#/components/schemas/Leaf2"}]`},
 		{reflect.TypeFor[corpus.HkNot1](), reflect.TypeFor[corpus.HkNot2](), `"not":{"type":"string"}`},
 	} {

@@ -438,7 +438,7 @@ func TestTablePrecedence(t *testing.T) {
 	if s, ok := r.SubstituteOf(text); !ok || s != (reflector.Substitute{As: asInt64}) {
 		t.Errorf("SubstituteOf = %+v, %v; want the entry", s, ok)
 	}
-	want := `{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"]}`
+	want := `{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}`
 	if got := holderJSON(t, r, reflect.TypeFor[tableOne[pgtype.Text]]()); got != want {
 		t.Errorf("entry over row: got %s, want %s", got, want)
 	}

@@ -797,7 +797,7 @@ func TestEmbeddedSliceBodyServesAndValidates(t *testing.T) {
 		"EmbSliceBody": `{"properties":{"EmbStrs":{"$ref":"#/components/schemas/EmbStrs"}},"required":["EmbStrs"],"type":"object"}`,
 		"EmbStrs":      `{"items":{"type":"string"},"type":"array"}`,
 		"EmbMapBody":   `{"properties":{"EmbDict":{"$ref":"#/components/schemas/EmbDict"}},"required":["EmbDict"],"type":"object"}`,
-		"EmbDict":      `{"additionalProperties":{"type":"integer"},"type":"object"}`,
+		"EmbDict":      `{"additionalProperties":{"format":"int64","type":"integer"},"type":"object"}`,
 	} {
 		if got := servedComponent(t, api, name); got != want {
 			t.Errorf("%s served %s, want %s", name, got, want)

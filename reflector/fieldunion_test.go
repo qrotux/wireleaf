@@ -64,7 +64,7 @@ type TypedEvent struct {
 	Stream *UnionStream   `json:"stream,omitempty"`
 }
 
-const fieldUnionGolden = `{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"item"},"rev":{"type":"integer"},"item":{"$ref":"#/components/schemas/UnionItem"}},"required":["type","item"]},{"type":"object","properties":{"type":{"type":"string","const":"stream"},"rev":{"type":"integer"},"stream":{"$ref":"#/components/schemas/UnionStream"}},"required":["type","stream"]},{"type":"object","properties":{"type":{"type":"string","const":"artifact_comment"},"rev":{"type":"integer"},"comment":{"$ref":"#/components/schemas/UnionComment"}},"required":["type","comment"]}]}`
+const fieldUnionGolden = `{"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"item"},"rev":{"type":"integer","format":"int64"},"item":{"$ref":"#/components/schemas/UnionItem"}},"required":["type","item"]},{"type":"object","properties":{"type":{"type":"string","const":"stream"},"rev":{"type":"integer","format":"int64"},"stream":{"$ref":"#/components/schemas/UnionStream"}},"required":["type","stream"]},{"type":"object","properties":{"type":{"type":"string","const":"artifact_comment"},"rev":{"type":"integer","format":"int64"},"comment":{"$ref":"#/components/schemas/UnionComment"}},"required":["type","comment"]}]}`
 
 func unionEventSchema(c *apidoc.Components) (apidoc.Schema, error) {
 	return apidoc.FieldUnionOf[UnionEvent]("type",

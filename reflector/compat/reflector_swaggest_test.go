@@ -163,7 +163,7 @@ func TestDeclaredElementNullIsCanonical(t *testing.T) {
 	for name, want := range map[string]string{
 		"elemCode":      `{"type":"string","enum":["a","b"]}`,
 		"elemIDs":       `{"type":"array","items":{"type":"string"}}`,
-		"elemOne":       `{"oneOf":[{"type":"string"},{"type":"integer"}]}`,
+		"elemOne":       `{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]}`,
 		"elemGrid":      `{"type":"array","items":{"type":"array","items":{"type":"integer"}}}`,
 		"elemPtrRecv":   `{"type":"array","items":{"type":"string"}}`,
 		"elemRawVal":    `{"type":"array","items":{"type":"string"}}`,

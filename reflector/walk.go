@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math/bits"
 	"reflect"
 	"slices"
 	"strconv"
@@ -492,11 +493,9 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 		return n, nil
 	case reflect.Bool:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"boolean"}}, nil
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}}, nil
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		zero := 0.0
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}, Minimum: &zero}, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return integerSchema(t.Kind()), nil
 	case reflect.Float32, reflect.Float64:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}, nil
 	case reflect.String:
@@ -505,6 +504,54 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 	// uintptr is refused although encoding/json writes it as a number, as
 	// swaggest refuses it.
 	return nil, fmt.Errorf("reflector: %s: type %v is not supported by encoding/json", path, t)
+}
+
+// integerSchema is an integer kind's schema, its OpenAPI Format Registry
+// format and the range encoding/json decodes into it, or nil for another kind.
+// A 64-bit kind gets no bound but an unsigned 0: its maximum is not exact as a
+// float64.
+func integerSchema(k reflect.Kind) *apidoc.IRNode {
+	var size int
+	signed := true
+	switch k {
+	case reflect.Int:
+		size = bits.UintSize
+	case reflect.Int8:
+		size = 8
+	case reflect.Int16:
+		size = 16
+	case reflect.Int32:
+		size = 32
+	case reflect.Int64:
+		size = 64
+	case reflect.Uint:
+		size, signed = bits.UintSize, false
+	case reflect.Uint8:
+		size, signed = 8, false
+	case reflect.Uint16:
+		size, signed = 16, false
+	case reflect.Uint32:
+		size, signed = 32, false
+	case reflect.Uint64:
+		size, signed = 64, false
+	default:
+		return nil
+	}
+	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}, Format: "int" + strconv.Itoa(size)}
+	var lo, hi float64
+	switch {
+	case !signed:
+		n.Format = "u" + n.Format
+		lo, hi = 0, float64(uint64(1)<<size-1)
+		n.Minimum = &lo
+	case size < 64:
+		lo, hi = -float64(int64(1)<<(size-1)), float64(int64(1)<<(size-1)-1)
+		n.Minimum = &lo
+	}
+	if size < 64 {
+		n.Maximum = &hi
+	}
+	return n
 }
 
 // pointers is the number of pointers t is reached through.
@@ -1037,6 +1084,19 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	switch {
 	case len(armed) == 1:
 		n.Kind, n.Types, n.Props, n.Items, n.AdditionalProperties, n.Enum = apidoc.KindCombinator, nil, nil, nil, nil, nil
+		// The kind's format and bounds belong to the replaced shape, not to
+		// the arms.
+		if k := integerSchema(t.Kind()); k != nil {
+			if n.Format == k.Format {
+				n.Format = ""
+			}
+			if derived(n.Minimum, k.Minimum) {
+				n.Minimum = nil
+			}
+			if derived(n.Maximum, k.Maximum) {
+				n.Maximum = nil
+			}
+		}
 		n.OneOf = w.armsNull(groups[0].arms, ingestion{declared: w.bare})
 		n.AnyOf = w.armsNull(groups[1].arms, ingestion{declared: w.bare})
 		n.AllOf = w.armsNull(groups[2].arms, ingestion{declared: w.bare})

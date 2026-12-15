@@ -63,13 +63,13 @@ func TestNilAsNullPolicy(t *testing.T) {
 	checkCompProps(t, out, "nilAsNullHolder", []compPropWant{
 		{"tags", `{"type":["array","null"],"items":{"type":"string"}}`, true},
 		{"opt", `{"type":"array","items":{"type":"string"}}`, false},
-		{"meta", `{"type":["object","null"],"additionalProperties":{"type":"integer"}}`, true},
+		{"meta", `{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}`, true},
 	})
 	// The zero Reflector keeps the same fields non-null.
 	checkCompProps(t, reflectComp(t, nilAsNullHolder{}), "nilAsNullHolder", []compPropWant{
 		{"tags", `{"type":"array","items":{"type":"string"}}`, true},
 		{"opt", `{"type":"array","items":{"type":"string"}}`, false},
-		{"meta", `{"type":"object","additionalProperties":{"type":"integer"}}`, true},
+		{"meta", `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`, true},
 	})
 }
 
@@ -778,7 +778,7 @@ func TestOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"object","properties":{"p":{"type":["integer","null"]},"s":{"anyOf":[{"$ref":"#/components/schemas/pAux"},{"type":"null"}]}}}`
+	want := `{"type":"object","properties":{"p":{"type":["integer","null"],"format":"int64"},"s":{"anyOf":[{"$ref":"#/components/schemas/pAux"},{"type":"null"}]}}}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
@@ -825,7 +825,7 @@ func TestOmittedPointerToNilableIsOptionalAndNullable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"object","properties":{"l":{"type":["array","null"],"items":{"type":"integer"}},"m":{"type":["object","null"],"additionalProperties":{"type":"integer"}},"a":{},"r":{}}}`
+	want := `{"type":"object","properties":{"l":{"type":["array","null"],"items":{"type":"integer","format":"int64"}},"m":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}},"a":{},"r":{}}}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
@@ -1069,16 +1069,16 @@ func TestPointerElementNullability(t *testing.T) {
 		{"slicePtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
 		{"arrPtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
 		{"mapSlice", `{"type":"object","additionalProperties":{"type":"array","items":{"type":["string","null"]}}}`, true},
-		{"sliceDeep", `{"type":"array","items":{"type":"array","items":{"type":["integer","null"]}}}`, true},
+		{"sliceDeep", `{"type":"array","items":{"type":"array","items":{"type":["integer","null"],"format":"int64"}}}`, true},
 		{"named", `{"type":"array","items":{"type":["string","null"]}}`, true},
 		{"ptrPtr", `{"type":"object","additionalProperties":{"type":["string","null"]}}`, true},
 		{"time", `{"type":"array","items":{"type":["string","null"],"format":"date-time"}}`, true},
 		{"text", `{"type":"array","items":{"type":["string","null"]}}`, true},
 		{"enum", `{"type":"array","items":{"type":["string","null"],"enum":["x","y",null]}}`, true},
 		{"format", `{"type":"array","items":{"type":["string","null"],"format":"email","description":"d"}}`, true},
-		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer"}},"required":["x"]}}`, true},
+		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`, true},
 		{"ptrSlice", `{"type":"array","items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
-		{"ptrMap", `{"type":"array","items":{"type":["object","null"],"additionalProperties":{"type":"integer"}}}`, true},
+		{"ptrMap", `{"type":"array","items":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}}`, true},
 		{"leaf", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
 		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
 		{"any", `{"type":"array","items":{}}`, true},
@@ -1149,7 +1149,7 @@ func TestPointerElementKeepsDefinitionClean(t *testing.T) {
 	clean := map[string]string{
 		"elemStatus": `{"type":"string","enum":["a","b"]}`,
 		"elemTags":   `{"type":"array","items":{"type":"string"}}`,
-		"elemDict":   `{"type":"object","additionalProperties":{"type":"integer"}}`,
+		"elemDict":   `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`,
 	}
 	out := reflectComp(t, elemViaPtr{})
 	for name, want := range clean {
@@ -1234,7 +1234,7 @@ func TestPointerElementWithReflectorOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, closed, "elemOptions", []compPropWant{
-		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":false}}`, true},
+		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":false}}`, true},
 		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
 	})
 

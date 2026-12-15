@@ -271,7 +271,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 	checkCompProps(t, out, "dnCodeOmitProp", []compPropWant{{"v", dnCodeRef, false}})
 	checkCompProps(t, out, "dnCodeElem", []compPropWant{{"v", `{"type":"array","items":` + dnCodeNull + `}`, true}})
 	checkCompProps(t, out, "dnCodeMap", []compPropWant{{"v", `{"type":"object","additionalProperties":` + dnCodeNull + `}`, true}})
-	wantComponent(t, out, "dnArm", `{"oneOf":[`+dnCodeNull+`,{"type":"integer"}]}`)
+	wantComponent(t, out, "dnArm", `{"oneOf":[`+dnCodeNull+`,{"type":"integer","format":"int64"}]}`)
 	wantComponent(t, out, "dnNot", `{"type":"object","not":`+dnCodeNull+`}`)
 	wantComponent(t, out, "dnArmNull", `{"oneOf":[`+dnCodeRef+`,{"type":"null"}]}`)
 
@@ -424,7 +424,7 @@ func TestDeclaredNullZeroReceiver(t *testing.T) {
 	holder := func(arm, def string) map[string]string {
 		return map[string]string{
 			def + "Holder": `{"type":"object","properties":{"a":{"$ref":"#/components/schemas/` + def + `Arm"}},"required":["a"]}`,
-			def + "Arm":    `{"oneOf":[{"$ref":"#/components/schemas/` + def + `"},{"type":"integer"}]}`,
+			def + "Arm":    `{"oneOf":[{"$ref":"#/components/schemas/` + def + `"},{"type":"integer","format":"int64"}]}`,
 			def:            arm,
 		}
 	}
@@ -434,9 +434,9 @@ func TestDeclaredNullZeroReceiver(t *testing.T) {
 		want   map[string]string
 	}{
 		{"exposer", dnDerefExpHolder{}, holder(`{"type":"string","enum":["q","z"]}`, "dnDerefExp")},
-		{"preparer", dnDerefPrepHolder{}, holder(`{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"],"description":"q"}`, "dnDerefPrep")},
+		{"preparer", dnDerefPrepHolder{}, holder(`{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"],"description":"q"}`, "dnDerefPrep")},
 		{"both", dnDerefBothHolder{}, holder(`{"type":"string","enum":["q"]}`, "dnDerefBoth")},
-		{"error", dnDerefErrHolder{}, holder(`{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"],"description":"q"}`, "dnDerefErr")},
+		{"error", dnDerefErrHolder{}, holder(`{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"],"description":"q"}`, "dnDerefErr")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out := reflectComp(t, c.holder)
@@ -470,7 +470,7 @@ type (
 
 func TestDeclaredNullStructPreparer(t *testing.T) {
 	out := reflectInOrders(t, reflect.TypeFor[dnPrepObjProp](), reflect.TypeFor[dnPrepObjElem]())
-	wantComponent(t, out, "dnPrepObj", `{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}`)
+	wantComponent(t, out, "dnPrepObj", `{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}`)
 	checkCompProps(t, out, "dnPrepObjProp", []compPropWant{{"v", `{"$ref":"#/components/schemas/dnPrepObj"}`, true}})
 	checkCompProps(t, out, "dnPrepObjElem", []compPropWant{
 		{"v", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/dnPrepObj"},{"type":"null"}]}}`, true},

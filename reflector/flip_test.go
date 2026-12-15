@@ -166,26 +166,26 @@ var flipKept = map[string]string{
 	"Flip_bytes_title_MyBytes":              `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64","title":"T"}},"required":["v"]}}`,
 	"Flip_mapvalue_aConst_BigIntMap":        `{"Flip_mapvalue_aConst_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aConst_MixedMap":         `{"Flip_mapvalue_aConst_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aConst_PTUMap":           `{"Flip_mapvalue_aConst_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_PTUMap":           `{"Flip_mapvalue_aConst_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
 	"Flip_mapvalue_aDefault_BigIntMap":      `{"Flip_mapvalue_aDefault_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aDefault_MixedMap":       `{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aDefault_PTUMap":         `{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_PTUMap":         `{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
 	"Flip_mapvalue_aEnum_MixedMap":          `{"Flip_mapvalue_aEnum_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExample_BigIntMap":      `{"Flip_mapvalue_aExample_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExample_MixedMap":       `{"Flip_mapvalue_aExample_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExample_PTUMap":         `{"Flip_mapvalue_aExample_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_PTUMap":         `{"Flip_mapvalue_aExample_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExamples_BigIntMap":     `{"Flip_mapvalue_aExamples_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExamples_MixedMap":      `{"Flip_mapvalue_aExamples_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExamples_PTUMap":        `{"Flip_mapvalue_aExamples_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_PTUMap":        `{"Flip_mapvalue_aExamples_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
 	"Flip_mapvalue_aMaxProperties_MixedMap": `{"Flip_mapvalue_aMaxProperties_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aMinProperties_MixedMap": `{"Flip_mapvalue_aMinProperties_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aTitle_BigIntMap":        `{"Flip_mapvalue_aTitle_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","title":"T"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aTitle_MixedMap":         `{"Flip_mapvalue_aTitle_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string","title":"T"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aTitle_PTUMap":           `{"Flip_mapvalue_aTitle_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"],"title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_PTUMap":           `{"Flip_mapvalue_aTitle_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"],"title":"T"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aaMinimum_MixedMap":      `{"Flip_mapvalue_aaMinimum_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_none_BigIntMap":          `{"Flip_mapvalue_none_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_none_MixedMap":           `{"Flip_mapvalue_none_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_none_PTUMap":             `{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_PTUMap":             `{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
 	"Flip_number_none_Number":               `{"Flip_number_none_Number":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"]}}`,
 	"Flip_number_title_Number":              `{"Flip_number_title_Number":{"type":"object","properties":{"v":{"type":"number","title":"T"}},"required":["v"]}}`,
 	"Flip_text_aMinimum_VT":                 `{"Flip_text_aMinimum_VT":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
@@ -267,7 +267,7 @@ func TestFlipClassTags(t *testing.T) {
 		// The baseline's: a pointer-only MarshalText leaves a map value its
 		// kind, so the node does not flip and the tag applies as before.
 		{"pointer text map value", roots(reflect.TypeFor[fcLvpMap]()),
-			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2]}}},"required":["m"]}}`, false},
+			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2],"format":"int64"}}},"required":["m"]}}`, false},
 		{"items tag on a named collection written as text", roots(reflect.TypeFor[fcLvListItems]()),
 			"reflector: fcLvListItems.v: tag items.minimum constrains an array but the field is written as a string", true},
 		{"quoted default", roots(reflect.TypeFor[fcQuotedDefault]()),
@@ -426,7 +426,7 @@ func TestEnumFlip(t *testing.T) {
 			`{"efNColor":{"type":"string","enum":["red","green",null]},` + holder("efNColorHolder", "efNColor") + `}`, false},
 		// The kind admits every value: the node keeps it.
 		{"values the kind admits", roots(reflect.TypeFor[efOkHolder]()),
-			`{"efOk":{"type":"integer","enum":[1,2]},` + holder("efOkHolder", "efOk") + `}`, false},
+			`{"efOk":{"type":"integer","enum":[1,2],"format":"int64"},` + holder("efOkHolder", "efOk") + `}`, false},
 		// An Enum that fails gives no flip; the failure is the method's.
 		{"panicking enum", roots(reflect.TypeFor[efPanicColorHolder]()),
 			"reflector: efPanicColorHolder.v: reflector_test.efPanicColor.Enum panicked on a zero receiver: no colors" +
@@ -434,7 +434,7 @@ func TestEnumFlip(t *testing.T) {
 		// Behind two pointers a failing Enum leaves the type described by its
 		// kind.
 		{"panicking enum behind two pointers", roots(reflect.TypeFor[efPanicColorDeep]()),
-			`{"efPanicColorDeep":{"type":"object","properties":{"d":{"type":["integer","null"]}},"required":["d"]}}`, false},
+			`{"efPanicColorDeep":{"type":"object","properties":{"d":{"type":["integer","null"],"format":"int64"}},"required":["d"]}}`, false},
 	}, reflect.TypeFor[efOk](), reflect.TypeFor[efPanicColor]())
 }
 
@@ -633,9 +633,9 @@ func TestEnumFlipScalarEnumBounds(t *testing.T) {
 	const tail = ", the JSON type the type is written as; return values of that type"
 	const several = "; a type with MarshalJSON takes its JSON type from its Enum values only when they share one"
 	checkReaches(t, []reachCase{
-		{"arms beside mixed values", roots(reflect.TypeFor[seMixedArmHolder]()), `{"seMixedArm":{"oneOf":[{"type":"string"},{"type":"integer"}]},` +
+		{"arms beside mixed values", roots(reflect.TypeFor[seMixedArmHolder]()), `{"seMixedArm":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]},` +
 			`"seMixedArmHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/seMixedArm"}},"required":["v"]}}`, false},
-		{"arms beside a plain mismatch", roots(reflect.TypeFor[sePlainArmHolder]()), `{"sePlainArm":{"oneOf":[{"type":"string"},{"type":"integer"}]},` +
+		{"arms beside a plain mismatch", roots(reflect.TypeFor[sePlainArmHolder]()), `{"sePlainArm":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]},` +
 			`"sePlainArmHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/sePlainArm"}},"required":["v"]}}`, false},
 		{"object value beside a marshaler", roots(reflect.TypeFor[seObjectFirstHolder]()),
 			"reflector: seObjectFirst: reflector_test.seObjectFirst.Enum value {} is not an integer" + tail, true},
@@ -784,15 +784,15 @@ func TestEnumFlipTags(t *testing.T) {
 		{"inline items enum of the kind", roots(reflect.TypeFor[efInlineItemsEnumOld]()),
 			"reflector: efInlineItemsEnumOld.s: tag items.enum constrains an integer but the field is written as a string", true},
 		{"minimum behind two pointers", roots(reflect.TypeFor[efDeepMinimum]()),
-			`{` + prop("efDeepMinimum", "d", `{"type":["integer","null"],"minimum":1}`) + `}`, false},
+			`{` + prop("efDeepMinimum", "d", `{"type":["integer","null"],"minimum":1,"format":"int64"}`) + `}`, false},
 		{"inline minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepMinimum]()),
-			`{` + prop("efInlineDeepMinimum", "d", `{"type":["integer","null"],"minimum":1}`) + `}`, false},
+			`{` + prop("efInlineDeepMinimum", "d", `{"type":["integer","null"],"minimum":1,"format":"int64"}`) + `}`, false},
 		{"inline default of the kind behind two pointers", roots(reflect.TypeFor[efInlineDeepDefault]()),
-			`{` + prop("efInlineDeepDefault", "d", `{"type":["integer","null"],"default":1}`) + `}`, false},
+			`{` + prop("efInlineDeepDefault", "d", `{"type":["integer","null"],"format":"int64","default":1}`) + `}`, false},
 		{"items minimum behind two pointers", roots(reflect.TypeFor[efDeepItems]()),
-			`{` + prop("efDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1}}`) + `}`, false},
+			`{` + prop("efDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1,"format":"int64"}}`) + `}`, false},
 		{"inline items minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepItems]()),
-			`{` + prop("efInlineDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1}}`) + `}`, false},
+			`{` + prop("efInlineDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1,"format":"int64"}}`) + `}`, false},
 	}, reflect.TypeFor[efColor](), reflect.TypeFor[efInline]())
 }
 

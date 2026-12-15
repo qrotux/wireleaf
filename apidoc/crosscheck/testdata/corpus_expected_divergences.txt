@@ -23,4 +23,3 @@ StatusEnum	an integer enum with MarshalJSON writes its name, while the schema ke
 SymEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 TemplateCycle	the declared oneOf requires fields the arm never writes, so the declared schema accepts no value the type writes.
 UEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-Unsigned	the schema sets no upper bound for a uint8, so it accepts values encoding/json never writes; a known boundary.

@@ -23,8 +23,8 @@ func TestShadowingFieldKeepsItsType(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[corpus.DomFirst](), `{"DomFirst":{"type":"object","properties":{"x":{"type":"integer"},"k":{"type":"integer"}},"required":["x","k"]}}`},
-		{reflect.TypeFor[corpus.Dom](), `{"Dom":{"type":"object","properties":{"k":{"type":"integer"},"x":{"type":"integer"}},"required":["k","x"]}}`},
+		{reflect.TypeFor[corpus.DomFirst](), `{"DomFirst":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"k":{"type":"integer","format":"int64"}},"required":["x","k"]}}`},
+		{reflect.TypeFor[corpus.Dom](), `{"Dom":{"type":"object","properties":{"k":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["k","x"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
@@ -55,8 +55,8 @@ func (wAddr) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"string"
 // roots that reach it changes nothing.
 func TestTrivialRootIsOrderIndependent(t *testing.T) {
 	hold, port2 := reflect.TypeFor[wPortHold](), reflect.TypeFor[wPort2]()
-	want := `{"wPort2":{"type":"object","properties":{"v":{"type":"integer","minimum":0}},"required":["v"]},` +
-		`"wPortHold":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0},"i":{"$ref":"#/components/schemas/wPort2"}},"required":["p","i"]}}`
+	want := `{"wPort2":{"type":"object","properties":{"v":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}},"required":["v"]},` +
+		`"wPortHold":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0,"maximum":65535,"format":"uint16"},"i":{"$ref":"#/components/schemas/wPort2"}},"required":["p","i"]}}`
 	if got := walkJSON(t, nil, hold, port2); got != want {
 		t.Errorf("[wPortHold, wPort2]:\n got  %s\n want %s", got, want)
 	}
@@ -79,7 +79,7 @@ func TestTrivialRootIsOrderIndependent(t *testing.T) {
 		t.Errorf("[wOwner]:\n got  %s\n want %s", got, want)
 	}
 
-	want = `{"PtrPort":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0},"v":{"type":"integer","minimum":0}},"required":["p","v"]}}`
+	want = `{"PtrPort":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0,"maximum":65535,"format":"uint16"},"v":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}},"required":["p","v"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[corpus.PtrPort]()); got != want {
 		t.Errorf("PtrPort:\n got  %s\n want %s", got, want)
 	}
@@ -190,7 +190,7 @@ func TestGenericComponentNames(t *testing.T) {
 		}
 	}
 
-	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
+	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
 		`"GPageGLeaf":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[GPage[GLeaf]]()); got != want {
 		t.Errorf("GPage[GLeaf]:\n got  %s\n want %s", got, want)
@@ -264,14 +264,14 @@ func TestComponentNameAlphabet(t *testing.T) {
 		t.Fatalf("unitHolder with Ünit as Unit: %v", err)
 	}
 	got, err := json.Marshal(out)
-	if want := `{"Unit":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]},` +
+	if want := `{"Unit":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]},` +
 		`"unitHolder":{"type":"object","properties":{"u":{"$ref":"#/components/schemas/Unit"}},"required":["u"]}}`; err != nil || string(got) != want {
 		t.Errorf("unitHolder with Ünit as Unit:\n got  %s (%v)\n want %s", got, err, want)
 	}
 }
 
 func TestGenericRecursiveName(t *testing.T) {
-	want := `{"GTreeInt":{"type":"object","properties":{"v":{"type":"integer"},"kids":{"type":"array","items":{"$ref":"#/components/schemas/GTreeInt"}}},"required":["v","kids"]}}`
+	want := `{"GTreeInt":{"type":"object","properties":{"v":{"type":"integer","format":"int64"},"kids":{"type":"array","items":{"$ref":"#/components/schemas/GTreeInt"}}},"required":["v","kids"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[GTree[int]]()); got != want {
 		t.Errorf("GTree[int]:\n got  %s\n want %s", got, want)
 	}
@@ -455,26 +455,26 @@ func TestNamedErrors(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[neStringKey](), `{"neStringKey":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["v"]}}`},
-		{reflect.TypeFor[neFixed](), `{"neFixed":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
+		{reflect.TypeFor[neStringKey](), `{"neStringKey":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}},"required":["v"]}}`},
+		{reflect.TypeFor[neFixed](), `{"neFixed":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		// The constraint moves onto the shared definition's own reach, or off the
 		// element.
 		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neTags","minItems":1}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
-		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
+		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		// An items tag on a map has no element to reach, as on the baseline.
-		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
-		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
+		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
+		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
 		// Without the string option the constraint stays; without the
 		// constraint the string option stays.
-		{reflect.TypeFor[neStringMinFixed](), `{"neStringMinFixed":{"type":"object","properties":{"n":{"type":"integer","minimum":1}},"required":["n"]}}`},
+		{reflect.TypeFor[neStringMinFixed](), `{"neStringMinFixed":{"type":"object","properties":{"n":{"type":"integer","minimum":1,"format":"int64"}},"required":["n"]}}`},
 		{reflect.TypeFor[neStringPatternFixed](), `{"neStringPatternFixed":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`},
-		{reflect.TypeFor[neBadNameFixed](), `{"neBadNameFixed":{"type":"object","properties":{"its":{"type":"integer"}},"required":["its"]}}`},
-		{reflect.TypeFor[neBadEmbedFixed](), `{"neBadEmbedFixed":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`},
+		{reflect.TypeFor[neBadNameFixed](), `{"neBadNameFixed":{"type":"object","properties":{"its":{"type":"integer","format":"int64"}},"required":["its"]}}`},
+		{reflect.TypeFor[neBadEmbedFixed](), `{"neBadEmbedFixed":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`},
 		// refer:"false", a tagged embed and a plain field of a ReferEmbedded type
 		// are not embed references.
-		{reflect.TypeFor[neReferFalse](), `{"neReferFalse":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`},
-		{reflect.TypeFor[neReferTagged](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]},"neReferTagged":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
-		{reflect.TypeFor[neReferField](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]},"neReferField":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
+		{reflect.TypeFor[neReferFalse](), `{"neReferFalse":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`},
+		{reflect.TypeFor[neReferTagged](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]},"neReferTagged":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
+		{reflect.TypeFor[neReferField](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]},"neReferField":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
 		// Without the constraint on the old type, and with an Enum of the
 		// strings the type writes.
 		{reflect.TypeFor[neFlipTagFixed](), `{"neFlipTagFixed":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
@@ -617,54 +617,54 @@ type (
 func (k embTextKey) MarshalText() ([]byte, error) { return []byte(k), nil }
 
 func TestEmbedOption(t *testing.T) {
-	const leaf = `"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}`
+	const leaf = `"GLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}`
 	honoured := []struct {
 		root      reflect.Type
 		field, v2 string
 		close     bool
 	}{
 		{reflect.TypeFor[embStructHolder](), "In",
-			`{"embStructHolder":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+			`{"embStructHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
 		{reflect.TypeFor[embPtrStructHolder](), "In",
-			`{"embPtrStructHolder":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+			`{"embPtrStructHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
 		{reflect.TypeFor[embDom](), "In",
-			`{"embDom":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"]}}`, false},
+			`{"embDom":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"}},"required":["x","y"]}}`, false},
 		{reflect.TypeFor[embNestHolder](), "Mid",
-			`{"embNestHolder":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+			`{"embNestHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
 		{reflect.TypeFor[embAnyHolder](), "M",
-			`{"embAnyHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
+			`{"embAnyHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{}}}`, false},
 		{reflect.TypeFor[embKeyHolder](), "M",
-			`{"embKeyHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+			`{"embKeyHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64"}}}`, false},
 		// Two embedded maps at one depth cancel out: neither is written.
 		{reflect.TypeFor[embTwoMaps](), "A",
-			`{"embTwoMaps":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`, false},
+			`{"embTwoMaps":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`, false},
 		// The other options do not keep the field from being written in place.
 		{reflect.TypeFor[embOptsHolder](), "M",
-			`{"embOptsHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+			`{"embOptsHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64"}}}`, false},
 		{reflect.TypeFor[embAnonMapHolder](), "EmbAnonDict",
-			`{"embAnonMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+			`{"embAnonMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64"}}}`, false},
 		{reflect.TypeFor[embMapHolder](), "M",
-			`{` + leaf + `,"embMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/GLeaf"}}}`, false},
+			`{` + leaf + `,"embMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/GLeaf"}}}`, false},
 		{reflect.TypeFor[embMapHolder](), "M",
-			`{"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"],"additionalProperties":false},"embMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/GLeaf"}}}`, true},
+			`{"GLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"additionalProperties":false},"embMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/GLeaf"}}}`, true},
 		{reflect.TypeFor[embStrMapHolder](), "M",
-			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, false},
+			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, false},
 		{reflect.TypeFor[embStrMapHolder](), "M",
-			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, true},
+			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, true},
 		{reflect.TypeFor[embMapPtrHolder](), "M",
-			`{"embMapPtrHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+			`{"embMapPtrHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64"}}}`, false},
 		{reflect.TypeFor[embTaggedMapHolder](), "M",
-			`{"embTaggedMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string","maxLength":3}}}`, false},
+			`{"embTaggedMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"string","maxLength":3}}}`, false},
 		// A component tag replaces the map's values, as on a map property.
 		{reflect.TypeFor[embCompMapHolder](), "M",
-			`{"embCompMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/EmbVal"}}}`, false},
+			`{"embCompMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/EmbVal"}}}`, false},
 		{reflect.TypeFor[embCompPtrMapHolder](), "M",
-			`{"embCompPtrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],` +
+			`{"embCompPtrMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],` +
 				`"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/EmbVal"},{"type":"null"}],"description":"a value"}}}`, false},
 		{reflect.TypeFor[embRawHolder](), "R",
-			`{"embRawHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
+			`{"embRawHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{}}}`, false},
 		{reflect.TypeFor[embRawPtrHolder](), "R",
-			`{"embRawPtrHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
+			`{"embRawPtrHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{}}}`, false},
 	}
 	for _, c := range honoured {
 		r := &reflector.Reflector{CloseObjects: c.close}
@@ -695,9 +695,9 @@ func TestEmbedOption(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[embAnonHolder](), `{"embAnonHolder":{"type":"object","properties":{"w":{"type":"integer"},"x":{"type":"integer"}},"required":["w","x"]}}`},
-		{reflect.TypeFor[embAnonPtrHolder](), `{"embAnonPtrHolder":{"type":"object","properties":{"w":{"type":"integer"},"x":{"type":"integer"}},"required":["w","x"]}}`},
-		{reflect.TypeFor[embUnexpHolder](), `{"embUnexpHolder":{"type":"object","properties":{"y":{"type":"integer"},"z":{"type":"string"},"x":{"type":"integer"}},"required":["y","z","x"]}}`},
+		{reflect.TypeFor[embAnonHolder](), `{"embAnonHolder":{"type":"object","properties":{"w":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["w","x"]}}`},
+		{reflect.TypeFor[embAnonPtrHolder](), `{"embAnonPtrHolder":{"type":"object","properties":{"w":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["w","x"]}}`},
+		{reflect.TypeFor[embUnexpHolder](), `{"embUnexpHolder":{"type":"object","properties":{"y":{"type":"integer","format":"int64"},"z":{"type":"string"},"x":{"type":"integer","format":"int64"}},"required":["y","z","x"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
@@ -727,22 +727,22 @@ func TestEmbedOption(t *testing.T) {
 	// both implementations.
 	want = `{"embIgnored":{"type":"object","properties":{` +
 		`"in":{"$ref":"#/components/schemas/embIn"},` +
-		`"-":{"type":"object","additionalProperties":{"type":"integer"}},` +
-		`"L":{"type":"array","items":{"type":"integer"}},` +
+		`"-":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}},` +
+		`"L":{"type":"array","items":{"type":"integer","format":"int64"}},` +
 		`"MI":{"type":"object","additionalProperties":{"type":"string"}},` +
-		`"MK":{"type":"object","additionalProperties":{"type":"integer"}},` +
+		`"MK":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}},` +
 		`"P":{"anyOf":[{"$ref":"#/components/schemas/embIn"},{"type":"null"}]},` +
 		`"A":{}},"required":["in","-","L","MI","MK","P","A"]},` +
-		`"embIn":{"type":"object","properties":{"y":{"type":"integer"},"z":{"type":"string"}},"required":["y","z"]}}`
+		`"embIn":{"type":"object","properties":{"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["y","z"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[embIgnored]()); got != want {
 		t.Errorf("embIgnored:\n got  %s\n want %s", got, want)
 	}
 
 	// An option outside the clean grammar is read as embed by the v2-backed
 	// encoding/json only, and legacy cannot ask it, so there it stays a field.
-	want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`
+	want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64"}}}`
 	if !jsonshape.V2() {
-		want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer"},"M":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["x","M"]}}`
+		want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"M":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}},"required":["x","M"]}}`
 	}
 	if got := walkJSON(t, nil, reflect.TypeFor[embJunk]()); got != want {
 		t.Errorf("embJunk:\n got  %s\n want %s", got, want)
@@ -790,7 +790,7 @@ type (
 )
 
 func TestAliasSharesComponent(t *testing.T) {
-	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"wAliasHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/GLeaf"},"b":{"$ref":"#/components/schemas/GLeaf"}},"required":["a","b"]}}`
+	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"wAliasHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/GLeaf"},"b":{"$ref":"#/components/schemas/GLeaf"}},"required":["a","b"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[wAliasHolder]()); got != want {
 		t.Errorf("wAliasHolder:\n got  %s\n want %s", got, want)
 	}
@@ -871,6 +871,83 @@ type (
 func TestByteSlicesAreContentEncodedBase64(t *testing.T) {
 	got := walkJSON(t, nil, reflect.TypeFor[wBytesHold]())
 	want := `{"wBlob":{"type":"string","contentEncoding":"base64"},"wBytesHold":{"type":"object","properties":{"raw":{"type":"string","contentEncoding":"base64"},"blob":{"$ref":"#/components/schemas/wBlob"}},"required":["raw","blob"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+type (
+	wID       int64
+	wLevel    uint8
+	wDeclID   int64
+	wIntsHold struct {
+		I      int               `json:"i"`
+		I8     int8              `json:"i8"`
+		I16    int16             `json:"i16"`
+		I32    int32             `json:"i32"`
+		I64    int64             `json:"i64"`
+		U      uint              `json:"u"`
+		U8     uint8             `json:"u8"`
+		U16    uint16            `json:"u16"`
+		U32    uint32            `json:"u32"`
+		U64    uint64            `json:"u64"`
+		P      *int8             `json:"p"`
+		S      []uint16          `json:"s"`
+		M      map[string]uint32 `json:"m"`
+		Tagged int8              `json:"tagged" minimum:"1" maximum:"10" format:"x"`
+		ID     wID               `json:"id"`
+		Level  *wLevel           `json:"level"`
+		Decl   wDeclID           `json:"decl"`
+	}
+)
+
+func (wDeclID) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"integer","format":"int64"}`), nil
+}
+
+// A named integer type stays inline: the format and bounds of its own kind
+// are annotations, while a declared schema's are constraints.
+func TestIntegerKindsCarryFormatAndBounds(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[wIntsHold]())
+	want := `{"wDeclID":{"type":"integer","format":"int64"},"wIntsHold":{"type":"object","properties":{` +
+		`"i":{"type":"integer","format":"int64"},` +
+		`"i8":{"type":"integer","minimum":-128,"maximum":127,"format":"int8"},` +
+		`"i16":{"type":"integer","minimum":-32768,"maximum":32767,"format":"int16"},` +
+		`"i32":{"type":"integer","minimum":-2147483648,"maximum":2147483647,"format":"int32"},` +
+		`"i64":{"type":"integer","format":"int64"},` +
+		`"u":{"type":"integer","minimum":0,"format":"uint64"},` +
+		`"u8":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"},` +
+		`"u16":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"},` +
+		`"u32":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"},` +
+		`"u64":{"type":"integer","minimum":0,"format":"uint64"},` +
+		`"p":{"type":["integer","null"],"minimum":-128,"maximum":127,"format":"int8"},` +
+		`"s":{"type":"array","items":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}},` +
+		`"m":{"type":"object","additionalProperties":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"}},` +
+		`"tagged":{"type":"integer","minimum":1,"maximum":10,"format":"x"},` +
+		`"id":{"type":"integer","format":"int64"},` +
+		`"level":{"type":["integer","null"],"minimum":0,"maximum":255,"format":"uint8"},` +
+		`"decl":{"$ref":"#/components/schemas/wDeclID"}},` +
+		`"required":["i","i8","i16","i32","i64","u","u8","u16","u32","u64","p","s","m","tagged","id","level","decl"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+type (
+	wArmLevel uint8
+	wArmHold  struct {
+		V wArmLevel `json:"v"`
+	}
+)
+
+func (wArmLevel) JSONSchemaOneOf() []any { return []any{"", 0} }
+
+// Arms replace the walked shape, so the kind's format and bounds, a uint's
+// minimum 0 included, do not stay beside them.
+func TestArmsDropKindDerivedIntegerKeys(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[wArmHold]())
+	want := `{"wArmHold":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/wArmLevel"}},"required":["v"]},` +
+		`"wArmLevel":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]}}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

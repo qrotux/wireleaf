@@ -165,9 +165,9 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 		typ  reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[codOwn](), `{"type":"object","properties":{"CodecKind":{"type":"string"},"a":{"type":"integer"}},"required":["CodecKind","a"]}`},
-		{reflect.TypeFor[codAlias](), `{"type":"object","properties":{"CodecKind":{"type":"string"},"a":{"type":"integer"}},"required":["CodecKind","a"]}`},
-		{reflect.TypeFor[codOwnS](), `{"type":"object","properties":{"x":{"type":"integer"},"a":{"type":"integer"}},"required":["x","a"]}`},
+		{reflect.TypeFor[codOwn](), `{"type":"object","properties":{"CodecKind":{"type":"string"},"a":{"type":"integer","format":"int64"}},"required":["CodecKind","a"]}`},
+		{reflect.TypeFor[codAlias](), `{"type":"object","properties":{"CodecKind":{"type":"string"},"a":{"type":"integer","format":"int64"}},"required":["CodecKind","a"]}`},
+		{reflect.TypeFor[codOwnS](), `{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"a":{"type":"integer","format":"int64"}},"required":["x","a"]}`},
 		{reflect.TypeFor[codFixed](), `{"type":"array","items":{"type":"string"}}`},
 	} {
 		out, err := (&reflector.Reflector{Marshalers: acks}).ReflectComponents([]reflect.Type{g.typ}, nil)

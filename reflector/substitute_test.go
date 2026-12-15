@@ -235,7 +235,7 @@ func TestTableRowYieldsToDeclaredSchema(t *testing.T) {
 	if got, ok := r.SubstituteOf(plain); !ok || got != row {
 		t.Errorf("SubstituteOf(subRowPlain) = %+v, %v; want %+v, true", got, ok, row)
 	}
-	want := `{"subRowHolder":{"type":"object","properties":{"d":{"type":"string"},"p":{"type":["integer","null"]}},"required":["d","p"]}}`
+	want := `{"subRowHolder":{"type":"object","properties":{"d":{"type":"string"},"p":{"type":["integer","null"],"format":"int64"}},"required":["d","p"]}}`
 	if got := walkJSON(t, r, reflect.TypeFor[subRowHolder]()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -570,7 +570,7 @@ func (subRecK) MarshalJSON() ([]byte, error) { return []byte(`{"next":null,"n":0
 
 func TestSubstituteRecursionThroughAs(t *testing.T) {
 	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subRecK](): {As: reflect.TypeFor[subRecAs]()}}
-	want := `{"subRecAs":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/subRecAs"},{"type":"null"}]},"n":{"type":"integer"}},"required":["next","n"]},` +
+	want := `{"subRecAs":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/subRecAs"},{"type":"null"}]},"n":{"type":"integer","format":"int64"}},"required":["next","n"]},` +
 		`"subRecHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/subRecAs"}},"required":["v"]}}`
 	if got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subRecHolder]()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -709,7 +709,7 @@ func TestSubstituteStringOption(t *testing.T) {
 	// The option has no effect on a key that writes itself; As is described
 	// as written, unquoted.
 	got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subStringCodec]())
-	if want := `{"subStringCodec":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`; got != want {
+	if want := `{"subStringCodec":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}}`; got != want {
 		t.Errorf("subStringCodec:\n got  %s\n want %s", got, want)
 	}
 }

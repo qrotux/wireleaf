@@ -103,8 +103,8 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		str       = `{"type":"string"}`
 		strNull   = `{"type":["string","null"]}`
 		integer   = `{"type":"integer"}`
-		objN      = `{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}`
-		objA      = `{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}`
+		objN      = `{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}`
+		objA      = `{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}`
 		refMixed  = `{"$ref":"#/components/schemas/Mixed"}`
 		nullMixed = `{"anyOf":[{"$ref":"#/components/schemas/Mixed"},{"type":"null"}]}`
 		refMarPtr = `{"$ref":"#/components/schemas/marPointer"}`
@@ -309,10 +309,10 @@ func (txtPair) MarshalText() ([]byte, error)   { return []byte("p"), nil }
 func (*txtPair) UnmarshalText([]byte) error    { return nil }
 
 func TestTextRules(t *testing.T) {
-	want := `{"StatusEnum":{"type":"object","properties":{"s":{"type":"integer"}},"required":["s"]},` +
+	want := `{"StatusEnum":{"type":"object","properties":{"s":{"type":"integer","format":"int64"}},"required":["s"]},` +
 		`"txtCompat":{"type":"object","properties":{"in":{"$ref":"#/components/schemas/txtIn"},"inJSON":{"$ref":"#/components/schemas/txtInJSON"},"big":{"type":"integer"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":"array","items":{"type":"string"}},"pIn":{"anyOf":[{"$ref":"#/components/schemas/txtIn"},{"type":"null"}]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]},` +
-		`"txtIn":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
-		`"txtInJSON":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`
+		`"txtIn":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
+		`"txtInJSON":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`
 	acks := map[reflect.Type]bool{
 		reflect.TypeFor[txtIn](): true, reflect.TypeFor[txtInJSON](): true, reflect.TypeFor[corpus.State](): true,
 		reflect.TypeFor[big.Int](): true, reflect.TypeFor[big.Float](): true, reflect.TypeFor[big.Rat](): true,
@@ -554,16 +554,16 @@ func TestCodecRules(t *testing.T) {
 			`{"crBigMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"object"}}},"required":["m"]}}`,
 			"math/big.Int (" + labelMapValue + ")"},
 		{"text unmarshaler struct", []reflect.Type{reflect.TypeFor[crUField]()},
-			`{"crU":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
+			`{"crU":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
 				`"crUField":{"type":"object","properties":{"u":{"$ref":"#/components/schemas/crU"}},"required":["u"]}}`,
 			marTestPkg + "crU (" + labelTextUnmarshaler + ")"},
 		{"text unmarshaler int", []reflect.Type{reflect.TypeFor[crCodeHold]()},
-			`{"crCodeHold":{"type":"object","properties":{"c":{"type":"integer"}},"required":["c"]}}`,
+			`{"crCodeHold":{"type":"object","properties":{"c":{"type":"integer","format":"int64"}},"required":["c"]}}`,
 			marTestPkg + "crCode (" + labelTextUnmarshaler + ")"},
 		{"text unmarshaler string", []reflect.Type{reflect.TypeFor[crNameHold]()},
 			`{"crNameHold":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`, ""},
 		{"text unmarshaler byte slice", []reflect.Type{reflect.TypeFor[crBlobHold]()},
-			`{"crBlob":{"type":"string","format":"base64"},"crBlobHold":{"type":"object","properties":{"b":{"$ref":"#/components/schemas/crBlob"}},"required":["b"]}}`, ""},
+			`{"crBlob":{"type":"string","contentEncoding":"base64"},"crBlobHold":{"type":"object","properties":{"b":{"$ref":"#/components/schemas/crBlob"}},"required":["b"]}}`, ""},
 		{"value text root", []reflect.Type{reflect.TypeFor[VT]()}, `{"VT":{"type":"string"}}`, ""},
 		{"value text root and field", []reflect.Type{reflect.TypeFor[VT](), reflect.TypeFor[posField[VT]]()},
 			`{"PosFieldVT":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]},"VT":{"type":"string"}}`, ""},

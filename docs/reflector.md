@@ -271,8 +271,8 @@ After rules 5 to 9, the one-level schema methods apply at any pointer depth.
 They are called in this order, and the first that fails is the one reported:
 the oneOf/anyOf/allOf/not exposers (an If/Then/Else exposer is refused there),
 `Enum`/`NamedEnum`, `Description`, `Title`, then the Preparer last. Arms
-replace the walked shape and an enum beside them; the Preparer sees the
-result.
+replace the walked shape and an enum beside them, an integer kind's `format`
+and bounds included; the Preparer sees the result.
 
 A map value whose schema differs from `T`'s definition because rule 5 hides a
 write method there is inlined with that schema, never `$ref T`: `PT` (a struct
@@ -337,6 +337,18 @@ error (see "Errors"): that nested map value has no component to refer to.
   stay ordinary fields there, while Go 1.27 writes them in place: a name v2
   does not read (`json:"'n',embed"`, `json:"\\,embed"`) and an option outside
   the clean grammar (`json:",embed=1"`).
+- **Integer kinds → `integer`** with their OpenAPI Format Registry `format`
+  and the range `encoding/json` decodes into them: `int8` is
+  `{"type":"integer","minimum":-128,"maximum":127,"format":"int8"}`, `int16`
+  and `int32` likewise, `uint8`, `uint16` and `uint32` run from `0` to their
+  maximum, `int64` is `{"type":"integer","format":"int64"}` and `uint64`
+  `{"type":"integer","minimum":0,"format":"uint64"}`; `int` and `uint` follow
+  the platform's word size. A 64-bit kind has no other bound, since its
+  maximum is not exact as a `float64`. A tag (`minimum`,
+  `maximum`, `format`) replaces the derived value. A named integer type
+  (`type ID int64`, `type Level uint8`) stays inline: its kind's `format` and
+  bounds count as annotations, while the same keywords in a declared schema
+  make the type a definition.
 - **Slices and arrays → array nodes** with an `items` schema for the element
   type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
   `[]MyByte`), and no codec of its own usable at that position, is
@@ -445,9 +457,9 @@ fourth guards embedded structs:
    `[][]string`, `additionalProperties.items.title` on `map[string][]string`),
    which the replacement would drop; or when it is an unprefixed `enum` or
    `ref` on a slice or map. The check reads the field's tags, not the schema:
-   a keyword the reflector derives from the type (`minimum` of a `uint`, `format`
-   of `time.Time` or `[]byte`) is replaced silently — that is what the tag is
-   for.
+   a keyword the reflector derives from the type (`format`, `minimum` and
+   `maximum` of an integer kind, `format` of `time.Time`, `contentEncoding` of
+   `[]byte`) is replaced silently — that is what the tag is for.
 3. `reflector: <path>: component tag on a value that reflects to component "…"; the tag replaces plain values only` —
    the target already holds a `$ref`: a named struct, a named slice or map
    (`type Tags []string`), `[]Inner`, `map[string]Inner`, a type with a
@@ -567,8 +579,8 @@ A scalar JSON marshaler is typed by its `Enum()`/`NamedEnum()` values, read on
 a zero receiver, where its `MarshalJSON` is visible and a value is one the
 kind's type does not admit. The values must share one JSON type, null counting
 for none: strings give a string, booleans a boolean, numbers an integer, or a
-number when one is fractional. The kind's own keys, such as a `uint`'s
-`minimum`, are not carried over. An `Enum()` that fails gives no flip and
+number when one is fractional. The kind's own keys, such as an integer
+kind's `format` and bounds, are not carried over. An `Enum()` that fails gives no flip and
 follows "Schema methods". A field written as `$ref` to the definition takes no
 `enum` tag, as any reference; an inline node reads it by the new type. Behind
 two pointers a mismatched tag (`minimum`) is a failure of the `Enum` method
@@ -613,7 +625,9 @@ A declaration is read from its JSON bytes, so the user's value is never edited.
 A Preparer receives `T`'s own schema with references as
 `#/definitions/<component name>`; its result is read back by `T`'s fields, so a
 property it adds that matches no field is dropped and `required` stays the
-policy's.
+policy's. On an integer kind that input already holds the kind's `format` and,
+for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`; a Preparer that changes
+the type removes them itself, or they stay on the new type.
 
 Each reach hands the Preparer its own `ReflectType` (`*T` at a pointer reach)
 and `Parent`, the enclosing schema; every other field of the argument comes
