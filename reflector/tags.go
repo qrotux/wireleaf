@@ -1,0 +1,780 @@
+package reflector
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/qrotux/wireleaf/apidoc"
+)
+
+// dialectKeys are the scalar keywords swaggest's tag dialect reads, each under
+// the tag name it gives the keyword's Go field (first letter lower-cased), in
+// the field order its parse errors are joined in.
+var dialectKeys = []struct {
+	key  string
+	kind byte // 's' string, 'f' float, 'i' int, 'b' bool
+}{
+	{"iD", 's'}, {"schema", 's'}, {"ref", 's'}, {"comment", 's'}, {"title", 's'}, {"description", 's'},
+	{"readOnly", 'b'}, {"writeOnly", 'b'}, {"deprecated", 'b'},
+	{"multipleOf", 'f'}, {"maximum", 'f'}, {"exclusiveMaximum", 'f'}, {"minimum", 'f'}, {"exclusiveMinimum", 'f'},
+	{"maxLength", 'i'}, {"minLength", 'i'}, {"pattern", 's'}, {"maxItems", 'i'}, {"minItems", 'i'}, {"uniqueItems", 'b'},
+	{"maxProperties", 'i'}, {"minProperties", 'i'}, {"format", 's'}, {"contentMediaType", 's'}, {"contentEncoding", 's'},
+}
+
+// exoticTags are dialect keys whose keyword the IR does not model.
+var exoticTags = map[string]string{"iD": "$id", "schema": "$schema", "comment": "$comment"}
+
+// stringOptionRefused are the keywords that would constrain the Go value a
+// ,string field quotes, not the JSON string it is written as.
+var stringOptionRefused = []string{
+	"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+	"minLength", "maxLength", "pattern", "format",
+}
+
+// clearKeyword is the value of a string keyword a "-" tag removes.
+type clearKeyword struct{}
+
+// tagSite is where a field's tags reach while its type is walked: the tag,
+// the prefix its keys carry at this depth, and the field's path.
+type tagSite struct {
+	tag    reflect.StructTag
+	prefix string
+	path   string
+}
+
+func (s *tagSite) elem(prefix string) *tagSite {
+	if s == nil {
+		return nil
+	}
+	return &tagSite{tag: s.tag, prefix: s.prefix + prefix, path: s.path}
+}
+
+// dialectErr is an error the engine raises while walking, which it reports
+// under the root it was reflecting.
+func (w *walker) dialectErr(err error) error {
+	return fmt.Errorf("reflector: reflecting %v: %w", w.root, err)
+}
+
+// trailPath is the engine's path of a walk error: the property names from
+// the reflected root, "[]" and "{}" for elements, then name.
+func (w *walker) trailPath(name string) string {
+	return strings.Join(append(slices.Clone(w.trail), name), ".")
+}
+
+// conversion is what the engine settles on a node only when it converts its
+// schema, after the walk and the property hooks: the `component` tag sees a
+// node without it.
+type conversion struct {
+	exotic string // the first keyword the IR does not model
+	ref    string
+	enum   []any
+}
+
+// finish applies c to n in the engine's conversion order.
+func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error) {
+	if c.exotic != "" {
+		return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, c.exotic)
+	}
+	if c.ref != "" {
+		if len(c.enum) > 0 {
+			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+		}
+		return toRef(n, c.ref, path)
+	}
+	if len(c.enum) > 0 {
+		return enumify(n, c.enum, path)
+	}
+	return n, nil
+}
+
+// applyTags writes the dialect's scalar keywords found under prefix onto n,
+// except those the engine settles at conversion, which it returns.
+func (w *walker) applyTags(n *apidoc.IRNode, tag reflect.StructTag, prefix string) (*apidoc.IRNode, conversion, error) {
+	kw := map[string]any{}
+	var (
+		errs []string
+		c    conversion
+	)
+	for _, d := range dialectKeys {
+		name := prefix + d.key
+		raw, ok := tag.Lookup(name)
+		if !ok {
+			continue
+		}
+		switch d.kind {
+		case 's':
+			// swaggest's string reader: "-" removes a value already there.
+			if raw == "-" && stringKeyword(n, d.key) != "" {
+				kw[d.key] = clearKeyword{}
+				continue
+			}
+			kw[d.key] = raw
+		case 'f':
+			v, err := strconv.ParseFloat(raw, 64)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("failed to parse float value %s in tag %s: %v", raw, name, err))
+				continue
+			}
+			kw[d.key] = v
+		case 'i':
+			v, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("failed to parse int value %s in tag %s: %v", raw, name, err))
+				continue
+			}
+			kw[d.key] = int(v)
+		case 'b':
+			v, err := strconv.ParseBool(raw)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("failed to parse bool value %s in tag %s: %v", raw, name, err))
+				continue
+			}
+			kw[d.key] = v
+		}
+	}
+	if len(errs) > 0 {
+		return nil, c, w.dialectErr(errors.New(strings.Join(errs, ", ")))
+	}
+	for _, d := range dialectKeys {
+		if k, ok := exoticTags[d.key]; ok && kw[d.key] != nil {
+			c.exotic = k
+			break
+		}
+	}
+	for k := range exoticTags {
+		delete(kw, k)
+	}
+	c.ref, _ = kw["ref"].(string)
+	delete(kw, "ref")
+	n, err := setKeywords(n, kw)
+	return n, c, err
+}
+
+// toRef turns n into a reference to ref, keeping its annotations, as the
+// engine converts a schema whose ref tag is set.
+func toRef(n *apidoc.IRNode, ref, path string) (*apidoc.IRNode, error) {
+	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
+		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+	}
+	c := *n
+	c.Kind, c.Ref = apidoc.KindRef, strings.TrimPrefix(ref, defPrefix)
+	c.Types, c.Props, c.AdditionalProperties, c.Opaque = nil, nil, nil, nil
+	return &c, nil
+}
+
+// typeHint is the JSON types a default, const or example tag is read by: a
+// reference's are its definition's, as swaggest keeps them on the property
+// while it reads the tag.
+func (w *walker) typeHint(n *apidoc.IRNode, t reflect.Type) []string {
+	if n.Kind != apidoc.KindRef {
+		return n.Types
+	}
+	t = apidoc.DerefType(t)
+	d := w.defs[t]
+	switch {
+	case d == nil:
+		return nil
+	case d.node != nil:
+		return d.node.Types
+	case t.Kind() == reflect.Struct:
+		// A struct's type is set before its fields are walked.
+		return []string{"object"}
+	}
+	return nil
+}
+
+// inlineValue reads a default, const or example tag as swaggest's
+// checkInlineValue does: by the first JSON type of n that parses it, else as
+// JSON, else as a bracketed list of strings for an array of strings.
+func inlineValue(n *apidoc.IRNode, types []string, tag reflect.StructTag, key string) (any, bool, error) {
+	raw, ok := tag.Lookup(key)
+	if !ok {
+		return nil, false, nil
+	}
+	has := func(t string) bool { return slices.Contains(types, t) }
+	if has("number") {
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			return v, true, nil
+		}
+	}
+	if has("integer") {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			return v, true, nil
+		}
+	}
+	if has("boolean") {
+		if v, err := strconv.ParseBool(raw); err == nil {
+			return v, true, nil
+		}
+	}
+	if has("string") {
+		return raw, true, nil
+	}
+	if slices.Equal(types, []string{"null"}) || raw == "" {
+		return nil, false, nil
+	}
+	var v any
+	err := json.Unmarshal([]byte(raw), &v)
+	if err == nil {
+		return v, v != nil, nil
+	}
+	if strings.HasPrefix(raw, "[") && strings.HasSuffix(raw, "]") &&
+		n.Kind == apidoc.KindArray && n.Items != nil && n.Items.Kind != apidoc.KindRef && slices.Contains(n.Items.Types, "string") {
+		return strings.Split(raw[1:len(raw)-1], ","), true, nil
+	}
+	return nil, false, fmt.Errorf("parsing %s as JSON: %w", key, err)
+}
+
+// enumValues reads an enum tag as swaggest does: a JSON array, else a comma
+// list parsed by the kind of t, the type of the value swaggest inspects.
+// Values that do not parse are dropped; a pointer or a text type keeps them
+// as strings.
+func enumValues(raw string, t reflect.Type) []any {
+	var out []any
+	if err := json.Unmarshal([]byte(raw), &out); err == nil {
+		return out
+	}
+	parts := strings.Split(raw, ",")
+	out = make([]any, 0, len(parts))
+	k := t.Kind()
+	text := implements(t, textUnmarshalerType) && implements(t, textMarshalerType) && !implements(t, jsonMarshalerType)
+	for _, s := range parts {
+		switch {
+		case text || k == reflect.Pointer:
+			out = append(out, s)
+		case k >= reflect.Int && k <= reflect.Int64:
+			if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+				out = append(out, v)
+			}
+		case k >= reflect.Uint && k <= reflect.Uintptr:
+			if v, err := strconv.ParseUint(s, 10, 64); err == nil {
+				out = append(out, v)
+			}
+		case k == reflect.Float32 || k == reflect.Float64:
+			if v, err := strconv.ParseFloat(s, 64); err == nil {
+				out = append(out, v)
+			}
+		default:
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// enumify turns n into an enum node listing vals, the conversion the engine
+// gives a schema with an enum: a combinator or reference keeps no enum, and
+// an array or object loses its structure to it.
+func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) {
+	switch n.Kind {
+	case apidoc.KindRef, apidoc.KindCombinator:
+		return n, nil
+	}
+	var open byte
+	switch {
+	case n.Kind == apidoc.KindArray:
+		open = '['
+	case len(n.Props) > 0 || n.AdditionalProperties != nil:
+		open = '{'
+	}
+	if open != 0 {
+		for _, v := range vals {
+			if v == nil {
+				continue
+			}
+			if b, err := json.Marshal(v); err == nil && len(b) > 0 && b[0] != open {
+				return nil, fmt.Errorf("reflector: %s: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", path)
+			}
+		}
+	}
+	if len(n.Types) == 0 {
+		return nil, fmt.Errorf("reflector: %s: enum without a type is not canonical", path)
+	}
+	c := *n
+	c.Kind, c.Enum = apidoc.KindEnum, slices.Clone(vals)
+	c.Items, c.Props, c.AdditionalProperties = nil, nil, nil
+	return &c, nil
+}
+
+// fieldTags applies a field's own tags to its property node n in the
+// engine's order: default, const, the scalar keywords, example and examples.
+// The enum and ref keywords are returned for the conversion.
+func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string) (*apidoc.IRNode, conversion, error) {
+	types := w.typeHint(n, f.Type)
+	var none conversion
+	v, ok, err := inlineValue(n, types, f.Tag, "default")
+	if err != nil {
+		return nil, none, w.dialectErr(fmt.Errorf("%s: %w", w.trailPath(f.Name), err))
+	}
+	if ok {
+		if n, err = setKeywords(n, map[string]any{"default": v}); err != nil {
+			return nil, none, err
+		}
+	}
+	if v, ok, err = inlineValue(n, types, f.Tag, "const"); err != nil {
+		return nil, none, w.dialectErr(err)
+	} else if ok {
+		if n, err = setKeywords(n, map[string]any{"const": v}); err != nil {
+			return nil, none, err
+		}
+	}
+	n, c, err := w.applyTags(n, f.Tag, "")
+	if err != nil {
+		return nil, none, err
+	}
+	if n, err = w.examples(n, types, f.Tag, f.Name, nil); err != nil {
+		return nil, none, err
+	}
+	// The engine reads no enum tag onto a reference.
+	if raw := f.Tag.Get("enum"); raw != "" && c.ref == "" && n.Kind != apidoc.KindRef {
+		c.enum = enumValues(raw, f.Type)
+	}
+	return n, c, nil
+}
+
+// examples applies the example tag, which replaces the examples, then the
+// examples tag, a JSON array appended to them. encode, when set, rewrites
+// each value.
+func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTag, field string, encode func(any) any) (*apidoc.IRNode, error) {
+	if encode == nil {
+		encode = func(v any) any { return v }
+	}
+	v, ok, err := inlineValue(n, types, tag, "example")
+	if err != nil {
+		return nil, w.dialectErr(fmt.Errorf("%s: %w", w.trailPath(field), err))
+	}
+	if ok {
+		if n, err = setKeywords(n, map[string]any{"examples": []any{encode(v)}}); err != nil {
+			return nil, err
+		}
+	}
+	raw, ok := tag.Lookup("examples")
+	if !ok {
+		return n, nil
+	}
+	var more []any
+	if err := json.Unmarshal([]byte(raw), &more); err != nil {
+		return nil, w.dialectErr(fmt.Errorf("failed to parse examples in field %s: %w", field, err))
+	}
+	for i := range more {
+		more[i] = encode(more[i])
+	}
+	return setKeywords(n, map[string]any{"examples": slices.Concat(examplesOf(n), more)})
+}
+
+// elementTags applies a field's prefixed tags to the element node n of type
+// et, as swaggest does for an element that is not a reference.
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string) (*apidoc.IRNode, error) {
+	if s == nil || n.Kind == apidoc.KindRef {
+		return n, nil
+	}
+	n, c, err := w.applyTags(n, s.tag, s.prefix)
+	if err != nil {
+		return nil, err
+	}
+	if raw := s.tag.Get(s.prefix + "enum"); raw != "" {
+		c.enum = enumValues(raw, et)
+	}
+	return finish(n, c, path)
+}
+
+// sharedTags refuses the field's tags that swaggest would write into the
+// shared definition of t, which a reach at s meets as a reference: every
+// dialect key under s's prefix, and those under the element prefixes t's
+// structure continues with.
+func (w *walker) sharedTags(t reflect.Type, s *tagSite) error {
+	if s == nil {
+		return nil
+	}
+	keys := constrainedKeys(s.tag, apidoc.DerefType(t), s.prefix, s.prefix != "", map[reflect.Type]bool{})
+	if len(keys) == 0 {
+		return nil
+	}
+	name := w.name(apidoc.DerefType(t))
+	return fmt.Errorf("reflector: %s: tag %s would constrain the shared definition %s; put the constraint on %s itself", s.path, keys[0], name, name)
+}
+
+// constrainedKeys lists the tag's keys swaggest applies at prefix within t:
+// the dialect keys and enum there when self is set, then its element's.
+// swaggest gives []byte, json.RawMessage and a text type no element.
+func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self bool, seen map[reflect.Type]bool) []string {
+	var out []string
+	if self {
+		for _, d := range dialectKeys {
+			if _, ok := tag.Lookup(prefix + d.key); ok {
+				out = append(out, prefix+d.key)
+			}
+		}
+		if tag.Get(prefix+"enum") != "" {
+			out = append(out, prefix+"enum")
+		}
+	}
+	t = apidoc.DerefType(t)
+	text := implements(t, textUnmarshalerType) && implements(t, textMarshalerType) && !implements(t, jsonMarshalerType)
+	if seen[t] || text || t == byteSliceType || t == rawMessageType {
+		return out
+	}
+	var sub string
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array:
+		sub = "items."
+	case reflect.Map:
+		sub = "additionalProperties."
+	default:
+		return out
+	}
+	seen[t] = true
+	defer delete(seen, t)
+	return append(out, constrainedKeys(tag, t.Elem(), prefix+sub, true, seen)...)
+}
+
+// stringOption is a ,string field's node: a JSON string, its value tags and
+// its type's own enum read by the Go kind, then quoted as encoding/json
+// writes them. The type is not walked: the string form is not its
+// definition.
+func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNode, conversion, error) {
+	var none conversion
+	for _, k := range tagKeys(f.Tag) {
+		if slices.Contains(stringOptionRefused, k) {
+			return nil, none, fmt.Errorf("reflector: %s: tag %s cannot constrain a ,string field: the value is written as a JSON string", path, k)
+		}
+	}
+	t := apidoc.DerefType(f.Type)
+	kind, err := w.build(t, path, nil)
+	if err != nil {
+		return nil, none, err
+	}
+	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}
+	for _, key := range []string{"default", "const"} {
+		v, ok, err := inlineValue(kind, kind.Types, f.Tag, key)
+		if err != nil {
+			if key == "default" {
+				err = fmt.Errorf("%s: %w", w.trailPath(f.Name), err)
+			}
+			return nil, none, w.dialectErr(err)
+		}
+		if ok {
+			if n, err = setKeywords(n, map[string]any{key: quoted(v)}); err != nil {
+				return nil, none, err
+			}
+		}
+	}
+	n, c, err := w.applyTags(n, f.Tag, "")
+	if err != nil {
+		return nil, none, err
+	}
+	if n, err = w.examples(n, kind.Types, f.Tag, f.Name, quoted); err != nil {
+		return nil, none, err
+	}
+	if c.ref != "" {
+		return n, c, nil
+	}
+	vals := typeEnum(t)
+	if raw := f.Tag.Get("enum"); raw != "" {
+		vals = enumValues(raw, t)
+	}
+	for _, v := range vals {
+		c.enum = append(c.enum, quoted(v))
+	}
+	return n, c, nil
+}
+
+// quoted is the JSON text of v, the string a ,string field writes for it. A
+// nil stays null, which encoding/json writes unquoted.
+func quoted(v any) any {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return v
+	}
+	return string(b)
+}
+
+// typeEnum is t's own Enum or NamedEnum values, read on a zero value or a
+// pointer to one, Enum first.
+func typeEnum(t reflect.Type) []any {
+	for _, name := range []string{"Enum", "NamedEnum"} {
+		for _, v := range []reflect.Value{reflect.New(t).Elem(), reflect.New(t)} {
+			m := v.MethodByName(name)
+			if !m.IsValid() || m.Type().NumIn() != 0 || m.Type().NumOut() == 0 || m.Type().Out(0) != reflect.TypeFor[[]any]() {
+				continue
+			}
+			vals, _ := m.Call(nil)[0].Interface().([]any)
+			return vals
+		}
+	}
+	return nil
+}
+
+// blankTags applies the tags of the blank fields that configure st's object
+// n, its own and those of the untagged embedded structs swaggest walks in
+// place, in declaration order. What the conversion settles is returned for
+// once the properties are in.
+func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type) (*apidoc.IRNode, conversion, error) {
+	var conv conversion
+	inProgress := map[reflect.Type]bool{}
+	var walk func(st reflect.Type) error
+	walk = func(st reflect.Type) error {
+		if inProgress[st] {
+			return nil
+		}
+		inProgress[st] = true
+		defer delete(inProgress, st)
+		for i := range st.NumField() {
+			f := st.Field(i)
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			if name, _, _ := strings.Cut(tag, ","); name == "" && f.Anonymous {
+				if et := deepIndirect(f.Type); et.Kind() == reflect.Struct {
+					if err := walk(et); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			if f.Name != "_" {
+				continue
+			}
+			var (
+				c   conversion
+				err error
+			)
+			if n, c, err = w.applyTags(n, f.Tag, ""); err != nil {
+				return err
+			}
+			if conv.exotic == "" {
+				conv.exotic = c.exotic
+			}
+			if c.ref != "" {
+				conv.ref = c.ref
+			}
+			if raw, ok := f.Tag.Lookup("additionalProperties"); ok {
+				v, err := strconv.ParseBool(raw)
+				if err != nil {
+					return w.dialectErr(fmt.Errorf("failed to parse bool value %s in tag additionalProperties: %w", raw, err))
+				}
+				n.AdditionalProperties = v
+			}
+			if n, err = w.examples(n, n.Types, f.Tag, f.Name, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := walk(st); err != nil {
+		return nil, conv, err
+	}
+	return n, conv, nil
+}
+
+func deepIndirect(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
+}
+
+// portableNames refuses a json tag name that legacy encoding/json does not
+// read: legacy writes the Go name there and the v2-backed implementation the
+// tag's, so no document fits both. It reads every field encoding/json
+// considers, through the embedded structs it walks in place.
+func portableNames(st reflect.Type, path string) error {
+	inProgress := map[reflect.Type]bool{}
+	var walk func(st reflect.Type, path string) error
+	walk = func(st reflect.Type, path string) error {
+		if inProgress[st] {
+			return nil
+		}
+		inProgress[st] = true
+		defer delete(inProgress, st)
+		for i := range st.NumField() {
+			f := st.Field(i)
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			ft := f.Type
+			if ft.Name() == "" && ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if !f.IsExported() && (!f.Anonymous || ft.Kind() != reflect.Struct) {
+				continue
+			}
+			name, _, _ := strings.Cut(tag, ",")
+			if name != "" && !legacyValidTag(name) {
+				return fmt.Errorf("reflector: %s.%s: json tag name %q is not portable across encoding/json implementations; rename the field's tag", path, f.Name, name)
+			}
+			if name == "" && f.Anonymous && ft.Kind() == reflect.Struct {
+				if err := walk(ft, path+"."+f.Name); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk(st, path)
+}
+
+// description reads n's description, which an Opaque node holds in its
+// bytes.
+func description(n *apidoc.IRNode) string {
+	if n.Kind != apidoc.KindOpaque {
+		return n.Description
+	}
+	var m map[string]any
+	_ = json.Unmarshal(n.Opaque, &m)
+	s, _ := m["description"].(string)
+	return s
+}
+
+func examplesOf(n *apidoc.IRNode) []any {
+	if n.Kind != apidoc.KindOpaque {
+		return n.Examples
+	}
+	var m map[string]any
+	_ = json.Unmarshal(n.Opaque, &m)
+	ex, _ := m["examples"].([]any)
+	return ex
+}
+
+func stringKeyword(n *apidoc.IRNode, k string) string {
+	if n.Kind == apidoc.KindOpaque {
+		var m map[string]any
+		_ = json.Unmarshal(n.Opaque, &m)
+		s, _ := m[k].(string)
+		return s
+	}
+	if p := stringField(n, k); p != nil {
+		return *p
+	}
+	return ""
+}
+
+func stringField(n *apidoc.IRNode, k string) *string {
+	switch k {
+	case "title":
+		return &n.Title
+	case "description":
+		return &n.Description
+	case "pattern":
+		return &n.Pattern
+	case "format":
+		return &n.Format
+	case "contentMediaType":
+		return &n.ContentMediaType
+	case "contentEncoding":
+		return &n.ContentEncoding
+	}
+	return nil
+}
+
+// setKeywords writes keywords onto a copy of n. An Opaque node holds them in
+// its bytes, written as the engine marshals a typeless schema: keys sorted, a
+// zero lower bound left out.
+func setKeywords(n *apidoc.IRNode, kw map[string]any) (*apidoc.IRNode, error) {
+	if len(kw) == 0 {
+		return n, nil
+	}
+	if n.Kind == apidoc.KindOpaque {
+		m := map[string]any{}
+		if err := json.Unmarshal(n.Opaque, &m); err != nil {
+			return nil, err
+		}
+		for k, v := range kw {
+			switch {
+			case v == clearKeyword{}:
+				delete(m, k)
+			case (k == "minLength" || k == "minItems" || k == "minProperties") && v == 0:
+				delete(m, k)
+			default:
+				m[k] = v
+			}
+		}
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return nil, err
+		}
+		frag, err := apidoc.OpaqueFragment(raw)
+		if err != nil {
+			return nil, err
+		}
+		return frag.IR(), nil
+	}
+	c := *n
+	for _, k := range slices.Sorted(maps.Keys(kw)) {
+		setKeyword(&c, k, kw[k])
+	}
+	return &c, nil
+}
+
+// setKeyword writes one keyword the dialect parsed, whose value has the type
+// its parser gives.
+func setKeyword(n *apidoc.IRNode, k string, v any) {
+	if p := stringField(n, k); p != nil {
+		s, _ := v.(string)
+		*p = s
+		return
+	}
+	switch k {
+	case "multipleOf":
+		n.MultipleOf = floatPtr(v)
+	case "maximum":
+		n.Maximum = floatPtr(v)
+	case "exclusiveMaximum":
+		n.ExclusiveMaximum = floatPtr(v)
+	case "minimum":
+		n.Minimum = floatPtr(v)
+	case "exclusiveMinimum":
+		n.ExclusiveMinimum = floatPtr(v)
+	case "maxLength":
+		n.MaxLength = countPtr(v, false)
+	case "maxItems":
+		n.MaxItems = countPtr(v, false)
+	case "maxProperties":
+		n.MaxProperties = countPtr(v, false)
+	case "minLength":
+		n.MinLength = countPtr(v, true)
+	case "minItems":
+		n.MinItems = countPtr(v, true)
+	case "minProperties":
+		n.MinProperties = countPtr(v, true)
+	case "readOnly":
+		n.ReadOnly = v.(bool)
+	case "writeOnly":
+		n.WriteOnly = v.(bool)
+	case "deprecated":
+		n.Deprecated = v.(bool)
+	case "uniqueItems":
+		n.UniqueItems = v.(bool)
+	case "default":
+		n.Default = v
+	case "const":
+		n.Const = v
+	case "examples":
+		n.Examples = v.([]any)
+	}
+}
+
+func floatPtr(v any) *float64 {
+	f := v.(float64)
+	return &f
+}
+
+// countPtr is a count keyword's value. The engine cannot tell a zero lower
+// bound from an absent one, so zeroAbsent drops it.
+func countPtr(v any, zeroAbsent bool) *int {
+	i := v.(int)
+	if zeroAbsent && i == 0 {
+		return nil
+	}
+	return &i
+}

@@ -71,7 +71,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	}
 	d := &definition{building: true}
 	w.defs[t] = d
-	n, err := w.build(t, w.name(t))
+	n, err := w.build(t, w.name(t), nil)
 	d.building = false
 	if err != nil {
 		return nil, err

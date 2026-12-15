@@ -180,6 +180,55 @@ type (
 	neFixed struct {
 		A int `json:"a"`
 	}
+	neTags       []string
+	neItemsNamed struct {
+		V neTags `json:"v" items.minItems:"1"`
+	}
+	neItemsNamedFixed struct {
+		V neTags `json:"v" minItems:"1"`
+	}
+	neLeaf struct {
+		A int `json:"a"`
+	}
+	neItemsLeaf struct {
+		V []neLeaf `json:"v" items.minItems:"1"`
+	}
+	neItemsLeafFixed struct {
+		V []neLeaf `json:"v" minItems:"1"`
+	}
+	neValuesLeaf struct {
+		V map[string]neLeaf `json:"v" additionalProperties.minItems:"1"`
+	}
+	neValuesLeafFixed struct {
+		V map[string]neLeaf `json:"v"`
+	}
+	neStringMin struct {
+		N int `json:"n,string" minimum:"1"`
+	}
+	neStringMinFixed struct {
+		N int `json:"n" minimum:"1"`
+	}
+	neStringPattern struct {
+		N int `json:"n,string" pattern:"^[0-9]+$"`
+	}
+	neStringPatternFixed struct {
+		N int `json:"n,string"`
+	}
+	neBadName struct {
+		A int `json:"it's"` //nolint:staticcheck // fixture: a name outside the legacy grammar
+	}
+	neBadNameFixed struct {
+		A int `json:"its"`
+	}
+	NeBadIn struct {
+		X int `json:"x"`
+	}
+	neBadEmbed struct {
+		NeBadIn `json:"it's"` //nolint:staticcheck // fixture: a name outside the legacy grammar
+	}
+	neBadEmbedFixed struct {
+		NeBadIn
+	}
 )
 
 func TestNamedErrors(t *testing.T) {
@@ -195,6 +244,13 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neUnsafe](), "reflector: neUnsafe.p: type unsafe.Pointer is not supported by encoding/json"},
 		{reflect.TypeFor[neUintptr](), "reflector: neUintptr.u: type uintptr is not supported by encoding/json"},
 		{reflect.TypeFor[neNested](), "reflector: neNested.l.items.additionalProperties: type chan int is not supported by encoding/json"},
+		{reflect.TypeFor[neItemsNamed](), "reflector: neItemsNamed.v: tag items.minItems would constrain the shared definition neTags; put the constraint on neTags itself"},
+		{reflect.TypeFor[neItemsLeaf](), "reflector: neItemsLeaf.v: tag items.minItems would constrain the shared definition neLeaf; put the constraint on neLeaf itself"},
+		{reflect.TypeFor[neValuesLeaf](), "reflector: neValuesLeaf.v: tag additionalProperties.minItems would constrain the shared definition neLeaf; put the constraint on neLeaf itself"},
+		{reflect.TypeFor[neStringMin](), "reflector: neStringMin.n: tag minimum cannot constrain a ,string field: the value is written as a JSON string"},
+		{reflect.TypeFor[neStringPattern](), "reflector: neStringPattern.n: tag pattern cannot constrain a ,string field: the value is written as a JSON string"},
+		{reflect.TypeFor[neBadName](), `reflector: neBadName.A: json tag name "it's" is not portable across encoding/json implementations; rename the field's tag`},
+		{reflect.TypeFor[neBadEmbed](), `reflector: neBadEmbed.NeBadIn: json tag name "it's" is not portable across encoding/json implementations; rename the field's tag`},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {
@@ -209,6 +265,17 @@ func TestNamedErrors(t *testing.T) {
 	}{
 		{reflect.TypeFor[neStringKey](), `{"neStringKey":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["v"]}}`},
 		{reflect.TypeFor[neFixed](), `{"neFixed":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
+		// The constraint moves onto the shared definition's own reach, or off the
+		// element.
+		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neTags","minItems":1}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
+		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
+		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
+		// Without the string option the constraint stays; without the
+		// constraint the string option stays.
+		{reflect.TypeFor[neStringMinFixed](), `{"neStringMinFixed":{"type":"object","properties":{"n":{"type":"integer","minimum":1}},"required":["n"]}}`},
+		{reflect.TypeFor[neStringPatternFixed](), `{"neStringPatternFixed":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`},
+		{reflect.TypeFor[neBadNameFixed](), `{"neBadNameFixed":{"type":"object","properties":{"its":{"type":"integer"}},"required":["its"]}}`},
+		{reflect.TypeFor[neBadEmbedFixed](), `{"neBadEmbedFixed":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
@@ -305,6 +372,10 @@ type (
 		M map[string]string `json:",embed"`
 		X int               `json:"x"`
 	}
+	embTaggedMapHolder struct {
+		X int               `json:"x"`
+		M map[string]string `json:",embed" additionalProperties.maxLength:"3"`
+	}
 	embMapPtrHolder struct {
 		X int             `json:"x"`
 		M *map[string]int `json:",embed"`
@@ -371,6 +442,8 @@ func TestEmbedOption(t *testing.T) {
 			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, true},
 		{reflect.TypeFor[embMapPtrHolder](), "M",
 			`{"embMapPtrHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+		{reflect.TypeFor[embTaggedMapHolder](), "M",
+			`{"embTaggedMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string","maxLength":3}}}`, false},
 		{reflect.TypeFor[embRawHolder](), "R",
 			`{"embRawHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
 		{reflect.TypeFor[embRawPtrHolder](), "R",
@@ -391,19 +464,12 @@ func TestEmbedOption(t *testing.T) {
 		}
 	}
 
-	// Legacy walks an embed whose tag name it does not read in place, so the
-	// embed option on a field inside it is refused there too.
-	want := `{"embQuoted":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`
-	if jsonshape.V2() {
-		if got := walkJSON(t, nil, reflect.TypeFor[embQuoted]()); got != want {
-			t.Errorf("embQuoted:\n got  %s\n want %s", got, want)
-		}
-	} else {
-		_, err := reflectWith(t, nil, reflect.TypeFor[embQuoted]())
-		want = "reflector: embQuoted.EmbQuotedIn.M: option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option"
-		if err == nil || err.Error() != want {
-			t.Errorf("embQuoted: error %v, want %s", err, want)
-		}
+	// An embed whose tag name legacy does not read is walked in place there
+	// and named on v2, so the name is refused before either reading applies.
+	_, err := reflectWith(t, nil, reflect.TypeFor[embQuoted]())
+	want := `reflector: embQuoted.EmbQuotedIn: json tag name "'q'" is not portable across encoding/json implementations; rename the field's tag`
+	if err == nil || err.Error() != want {
+		t.Errorf("embQuoted: error %v, want %s", err, want)
 	}
 
 	// An embedded struct is walked in place by both implementations, so the

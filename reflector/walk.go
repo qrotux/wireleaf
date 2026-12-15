@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -21,6 +22,10 @@ type walker struct {
 	defs      map[reflect.Type]*definition
 	// reached holds every definition candidate met, for the override claims.
 	reached map[reflect.Type]bool
+	// root is the requested type being walked, and trail the engine's path
+	// from it; both name the errors the engine reports while walking.
+	root  reflect.Type
+	trail []string
 }
 
 // walkComponents is ReflectComponents on the own walk, which follows
@@ -37,9 +42,10 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		if st == nil || st.Kind() != reflect.Struct {
 			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
 		}
+		w.root = st
 		if !definable(st) {
 			// An unnamed root has no component; it is walked for its errors.
-			if _, err := w.build(st, st.String()); err != nil {
+			if _, err := w.build(st, st.String(), nil); err != nil {
 				return nil, err
 			}
 			continue
@@ -77,11 +83,12 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 }
 
 // node is the schema of t at a reach: a $ref to t's definition, or an inline
-// schema. Pointers are transparent; the reach adds their null.
-func (w *walker) node(t reflect.Type, path string) (*apidoc.IRNode, error) {
+// schema. Pointers are transparent; the reach adds their null. site carries
+// the tags of the field being walked, which never reach a definition.
+func (w *walker) node(t reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
 	t = apidoc.DerefType(t)
 	if !definable(t) {
-		return w.build(t, path)
+		return w.build(t, path, site)
 	}
 	w.reached[t] = true
 	d, err := w.define(t)
@@ -89,6 +96,9 @@ func (w *walker) node(t reflect.Type, path string) (*apidoc.IRNode, error) {
 		return nil, err
 	}
 	if d.building || !d.inline {
+		if err := w.sharedTags(t, site); err != nil {
+			return nil, err
+		}
 		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
 	}
 	c := *d.node
@@ -98,7 +108,7 @@ func (w *walker) node(t reflect.Type, path string) (*apidoc.IRNode, error) {
 // build is the schema of the non-pointer type t from its kind, or the fixed
 // schema of a well-known type. An interface type is never asked for methods:
 // its zero value is nil.
-func (w *walker) build(t reflect.Type, path string) (*apidoc.IRNode, error) {
+func (w *walker) build(t reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
 	switch {
 	case t.Kind() == reflect.Interface || t == rawMessageType:
 		return emptyOpaque(), nil
@@ -122,14 +132,14 @@ func (w *walker) build(t reflect.Type, path string) (*apidoc.IRNode, error) {
 		if base64Slice(t) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
 		}
-		return w.array(t, path)
+		return w.array(t, path, site)
 	case reflect.Array:
-		return w.array(t, path)
+		return w.array(t, path, site)
 	case reflect.Map:
 		if !encodableKey(t.Key()) {
 			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
 		}
-		ap, err := w.element(t.Elem(), path+".additionalProperties")
+		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}")
 		if err != nil {
 			return nil, err
 		}
@@ -190,64 +200,127 @@ func encodableKey(k reflect.Type) bool {
 }
 
 // object is a struct's object node, its properties the fields encoding/json
-// writes, in its order.
+// writes, in its order, each with its field's tags applied.
 func (w *walker) object(t reflect.Type, path string) (*apidoc.IRNode, error) {
+	if err := portableNames(t, path); err != nil {
+		return nil, err
+	}
 	if !jsonshape.V2() {
 		if err := legacyEmbed(t, path); err != nil {
 			return nil, err
 		}
 	}
+	if err := checkFlattenedComponentTags(t, path); err != nil {
+		return nil, err
+	}
 	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}}
+	// Blank fields go first, so an embed field's additionalProperties wins.
+	n, conv, err := w.blankTags(n, t)
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range jsonshape.Fields(t) {
+		sf := t.FieldByIndex(f.Index)
 		if f.Embed {
-			ap, err := w.embedded(f.Type, path)
+			ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name})
 			if err != nil {
 				return nil, err
 			}
 			n.AdditionalProperties = ap
 			continue
 		}
-		child, err := w.node(f.Type, path+"."+f.Name)
+		child, err := w.property(f, sf, path+"."+f.Name)
 		if err != nil {
 			return nil, err
 		}
-		verdict := w.policy(t.FieldByIndex(f.Index))
+		verdict := w.policy(sf)
 		child = stripNull(child)
 		if verdict == apidoc.VerdictNull {
 			child = apidoc.Nullable(child)
 		}
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional})
 	}
-	return n, nil
+	return finish(n, conv, path)
+}
+
+// property is the node of the field f, whose declaration is sf, with its tags
+// applied in the engine's order.
+func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string) (*apidoc.IRNode, error) {
+	for _, key := range []string{"required", "nullable"} {
+		if raw, ok := f.Tag.Lookup(key); ok {
+			if _, err := strconv.ParseBool(raw); err != nil {
+				return nil, w.dialectErr(fmt.Errorf("failed to parse bool value %s in tag %s: %w", raw, key, err))
+			}
+		}
+	}
+	var (
+		n   *apidoc.IRNode
+		c   conversion
+		err error
+	)
+	if f.AsString {
+		n, c, err = w.stringOption(sf, path)
+	} else {
+		w.trail = append(w.trail, f.Name)
+		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path})
+		w.trail = w.trail[:len(w.trail)-1]
+		if err == nil {
+			n, c, err = w.fieldTags(n, sf, path)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	propPath := w.trailPath(f.Name)
+	if doc, ok := f.Tag.Lookup("doc"); ok {
+		if d := description(n); d != "" && d != doc {
+			return nil, w.dialectErr(fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", propPath, doc, d))
+		}
+		if n, err = setKeywords(n, map[string]any{"description": doc}); err != nil {
+			return nil, err
+		}
+	}
+	if _, ok := f.Tag.Lookup("component"); ok {
+		if n, err = w.applyComponentTag(n, sf, propPath); err != nil {
+			return nil, err
+		}
+	}
+	return finish(n, c, path)
 }
 
 // embedded is the additionalProperties of an object whose field of type ft
 // encoding/json writes in place under the embed option: a map's value at a
 // map-value reach, or anything for a json.RawMessage.
-func (w *walker) embedded(ft reflect.Type, path string) (*apidoc.IRNode, error) {
+func (w *walker) embedded(ft reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
 	if ft.Name() == "" && ft.Kind() == reflect.Pointer {
 		ft = ft.Elem()
 	}
 	if ft == rawMessageType {
 		return emptyOpaque(), nil
 	}
-	return w.element(ft.Elem(), path+".additionalProperties")
+	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}")
 }
 
-func (w *walker) array(t reflect.Type, path string) (*apidoc.IRNode, error) {
-	items, err := w.element(t.Elem(), path+".items")
+func (w *walker) array(t reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
+	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]")
 	if err != nil {
 		return nil, err
 	}
 	return &apidoc.IRNode{Kind: apidoc.KindArray, Types: []string{"array"}, Items: items}, nil
 }
 
-// element is a slice, array or map element. encoding/json writes null for a
-// nil pointer element and no option omits it, so a pointer element admits
-// null.
-func (w *walker) element(et reflect.Type, path string) (*apidoc.IRNode, error) {
-	n, err := w.node(et, path)
+// element is a slice, array or map element, with the field's tags under
+// site's prefix. encoding/json writes null for a nil pointer element and no
+// option omits it, so a pointer element admits null. step is the element's
+// segment of the engine's path.
+func (w *walker) element(et reflect.Type, path string, site *tagSite, step string) (*apidoc.IRNode, error) {
+	w.trail = append(w.trail, step)
+	n, err := w.node(et, path, site)
+	w.trail = w.trail[:len(w.trail)-1]
 	if err != nil {
+		return nil, err
+	}
+	if n, err = w.elementTags(n, et, site, path); err != nil {
 		return nil, err
 	}
 	n = w.refNull(n, et)

@@ -204,9 +204,10 @@ func tagKeys(tag reflect.StructTag) []string {
 	return keys
 }
 
-// firstRef returns the first "$ref" in the serialized schema, walking object
-// keys in sorted order, so every keyword is searched and the pick is stable.
-func firstRef(s *jsonschema.Schema) (string, error) {
+// firstRef returns the first "$ref" in the serialized schema, an engine
+// schema or an IR node, walking object keys in sorted order, so every keyword
+// is searched and the pick is stable.
+func firstRef(s any) (string, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
 		return "", fmt.Errorf("component tag target is not serializable: %w", err)
@@ -239,11 +240,15 @@ func firstRef(s *jsonschema.Schema) (string, error) {
 	return walk(v), nil
 }
 
-// checkFlattenedComponentTags refuses a `component` tag on an embedded struct
-// that is flattened: the engine walks its fields in place without calling the
-// property hook, so the tag would be dropped silently. It follows the
-// flattening rules of collectFields.
 func (e *engine) checkFlattenedComponentTags(st reflect.Type, path string) error {
+	return checkFlattenedComponentTags(st, path)
+}
+
+// checkFlattenedComponentTags refuses a `component` tag on an embedded struct
+// that is flattened: its fields take the embed's place, so the tag has no
+// value to replace and would be dropped silently. It follows the flattening
+// rules of collectFields.
+func checkFlattenedComponentTags(st reflect.Type, path string) error {
 	inProgress := map[reflect.Type]bool{}
 	var walk func(st reflect.Type, path string) error
 	walk = func(st reflect.Type, path string) error {
@@ -275,4 +280,85 @@ func (e *engine) checkFlattenedComponentTags(st reflect.Type, path string) error
 		return nil
 	}
 	return walk(st, path)
+}
+
+// applyComponentTag replaces the value a field's `component` tag names on
+// the walker's property node n with a $ref: the items of an array, else the
+// values of a map, else n itself. propPath is the engine's path of the
+// property, which its messages name.
+func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, propPath string) (*apidoc.IRNode, error) {
+	name := f.Tag.Get("component")
+	if !componentName.MatchString(name) {
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag %q is not a component name (want ^[A-Za-z0-9._-]+$)", propPath, name))
+	}
+	target, prefix := n, ""
+	if n.Kind == apidoc.KindArray && n.Items != nil {
+		target, prefix = n.Items, "items."
+	} else if ap, ok := n.AdditionalProperties.(*apidoc.IRNode); ok {
+		target, prefix = ap, "additionalProperties."
+	}
+	if conflicts := componentConflicts(f.Tag, prefix); len(conflicts) > 0 {
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag cannot combine with %s: the $ref replaces the value they constrain", propPath, strings.Join(conflicts, ", ")))
+	}
+	found, err := firstRef(target)
+	if err != nil {
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: %w", propPath, err))
+	}
+	if found != "" {
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag on a value that reflects to component %q; the tag replaces plain values only", propPath, strings.TrimPrefix(found, apidoc.RefPrefix)))
+	}
+	meta := target
+	if target.Kind == apidoc.KindOpaque {
+		if meta, err = opaqueMeta(target); err != nil {
+			return nil, err
+		}
+	}
+	repl := &apidoc.IRNode{
+		Kind: apidoc.KindRef, Ref: name,
+		Title: meta.Title, Description: meta.Description, Deprecated: meta.Deprecated,
+		ReadOnly: meta.ReadOnly, WriteOnly: meta.WriteOnly, Default: meta.Default, Examples: meta.Examples,
+	}
+	if prefix == "" {
+		return repl, nil
+	}
+	// An element keeps the null its own node admits: a pointer element's, or
+	// a declared one.
+	if apidoc.DerefType(f.Type).Elem().Kind() == reflect.Pointer || admitsNull(target) {
+		repl = apidoc.Nullable(repl)
+	}
+	c := *n
+	if prefix == "items." {
+		c.Items = repl
+	} else {
+		c.AdditionalProperties = repl
+	}
+	return &c, nil
+}
+
+func admitsNull(n *apidoc.IRNode) bool {
+	if slices.Contains(n.Types, "null") {
+		return true
+	}
+	return slices.ContainsFunc(n.AnyOf, isNullArm) || slices.ContainsFunc(n.OneOf, isNullArm)
+}
+
+// opaqueMeta reads the annotations a $ref keeps from the bytes of an Opaque
+// node.
+func opaqueMeta(n *apidoc.IRNode) (*apidoc.IRNode, error) {
+	var m struct {
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Deprecated  bool   `json:"deprecated"`
+		ReadOnly    bool   `json:"readOnly"`
+		WriteOnly   bool   `json:"writeOnly"`
+		Default     any    `json:"default"`
+		Examples    []any  `json:"examples"`
+	}
+	if err := json.Unmarshal(n.Opaque, &m); err != nil {
+		return nil, err
+	}
+	return &apidoc.IRNode{
+		Title: m.Title, Description: m.Description, Deprecated: m.Deprecated,
+		ReadOnly: m.ReadOnly, WriteOnly: m.WriteOnly, Default: m.Default, Examples: m.Examples,
+	}, nil
 }
