@@ -111,9 +111,9 @@ func (pfFormat) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 // TestPreparerOnFlippedNode pins a completed Preparer on a node written as a
-// string where the baseline writes an object: adding a property is refused,
-// writing a string keyword works. As a root the type stays the object, whose
-// bytes are the baseline's: a property no field writes is not read back.
+// string where swaggest's rules give an object: adding a property is
+// refused, writing a string keyword works. As a root the type stays the
+// object, and a property no field writes is not read back.
 func TestPreparerOnFlippedNode(t *testing.T) {
 	_, err := reflectWith(t, nil, reflect.TypeFor[pfFlipField]())
 	want := "reflector: pfFlip: compat.pfFlip.PrepareJSONSchema targets an object but the type is written as a string"
@@ -135,14 +135,14 @@ func TestPreparerOnFlippedNode(t *testing.T) {
 
 type (
 	// pfStringPattern is an int written as text whose Preparer constrains
-	// only a string: the baseline's integer takes an enum tag, and its integers
-	// constrain the string the field is written as.
+	// only a string: under swaggest's rules it is an integer, which takes an
+	// enum tag, and its integers constrain the string the field is written as.
 	pfStringPattern      int
 	pfStringPatternField struct {
 		V pfStringPattern `json:"v" enum:"1,2"`
 	}
-	// pfIntMaximum's Preparer constrains only an integer, which makes the
-	// baseline's node a $ref that ignores the enum tag; it stays ignored.
+	// pfIntMaximum's Preparer constrains only an integer, which makes the node
+	// swaggest's rules give a $ref that ignores the enum tag; it stays ignored.
 	pfIntMaximum      int
 	pfIntMaximumField struct {
 		V pfIntMaximum `json:"v" enum:"1,2"`
@@ -164,9 +164,9 @@ func (pfIntMaximum) PrepareJSONSchema(s *jsonschema.Schema) error {
 	return nil
 }
 
-// TestPreparerJudgesOldNode pins whether the baseline writes a Preparer type's
-// old node as a $ref, which its Preparer decides on the node the baseline
-// hands it, not on the node the type is written as.
+// TestPreparerJudgesOldNode pins whether a Preparer type's old node, the one
+// swaggest's rules give, is a $ref: its Preparer decides that on the old node
+// it is handed, not on the node the type is written as.
 func TestPreparerJudgesOldNode(t *testing.T) {
 	_, err := reflectWith(t, nil, reflect.TypeFor[pfStringPatternField]())
 	want := "reflector: pfStringPatternField.v: tag enum constrains an integer but the field is written as a string"

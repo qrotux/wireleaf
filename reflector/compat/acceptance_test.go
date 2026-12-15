@@ -327,6 +327,11 @@ func TestInlineCycles(t *testing.T) {
 		{"self-referential template", types(reflect.TypeFor[acCycHolder]()), `{"acCyc":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"]},"acCycArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"],"title":"live"}]},"acCycHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycArm"},"n":{"$ref":"#/components/schemas/acCyc"}},"required":["a","n"]}}`, false},
 		{"self-referential template, same form", types(reflect.TypeFor[acCycEqHolder]()), `{"acCycEq":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCycEq"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"],"title":"cyc"},"acCycEqArm":{"oneOf":[{"$ref":"#/components/schemas/acCycEq"}]},"acCycEqHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycEqArm"},"n":{"$ref":"#/components/schemas/acCycEq"}},"required":["a","n"]}}`, false},
 	})
+	// FmtNode's pointer-only MarshalText leaves the map value written as its
+	// fields, which StrictMarshalers reports.
+	checkAcceptance(t, &reflector.Reflector{StrictMarshalers: true}, []acCase{
+		{"map-value cycle, strict", types(reflect.TypeFor[FmtHolder]()), `reflector: StrictMarshalers: 1 type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: github.com/qrotux/wireleaf/reflector/compat.FmtNode (pointer-receiver codec: written as its fields when marshalled through a value)`, true},
+	})
 	t.Run("another form", func(t *testing.T) {
 		checkReaches(t, []reachCase{
 			// The field defines the string form; the holder's map value is the

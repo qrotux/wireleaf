@@ -224,9 +224,8 @@ func (rpNeedsParentTitled) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 // TestPreparerFailingOnDefinitionArguments pins a Preparer that fails on the
 // arguments T's definition is built with and works at its field reaches:
-// agreeing reaches give T's component, as the baseline's bytes show, and
-// disagreeing ones are inline. With no reach that works, as for a lone root,
-// which the baseline crashes on, the error names the missing parent.
+// agreeing reaches give T's component and disagreeing ones are inline. With
+// no reach that works, as for a lone root, the error names the missing parent.
 func TestPreparerFailingOnDefinitionArguments(t *testing.T) {
 	const pp = `"rpNeedsParent":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"description":"has parent"}`
 	checkReaches(t, []reachCase{
@@ -312,8 +311,8 @@ func (rpSeesXArmWith) JSONSchemaOneOf() []any    { return []any{rpSeesXSafeWith{
 func (rpSeesXArmWithout) JSONSchemaOneOf() []any { return []any{rpSeesXSafeWithout{}} }
 
 // TestPreparerSeesParentAsReached pins the parent a recorded reach is built
-// again with: the one the reach saw, before the properties that follow it, as
-// the baseline's bytes show. A fuller parent would make the reach's form
+// again with: the one the reach saw, before the properties that follow it. A
+// fuller parent would make the reach's form
 // differ from itself and leave the placement to the order of the roots.
 func TestPreparerSeesParentAsReached(t *testing.T) {
 	const (
@@ -335,9 +334,8 @@ func TestPreparerSeesParentAsReached(t *testing.T) {
 	})
 }
 
-// TestPreparerInputMatchesEngine pins the schema a Preparer is handed with
-// the baseline's bytes: required only from the required tag, and the walked
-// shape beside the arms.
+// TestPreparerInputMatchesEngine pins the schema a Preparer is handed:
+// required only from the required tag, and the walked shape beside the arms.
 func TestPreparerInputMatchesEngine(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"input", roots(reflect.TypeFor[rpSeenHolder]()),
