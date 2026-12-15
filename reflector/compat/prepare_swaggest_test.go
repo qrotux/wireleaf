@@ -267,7 +267,8 @@ func TestPreparerRetypesIntegerKind(t *testing.T) {
 		{reflect.TypeFor[pbNumberHolder](), `{"pbNumber":{"type":"number","maximum":100},` +
 			`"pbNumberHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbNumber"}},"required":["v"]}}`},
 	} {
-		if got := walkJSON(t, nil, c.root); got != c.want {
+		acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[pbRetyped](): true}}
+		if got := walkJSON(t, acks, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
 		}
 	}
