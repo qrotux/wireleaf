@@ -47,6 +47,10 @@ type elemNilShapes struct {
 	SubSlice   []elemNilSubSlice         `json:"subSlice"`
 	SubNull    map[string]elemNilSubNull `json:"subNull"`
 	SubPlain   []elemNilSubNull          `json:"subPlain"`
+	// A map value is not addressable, so only a value method writes it.
+	MapCodecVal map[string]elemNilCodecVal    `json:"mapCodecVal"`
+	MapCodecPtr map[string]elemNilCodecPtr    `json:"mapCodecPtr"`
+	MapArrPtr   map[string][1]elemNilCodecPtr `json:"mapArrPtr"`
 }
 
 // elemNilReflector substitutes the elemNilSub types, elemNilSubNull with the
@@ -64,22 +68,25 @@ func elemNilReflector(null bool) *reflector.Reflector {
 
 // elemNilValue holds a nil, or nil-writing, element in every property.
 var elemNilValue = elemNilShapes{
-	SliceSlice: [][]string{nil},
-	MapSlice:   map[string][]int{"a": nil},
-	SliceMap:   []map[string]int{nil},
-	SliceBytes: [][]byte{nil},
-	ArrSlice:   [1][]string{nil},
-	Any:        []any{nil},
-	Stringer:   []fmt.Stringer{nil},
-	AnyTagged:  []any{nil},
-	CodecVal:   []elemNilCodecVal{nil},
-	CodecPtr:   []elemNilCodecPtr{nil},
-	Raw:        []json.RawMessage{nil},
-	Decl:       []elemNilDecl{nil},
-	SubStruct:  []elemNilSubStruct{{}},
-	SubSlice:   []elemNilSubSlice{nil},
-	SubNull:    map[string]elemNilSubNull{"a": {}},
-	SubPlain:   []elemNilSubNull{{}},
+	SliceSlice:  [][]string{nil},
+	MapSlice:    map[string][]int{"a": nil},
+	SliceMap:    []map[string]int{nil},
+	SliceBytes:  [][]byte{nil},
+	ArrSlice:    [1][]string{nil},
+	Any:         []any{nil},
+	Stringer:    []fmt.Stringer{nil},
+	AnyTagged:   []any{nil},
+	CodecVal:    []elemNilCodecVal{nil},
+	CodecPtr:    []elemNilCodecPtr{nil},
+	Raw:         []json.RawMessage{nil},
+	Decl:        []elemNilDecl{nil},
+	SubStruct:   []elemNilSubStruct{{}},
+	SubSlice:    []elemNilSubSlice{nil},
+	SubNull:     map[string]elemNilSubNull{"a": {}},
+	SubPlain:    []elemNilSubNull{{}},
+	MapCodecVal: map[string]elemNilCodecVal{"a": nil},
+	MapCodecPtr: map[string]elemNilCodecPtr{"a": nil},
+	MapArrPtr:   map[string][1]elemNilCodecPtr{"a": {nil}},
 }
 
 // TestElementNullability pins that an element admits null when encoding/json
@@ -108,6 +115,9 @@ func TestElementNullability(t *testing.T) {
 		{"subSlice", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"subNull", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
 		{"subPlain", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
+		{"mapCodecVal", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/elemNilCodecVal"}}`, true},
+		{"mapCodecPtr", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}`, true},
+		{"mapArrPtr", `{"type":["object","null"],"additionalProperties":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}}`, true},
 	})
 	wantComponent(t, out, "elemNilDecl", `{"type":"array","items":{"type":"array","items":{"type":"string"}}}`)
 

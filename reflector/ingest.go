@@ -400,7 +400,7 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 	}
 	switch ct.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
-		if s, _ := w.substituteOf(ct.Elem()); nilElement(ct.Elem()) || s.Null {
+		if s, _ := w.substituteOf(ct.Elem()); nilElement(ct.Elem(), ct.Kind() != reflect.Map) || s.Null {
 			return apidoc.Nullable(n)
 		}
 	}

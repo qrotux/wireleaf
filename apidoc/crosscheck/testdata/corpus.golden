@@ -49,7 +49,7 @@ MOEmb	{"MOEmb":{}}
 MPLeaf	{"Leaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"MPLeaf":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Leaf"},{"type":"null"}]}}},"required":["v"]}}
 MPStr	{"MPStr":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}},"required":["v"]}}
 MapInt	{"MapInt":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}
-MapPtrBytes	{"MapPtrBytes":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"string","contentEncoding":"base64"}}},"required":["m"]}}
+MapPtrBytes	{"MapPtrBytes":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":["string","null"],"contentEncoding":"base64"}}},"required":["m"]}}
 MapTK	{"MapTK":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}},"required":["v"]}}
 MapU8	{"MapU8":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"boolean"}}},"required":["v"]}}
 MixedField	{"Mixed":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]},"MixedField":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/Mixed"}},"required":["f"]}}

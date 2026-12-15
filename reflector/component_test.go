@@ -66,6 +66,8 @@ type compTypeless struct {
 	R []json.RawMessage          `json:"r" component:"Raw"`
 	A []any                      `json:"a" component:"Raw"`
 	M map[string]json.RawMessage `json:"m" component:"Raw"`
+	// An interface element is null when nil, whatever the tag names.
+	MA map[string]any `json:"ma" component:"Raw"`
 }
 
 func reflectComp(t *testing.T, holder any) map[string]*apidoc.IRNode {
@@ -161,7 +163,8 @@ func TestComponentTagPromotedField(t *testing.T) {
 func TestComponentTagTypelessElements(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compTypeless{}), "compTypeless", []compPropWant{
 		{"r", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}}`, true},
-		{"a", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}}`, true},
+		{"a", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}`, true},
+		{"ma", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}`, true},
 		{"m", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}}`, true},
 	})
 }

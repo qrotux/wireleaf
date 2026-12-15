@@ -192,7 +192,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 
 	// An array element follows its container: through a field it is assumed
 	// addressable, as the field is. A map value is never addressable, so a
-	// pointer-only codec on a byte slice there leaves base64.
+	// pointer-only codec on a byte slice there leaves base64, null when nil.
 	for _, c := range []struct {
 		root      reflect.Type
 		pos       string
@@ -201,7 +201,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		report    string
 	}{
 		{reflect.TypeFor[posField[[2]PT]](), "field", `{"type":"array","items":{"type":"string"}}`, "PT", marTestPkg + "PT (" + labelPointer + ")"},
-		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":"string","contentEncoding":"base64"}`, "prBytes", ""},
+		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":["string","null"],"contentEncoding":"base64"}`, "prBytes", ""},
 	} {
 		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[PT](): true}}, c.root)
 		if err != nil {

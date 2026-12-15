@@ -159,6 +159,10 @@ func TestNonStructBodyNullFollowsTheWire(t *testing.T) {
 			checkBodyNull[map[string]*BodyNullCodecMap](t,
 				`{"additionalProperties":{"additionalProperties":{"format":"int64","type":"integer"},"type":["object","null"]},"type":["object","null"]}`,
 				"")
+			// A map value is not addressable: a pointer MarshalJSON is not called.
+			checkBodyNull[map[string]BodyNullPtrCodec](t,
+				`{"additionalProperties":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"type":["object","null"]}`,
+				"")
 		})
 	}
 }
@@ -169,10 +173,12 @@ type (
 	BodyNullCodec    []int
 	BodyNullCodecMap map[string]int
 	BodyNullAttrs    map[string]string
+	BodyNullPtrCodec []int
 )
 
-func (BodyNullCodec) MarshalJSON() ([]byte, error)    { return []byte(`[]`), nil }
-func (BodyNullCodecMap) MarshalJSON() ([]byte, error) { return []byte(`{}`), nil }
+func (BodyNullCodec) MarshalJSON() ([]byte, error)     { return []byte(`[]`), nil }
+func (*BodyNullPtrCodec) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+func (BodyNullCodecMap) MarshalJSON() ([]byte, error)  { return []byte(`{}`), nil }
 
 // TestBoundElementAdmitsNull pins that a codec-less map element huma answers
 // as a bound component's $ref admits null, as a nil one is written.
@@ -243,6 +249,49 @@ func TestSubstitutedBodyNullFollowsTheKey(t *testing.T) {
 		api, _ := substitutesAPI(t, subs)
 		if got := c.body(api); got != c.want {
 			t.Errorf("request schema = %s, want %s", got, c.want)
+		}
+	}
+}
+
+// BodyNullPoint and BodyNullPair write their own JSON, never null, as their As
+// describes.
+type (
+	BodyNullPoint struct{ X, Y float64 }
+	BodyNullPair  struct{ A, B string }
+)
+
+func (BodyNullPoint) MarshalJSON() ([]byte, error) { return []byte(`[0,0]`), nil }
+func (BodyNullPair) MarshalJSON() ([]byte, error)  { return []byte(`["",""]`), nil }
+
+// TestSubstitutedAsTakesNoNullFromHuma pins that a substitute's As answer
+// takes its null from the key, never from huma.DefaultArrayNullable: a struct
+// key is written as its As, never null, and as an element admits null only
+// from a Null entry or a pointer.
+func TestSubstitutedAsTakesNoNullFromHuma(t *testing.T) {
+	prev := humav2.DefaultArrayNullable
+	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
+	subs := map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[BodyNullPoint](): {As: reflect.TypeFor[[2]float64]()},
+		reflect.TypeFor[BodyNullPair]():  {As: reflect.TypeFor[[]string]()},
+	}
+	const point = `{"items":{"format":"double","type":"number"},"maxItems":2,"minItems":2,"type":"array"}`
+	const pair = `{"items":{"type":"string"},"type":"array"}`
+	for _, arrayNullable := range []bool{true, false} {
+		humav2.DefaultArrayNullable = arrayNullable
+		for _, c := range []struct {
+			body func(humatest.TestAPI) string
+			want string
+		}{
+			{func(api humatest.TestAPI) string { return putBody[BodyNullPoint](t, api, "/b") }, point},
+			{func(api humatest.TestAPI) string { return putBody[[]BodyNullPoint](t, api, "/b") }, `{"items":` + point + `,"type":["array","null"]}`},
+			{func(api humatest.TestAPI) string { return putBody[BodyNullPair](t, api, "/b") }, pair},
+			{func(api humatest.TestAPI) string { return putBody[[]BodyNullPair](t, api, "/b") }, `{"items":` + pair + `,"type":["array","null"]}`},
+			{func(api humatest.TestAPI) string { return putBody[[]*BodyNullPair](t, api, "/b") }, `{"items":{"items":{"type":"string"},"type":["array","null"]},"type":["array","null"]}`},
+		} {
+			api, _ := substitutesAPI(t, subs)
+			if got := c.body(api); got != c.want {
+				t.Errorf("DefaultArrayNullable=%v: request schema = %s, want %s", arrayNullable, got, c.want)
+			}
 		}
 	}
 }

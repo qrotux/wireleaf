@@ -161,7 +161,8 @@ A reflector with a `SubstituteOf` method, as `*reflector.Reflector` has, carries
 its substitutes (its `Substitutes` entries and its built-in table) into the
 bridge. A body that is itself a substituted type is documented and validated as
 its `As` type; `Null` or a pointer makes it admit `null` only as the element of
-a top-level slice, array or map body, never as a bare body. A key that is
+a top-level slice, array or map body, never as a bare body, and the null
+`huma.DefaultArrayNullable` puts on an `As` slice or array is dropped. A key that is
 itself a slice or map without a codec method of its own admits `null` as a
 bare body and as an element, whatever its `As`, as a field of it does. Owner indexing follows the substitutes too, so an `As` struct
 reached only through a substituted field is served typed. A reflector without
@@ -273,7 +274,8 @@ There are deliberately **no knobs** for `AllowAdditionalPropertiesByDefault` /
 `FieldsOptionalByDefault`: huma applies them only to its own map registry, so
 they would be silently inert against the bridge. huma's global
 `DefaultArrayNullable` is inert too for a slice without a codec method, which
-the bridge always answers nullable. Required-ness and
+the bridge always answers nullable, and for a substitute's `As`, which takes
+its null from its key. Required-ness and
 additional-properties are the canonical reflector's verdict. Note the migration
 gotcha: by default the reflector does *not* emit `additionalProperties: false`,
 so bodies accept unknown properties where stock huma rejects them; pass

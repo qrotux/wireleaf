@@ -877,7 +877,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		return emptyOpaque(), nil
 	}
 	defer leave()
-	null := nilElement(et)
+	null := nilElement(et, at.addressable)
 	var sub Substitute
 	et, at.val, sub, _ = w.substituted(et, at.val)
 	attempt := func() (*apidoc.IRNode, conversion, error) {
@@ -923,9 +923,18 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 // nilElement reports an element type encoding/json may write as null: an
 // interface, or what the default policy calls VerdictNull on a field, read on
 // the type as declared since a substitute's As does not change what its key
-// writes.
-func nilElement(t reflect.Type) bool {
-	return t.Kind() == reflect.Interface || apidoc.DefaultNullability(reflect.StructField{Type: t}) == apidoc.VerdictNull
+// writes. A non-addressable element, such as a map value, is written by its
+// value methods only, so a slice or map with pointer methods alone is null.
+func nilElement(t reflect.Type, addressable bool) bool {
+	if t.Kind() == reflect.Interface || apidoc.DefaultNullability(reflect.StructField{Type: t}) == apidoc.VerdictNull {
+		return true
+	}
+	if addressable || t.Kind() != reflect.Slice && t.Kind() != reflect.Map {
+		return false
+	}
+	c := jsonshape.CodecOf(t)
+	return c.MarshalJSON != jsonshape.ValueMethod && c.MarshalText != jsonshape.ValueMethod &&
+		c.AppendText != jsonshape.ValueMethod && c.MarshalJSONTo != jsonshape.ValueMethod
 }
 
 // legacyEmbed refuses a field that the v2-backed encoding/json writes in

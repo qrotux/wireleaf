@@ -834,7 +834,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   fixed-length array does not, and an element admits null where the
   reflector's does (a pointer, an interface, such a slice or map), at the top
   level and at every depth, as for a struct field of the same type. huma's `DefaultArrayNullable` is inert for
-  them; a codec or `SchemaProvider` type keeps huma's answer.
+  them and for a substitute's `As`, whose null comes from its key; a codec or
+  `SchemaProvider` type keeps huma's answer.
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as

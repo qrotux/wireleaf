@@ -168,8 +168,11 @@ included) without a codec method of its own, the same test that makes a field
 `{"type":["string","null"],"format":"base64"}`. An `any` element is `{}`,
 which admits null already, unless a live value describes it; a named
 interface's reference is wrapped. A named slice or map with `MarshalJSON`,
-`MarshalText`, `AppendText` or `MarshalJSONTo`, on a value or pointer
-receiver, stays non-null, as a field of it does. A substituted element is
+`MarshalText`, `AppendText` or `MarshalJSONTo` stays non-null, as a field of
+it does, except where the element is not addressable: a map value, or an
+array inside one, is written by its value methods only, so a slice or map
+with pointer-receiver methods alone admits null there
+(`map[string]Tags{"a": nil}` writes `{"a":null}`). A substituted element is
 tested on its key, not its `As`, as a field's verdict is. Inside a schema that
 a type declares itself (`JSONSchema()` or `JSONSchemaBytes()` on a container
 or a struct, value or pointer receiver), elements keep their declared

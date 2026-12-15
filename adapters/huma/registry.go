@@ -21,9 +21,9 @@ package huma
 // That path is huma's, not wireleaf's, except for null: a slice, map or []byte
 // with no codec method of its own admits null and an array does not, as
 // encoding/json writes them and the reflector describes a field of the same
-// type, so huma's DefaultArrayNullable is INERT against the bridge for those,
-// as FieldsOptionalByDefault is below. A codec or SchemaProvider type keeps
-// huma's answer.
+// type, so huma's DefaultArrayNullable is INERT against the bridge for those
+// and for a substitute's As, as FieldsOptionalByDefault is below. A codec or
+// SchemaProvider type keeps huma's answer.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -181,8 +181,15 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 		}
 		b.inlining[t] = true
 		defer delete(b.inlining, t)
-		// As describes the bytes, while the null a nil value writes is t's own.
-		return wireNull(orig, b.schema(sub.As, allowRef, hint, false))
+		// As describes the bytes, while the null a nil value writes is t's own,
+		// never the one huma.DefaultArrayNullable puts on an As slice or array.
+		s := b.schema(sub.As, allowRef, hint, false)
+		if s != nil && s.Nullable {
+			c := *s
+			c.Nullable = false
+			s = &c
+		}
+		return wireNull(orig, s)
 	}
 	if name, ok := b.c.NodeComponent(t); ok {
 		return b.answer(name, allowRef)
@@ -448,8 +455,7 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 }
 
 // elementNull adds null to the element of s, huma's schema for the slice,
-// array or map t, by the reflector's element rule: a pointer, an interface, a
-// slice or map the default policy makes VerdictNull as a field, or a
+// array or map t, by the reflector's element rule (see nilElement) or for a
 // substitute with a Null entry. huma answers a component's $ref, and a
 // substitute's As, with no null of its own; an element huma already marks
 // nullable stays as it is.
@@ -462,9 +468,7 @@ func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema 
 	if t.Implements(schemaProviderType) || reflect.PointerTo(t).Implements(schemaProviderType) {
 		return s // the provider's own schema, which may be shared
 	}
-	et := t.Elem()
-	if sub, ok := b.substituteOf(et); et.Kind() != reflect.Interface &&
-		apidoc.DefaultNullability(reflect.StructField{Type: et}) != apidoc.VerdictNull && (!ok || !sub.Null) {
+	if sub, ok := b.substituteOf(t.Elem()); !nilElement(t.Elem(), t.Kind() != reflect.Map) && (!ok || !sub.Null) {
 		return s
 	}
 	if s.Items != nil {
@@ -477,6 +481,22 @@ func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema 
 		s.AdditionalProperties = v
 	}
 	return s
+}
+
+// nilElement is the reflector's element rule: encoding/json may write a nil
+// pointer, interface, or slice or map the default policy makes VerdictNull as
+// a field as null. A map value is not addressable, so only its value methods
+// are called there, and a slice or map with pointer methods alone is null too.
+func nilElement(t reflect.Type, addressable bool) bool {
+	if t.Kind() == reflect.Interface || apidoc.DefaultNullability(reflect.StructField{Type: t}) == apidoc.VerdictNull {
+		return true
+	}
+	if addressable || t.Kind() != reflect.Slice && t.Kind() != reflect.Map {
+		return false
+	}
+	c := jsonshape.CodecOf(t)
+	return c.MarshalJSON != jsonshape.ValueMethod && c.MarshalText != jsonshape.ValueMethod &&
+		c.AppendText != jsonshape.ValueMethod && c.MarshalJSONTo != jsonshape.ValueMethod
 }
 
 // wireNull is s, huma's answer for t, admitting null as encoding/json writes
