@@ -421,6 +421,193 @@ type (
 func (exArg) JSONSchemaOneOf() []any   { return []any{exExpr{}, exLit{}} }
 func (selfArm) JSONSchemaOneOf() []any { return []any{selfArm{X: 1}, 1} }
 
+type (
+	// qNDep's template holds a struct field, which the census writes as a
+	// reference, as the zero receiver's form does.
+	qNLeaf struct {
+		A int `json:"a"`
+	}
+	qNDep struct {
+		L qNLeaf `json:"l"`
+	}
+	qNArm    struct{}
+	qNHolder struct {
+		A qNArm `json:"a"`
+	}
+	qNField struct {
+		D qNDep `json:"d"`
+	}
+	qExArg2    struct{}
+	qExHolder2 struct {
+		A qExArg2 `json:"a"`
+	}
+)
+
+func (qNArm) JSONSchemaOneOf() []any   { return []any{qNDep{}, 1} }
+func (qExArg2) JSONSchemaOneOf() []any { return []any{exExpr{}, "s"} }
+
+type (
+	// qmA and qmB are templates of each other through live pointers.
+	qmA struct {
+		V any  `json:"v"`
+		B *qmB `json:"b"`
+	}
+	qmB struct {
+		V any  `json:"v"`
+		A *qmA `json:"a"`
+	}
+	qmArm    struct{}
+	qmHolder struct {
+		A qmArm `json:"a"`
+	}
+	qmField struct {
+		A qmA `json:"a"`
+	}
+)
+
+func (qmArm) JSONSchemaOneOf() []any {
+	return []any{
+		qmA{V: 1, B: &qmB{V: "s", A: &qmA{V: true}}},
+		qmB{V: "s", A: &qmA{V: 1, B: &qmB{V: 2.5}}},
+	}
+}
+
+type (
+	// qY's definition holds a template of qX, which holds qY: whichever is
+	// defined first, each is built outside the other's forms.
+	qX struct {
+		Y qY `json:"y"`
+	}
+	qY       struct{}
+	qXArm    struct{}
+	qXHolder struct {
+		A qXArm `json:"a"`
+	}
+	qX2 struct {
+		Y *qY2 `json:"y"`
+	}
+	qY2       struct{}
+	qX2Arm    struct{}
+	qX2Holder struct {
+		A qX2Arm `json:"a"`
+	}
+	// qX3's two templates disagree.
+	qX3 struct {
+		Y *qY3 `json:"y"`
+		V any  `json:"v"`
+	}
+	qY3       struct{}
+	qX3Arm    struct{}
+	qX3Holder struct {
+		A qX3Arm `json:"a"`
+	}
+)
+
+func (qY) JSONSchemaOneOf() []any     { return []any{qX{}, 1} }
+func (qXArm) JSONSchemaOneOf() []any  { return []any{qX{}, "s"} }
+func (qY2) JSONSchemaOneOf() []any    { return []any{qX2{}, 1} }
+func (qX2Arm) JSONSchemaOneOf() []any { return []any{qX2{}, "s"} }
+func (qY3) JSONSchemaOneOf() []any    { return []any{qX3{V: 1}, 1} }
+func (qX3Arm) JSONSchemaOneOf() []any { return []any{qX3{V: "s"}, true} }
+
+type (
+	// qS, qS2, qF and qG title themselves through P, which a zero receiver
+	// does not have; their templates disagree, and each reaches itself
+	// inside its own value form.
+	qS struct {
+		X    int  `json:"x"`
+		Next *qS  `json:"next"`
+		P    *int `json:"-"`
+	}
+	qSArm    struct{}
+	qSHolder struct {
+		A qSArm `json:"a"`
+	}
+	qS2 struct {
+		X    int   `json:"x"`
+		Kids []qS2 `json:"kids"`
+		P    *int  `json:"-"`
+	}
+	qS2Arm    struct{}
+	qS2Holder struct {
+		A qS2Arm `json:"a"`
+	}
+	qF struct {
+		X    int  `json:"x"`
+		Next *qF  `json:"next"`
+		P    *int `json:"-"`
+	}
+	qFArm    struct{}
+	qFHolder struct {
+		A qFArm `json:"a"`
+	}
+	qG struct {
+		Next *qG  `json:"next"`
+		P    *int `json:"-"`
+	}
+	qGArm    struct{}
+	qGHolder struct {
+		A qGArm `json:"a"`
+	}
+)
+
+func (s qS) Title() string  { return fmt.Sprint(*s.P) }
+func (s qS2) Title() string { return fmt.Sprint(*s.P) }
+func (s qF) Title() string  { return fmt.Sprint(*s.P) }
+func (s qG) Title() string  { return fmt.Sprint(*s.P) }
+
+func (qSArm) JSONSchemaOneOf() []any {
+	one, two := 1, 2
+	return []any{qS{P: &one}, qS{P: &two}}
+}
+
+func (qS2Arm) JSONSchemaOneOf() []any {
+	one, two := 1, 2
+	return []any{qS2{P: &one}, qS2{P: &two}}
+}
+
+func (qFArm) JSONSchemaOneOf() []any {
+	one, two := 1, 2
+	return []any{qF{}, qF{P: &one}, qF{P: &two}}
+}
+
+func (qGArm) JSONSchemaOneOf() []any {
+	one := 1
+	return []any{qG{}, qG{P: &one}}
+}
+
+type (
+	// qMVWrap's map value is an arms type with its own template.
+	qMV struct {
+		A int `json:"a"`
+	}
+	qMVArm  struct{}
+	qMVArm2 struct{}
+	qMVWrap struct {
+		M map[string]qMVArm2 `json:"m"`
+	}
+	qMVHolder struct {
+		A qMVArm `json:"a"`
+	}
+	// qIfOuter's template holds an arms type in an interface field.
+	qIfInner struct {
+		B int `json:"b"`
+	}
+	qIfInnerArm struct{}
+	qIfOuter    struct {
+		V any `json:"v"`
+	}
+	qIfArm    struct{}
+	qIfHolder struct {
+		A qIfArm `json:"a"`
+	}
+)
+
+func (qMVArm) JSONSchemaOneOf() []any      { return []any{qMVWrap{M: map[string]qMVArm2{"k": {}}}, 1} }
+func (qMVArm2) JSONSchemaOneOf() []any     { return []any{qMV{A: 3}, "s"} }
+func (qIfInnerArm) JSONSchemaOneOf() []any { return []any{qIfInner{B: 1}, true} }
+func (qIfArm) JSONSchemaOneOf() []any      { return []any{qIfOuter{V: qIfInnerArm{}}, 1} }
+
 // reachCase is a root set and the walker's expected result: the marshalled
 // components, or with err set the error's text.
 type reachCase struct {
@@ -728,5 +915,110 @@ func TestSelfReachedDefinitions(t *testing.T) {
 		{"own template", roots(reflect.TypeFor[selfHolder]()),
 			`{"selfArm":{"oneOf":[{"$ref":"#/components/schemas/selfArm"},{"type":"integer"}]},` +
 				`"selfHolder":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/selfArm"}},"required":["s"]}}`, false},
+	})
+}
+
+// TestValueReachMatchesComponent pins templates whose form is the component
+// of a type that also has a zero reach: they take its reference. Every
+// literal is the engine's.
+func TestValueReachMatchesComponent(t *testing.T) {
+	checkReaches(t, []reachCase{
+		{"nested struct and field", roots(reflect.TypeFor[qNHolder](), reflect.TypeFor[qNField]()), `{"qNArm":{"oneOf":[{"$ref":"#/components/schemas/qNDep"},{"type":"integer"}]},` +
+			`"qNDep":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/qNLeaf"}},"required":["l"]},` +
+			`"qNField":{"type":"object","properties":{"d":{"$ref":"#/components/schemas/qNDep"}},"required":["d"]},` +
+			`"qNHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qNArm"}},"required":["a"]},` +
+			`"qNLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`, false},
+		{"nested struct and root", roots(reflect.TypeFor[qNHolder](), reflect.TypeFor[qNDep]()), `{"qNArm":{"oneOf":[{"$ref":"#/components/schemas/qNDep"},{"type":"integer"}]},` +
+			`"qNDep":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/qNLeaf"}},"required":["l"]},` +
+			`"qNHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qNArm"}},"required":["a"]},` +
+			`"qNLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`, false},
+		{"chain and root", roots(reflect.TypeFor[ch4Holder](), reflect.TypeFor[ch4]()), `{"ch1":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/chL"}},"required":["l"]},` +
+			`"ch2":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch1"}},"required":["t"]},` +
+			`"ch3":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch2"}},"required":["t"]},` +
+			`"ch4":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch3"}},"required":["t"]},` +
+			`"ch4Arm":{"oneOf":[{"$ref":"#/components/schemas/ch4"},{"type":"integer"}]},` +
+			`"ch4Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/ch4Arm"}},"required":["a"]},` +
+			`"chL":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`, false},
+		{"own template and another arm", roots(reflect.TypeFor[exExpr](), reflect.TypeFor[qExHolder2]()), `{"exArg":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"$ref":"#/components/schemas/exLit"}]},` +
+			`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":"array","items":{"$ref":"#/components/schemas/exArg"}}},` +
+			`"required":["op","args"]},"exLit":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"]},` +
+			`"qExArg2":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"type":"string"}]},` +
+			`"qExHolder2":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qExArg2"}},"required":["a"]}}`, false},
+		// Mutual templates agree, each cut inside the other.
+		{"mutual templates", roots(reflect.TypeFor[qmHolder]()), `{"qmA":{"type":"object","properties":{"v":{"type":"integer"},"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null"}]}},` +
+			`"required":["v","b"]},"qmArm":{"oneOf":[{"$ref":"#/components/schemas/qmA"},{"$ref":"#/components/schemas/qmB"}]},` +
+			`"qmB":{"type":"object","properties":{"v":{"type":"string"},"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null"}]}},"required":["v","a"]},` +
+			`"qmHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qmArm"}},"required":["a"]}}`, false},
+	})
+}
+
+// TestTemplatePlacementIsOrderFree pins placements whose result does not
+// depend on which reach builds a definition first: the engine's where it is
+// order-free, the walker's own bytes otherwise.
+func TestTemplatePlacementIsOrderFree(t *testing.T) {
+	checkReaches(t, []reachCase{
+		// The engine's.
+		{"definition holds a template of its holder", roots(reflect.TypeFor[qXHolder]()), `{"qX":{"type":"object","properties":{"y":{"$ref":"#/components/schemas/qY"}},"required":["y"]},"qXArm":{"oneOf":[{"$ref":"#/components/schemas/qX"},` +
+			`{"type":"string"}]},"qXHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qXArm"}},"required":["a"]},` +
+			`"qY":{"oneOf":[{"$ref":"#/components/schemas/qX"},{"type":"integer"}]}}`, false},
+		{"and the held type", roots(reflect.TypeFor[qXHolder](), reflect.TypeFor[qY]()), `{"qX":{"type":"object","properties":{"y":{"$ref":"#/components/schemas/qY"}},"required":["y"]},"qXArm":{"oneOf":[{"$ref":"#/components/schemas/qX"},` +
+			`{"type":"string"}]},"qXHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qXArm"}},"required":["a"]},` +
+			`"qY":{"oneOf":[{"$ref":"#/components/schemas/qX"},{"type":"integer"}]}}`, false},
+		{"and the holder", roots(reflect.TypeFor[qXHolder](), reflect.TypeFor[qX]()), `{"qX":{"type":"object","properties":{"y":{"$ref":"#/components/schemas/qY"}},"required":["y"]},"qXArm":{"oneOf":[{"$ref":"#/components/schemas/qX"},` +
+			`{"type":"string"}]},"qXHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qXArm"}},"required":["a"]},` +
+			`"qY":{"oneOf":[{"$ref":"#/components/schemas/qX"},{"type":"integer"}]}}`, false},
+		{"through a pointer", roots(reflect.TypeFor[qX2Holder](), reflect.TypeFor[qY2]()), `{"qX2":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY2"},{"type":"null"}]}},"required":["y"]},` +
+			`"qX2Arm":{"oneOf":[{"$ref":"#/components/schemas/qX2"},{"type":"string"}]},` +
+			`"qX2Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qX2Arm"}},"required":["a"]},` +
+			`"qY2":{"oneOf":[{"$ref":"#/components/schemas/qX2"},{"type":"integer"}]}}`, false},
+		{"template in a map value", roots(reflect.TypeFor[qMVHolder]()), `{"qMV":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"qMVArm":{"oneOf":[{"$ref":"#/components/schemas/qMVWrap"},` +
+			`{"type":"integer"}]},"qMVArm2":{"oneOf":[{"$ref":"#/components/schemas/qMV"},{"type":"string"}]},` +
+			`"qMVHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qMVArm"}},"required":["a"]},` +
+			`"qMVWrap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/qMVArm2"}}},"required":["m"]}}`, false},
+		{"template in an interface", roots(reflect.TypeFor[qIfHolder]()), `{"qIfArm":{"oneOf":[{"$ref":"#/components/schemas/qIfOuter"},{"type":"integer"}]},` +
+			`"qIfHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qIfArm"}},"required":["a"]},` +
+			`"qIfInner":{"type":"object","properties":{"b":{"type":"integer"}},"required":["b"]},"qIfInnerArm":{"oneOf":[{"$ref":"#/components/schemas/qIfInner"},` +
+			`{"type":"boolean"}]},"qIfOuter":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/qIfInnerArm"}},"required":["v"]}}`, false},
+		// The walker's: disagreeing templates of qX3 give no component, in
+		// either order.
+		{"disagreeing templates", roots(reflect.TypeFor[qX3Holder](), reflect.TypeFor[qY3]()), `{"qX3Arm":{"oneOf":[{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY3"},{"type":"null"}]},"v":{"type":"string"}},` +
+			`"required":["y","v"]},{"type":"boolean"}]},"qX3Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qX3Arm"}},"required":["a"]},` +
+			`"qY3":{"oneOf":[{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY3"},{"type":"null"}]},"v":{"type":"integer"}},` +
+			`"required":["y","v"]},{"type":"integer"}]}}`, false},
+		// The walker's: qmA has a zero reach, whose form the templates differ
+		// from.
+		{"mutual templates and a field", roots(reflect.TypeFor[qmHolder](), reflect.TypeFor[qmField]()), `{"qmA":{"type":"object","properties":{"v":{},"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null"}]}},"required":["v","b"]},` +
+			`"qmArm":{"oneOf":[{"type":"object","properties":{"v":{"type":"integer"},"b":{"type":["object","null"],"properties":{"v":{"type":"string"},` +
+			`"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null"}]}},"required":["v","a"]}},"required":["v","b"]},` +
+			`{"type":"object","properties":{"v":{"type":"string"},"a":{"type":["object","null"],"properties":{"v":{"type":"integer"},` +
+			`"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null"}]}},"required":["v","b"]}},"required":["v","a"]}]},` +
+			`"qmB":{"type":"object","properties":{"v":{},"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null"}]}},"required":["v","a"]},` +
+			`"qmField":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qmA"}},"required":["a"]},` +
+			`"qmHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qmArm"}},"required":["a"]}}`, false},
+	})
+}
+
+// TestDisagreeingTemplatesReachThemselves pins types whose templates disagree
+// and which reach themselves inside their own value form: the least form is
+// the component, the agreeing templates and the inner reaches take its
+// reference, and a template whose method fails takes it too. The engine
+// crashes on the zero receiver's title; these are the walker's bytes.
+func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
+	checkReaches(t, []reachCase{
+		{"pointer to itself", roots(reflect.TypeFor[qSHolder]()), `{"qS":{"type":"object","properties":{"x":{"type":"integer"},"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null"}]}},` +
+			`"required":["x","next"],"title":"1"},"qSArm":{"oneOf":[{"$ref":"#/components/schemas/qS"},{"type":"object","properties":{"x":{"type":"integer"},` +
+			`"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null"}]}},"required":["x","next"],"title":"2"}]},` +
+			`"qSHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qSArm"}},"required":["a"]}}`, false},
+		{"slice of itself", roots(reflect.TypeFor[qS2Holder]()), `{"qS2":{"type":"object","properties":{"x":{"type":"integer"},"kids":{"type":"array","items":{"$ref":"#/components/schemas/qS2"}}},` +
+			`"required":["x","kids"],"title":"1"},"qS2Arm":{"oneOf":[{"$ref":"#/components/schemas/qS2"},{"type":"object","properties":{"x":{"type":"integer"},` +
+			`"kids":{"type":"array","items":{"$ref":"#/components/schemas/qS2"}}},"required":["x","kids"],"title":"2"}]},` +
+			`"qS2Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qS2Arm"}},"required":["a"]}}`, false},
+		{"a failing template first", roots(reflect.TypeFor[qFHolder]()), `{"qF":{"type":"object","properties":{"x":{"type":"integer"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null"}]}},` +
+			`"required":["x","next"],"title":"1"},"qFArm":{"oneOf":[{"$ref":"#/components/schemas/qF"},{"$ref":"#/components/schemas/qF"},` +
+			`{"type":"object","properties":{"x":{"type":"integer"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null"}]}},` +
+			`"required":["x","next"],"title":"2"}]},"qFHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qFArm"}},"required":["a"]}}`, false},
+		{"a failing and a working template", roots(reflect.TypeFor[qGHolder]()), `{"qG":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/qG"},{"type":"null"}]}},"required":["next"],"title":"1"},` +
+			`"qGArm":{"oneOf":[{"$ref":"#/components/schemas/qG"},{"$ref":"#/components/schemas/qG"}]},` +
+			`"qGHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qGArm"}},"required":["a"]}}`, false},
 	})
 }

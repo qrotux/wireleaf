@@ -53,9 +53,6 @@ type walker struct {
 	// prev holds the census's facts, nil in the census itself, and facts
 	// those this walk records.
 	prev, facts *facts
-	// canon: the walk renders reaches as the census does, in the census or
-	// for a value reach's census bytes in the placing pass.
-	canon bool
 	// forming and mapForming count, per type, its own reach form and its form
 	// as a map value without a usable write method being built: a reach of
 	// the type met inside one takes its reference instead of building the
@@ -70,6 +67,9 @@ type walker struct {
 	// failed is the first method failure of the pass that the facts may
 	// excuse, reported when the walk ends.
 	failed error
+	// kids collects the keys of the value reaches the census meets inside the
+	// value form it is building.
+	kids *[]string
 	// hidden counts the tagged unexported embeds being walked, inside which
 	// every reach is new: the engine never walks them.
 	hidden int
@@ -85,7 +85,6 @@ func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callK
 		nullFacts: map[reflect.Type]bool{},
 		calls:     calls,
 		prev:      prev,
-		canon:     prev == nil,
 	}
 	w.reset()
 	if r != nil && r.StrictMarshalers {
@@ -250,12 +249,14 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	}
 	// A reach met while t's definition is being built takes its reference,
 	// whatever fails there.
+	// A reach inside t's own value form takes t's reference, whatever fails
+	// on its receiver; the census records it as a cut.
+	if w.forming[t] > 0 && !d.building {
+		w.facts.plain[t], w.facts.cut[t] = true, true
+		return w.usualRef(t, d, at, site)
+	}
 	if d.fail != nil && !d.building {
 		return w.failedReach(t, path, site, at, d)
-	}
-	if w.forming[t] > 0 && !d.building {
-		w.facts.plain[t] = true
-		return w.usualRef(t, d, at, site)
 	}
 	// A map value whose write methods all need a pointer is written as its
 	// kind or fields, which may hold the same map value again.

@@ -60,7 +60,7 @@ func strictReach(t reflect.Type, k int, at reach) strictLabel {
 // never reported, nor is anything under a `component` tag, which replaces the
 // value with a $ref.
 func (w *walker) report(t reflect.Type, k int, at reach) {
-	if w.reports == nil || w.counting() || w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
+	if w.reports == nil || w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
 		return
 	}
 	l := strictReach(t, k, at)

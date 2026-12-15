@@ -119,13 +119,18 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		d = &definition{}
 		w.defs[t] = d
 	}
+	// A definition met while its value form is being built stays in
+	// progress until that form is.
+	building := d.building
 	d.defined, d.building = true, true
 	// A definition's own reaches are reported whatever reach builds it first;
 	// whether they count is decided by its liveness.
-	// A value reach of t inside its own definition takes its reference.
-	ctx, untracked, bare, hidden, canon := w.ctx, w.untracked, w.bare, w.hidden, w.canon
-	w.ctx, w.untracked, w.bare, w.hidden, w.canon = t, 0, false, w.hiddenOnly(t), w.prev == nil
-	w.forming[t]++
+	// The definition is built outside every form the reach that meets it is
+	// in, and a value reach of t inside it takes its reference.
+	ctx, untracked, bare, hidden, kids := w.ctx, w.untracked, w.bare, w.hidden, w.kids
+	forming, mapForming := w.forming, w.mapForming
+	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
+	w.forming, w.mapForming = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}
 	at := reach{addressable: true, typ: t}
 	n, err := w.build(t, w.name(t), nil, at, w.roots[t])
 	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
@@ -144,9 +149,9 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		n, err = w.build(t, w.name(t), nil, at, w.roots[t])
 	}
 	delete(w.skip, t)
-	w.forming[t]--
-	w.ctx, w.untracked, w.bare, w.hidden, w.canon = ctx, untracked, bare, hidden, canon
-	d.building = false
+	w.forming, w.mapForming = forming, mapForming
+	w.ctx, w.untracked, w.bare, w.hidden, w.kids = ctx, untracked, bare, hidden, kids
+	d.building = building
 	if err != nil {
 		return nil, err
 	}
@@ -155,10 +160,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		d.node, d.inline = n, trivial(n, t)
 	}
 	d.null = d.fail == nil && nullWithOtherType(n)
-	if w.prev == nil {
-		if key, err := json.Marshal(n); err == nil {
-			w.facts.zeroKey[t] = string(key)
-		}
+	if w.census() {
 		w.facts.zeroFailed[t] = d.fail != nil
 	}
 	return d, nil
@@ -167,9 +169,6 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 // use records that the definition being built, or the walk outside any, takes
 // t's definition.
 func (w *walker) use(t reflect.Type) {
-	if w.counting() {
-		return
-	}
 	used := w.uses[w.ctx]
 	if used == nil {
 		used = map[reflect.Type]bool{}
@@ -178,9 +177,8 @@ func (w *walker) use(t reflect.Type) {
 	used[t] = true
 }
 
-// counting reports a census form built in the placing pass only for its
-// bytes, which no output holds.
-func (w *walker) counting() bool { return w.canon && w.prev != nil }
+// census reports the walk that records the facts the placing pass reads.
+func (w *walker) census() bool { return w.prev == nil }
 
 // live is the set of definitions the roots lead to through their uses.
 func (w *walker) live() map[reflect.Type]bool {
@@ -286,7 +284,7 @@ func (w *walker) admitsNull(t reflect.Type) bool {
 		}
 		x := &walker{
 			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
-			calls: w.calls, prev: w.prev, canon: w.prev == nil,
+			calls: w.calls, prev: w.prev,
 		}
 		x.reset()
 		d, err := x.define(t)
