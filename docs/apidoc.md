@@ -686,7 +686,7 @@ func TestMyReflector(t *testing.T) { reflectortest.Run(t, myreflector.New()) }
 What is checked: pointer-without-omitempty widens a scalar to
 `{"type":["T","null"]}` and a struct ref to `anyOf[$ref, null]` (never a
 `nullable` keyword or a `$ref` with a sibling null type); `omitempty` means
-absent, not null, except on a `**T`, which is absent or null; default naming by Go type name with per-type overrides;
+absent, not null, except where `DefaultNullability` says `VerdictOptionalNull` (omitempty on a pointer to a pointer, interface, slice or map), which is absent or null; default naming by Go type name with per-type overrides;
 untagged embedded structs flatten, tagged ones nest; nested named structs
 become deduped auxiliary components (`time.Time` stays
 `{"type":"string","format":"date-time"}`); constraint tags land in typed

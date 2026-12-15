@@ -20,8 +20,10 @@
 //     anyOf[$ref,{"type":"null"}] — never a $ref carrying a null type of its
 //     own, never a "nullable" keyword.
 //   - omitempty means ABSENT, not null: the field drops out of required and its
-//     schema stays un-widened, except on a **T, which is absent or null: it
-//     drops out of required and admits null in the same forms.
+//     schema stays un-widened, except where apidoc.DefaultNullability says
+//     VerdictOptionalNull (omitempty on a pointer to a pointer, interface,
+//     slice or map), which is absent or null: it drops out of required and
+//     admits null in the same forms.
 //   - Component names default to the Go type name; an entry in overrides forces
 //     the name for THAT type only. An auxiliary reached from two tops is
 //     emitted once.
