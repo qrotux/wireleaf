@@ -9,10 +9,11 @@ import (
 	"github.com/qrotux/wireleaf/reflector"
 )
 
-// reflectWith reflects roots through the walker.
+// reflectWith reflects roots through ReflectComponents; a nil r behaves as
+// the zero Reflector.
 func reflectWith(t *testing.T, r *reflector.Reflector, roots ...reflect.Type) (map[string]*apidoc.IRNode, error) {
 	t.Helper()
-	return reflector.WalkComponents(r, roots, nil)
+	return r.ReflectComponents(roots, nil)
 }
 
 // walkJSON is the marshalled result of reflectWith, failing the test on an

@@ -7,8 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/swaggest/jsonschema-go"
-
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -117,7 +115,7 @@ func TestComponentTagSliceElement(t *testing.T) {
 		{"pl", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/TagKind"}}`, true},
 	})
 	// A fixed-size array reflects to the same items shape as a slice; the
-	// array-level keywords are whatever the engine emits for it.
+	// array-level keywords are whatever the reflector emits for it.
 	var a map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(propJSON(t, out, "compSlice", "a")), &a); err != nil {
 		t.Fatal(err)
@@ -157,8 +155,8 @@ func TestComponentTagPromotedField(t *testing.T) {
 	})
 }
 
-// Typeless elements still get an items/additionalProperties schema from the
-// engine (an empty one), so the tag replaces the element, not the container.
+// Typeless elements still get an items/additionalProperties schema (an empty
+// one), so the tag replaces the element, not the container.
 func TestComponentTagTypelessElements(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compTypeless{}), "compTypeless", []compPropWant{
 		{"r", `{"type":"array","items":{"$ref":"#/components/schemas/Raw"}}`, true},
@@ -429,23 +427,13 @@ func TestComponentTagInvalidName(t *testing.T) {
 	}
 }
 
-// The engine reads a tag for every scalar field of jsonschema.Schema, named by
-// lower-casing the field's first letter; an engine upgrade that adds such a
-// field fails this test until the key joins one of the two sets.
+// Every scalar key of the tag dialect is either a keyword the component tag's
+// $ref would drop or an annotation that moves onto the $ref; a key added to
+// the dialect fails this test until it joins one of the two sets.
 func TestComponentTagConflictListCoversEngineTags(t *testing.T) {
-	scalar := map[reflect.Type]bool{}
-	for _, v := range []any{"", new(string), int64(0), new(int64), float64(0), new(float64), false, new(bool)} {
-		scalar[reflect.TypeOf(v)] = true
-	}
-	st := reflect.TypeFor[jsonschema.Schema]()
-	for i := range st.NumField() {
-		f := st.Field(i)
-		if !scalar[f.Type] {
-			continue
-		}
-		tag := strings.ToLower(f.Name[:1]) + f.Name[1:]
-		if !reflector.ComponentConflictKeys[tag] && !reflector.ComponentMetaKeys[tag] {
-			t.Errorf("engine tag %q (field %s) is in neither the conflict nor the annotation set", tag, f.Name)
+	for _, k := range reflector.DialectKeys() {
+		if !reflector.ComponentConflictKeys[k] && !reflector.ComponentMetaKeys[k] {
+			t.Errorf("dialect key %q is in neither the conflict nor the annotation set", k)
 		}
 	}
 }
@@ -458,8 +446,8 @@ type compPointerElem struct {
 	Declared []*elemNullFirst   `json:"declared" component:"K"`
 }
 
-// A pointer element wraps its $ref once, whether or not the engine's target
-// carried a null.
+// A pointer element wraps its $ref once, whether or not its target carried a
+// null.
 func TestComponentTagPointerElement(t *testing.T) {
 	want := `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/K"},{"type":"null"}]}}`
 	checkCompProps(t, reflectComp(t, compPointerElem{}), "compPointerElem", []compPropWant{

@@ -235,13 +235,11 @@ func TestStrictMarshalersExclusions(t *testing.T) {
 	}
 }
 
+// A text marshaler without MarshalJSON is described as the string it writes,
+// so only marTextJSON, whose MarshalJSON the schema cannot see, is reported.
 func TestStrictMarshalersTextMarshaler(t *testing.T) {
 	root := reflect.TypeFor[marTextRoot]()
-	want := marWant(
-		marTestPkg+"marText (encoding.TextMarshaler)",
-		marTestPkg+"marTextInt (encoding.TextMarshaler)",
-		marTestPkg+"marTextJSON (json.Marshaler)",
-	)
+	want := marWant(marTestPkg + "marTextJSON (json.Marshaler)")
 	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err == nil || err.Error() != want {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}

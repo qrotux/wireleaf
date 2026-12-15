@@ -338,7 +338,7 @@ func (*txtCode) UnmarshalText([]byte) error    { return nil }
 func (txtPair) MarshalText() ([]byte, error)   { return []byte("p"), nil }
 func (*txtPair) UnmarshalText([]byte) error    { return nil }
 
-// The expected bytes are the ones the swaggest engine gives.
+// The expected bytes are the baseline's.
 func TestTextCompatibilityRules(t *testing.T) {
 	want := `{"StatusEnum":{"type":"object","properties":{"s":{"type":"integer"}},"required":["s"]},` +
 		`"txtCompat":{"type":"object","properties":{"in":{"type":"string"},"inJSON":{"type":"string"},"big":{"type":"string"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":"array","items":{"type":"string"}},"pIn":{"type":["string","null"]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]}}`
@@ -374,13 +374,6 @@ type (
 
 func (txtA) MarshalText() ([]byte, error)    { return []byte("a"), nil }
 func (txtSelf) MarshalText() ([]byte, error) { return []byte("s"), nil }
-
-// walkerReflector serves apidoc's operations from the walker.
-type walkerReflector struct{}
-
-func (walkerReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
-	return reflector.WalkComponents(nil, types, overrides)
-}
 
 // txtEventNode is a resource without edges whose wire struct is txtEvent.
 type txtEventNode struct{}
@@ -435,7 +428,7 @@ func TestStructRootTextMarshaler(t *testing.T) {
 		t.Errorf("strict:\n got  %v\n want %s", err, want)
 	}
 
-	s, err := apidoc.SchemaFor(walkerReflector{}, txtEventNode{}, include.IncludeTree{}, include.Limits{})
+	s, err := apidoc.SchemaFor(&reflector.Reflector{}, txtEventNode{}, include.IncludeTree{}, include.Limits{})
 	if err != nil {
 		t.Fatalf("SchemaFor: %v", err)
 	}
@@ -443,7 +436,7 @@ func TestStructRootTextMarshaler(t *testing.T) {
 		t.Errorf("SchemaFor: got a %s, want an object", s.IR().Kind)
 	}
 	u, err := apidoc.FieldUnionOf[txtEvent]("type", apidoc.Arm("item", "item"), apidoc.Arm("stream", "stream")).
-		Schema(walkerReflector{}, apidoc.NewComponents())
+		Schema(&reflector.Reflector{}, apidoc.NewComponents())
 	if err != nil {
 		t.Fatalf("FieldUnion: %v", err)
 	}

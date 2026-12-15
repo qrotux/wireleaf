@@ -154,7 +154,7 @@ type (
 		A rcDepBArm `json:"a"`
 	}
 	// rcTg's tagged unexported embed holds a field whose method panics on a
-	// zero receiver; the engine never walks it.
+	// zero receiver; the baseline never walks it.
 	rcTgInner struct {
 		D rcDep `json:"d"`
 	}
@@ -212,7 +212,7 @@ type (
 )
 
 // Hooks whose result disagrees with the field's tags, behind one pointer and
-// behind two, where the engine never calls them.
+// behind two, where the baseline never calls them.
 type (
 	rcDescDeep struct {
 		V **corpus.DescS `json:"v" doc:"x"`
@@ -730,11 +730,11 @@ func roots(ts ...reflect.Type) []reflect.Type { return ts }
 
 // TestSchemaMethodReceivers pins the receiver each reach calls a declared
 // schema or an Enum on, and which reach defines the component. Literals
-// marked as the engine's are its bytes on these inputs.
+// marked as the baseline's are its bytes on these inputs.
 func TestSchemaMethodReceivers(t *testing.T) {
 	const nilDeref = "runtime error: invalid memory address or nil pointer dereference"
 	checkReaches(t, []reachCase{
-		// The engine's: a populated template defines the type, value and
+		// The baseline's: a populated template defines the type, value and
 		// pointer receivers alike.
 		{"template", roots(reflect.TypeFor[rcDepHolder]()),
 			`{"rcDep":{"type":"string","format":"a"},"rcDepArm":{"oneOf":[{"$ref":"#/components/schemas/rcDep"},{"type":"integer"}]},` +
@@ -742,23 +742,23 @@ func TestSchemaMethodReceivers(t *testing.T) {
 		{"pointer template", roots(reflect.TypeFor[rcDepPHolder]()),
 			`{"rcDepP":{"type":"string","format":"a"},"rcDepPArm":{"oneOf":[{"$ref":"#/components/schemas/rcDepP"},{"type":"integer"}]},` +
 				`"rcDepPHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcDepPArm"}},"required":["a"]}}`, false},
-		// The engine crashes on both.
+		// The baseline crashes on both.
 		{"field", roots(reflect.TypeFor[rcDepField]()),
 			"reflector: rcDepField.d: reflector_test.rcDep.JSONSchemaBytes panicked on a zero receiver: " + nilDeref +
 				"; a schema method must not depend on field values", true},
 		{"pointer field", roots(reflect.TypeFor[rcDepPField]()),
 			"reflector: rcDepPField.d: reflector_test.rcDepP.JSONSchemaBytes panicked on a zero receiver: " + nilDeref +
 				"; a schema method must not depend on field values", true},
-		// The engine's: a field inside a populated template holds a live value.
+		// The baseline's: a field inside a populated template holds a live value.
 		{"field in template", roots(reflect.TypeFor[rcInTplHolder]()),
 			`{"rcDep":{"type":"string","format":"t"},"rcInTpl":{"type":"object","properties":{"d":{"$ref":"#/components/schemas/rcDep"}},"required":["d"]},` +
 				`"rcInTplArm":{"oneOf":[{"$ref":"#/components/schemas/rcInTpl"},{"type":"integer"}]},` +
 				`"rcInTplHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcInTplArm"}},"required":["a"]}}`, false},
-		// The engine's: a nil pointer template is a fresh zero value.
+		// The baseline's: a nil pointer template is a fresh zero value.
 		{"nil template", roots(reflect.TypeFor[rcNilHolder]()),
 			`{"rcNilArm":{"oneOf":[{"$ref":"#/components/schemas/rcVal"},{"type":"integer"}]},` +
 				`"rcNilHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcNilArm"}},"required":["a"]},"rcVal":{"type":"string","format":"v-"}}`, false},
-		// The engine's: one definition for a field and an arm.
+		// The baseline's: one definition for a field and an arm.
 		{"working zero receiver", roots(reflect.TypeFor[rcOKHolder]()),
 			`{"rcOK":{"type":"string","format":"ok"},"rcOKArm":{"oneOf":[{"$ref":"#/components/schemas/rcOK"},{"type":"integer"}]},` +
 				`"rcOKHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcOKArm"},"v":{"$ref":"#/components/schemas/rcOK"}},"required":["a","v"]}}`, false},
@@ -790,26 +790,26 @@ func TestSchemaMethodReceivers(t *testing.T) {
 				`"rcInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]},` +
 				`"rcTg":{"type":"object","properties":{"a":{"type":"integer"},"in":{"$ref":"#/components/schemas/rcTgInner"}},"required":["a","in"]},` +
 				`"rcTgInner":{"type":"object","properties":{"d":{"$ref":"#/components/schemas/rcDep"}},"required":["d"]}}`, false},
-		// The engine's: an interface holding a struct in a template is the
+		// The baseline's: an interface holding a struct in a template is the
 		// struct's reference; one holding nothing is its own type's.
 		{"interface in template", roots(reflect.TypeFor[rcIfaceHolder]()),
 			`{"Stringer":{},"rcIfaceArm":{"oneOf":[{"$ref":"#/components/schemas/rcIfaceTpl"}]},` +
 				`"rcIfaceHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcIfaceArm"}},"required":["a"]},` +
 				`"rcIfaceTpl":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rcInner"},"n":{"$ref":"#/components/schemas/Stringer"}},"required":["v","n"]},` +
 				`"rcInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]}}`, false},
-		// The engine's: behind two pointers neither method runs, so each type
+		// The baseline's: behind two pointers neither method runs, so each type
 		// is described by its Go type.
 		{"behind two pointers", roots(reflect.TypeFor[rcDeep]()),
 			`{"rcDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcDep"},{"type":"null"}]},"l":{"type":["string","null"]}},"required":["v","l"]},` +
 				`"rcDep":{"type":"object","properties":{"P":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null"}]}},"required":["P"]},` +
 				`"rcInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]}}`, false},
-		// The engine's: the nested element of a recursive template is its own
+		// The baseline's: the nested element of a recursive template is its own
 		// reference, so its panicking method never runs.
 		{"recursive template", roots(reflect.TypeFor[rcRecHolder]()),
 			`{"rcRec":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/components/schemas/rcRec"}}},"required":["kids"],"description":"r"},` +
 				`"rcRecArm":{"oneOf":[{"$ref":"#/components/schemas/rcRec"},{"type":"integer"}]},` +
 				`"rcRecHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcRecArm"}},"required":["a"]}}`, false},
-		// The engine's: the declared null is read on a zero receiver, where it
+		// The baseline's: the declared null is read on a zero receiver, where it
 		// panics, so the arm's reference is not widened.
 		{"declared null", roots(reflect.TypeFor[rcNullHolder]()),
 			`{"rcNull":{"type":"string","format":"n"},"rcNullArm":{"oneOf":[{"$ref":"#/components/schemas/rcNull"},{"type":"integer"}]},` +
@@ -820,7 +820,7 @@ func TestSchemaMethodReceivers(t *testing.T) {
 			`{"rcMapArm":{"oneOf":[{"$ref":"#/components/schemas/rcMapTpl"},{"type":"integer"}]},` +
 				`"rcMapHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcMapArm"}},"required":["a"]},` +
 				`"rcMapTpl":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["m"]}}`, false},
-		// The engine's for the template; it crashes on the field.
+		// The baseline's for the template; it crashes on the field.
 		{"enum template", roots(reflect.TypeFor[rcLevelHolder]()),
 			`{"rcLevel":{"type":"string","enum":["a","z"]},"rcLevelArm":{"oneOf":[{"$ref":"#/components/schemas/rcLevel"},{"type":"integer"}]},` +
 				`"rcLevelHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcLevelArm"}},"required":["a"]}}`, false},
@@ -831,8 +831,8 @@ func TestSchemaMethodReceivers(t *testing.T) {
 }
 
 // TestNewReachRejectedResult pins a declaration the IR refuses behind two
-// pointers, where the engine never calls the method: the Go type describes
-// it. As a field it keeps the engine's error. Every literal is the engine's.
+// pointers, where the baseline never calls the method: the Go type describes
+// it. As a field it keeps the baseline's error. Every literal is the baseline's.
 func TestNewReachRejectedResult(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"if behind two pointers", roots(reflect.TypeFor[rcIfDeep]()),
@@ -848,9 +848,9 @@ func TestNewReachRejectedResult(t *testing.T) {
 }
 
 // TestNewReachTagConflict pins a hook reached only behind two pointers whose
-// result the field's tags reject: the hook falls back there, as the engine
-// never called it, so the bytes are the engine's. Behind one pointer the
-// engine's error or bytes stay. Every literal is the engine's.
+// result the field's tags reject: the hook falls back there, as the baseline
+// never calls it, so the bytes are the baseline's. Behind one pointer the
+// baseline's error or bytes stay. Every literal is the baseline's.
 func TestNewReachTagConflict(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"description behind two pointers", roots(reflect.TypeFor[rcDescDeep]()),
@@ -868,8 +868,8 @@ func TestNewReachTagConflict(t *testing.T) {
 			`reflector: reflecting reflector_test.rcIEnumPtr: reflector: v: doc and description tags disagree ("x" vs "e")`, true},
 		{"declared reference behind a pointer", roots(reflect.TypeFor[rcRefDescPtr]()),
 			`reflector: reflecting reflector_test.rcRefDescPtr: reflector: v: doc and description tags disagree ("x" vs "d")`, true},
-		// The engine's: Description falls back at b too. In the reverse field
-		// order the engine meets b first and gives the doc error; the result
+		// The baseline's: Description falls back at b too. In the reverse field
+		// order the baseline meets b first and gives the doc error; the result
 		// here does not depend on the order.
 		{"short-circuited method beside a plain reach", roots(reflect.TypeFor[rcDescMixed]()),
 			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string"}},"required":["a","b"]}}`, false},
@@ -884,7 +884,7 @@ func TestNewReachTagConflict(t *testing.T) {
 // TestPromotedMethodThroughNilEmbed pins a declaration promoted through a nil
 // embedded pointer, which panics on the zero receiver and is not retried with
 // the embed allocated: the wire is the struct's object, not the declaration.
-// Through a value embed it is the engine's bytes.
+// Through a value embed it is the baseline's bytes.
 func TestPromotedMethodThroughNilEmbed(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"nil embed", roots(reflect.TypeFor[rcNilEmbed]()),
@@ -896,7 +896,7 @@ func TestPromotedMethodThroughNilEmbed(t *testing.T) {
 
 // TestInlineCycles pins map values written as their fields, for want of a
 // write method without a pointer, that contain themselves, and a template's
-// own value form, each in both root orders. Literals marked as the engine's
+// own value form, each in both root orders. Literals marked as the baseline's
 // are its bytes.
 func TestInlineCycles(t *testing.T) {
 	cycNode := `{"CycNode":{"type":"object","properties":{"Kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["Kids"]},` +
@@ -906,13 +906,13 @@ func TestInlineCycles(t *testing.T) {
 	icHolderWant := `{"icHolder":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]},` +
 		`"icNode":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]}}`
 	checkReaches(t, []reachCase{
-		// The engine's: the node's only definition is its map-value form.
+		// The baseline's: the node's only definition is its map-value form.
 		{"map value", roots(reflect.TypeFor[corpus.InlineCycle]()), cycNode, false},
 		{"map value and root", roots(reflect.TypeFor[corpus.InlineCycle](), reflect.TypeFor[corpus.CycNode]()), cycNode, false},
-		// The engine's: the cycle closes through a named definition.
+		// The baseline's: the cycle closes through a named definition.
 		{"wrap", roots(reflect.TypeFor[corpus.Wrap]()), wrap, false},
 		{"wrap and root", roots(reflect.TypeFor[corpus.WrapNode](), reflect.TypeFor[corpus.Wrap]()), wrap, false},
-		// The engine's: a struct root kept as an object is its map-value form.
+		// The baseline's: a struct root kept as an object is its map-value form.
 		{"root map value", roots(reflect.TypeFor[icNode](), reflect.TypeFor[icHolder]()), icHolderWant, false},
 		{"holder", roots(reflect.TypeFor[icHolder]()), icHolderWant, false},
 		// A value-receiver text root is an object; its map values are the
@@ -957,7 +957,7 @@ func TestPreparerReachArguments(t *testing.T) {
 }
 
 // TestPreparerInputMatchesEngine pins the schema a Preparer is handed with
-// the engine's bytes: required only from the required tag, and the walked
+// the baseline's bytes: required only from the required tag, and the walked
 // shape beside the arms.
 func TestPreparerInputMatchesEngine(t *testing.T) {
 	checkReaches(t, []reachCase{
@@ -974,7 +974,7 @@ func TestPreparerInputMatchesEngine(t *testing.T) {
 }
 
 // TestMistypedRequiredIsRefused pins a declared required list with a
-// non-string element, which the engine's decoder refuses: an error, never a
+// non-string element, which the baseline's decoder refuses: an error, never a
 // dropped keyword.
 func TestMistypedRequiredIsRefused(t *testing.T) {
 	checkReaches(t, []reachCase{
@@ -983,9 +983,9 @@ func TestMistypedRequiredIsRefused(t *testing.T) {
 }
 
 // TestTemplateChains pins plain structs nested inside a template, four and
-// six deep: each level is its own component, as the engine gives. The census
+// six deep: each level is its own component, as the baseline gives. The census
 // records every value reach whatever its depth, so the depth needs no more
-// walks. Every literal is the engine's.
+// walks. Every literal is the baseline's.
 func TestTemplateChains(t *testing.T) {
 	chain := `"ch1":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/chL"}},"required":["l"]},` +
 		`"ch2":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch1"}},"required":["t"]},` +
@@ -1006,7 +1006,7 @@ func TestTemplateChains(t *testing.T) {
 
 // TestSelfReachedDefinitions pins a type that is a template value inside its
 // own definition: the template takes the definition's reference, in both
-// root orders. Every literal is the engine's.
+// root orders. Every literal is the baseline's.
 func TestSelfReachedDefinitions(t *testing.T) {
 	ex := `"exArg":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"$ref":"#/components/schemas/exLit"}]},` +
 		`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":"array","items":{"$ref":"#/components/schemas/exArg"}}},"required":["op","args"]},`
@@ -1024,7 +1024,7 @@ func TestSelfReachedDefinitions(t *testing.T) {
 
 // TestValueReachMatchesComponent pins templates whose form is the component
 // of a type that also has a zero reach: they take its reference. Every
-// literal is the engine's.
+// literal is the baseline's.
 func TestValueReachMatchesComponent(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"nested struct and field", roots(reflect.TypeFor[qNHolder](), reflect.TypeFor[qNField]()), `{"qNArm":{"oneOf":[{"$ref":"#/components/schemas/qNDep"},{"type":"integer"}]},` +
@@ -1057,11 +1057,11 @@ func TestValueReachMatchesComponent(t *testing.T) {
 }
 
 // TestTemplatePlacementIsOrderFree pins placements whose result does not
-// depend on which reach builds a definition first: the engine's where it is
+// depend on which reach builds a definition first: the baseline's where it is
 // order-free, the walker's own bytes otherwise.
 func TestTemplatePlacementIsOrderFree(t *testing.T) {
 	checkReaches(t, []reachCase{
-		// The engine's.
+		// The baseline's.
 		{"definition holds a template of its holder", roots(reflect.TypeFor[qXHolder]()), `{"qX":{"type":"object","properties":{"y":{"$ref":"#/components/schemas/qY"}},"required":["y"]},"qXArm":{"oneOf":[{"$ref":"#/components/schemas/qX"},` +
 			`{"type":"string"}]},"qXHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qXArm"}},"required":["a"]},` +
 			`"qY":{"oneOf":[{"$ref":"#/components/schemas/qX"},{"type":"integer"}]}}`, false},
@@ -1106,7 +1106,7 @@ func TestTemplatePlacementIsOrderFree(t *testing.T) {
 // inside their own value form: the least working form is the component, the
 // templates that agree with it and the inner reaches take its reference, and
 // a template whose method fails takes it too. These are the walker's bytes:
-// the engine crashes on qF and qG, and for qS and qS2 makes the first
+// the baseline crashes on qF and qG, and for qS and qS2 makes the first
 // template the component both arms reference.
 func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
 	checkReaches(t, []reachCase{
@@ -1131,7 +1131,7 @@ func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
 // TestTemplateInsideValueDefinition pins a template of a type met while that
 // type's definition, built from its agreeing templates, is in progress: it
 // takes the reference when it is that form, as the zero receiver's case does.
-// Every literal is the engine's.
+// Every literal is the baseline's.
 func TestTemplateInsideValueDefinition(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"placed from values", roots(reflect.TypeFor[rHolder](), reflect.TypeFor[rU]()), `{"rArm":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"boolean"}]},` +

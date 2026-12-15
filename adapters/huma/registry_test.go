@@ -331,30 +331,38 @@ func TestBridgeNestedTypeKeepsExistingBinding(t *testing.T) {
 
 type bodyOut[B any] struct{ Body B }
 
+// A type that declares a trivial schema gets its own component when it is
+// requested as a slice-element body; a same-named component already owned by
+// another type is a name collision.
 func TestTrivialSchemaBodyPanicNamesTheCause(t *testing.T) {
-	_, api := humatest.New(t, NewConfig("t", "1"))
-	register := func() {
-		humav2.Register(api, humav2.Operation{OperationID: "get-addrs", Method: http.MethodGet, Path: "/addrs"},
-			func(context.Context, *struct{}) (*bodyOut[[]collide.Addr], error) {
-				return &bodyOut[[]collide.Addr]{}, nil
-			})
+	cfg := NewConfig("t", "1")
+	_, api := humatest.New(t, cfg)
+	getBody[[]collide.Addr](api, "/addrs")
+	c := BridgeOf(cfg.OpenAPI).Components()
+	if got, _ := c.TypeOf("Addr"); got != reflect.TypeFor[collide.Addr]() {
+		t.Fatalf("TypeOf(Addr) = %v, want %v", got, reflect.TypeFor[collide.Addr]())
 	}
-	assertPanicsWith(t, "inlines this type's schema", register)
-
-	var msg string
-	func() {
-		defer func() { msg = fmt.Sprint(recover()) }()
-		register()
-	}()
-	if strings.Contains(msg, "anonymous struct") {
-		t.Fatalf("panic blames an anonymous struct: %q", msg)
+	addr, ok := c.Get("Addr")
+	if !ok {
+		t.Fatal("no Addr component")
+	}
+	if got, err := json.Marshal(addr.IR()); err != nil || string(got) != `{"type":"string"}` {
+		t.Fatalf("Addr = %s (%v), want the declared string", got, err)
 	}
 
 	// An auxiliary "Addr" owned by another type must not lend collide.Addr its $ref.
-	cfg := NewConfig("t", "1")
+	cfg = NewConfig("t", "1")
 	_, api = humatest.New(t, cfg)
 	getBody[ownerExposerFirst](api, "/owner")
-	assertPanicsWith(t, "inlines this type's schema", func() { getBody[[]collide.Addr](api, "/addrs") })
+	const want = `adapters/huma: registering component "Addr" for collide.Addr: apidoc: component "Addr" re-registered with a different schema`
+	var msg string
+	func() {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		getBody[[]collide.Addr](api, "/addrs")
+	}()
+	if msg != want {
+		t.Fatalf("panic:\n got  %s\n want %s", msg, want)
+	}
 }
 
 type Addr struct {
@@ -850,23 +858,78 @@ type GenOptBody struct {
 	B GenOpt[*string] `json:"b"`
 }
 
-// The test pins two distinct components, not their spelling, so it holds for
-// either reflection engine.
+// A pointer type argument names its own component, apart from the value one.
 func TestGenericPointerArgumentGetsItsOwnComponent(t *testing.T) {
 	_, api := humatest.New(t, NewConfig("t", "1"))
 	registerBody[GenOptBody](api, "post-opts", "/opts")
 	props := servedProps(t, api, "GenOptBody")
-	var names []string
-	for _, p := range []string{"a", "b"} {
+	for p, want := range map[string]string{"a": "GenOptString", "b": "GenOptPtrString"} {
 		ref, _ := props[p].(map[string]any)["$ref"].(string)
 		name, ok := strings.CutPrefix(ref, "#/components/schemas/")
-		if !ok {
-			t.Fatalf("%s = %v, want a component $ref", p, props[p])
+		if !ok || name != want {
+			t.Fatalf("%s = %v, want a $ref to %s", p, props[p], want)
 		}
 		servedProps(t, api, name)
-		names = append(names, name)
 	}
-	if names[0] == names[1] {
-		t.Errorf("a and b share component %q", names[0])
+}
+
+type GenPage[T any] struct {
+	Items []T `json:"items"`
+}
+
+type GenLeaf struct {
+	A int `json:"a"`
+}
+
+type GenPageBody struct {
+	P GenPage[GenLeaf] `json:"p"`
+}
+
+// GenPageGenLeaf is a plain type named like GenPage[GenLeaf]'s component.
+type GenPageGenLeaf struct {
+	X string `json:"x"`
+}
+
+// A generic auxiliary is owned by its instantiation, found under the sanitised
+// name the reflector gives it, so it is served typed and validated.
+func TestGenericAuxiliaryOwner(t *testing.T) {
+	page := reflect.TypeFor[GenPage[GenLeaf]]()
+
+	cfg := NewConfig("t", "1")
+	_, api := humatest.New(t, cfg)
+	c := BridgeOf(cfg.OpenAPI).Components()
+	humav2.Register(api, humav2.Operation{OperationID: "put-page", Method: http.MethodPut, Path: "/page"},
+		func(_ context.Context, in *struct{ Body GenPageBody }) (*bodyOut[GenPageBody], error) {
+			return &bodyOut[GenPageBody]{Body: in.Body}, nil
+		})
+	if got, _ := c.TypeOf("GenPageGenLeaf"); got != page {
+		t.Fatalf("TypeOf(GenPageGenLeaf) = %v, want %v", got, page)
+	}
+	resp := api.Put("/page", map[string]any{"p": map[string]any{"items": []any{map[string]any{"a": "x"}}}})
+	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "body.p.items[0].a") {
+		t.Fatalf("status = %d, want 422 naming body.p.items[0].a: %s", resp.Code, resp.Body.String())
+	}
+
+	// The sanitised name bound to another type panics, as a plain name does.
+	cfg = NewConfig("t", "1")
+	_, api = humatest.New(t, cfg)
+	getBody[GenPageGenLeaf](api, "/plain")
+	assertPanicsWith(t, `which the reflector names "GenPageGenLeaf", a name the component set binds to another type`,
+		func() { getBody[GenPageBody](api, "/page") })
+
+	// The remedy: the instantiation bound under a distinct name, next to its
+	// component, which the bridge $refs and never registers itself.
+	cfg = NewConfig("t", "1")
+	_, api = humatest.New(t, cfg)
+	c = BridgeOf(cfg.OpenAPI).Components()
+	getBody[GenPageGenLeaf](api, "/plain")
+	c.RegisterType(page, "GenLeafPage")
+	c.Add("GenLeafPage", reflector.ReflectType(page))
+	getBody[GenPageBody](api, "/page")
+	if ref, _ := servedProps(t, api, "GenPageBody")["p"].(map[string]any)["$ref"].(string); ref != "#/components/schemas/GenLeafPage" {
+		t.Fatalf("p = %q, want a $ref to GenLeafPage", ref)
+	}
+	if err := c.Verify(); err != nil {
+		t.Fatal(err)
 	}
 }

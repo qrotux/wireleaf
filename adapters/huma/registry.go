@@ -48,6 +48,7 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 var (
@@ -254,15 +255,15 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 		panic(fmt.Sprintf("adapters/huma: reflecting %v into component %q: %v", t, name, err))
 	}
 	if _, ok := comps[name]; !ok {
-		// The reflector inlines instead of defining both a root anonymous struct and
-		// a type with a trivial schema of its own, so the requested name is never produced.
+		// The reflector defines no component for a root anonymous struct, nor for
+		// a type whose declared schema is a $ref, so the requested name is never produced.
 		if t.Name() == "" {
 			panic(fmt.Sprintf("adapters/huma: reflector did not return the requested component %q for %v "+
 				"(an anonymous struct cannot be reflected into a component — use a named body type)", name, t))
 		}
 		panic(fmt.Sprintf("adapters/huma: reflector did not return the requested component %q for %v "+
-			"(the reflector inlines this type's schema instead of defining a component, as for a type that "+
-			"declares a trivial schema of its own; wrap it in a named struct or give it a huma SchemaProvider)", name, t))
+			"(the reflector defines no component for a type whose declared schema is a $ref; "+
+			"wrap it in a named struct or give it a huma SchemaProvider)", name, t))
 	}
 	names := make([]string, 0, len(comps))
 	for n := range comps {
@@ -391,9 +392,8 @@ func (b *Registry) registerDerived(t reflect.Type, hint string, ir *apidoc.IRNod
 }
 
 // auxTypes walks t's wire shape and indexes the struct types it reaches under
-// the names the canonical reflector gives them (the Go type name — see the
-// reflector's defName). It is how an auxiliary component gets its owning type
-// back: ReflectComponents returns names and IR, not types.
+// their reflector.ComponentName. It is how an auxiliary component gets its
+// owning type back: ReflectComponents returns names and IR, not types.
 //
 // A type the reflector would not turn into a component of its own
 // (time.Time, a SchemaProvider, …) is skipped — approximately as it is skipped
@@ -421,7 +421,7 @@ func auxTypes(t reflect.Type) map[string][]reflect.Type {
 			if !componentWorthy(cur) {
 				return
 			}
-			if n := cur.Name(); n != "" {
+			if n := reflector.ComponentName(cur); n != "" {
 				out[n] = append(out[n], cur)
 			}
 			for i := range cur.NumField() {
@@ -440,7 +440,7 @@ func auxTypes(t reflect.Type) map[string][]reflect.Type {
 // ownerOf returns the reached type the reflector defined under n, or nil when
 // not exactly one reached type defines it. Solo reflection is safe because a
 // definition does not depend on the referencing field, and a type the reflector
-// inlines defines nothing alone.
+// inlines at its reaches defines alone only its own trivial schema.
 func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, overrides map[reflect.Type]string) reflect.Type {
 	switch len(cands) {
 	case 0:

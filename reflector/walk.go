@@ -22,8 +22,8 @@ type walker struct {
 	defs      map[reflect.Type]*definition
 	// reached holds every definition candidate met, for the override claims.
 	reached map[reflect.Type]bool
-	// root is the requested type being walked, and trail the engine's path
-	// from it; both name the errors the engine reports while walking.
+	// root is the requested type being walked, and trail the path from it;
+	// both name the errors raised while tags are read.
 	root  reflect.Type
 	trail []string
 	// roots holds every requested type, known before any is walked, since a
@@ -71,7 +71,7 @@ type walker struct {
 	// value form it is building.
 	kids *[]string
 	// hidden counts the tagged unexported embeds being walked, inside which
-	// every reach is new: the engine never walks them.
+	// every reach is new.
 	hidden int
 	// failing is a user method failure the next new reach of its type takes:
 	// the field's tags rejected the method's result there.
@@ -110,8 +110,8 @@ func (w *walker) reset() {
 	w.mapRec = map[reflect.Type]bool{}
 }
 
-// walkComponents is ReflectComponents on the own walk, which follows
-// encoding/json through jsonshape instead of the swaggest engine.
+// walkComponents is ReflectComponents: a census pass, then a second pass
+// when a type's placement depends on what the census met.
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	calls := map[callKey]callResult{}
 	census := r.newWalker(overrides, calls, nil)
@@ -374,7 +374,8 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asR
 		return emptyOpaque(), nil
 	}
 	bare := w.bare
-	w.bare = bare || preparer(t)
+	// A skipped Preparer leaves the walked shape final, not its input.
+	w.bare = bare || preparer(t) && !w.skipped(t, "PrepareJSONSchema")
 	defer func() { w.bare = bare }()
 	n, err := w.shape(t, path, site, at, asRoot)
 	if err != nil || none {
@@ -533,7 +534,7 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 }
 
 // property is the node of the field f, whose declaration is sf, with its tags
-// applied in the engine's order. val is the field's live value, if any, and
+// applied in the dialect's order. val is the field's live value, if any, and
 // parent the object being built.
 func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
 	for _, key := range []string{"required", "nullable"} {
@@ -576,8 +577,8 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 
 // fieldNode is the node of the field f, whose declaration is sf, with its
 // own tags and its doc applied: its type's node at the field's reach, then
-// the tags in the engine's order. A hook result the tags reject at a new
-// reach is left out there, as the engine never called the hook.
+// the tags in the dialect's order. A hook result the tags reject at a new
+// reach is left out there.
 func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, conversion, error) {
 	hidden := sf.Anonymous && !sf.IsExported()
 	attempt := func() (*apidoc.IRNode, conversion, bool, error) {
@@ -605,9 +606,10 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		if err == nil {
 			n, err = w.docTag(n, f)
 		}
-		if err == nil {
-			// The conversion runs after the component tag; its refusal is the
-			// tags' too.
+		if _, tagged := f.Tag.Lookup("component"); err == nil && !tagged {
+			// The conversion's refusal is the tags' too. A `component`-tagged
+			// field converts once the tag has replaced its value, so a tag
+			// conflict is reported before a keyword the $ref drops.
 			_, err = finish(n, c, path)
 		}
 		return n, c, false, err
@@ -671,7 +673,7 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 // element is a slice, array or map element, with the field's tags under
 // site's prefix. encoding/json writes null for a nil pointer element and no
 // option omits it, so a pointer element admits null. step is the element's
-// segment of the engine's path.
+// segment of the error path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
 	attempt := func() (*apidoc.IRNode, conversion, error) {
 		var none conversion

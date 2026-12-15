@@ -51,7 +51,7 @@ func (f *methodFailure) reported(path string, zero bool) error {
 	return fmt.Errorf("reflector: %s: %s.%s panicked on the template value: %v", path, methodOwner(f.t, f.method), f.method, f.value)
 }
 
-// shortCircuited reports a method the engine skips at every reach
+// shortCircuited reports a method swaggest's walk skips at every reach
 // after the first that defines its type, so a failure of it at one reach is
 // hidden by a reach where it works.
 func shortCircuited(method string) bool {
@@ -131,14 +131,14 @@ type facts struct {
 	edges []edge
 	recs  []formRec
 	// zero, fresh, hidden: T has a zero reach, a new reach behind two
-	// pointers, a reach the engine never walks (inside a tagged unexported
-	// embed, or inside a definition only such reaches lead to). plain: a
-	// reach takes T's usual reference, not the form of a map value whose
-	// write methods need a pointer.
+	// pointers, a reach swaggest's walk never meets (inside a tagged
+	// unexported embed, or inside a definition only such reaches lead to).
+	// plain: a reach takes T's usual reference, not the form of a map value
+	// whose write methods need a pointer.
 	zero, fresh, hidden, plain map[reflect.Type]bool
-	// forms holds T's working value-reach forms the engine walks, by key,
-	// each the one whose full key, its inner value reaches' keys included,
-	// is least.
+	// forms holds T's working value-reach forms swaggest's walk meets, by
+	// key, each the one whose full key, its inner value reaches' keys
+	// included, is least.
 	forms map[reflect.Type]map[string]formRec
 	// zeroFailed: a user method of T fails on the zero receiver.
 	zeroFailed map[reflect.Type]bool
@@ -201,9 +201,9 @@ func newFacts() *facts {
 }
 
 // settle derives the reach classes from the edges. A definition is walked by
-// the engine when a root, or a reach the engine walks inside a walked
-// definition, leads to it; every reach inside any other definition is one the
-// engine never walks.
+// swaggest's walk when a root, or a reach it meets inside a walked
+// definition, leads to it; every reach inside any other definition is one it
+// never meets.
 func (f *facts) settle(roots map[reflect.Type]bool) {
 	walked := map[reflect.Type]bool{nil: true}
 	for t := range roots {
@@ -290,7 +290,7 @@ func userMethods(t reflect.Type) bool {
 	return false
 }
 
-// rejectsHook reports a new reach of t, where the engine never called t's
+// rejectsHook reports a new reach of t, where swaggest's walk never calls t's
 // user methods, whose node n the field's tags reject: applying them failed,
 // or n is a reference that drops the tags only an inline node takes.
 func (w *walker) rejectsHook(t reflect.Type, fresh bool, n *apidoc.IRNode, err error, inlineTags bool) bool {
@@ -370,8 +370,8 @@ func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, failed bool,
 }
 
 // withoutMethods is t's form at the reach at with none of its user methods,
-// as the engine walks it where it never calls them. A reach of t inside
-// takes t's reference.
+// as swaggest's walk describes it where it never calls them. A reach of t
+// inside takes t's reference.
 func (w *walker) withoutMethods(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": true}
@@ -689,7 +689,7 @@ func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite
 
 // failedReach places a zero or new reach of t where fail, a user method of
 // t, fails: on the zero receiver (t's definition's failure), or at this reach
-// alone. A method the engine calls at every reach fails the call except at a
+// alone. A method called at every reach fails the call except at a
 // new reach, which takes t without its user methods, and a short-circuited
 // one takes t's usual reference when it works at a value reach or t has a
 // new reach.
@@ -975,8 +975,8 @@ func (w *walker) formUses() {
 }
 
 // hiddenOnly is the hidden count t's definition is built under: inside a
-// tagged unexported embed when the census met t only where the engine never
-// walks, so that the reaches its definition leads to are new too.
+// tagged unexported embed when the census met t only where swaggest's walk
+// never goes, so that the reaches its definition leads to are new too.
 func (w *walker) hiddenOnly(t reflect.Type) int {
 	p := w.prev
 	if p == nil {

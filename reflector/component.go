@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/swaggest/jsonschema-go"
-
 	"github.com/qrotux/wireleaf/apidoc"
 )
 
@@ -34,103 +32,9 @@ var componentMetaKeys = map[string]bool{
 	"writeOnly": true, "default": true, "examples": true,
 }
 
-// propPath is the dotted path of the property a hook is called for.
-func propPath(params jsonschema.InterceptPropParams) string {
-	// params.Path starts at the "#" document root, which names nothing a Go
-	// author recognises; it aliases the engine's live path, hence the copy.
-	path := params.Path
-	if len(path) > 0 && path[0] == "#" {
-		path = path[1:]
-	}
-	return strings.Join(append(append([]string{}, path...), params.Name), ".")
-}
-
-// componentHook is the InterceptProp option behind the `component` tag.
-func (e *engine) componentHook(params jsonschema.InterceptPropParams) error {
-	if _, ok := params.Field.Tag.Lookup("component"); !ok {
-		return nil
-	}
-	if !params.Processed {
-		e.componentDepth++
-		return nil
-	}
-	e.componentDepth--
-	return e.applyComponentTag(params)
-}
-
-// applyComponentTag replaces the tagged value with a $ref to the named
-// component. The value is located by the engine's schema shape, not the Go
-// kind: json.RawMessage is a slice yet reflects without items, so it is
-// replaced whole.
-func (e *engine) applyComponentTag(params jsonschema.InterceptPropParams) error {
-	name := params.Field.Tag.Get("component")
-	if !componentName.MatchString(name) {
-		return fmt.Errorf("reflector: %s: component tag %q is not a component name (want ^[A-Za-z0-9._-]+$)", propPath(params), name)
-	}
-	ps := params.PropertySchema
-
-	// prefix is the tag prefix the engine reads the target's keywords under;
-	// set writes the replacement where the target lives.
-	var (
-		target = ps
-		prefix string
-		set    func(*jsonschema.Schema)
-	)
-	switch {
-	case ps.Items != nil && ps.Items.SchemaOrBool != nil && ps.Items.SchemaOrBool.TypeObject != nil:
-		target, prefix = ps.Items.SchemaOrBool.TypeObject, "items."
-		set = func(s *jsonschema.Schema) { ps.Items.SchemaOrBool.TypeObject = s }
-	case ps.AdditionalProperties != nil && ps.AdditionalProperties.TypeObject != nil:
-		target, prefix = ps.AdditionalProperties.TypeObject, "additionalProperties."
-		set = func(s *jsonschema.Schema) { ps.AdditionalProperties.TypeObject = s }
-	default:
-		set = func(s *jsonschema.Schema) { *ps = *s }
-	}
-	element := prefix != ""
-
-	// The tag check runs first: the engine's own `ref` tag puts a $ref on the
-	// target, and the $ref check would otherwise report it instead.
-	if conflicts := componentConflicts(params.Field.Tag, prefix); len(conflicts) > 0 {
-		return fmt.Errorf("reflector: %s: component tag cannot combine with %s: the $ref replaces the value they constrain", propPath(params), strings.Join(conflicts, ", "))
-	}
-	found, err := firstRef(target)
-	if err != nil {
-		return fmt.Errorf("reflector: %s: %w", propPath(params), err)
-	}
-	if found != "" {
-		// The engine has already emitted that component's definition, so
-		// replacing the value would leave it in the output as an orphan.
-		return fmt.Errorf("reflector: %s: component tag on a value that reflects to component %q; the tag replaces plain values only", propPath(params), e.refName(strings.TrimPrefix(found, defPrefix)))
-	}
-
-	ref := defPrefix + name
-	repl := &jsonschema.Schema{
-		Title:       target.Title,
-		Description: target.Description,
-		Deprecated:  target.Deprecated,
-		ReadOnly:    target.ReadOnly,
-		WriteOnly:   target.WriteOnly,
-		Default:     target.Default,
-		Examples:    target.Examples,
-	}
-	if element && target.HasType(jsonschema.Null) {
-		// An element whose own schema declares null keeps it, in the shape
-		// apidoc.Nullable gives a reference. A pointer element gets its null
-		// during conversion.
-		repl.AnyOf = []jsonschema.SchemaOrBool{
-			{TypeObject: &jsonschema.Schema{Ref: &ref}},
-			jsonschema.Null.ToSchemaOrBool(),
-		}
-	} else {
-		repl.Ref = &ref
-	}
-	set(repl)
-	return nil
-}
-
 // componentConflicts returns the field's tag keys, sorted, that constrain the
 // target under prefix or anything below it. An unprefixed enum or ref on a
-// container is one too: the engine puts an enum on the container ahead of its
+// container is one too: the enum is read onto the container ahead of its
 // items, and a ref replaces the container itself.
 func componentConflicts(tag reflect.StructTag, prefix string) []string {
 	var out []string
@@ -204,9 +108,8 @@ func tagKeys(tag reflect.StructTag) []string {
 	return keys
 }
 
-// firstRef returns the first "$ref" in the serialized schema, an engine
-// schema or an IR node, walking object keys in sorted order, so every keyword
-// is searched and the pick is stable.
+// firstRef returns the first "$ref" in the serialized IR node, walking object
+// keys in sorted order, so every keyword is searched and the pick is stable.
 func firstRef(s any) (string, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
@@ -238,10 +141,6 @@ func firstRef(s any) (string, error) {
 		return ""
 	}
 	return walk(v), nil
-}
-
-func (e *engine) checkFlattenedComponentTags(st reflect.Type, path string) error {
-	return checkFlattenedComponentTags(st, path)
 }
 
 // checkFlattenedComponentTags refuses a `component` tag on an embedded struct
@@ -284,16 +183,16 @@ func checkFlattenedComponentTags(st reflect.Type, path string) error {
 
 // applyComponentTag replaces the value a field's `component` tag names on
 // the walker's property node n with a $ref: the items of an array, else the
-// values of a map, else n itself. propPath is the engine's path of the
-// property, which its messages name.
+// values of a map, else n itself. propPath is the property's path in the
+// tag dialect's messages.
 func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, propPath string) (*apidoc.IRNode, error) {
 	name := f.Tag.Get("component")
 	if !componentName.MatchString(name) {
 		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag %q is not a component name (want ^[A-Za-z0-9._-]+$)", propPath, name))
 	}
-	// The engine's schema has items or a map's values only for a slice, an
-	// array or a map: a struct's embed-option map is unknown to it, so the
-	// whole struct is the target there.
+	// Only a slice, an array or a map field targets its items or values: a
+	// struct's embed-option map is not the field's own, so the whole struct
+	// is the target there.
 	target, prefix := n, ""
 	ft := apidoc.DerefType(f.Type)
 	switch ft.Kind() {
@@ -352,7 +251,8 @@ func admitsNull(n *apidoc.IRNode) bool {
 }
 
 // opaqueAnnotations reads the annotations an Opaque node holds in its bytes
-// onto a node of their own, as the engine's typed fields carry them.
+// onto a node of their own, so the component tag carries them as it carries
+// a typed node's.
 func opaqueAnnotations(n *apidoc.IRNode) (*apidoc.IRNode, error) {
 	var m struct {
 		Minimum          *float64 `json:"minimum"`

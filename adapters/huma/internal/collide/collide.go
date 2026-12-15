@@ -6,7 +6,7 @@ package collide
 import "encoding/json"
 
 // Addr declares a trivial schema of its own, so the reflector inlines it
-// instead of defining a component.
+// wherever it is reached and defines a component only when it is a root.
 type Addr struct{ v string }
 
 // JSONSchemaBytes returns the trivial string schema Addr declares.

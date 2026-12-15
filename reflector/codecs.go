@@ -31,8 +31,9 @@ type reach struct {
 	kind        reachKind
 	addressable bool
 	assumed     bool
-	// fresh: a new reach, where the engine never called the type's
-	// methods; a failing method falls back there instead of failing the call.
+	// fresh: a new reach, behind two or more pointers or inside a tagged
+	// unexported embed, where swaggest's walk never calls the type's methods;
+	// a failing method falls back there instead of failing the call.
 	fresh bool
 	// val is the live value at a value reach, of the reached type; invalid
 	// elsewhere.

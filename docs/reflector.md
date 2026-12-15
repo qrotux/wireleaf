@@ -5,20 +5,24 @@
 `github.com/qrotux/wireleaf/reflector` turns Go wire structs into typed
 `apidoc` IR components. It is the canonical implementation of the
 `apidoc.Reflector` interface — the one seam the doc core leaves open — and it
-is a **separate Go module** (its own `go.mod`, nested in the repo) so that its
-engine, `swaggest/jsonschema-go`, never reaches consumers of the zero-dependency
-core. Install it explicitly:
+is a **separate Go module** (its own `go.mod`, nested in the repo), so its
+dependencies never reach consumers of the zero-dependency core. Install it
+explicitly:
 
 ```
 go get github.com/qrotux/wireleaf/reflector
 ```
 
-jsonschema-go is a *hidden* engine: no jsonschema type appears in any exported
-identifier, and its draft-07 idioms are normalized to OAS 3.1 at the boundary.
-The package's governing rule is **typed ingress**: a standard JSON Schema
-keyword the IR does not model is a conversion *error naming the keyword*, never
-a silent drop. The single deliberate exception is the typeless schema (see
-"Opaque fallback").
+The reflector walks each type the way `encoding/json` writes it, through
+[`jsonshape`](jsonshape.md): the fields `encoding/json` writes, in its order and
+with its dominance rules, and the codec methods it calls at each position (see
+"Positions and rules"). Schemas a type declares itself keep working through
+swaggest/jsonschema-go's interfaces (`JSONSchema`, `PrepareJSONSchema`, `Enum`,
+…), recognised by method set; no production file imports jsonschema-go. The
+package's governing rule is **typed ingress**: a standard JSON Schema keyword
+the IR does not model is an *error naming the keyword*, never a silent drop.
+The single deliberate exception is the typeless schema (see "Opaque
+fallback").
 
 ## Entry points
 
@@ -52,17 +56,9 @@ func ComponentName(t reflect.Type) string
 - **`ReflectComponents`** is the `apidoc.Reflector` method and the primary
   path. It renders every requested type into a named component, *plus* every
   auxiliary component reachable from it (nested structs, through slices, maps
-  and pointers), deduped by name. The result is independent of input order,
-  with three exceptions: a type whose schema methods (Exposer, RawExposer,
-  Preparer, `Enum`, `NamedEnum`, `Description`, `Title`, the
-  oneOf/anyOf/allOf/not/if/then/else exposers) the engine reads on the value
-  or one pointer only, when it is also reached behind two or more pointers; an
-  Exposer that returns a shared `jsonschema.Schema` value, which a property
-  reach edits in place, so a later call differs; and a field's
-  `items.`/`additionalProperties.` tags, which reach a named collection's
-  definition from its first reach only.
-  Only struct types (possibly behind pointers) are accepted at the top level;
-  anything else is an error.
+  and pointers), deduped by name. The result depends on the set of types, never
+  on their order. Only struct types (possibly behind pointers) are accepted at
+  the top level; anything else is an error.
 - **`Reflect[T]` / `ReflectType`** are one-type conveniences that run the same
   pipeline and return the *top-level* schema of `T` as an `apidoc.Schema`
   (nested structs still reflect to `$ref`s). Gotchas: the result goes through
@@ -77,11 +73,10 @@ func ComponentName(t reflect.Type) string
   the huma bridge, uses it to find the name a type is emitted under.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
-calls; every `ReflectComponents` call builds its own engine. An Exposer that
-returns a shared `jsonschema.Schema` value is the exception: a property reach
-removes the declared null from that value in place, so a later call sees the
-edited schema. `StrictMarshalers` and `Marshalers` are described under "Strict
-marshalers", `CloseObjects` under "Closed objects".
+calls. A declared schema is only read: an Exposer that returns a shared
+`jsonschema.Schema` value finds it unchanged after any call.
+`StrictMarshalers` and `Marshalers` are described under "Strict marshalers",
+`CloseObjects` under "Closed objects".
 
 ### Registering with apidoc / graph
 
@@ -101,7 +96,7 @@ the same instance via `wfhuma.WithRegistry`.
 
 A field's nullability and required-ness are the **policy's** verdict, and an
 element's nullability follows its Go type (see "Elements" below). Neither comes
-from the engine.
+from a `required` or `nullable` tag.
 `Reflector.Nullability` is an `apidoc.NullabilityPolicy`
 (`func(reflect.StructField) apidoc.Verdict`); `nil` means
 `apidoc.DefaultNullability`:
@@ -119,7 +114,7 @@ longer carries a local copy): a nullable scalar widens to
 the wrapper (`{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`). The keyword `nullable` is never emitted.
 
 **Precedence gotcha:** at the *property* level the policy overrides an
-Exposer's own declared null — the engine's null type is stripped and re-derived
+Exposer's own declared null — the declared null type is stripped and re-derived
 per field.
 
 **Elements.** No field verdict reaches an array item or an
@@ -151,10 +146,72 @@ a combinator that already has an inline `{"type":"null"}` arm (a `$ref` arm to
 a null-only definition does not count). A type reached only as a root, and any
 reference to the component from outside the reflector, see the definition
 without null. The declaration is read on a zero value, so a schema method that
-cannot run on one (it panics or fails there) gets no reference-level null. The
-engine's pointer null on a template item of a sub-schema exposer
-(`JSONSchemaOneOf` returning `new(string)`) is dropped, because a template is
-not a wire element.
+cannot run on one (it panics or fails there) gets no reference-level null. A
+pointer template of a sub-schema exposer (`JSONSchemaOneOf` returning
+`new(string)`) gets no null, because a template is not a wire element.
+
+## Positions and rules
+
+A type is described as `encoding/json` writes it **at the position it is met**.
+A codec method with a pointer receiver is called by `encoding/json` only on a
+value reached through a pointer or on an addressable value, so the position
+decides which write methods are visible:
+
+| Position | Addressable | Null |
+| --- | --- | --- |
+| root, combinator arm, `not` template | assumed yes | none, or as declared |
+| struct field | assumed yes | the policy's verdict |
+| slice element | yes | the element rule |
+| array element | as its container | the element rule |
+| map value | no | the element rule |
+
+A struct field is addressable only when `json.Marshal` receives a pointer; the
+reflector assumes it does, for fields and roots alike, and `StrictMarshalers`
+reports the types where that assumption matters (see "Strict marshalers").
+
+For a type `T` at a position, with its pointers stripped, the first matching
+rule decides:
+
+0. **An interface type** is never the receiver of a schema method: `{}`.
+1. **A declared schema** — `T` or `*T` has `JSONSchema` (Exposer) or
+   `JSONSchemaBytes` (RawExposer) — is read as declared, at any pointer depth.
+2. **swaggest's `jsonschema.Struct`** and **embed references** are refused (see
+   "Errors").
+3. **Well-known types:** `time.Time` → `{"type":"string","format":"date-time"}`,
+   swaggest's `Date` → `{"type":"string","format":"date"}`, `[]byte` →
+   `{"type":"string","format":"base64"}`, `json.RawMessage` and an unnamed
+   interface → `{}`, a uuid type (`google/uuid`, `gofrs/uuid`) → a `UUID`
+   component `{"type":"string","format":"uuid","examples":[…]}`, `json.Number`
+   → `{"type":"number"}`, the number it writes.
+4. **A struct whose codec comes from an embedded non-struct type** → `{}` (see
+   "What Go maps to what").
+5. **A write method the position hides** (a pointer-receiver `MarshalJSON` or
+   `MarshalText` at a map value, or in an array held there) is ignored; with
+   no write method left, `T` is walked from its kind or fields, as
+   `encoding/json` writes it.
+6. **Text strings kept for compatibility:** a struct whose pointer has
+   `UnmarshalText` (`big.Int`, `big.Float`, `decimal.Decimal`), or a type with
+   both `MarshalText` and `UnmarshalText` and no `MarshalJSON`, is
+   `{"type":"string"}`. A non-struct type with `MarshalJSON`, `MarshalText` and
+   `UnmarshalText` (the `type Status int` enum pattern) stays its kind.
+7. **A text marshaler without unmarshaler** (a visible `MarshalText`, no
+   `UnmarshalText`, no `MarshalJSON`) is `{"type":"string"}`, the string it
+   writes. A **struct requested as a root** stays the object of its fields, so
+   `SchemaFor`, edge stitching, `FieldUnion` and `Set` keep an object to work
+   on; reached anywhere else it is the string, inline.
+8. **A JSON marshaler** (a visible `MarshalJSON`) is described from its kind or
+   fields, and `StrictMarshalers` reports it.
+9. **The kind walk:** a struct is an object, a slice or array an array, a map
+   an object with `additionalProperties`, a scalar its JSON type.
+
+After rules 5 to 9, the one-level schema methods apply at any pointer depth, in
+this order: `Enum`/`NamedEnum`, `Description`, `Title`, the
+oneOf/anyOf/allOf/not exposers, then the Preparer.
+
+A map value whose schema differs from `T`'s definition because rule 5 hides a
+write method there is inlined with that schema, never `$ref T`: `PT` (a struct
+with a pointer `MarshalText`) is an inline object as a map value, and a type
+with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
 
 ## What Go maps to what
 
@@ -211,9 +268,14 @@ not a wire element.
   does not read (`json:"'n',embed"`, `json:"\\,embed"`) and an option outside
   the clean grammar (`json:",embed=1"`).
 - **Slices and arrays → array nodes** with an `items` schema for the element
-  type.
+  type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
+  `[]MyByte`), and no codec of its own usable at that position, is
+  `{"type":"string","format":"base64"}`, the string `encoding/json` writes.
+  `[N]byte` stays an array of numbers.
 - **Maps → object nodes** with `additionalProperties` set to the value type's
-  schema.
+  schema at a map-value position. The key must be one `encoding/json` encodes:
+  a string or integer kind, or a type with a value `MarshalText` (`AppendText`
+  too on Go 1.27's default); any other key is an error.
 - **Pointers** deref transparently for shape; a pointer field's nullability is
   a policy question, and a pointer element's follows the element rule (above).
 - **Nested structs → `$ref`s** to auxiliary components emitted alongside the
@@ -221,7 +283,16 @@ not a wire element.
 - **`time.Time` → `{"type":"string","format":"date-time"}`**, inline — never a
   component of its own.
 - **`interface{}` / `json.RawMessage`** are typeless → Opaque (below).
-- **Constraint tags** are parsed by the engine and land in the IR's typed
+- **`chan`, `func`, `complex`, `unsafe.Pointer`, `uintptr`** are an error:
+  `reflector: <path>: type <T> is not supported by encoding/json`.
+- **The `string` option** (`json:",string"`) makes the property
+  `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
+  values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
+  re-encoded as the JSON text of the value (`1` becomes `"1"`). A named type
+  that would otherwise be a definition is inlined there. A validation tag
+  (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
+  `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
+- **Constraint tags** follow swaggest's tag dialect and land in the IR's typed
   fields: `minimum`/`maximum`, `minLength`/`maxLength`/`pattern`, `format`,
   `title`/`description`, `enum:"a,b"` (an enum tag yields a `KindEnum` node;
   an enum without a type is an error; an `enum` on an array or map whose
@@ -237,7 +308,8 @@ not a wire element.
   wire types, bodies and input structs share one tag; both present with
   different text is a reflection error.
 
-`required` from the engine's `required` tag is ignored — the policy decides.
+A `required` or `nullable` tag must parse as a bool and decides nothing — the
+policy does.
 `additionalProperties: false` is never synthesized for structs unless
 `CloseObjects` is set (see "Closed objects" and the README "Boundaries"
 section).
@@ -250,10 +322,10 @@ component `Name` — one you register yourself, typically an
 an unknown name or a typo surfaces in `Components.Verify`
 (`apidoc: 1 unresolved $ref(s): <Owner> -> <Name>`).
 
-**What is replaced** follows the engine's schema of the field, not its Go
-kind: the items of an array, else the values of a map, else the property
-itself. `json.RawMessage` and `[]byte` reflect without `items`, so they are
-replaced whole; pointers are transparent. Unprefixed container tags
+**What is replaced** follows the field's schema, not only its Go kind: the
+items of a slice or array described as an array, else the values of a map,
+else the property itself. `json.RawMessage` and `[]byte` reflect without
+`items`, so they are replaced whole; pointers are transparent. Unprefixed container tags
 (`minItems`, `maxItems`, `uniqueItems`, `const`, …) stay on the array or map.
 
 | Field | Property |
@@ -291,7 +363,7 @@ fourth guards embedded structs:
    `[][]string`, `additionalProperties.items.title` on `map[string][]string`),
    which the replacement would drop; or when it is an unprefixed `enum` or
    `ref` on a slice or map. The check reads the field's tags, not the schema:
-   a keyword the engine derives from the type (`minimum` of a `uint`, `format`
+   a keyword the reflector derives from the type (`minimum` of a `uint`, `format`
    of `time.Time` or `[]byte`) is replaced silently — that is what the tag is
    for.
 3. `reflector: <path>: component tag on a value that reflects to component "…"; the tag replaces plain values only` —
@@ -300,12 +372,130 @@ fourth guards embedded structs:
    non-trivial schema of its own. Replacing it would leave that component an
    orphan in the output; name the type through `overrides` instead.
 4. `reflector: <path>: component tag on an embedded struct that is flattened; tag its fields instead` —
-   the engine walks a flattened embed's fields in place and would never see the
-   tag.
+   a flattened embed's fields take its place, so the tag has no value to
+   replace.
 
-The engine's own `ref` tag is not this mechanism; see "Known boundaries".
+The dialect's own `ref` tag is not this mechanism; see "Known boundaries".
 
-## Rejected constructs (`rejectExotica`)
+## Errors
+
+Besides the `component` tag's errors and the rejected constructs below, each
+of these is `reflector: <path>: …`, with its caller fix:
+
+| Input | Error | Fix |
+| --- | --- | --- |
+| an `items.*` or `additionalProperties.*` tag on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
+| a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
+| a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
+| swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
+| an embed reference: an untagged embedded struct with `refer:"true"`, or whose type has `ReferEmbedded()` | `embed references (refer) are not supported` | drop the marker |
+| a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
+| a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
+| a tag, an `Enum()` value or a Preparer that targets a flipped node's old type | see "Flipped nodes" | |
+| a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
+
+The name check, the `component` tag's errors and the rejected constructs keep
+their wording.
+
+## Flipped nodes
+
+Some types are written as another JSON type than their Go kind suggests, and
+the reflector describes what `encoding/json` writes:
+
+| Class | Old node | New node |
+| --- | --- | --- |
+| F1: a text marshaler without unmarshaler (rule 7) | the kind, or an object | a string |
+| F2: `json.Number` | a string | a number |
+| F3: a non-exact byte slice | an array | a base64 string |
+| F4: a pointer-receiver codec type as a map value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
+
+A tag, an `Enum()` value or a Preparer aimed at the old node would land on a
+node of another type, so it is an error. A tag targets the field's own node or
+the element its `items.`/`additionalProperties.` prefix names; it is
+**mismatched** when that node flips and its key is on the class's list:
+
+| Class | Mismatched keys |
+| --- | --- |
+| F1, old node an integer, number or boolean | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `enum`, `const`, `default`, `example`, `examples` |
+| F1, old node an object | `minProperties`, `maxProperties`, `enum`, `const`, `default`, `example`, `examples`, any `additionalProperties.*` constraint key |
+| F1, old node an array or map | the F3 or F1-object list |
+| F2 | `minLength`, `maxLength`, `pattern`, `format`, `enum`, `const`, `default`, `example`, `examples` |
+| F3 | `minItems`, `maxItems`, `uniqueItems`, `enum`, `const`, `default`, `example`, `examples`, any `items.*` constraint key |
+| F4 | the list of the old node's type, by the rows above |
+
+The value keys (`enum`, `const`, `default`, `example`, `examples`) are judged
+by value: a value the new node admits is kept on it (`Level` with
+`enum:"low,high"` gives `{"type":"string","enum":["low","high"]}`), a value of
+the old type is the error. A key the old node ignores stays ignored, and an
+annotation (`title`, `description`, `doc`, `deprecated`, `readOnly`,
+`writeOnly`, `x-` keys) moves to the new node. An F1 type of string kind does
+not flip.
+
+- a mismatched tag: `reflector: <path>: tag <k> constrains a <old> but the
+  field is written as a <new>`; drop the tag, or constrain what the field
+  writes (`pattern` on the string a text marshaler writes);
+- an `Enum()`/`NamedEnum()` value of the old type, wherever `T` flips:
+  `reflector: <path>: <pkg.Type>.Enum value <v> constrains a <old> but the
+  type is written as a <new>`; return values of the new type;
+- a Preparer that completes and adds or changes a structural key of the old
+  type (`properties`, `required`, `additionalProperties`, `items`) or a key on
+  the list: `reflector: <path>: <pkg.Type>.PrepareJSONSchema targets a <old>
+  but the type is written as a <new>`. A Preparer that writes only what the
+  new node takes (a `format` on the string) works. A Preparer that fails
+  follows "Schema methods" like any failing method.
+
+The articles follow the type: `an integer`, `an object`, `an array`.
+
+Two `apidoc` operations depend on the node's type: a `json.Number` field used
+as a `FieldUnion` discriminator is a number, so `FieldUnion.Schema` refuses it
+(`not a string property`), and a `Set` path through `items` of a `[]MyByte`
+field finds a string (`node has no items schema`).
+
+## Schema methods
+
+swaggest/jsonschema-go's interfaces are recognised by method name and exact
+signature, and by package path and name where a parameter or result is one of
+its types; nothing imports it:
+
+| Form | Method | Effect |
+| --- | --- | --- |
+| Exposer | `JSONSchema() (jsonschema.Schema, error)` | the declared schema |
+| RawExposer | `JSONSchemaBytes() ([]byte, error)` | the declared schema |
+| Preparer | `PrepareJSONSchema(*jsonschema.Schema) error` | edits the walked schema |
+| Enum, NamedEnum | `Enum() []any`, `NamedEnum() ([]any, []string)` | `enum`, plus `x-enum-names` |
+| Described, Titled | `Description() string`, `Title() string` | annotations |
+| sub-schema exposers | `JSONSchemaOneOf() []any` and the AnyOf/AllOf/Not forms | arms built from the template values |
+| If/Then/Else exposers | the methods exist | refused: outside the IR |
+| SchemaInliner | `InlineJSONSchema()` | always inlined |
+
+A declaration is read from its JSON bytes, so the user's value is never edited.
+A Preparer receives `T`'s own schema with references as
+`#/definitions/<component name>`; its result is read back by `T`'s fields, so a
+property it adds that matches no field is dropped and `required` stays the
+policy's.
+
+**Receivers.** A method is called on a fresh zero value at every reach except
+inside a template a sub-schema exposer returns, where it gets the live value.
+A method that panics, returns an error or declares something the IR refuses
+**fails**, and then:
+
+- behind two or more pointers, or inside a tagged unexported embed, `T` is
+  described there without its methods, with no error;
+- a Preparer, `Description`, `Title` or sub-schema exposer that works at
+  another reach of `T` in the call gives the failing reach `T`'s reference,
+  with no error;
+- otherwise the call fails: a panic on a zero receiver with the error in
+  "Errors", one on a template value with `<pkg.Type>.<Method> panicked on the
+  template value: <value>`, a returned error or a refused declaration with its
+  own error.
+
+A method promoted through a nil embedded pointer panics on the zero receiver
+and is not retried with the embed allocated. Templates that disagree give `T`
+no component, each arm inline with its own schema; a template whose schema
+differs from `T`'s zero-receiver definition is inline, the agreeing ones take
+`$ref T`.
+
+## Rejected constructs
 
 An unmodelled construct is a bug to surface, not something to drop. Conversion
 fails with an error naming the keyword for: `$id`, `$schema`, `$comment`,
@@ -318,15 +508,14 @@ Also rejected, with the same philosophy:
 - more than one of `anyOf`/`oneOf`/`allOf` on one schema, and boolean arms;
 - properties on a schema with no struct type to order them by.
 
-These surfaces are reachable only through jsonschema-go Exposers (types that
-hand the engine a raw schema); plain Go structs never produce them. A schema
-`not` arm *is* modelled: it converts through the same engine (same policy, same
-overrides) and its errors propagate rather than silently widening the schema.
+These surfaces are reachable only through declared schemas (an Exposer, a
+RawExposer or a Preparer's result); plain Go structs never produce them. A
+schema `not` arm *is* modelled: it is read with the same policy and overrides,
+and its errors propagate rather than silently widening the schema.
 
 ## Naming and collisions
 
-A component is named after its **bare Go type name** — not the engine's
-package-prefixed default. When two *different* types claim one name (the same
+A component is named after its **bare Go type name**. When two *different* types claim one name (the same
 type name in two packages, or an `overrides` entry colliding with a Go type
 name), `ReflectComponents` returns a hard error telling you to disambiguate,
 because silently emitting one component for two shapes would make the survivor
@@ -343,6 +532,13 @@ it is still inlined as `{"type":"string"}` rather than turned into a `$ref`.
 Two named collections (`type Labels []string` in two packages) or two structs
 with one name both become definitions, and remain an error.
 
+A type inlined at its reaches — a trivial schema (a scalar with annotations
+only, `{"type":"string"}`), whether walked or declared — gets a component of
+its own, its inline schema under its name, when it is itself a requested root,
+whatever the order of the roots; there it claims its name like any definition.
+A type whose own schema is a `$ref` (a declaration or a Preparer that writes
+one) is inlined everywhere and gets no component even as a root.
+
 A **generic instantiation** is named by `ComponentName`'s rule, because its
 `reflect` name (`Page[example.com/app/sub.Leaf]`) lies outside the
 component-name alphabet: a pointer `*` becomes the piece `Ptr` and a slice
@@ -355,8 +551,9 @@ upper-cased. `Page[main.Leaf]` is `PageLeaf`, `Page[*main.Leaf]` is
 `Pair[string,map[string]*sub.Leaf]` is `PairStringMapStringPtrLeaf`,
 `Page[struct { X int }]` is `PageStructXInt`. An array length is a bare piece:
 `Page[[2]main.Leaf]` is `Page2Leaf`. Dropping the qualifier makes
-`Page[a.Leaf]` and `Page[b.Leaf]` reached in one call collide; give each one
-after the first an `overrides` entry. A non-generic name is kept as is, even
+`Page[a.Leaf]` and `Page[b.Leaf]` reached in one call collide, and so do
+`Page[Leaf]` and a plain `type PageLeaf`; give each one after the first an
+`overrides` entry. A non-generic name is kept as is, even
 outside the alphabet (`type Ünit` is `Ünit`).
 
 An **anonymous struct** has no type name, so it yields no definition: it is
@@ -372,7 +569,7 @@ whole fragment folds into a single Opaque node: a bare one is `{}`; one
 carrying keywords folds them *into* the bytes (IR invariants forbid
 annotations on an Opaque node). Nothing is dropped and nothing is refused.
 Two normalizations guarantee determinism: every `$ref` inside the fragment is
-rewritten from the engine's `#/definitions/` location into component
+rewritten from swaggest's `#/definitions/` location into component
 coordinates (so it resolves and is seen by the dangling-ref check), and the
 bytes are re-marshalled through a map so keys come out **sorted** — the
 fragment, and therefore the component, is byte-identical between runs.
@@ -382,18 +579,32 @@ as its `items`.
 
 ## Strict marshalers
 
-A type with its own `MarshalJSON` is still reflected from its Go fields, so the
-document can describe bytes the type never writes. `StrictMarshalers: true`
-turns that silent mismatch into an error. Every reachable type (a root, a
-field, an element, a map value, an anonymous struct) is reported when it, or a
-pointer to it, implements:
+A type with its own `MarshalJSON` is still reflected from its Go fields or
+kind, so the document can describe bytes the type never writes.
+`StrictMarshalers: true` turns that silent mismatch into an error. Every reach
+of a type (a root, a field, an element, a map value, an anonymous struct, a
+combinator arm or `not` template) yields at most one label:
 
-- `json.Marshaler`; or
-- `encoding.TextMarshaler` without `encoding.TextUnmarshaler` and without
-  `json.Marshaler`. The engine reflects a text marshaler as a string only when
-  it also unmarshals text; otherwise it walks the fields or the kind, while
-  `encoding/json` writes the `MarshalText` output as a string. A scalar-kinded
-  type (`type Code int`) with `MarshalText` alone is reported too.
+1. `json.Marshaler`: a `MarshalJSON` visible at the reach (see "Positions and
+   rules"). The schema is the kind walk or a compatibility string, and neither
+   describes the marshaler's bytes.
+2. `pointer-receiver codec: written as its fields when marshalled through a value`:
+   a field or root reached by value, or an array element through one, whose
+   `MarshalJSON` or `MarshalText` has a pointer receiver. The schema assumes
+   `json.Marshal` gets a pointer; through a value `encoding/json` writes the
+   fields instead.
+3. `pointer-receiver codec in a map value: written as its fields, read by its method`:
+   a map value whose write methods have pointer receivers, so it is written from
+   its fields, which the schema describes, while it has `UnmarshalJSON` or
+   `UnmarshalText`, so a body matching the document is read by the method and
+   may be rejected. Fix: acknowledge it, use `map[K]*T`, or give the methods
+   value receivers.
+4. `encoding.TextMarshaler`: a struct root kept as an object by rule 7 although
+   it writes text.
+
+A type gets one entry, its strongest label (1 over 2 over 3 over 4). A type
+whose schema matches what it writes is not reported: a text marshaler
+described as its string, or a pointer-receiver codec reached through a pointer.
 
 A promoted method counts: `type Outer struct{ Inner; B int }` with
 `Inner.MarshalJSON` is reported as `Outer`, because `encoding/json` calls that
@@ -402,29 +613,28 @@ collected into one error, each type once, sorted by name — the full import pat
 and type name, or the Go type string of an anonymous type:
 
 ```
-reflector: StrictMarshalers: N type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: <pkg.Type> (json.Marshaler), <pkg.Type> (encoding.TextMarshaler)
+reflector: StrictMarshalers: N type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: <pkg.Type> (json.Marshaler), <pkg.Type> (pointer-receiver codec: written as its fields when marshalled through a value)
 ```
 
 **Acknowledging.** Put the type in `Marshalers` once its real bytes are
 described (a `Set` delta on the component, or a hand-built schema). Keys are
 normalized through `apidoc.DerefType`, so acknowledging `*T` covers `T`; only
-`true` entries acknowledge. An entry for a type that is not a marshaler or is
-never reached is not an error.
+`true` entries acknowledge, whatever the label. An entry for a type that is not
+reported or is never reached is not an error.
 
 **Not reported:**
 
-- types the reflector already maps: `time.Time` and the engine's date type
-  (`string`, `format: date`);
+- the well-known types of rule 3: `time.Time`, swaggest's `Date`, `[]byte`,
+  `json.Number`, the uuid types;
 - `json.RawMessage` and interfaces — typeless, any bytes match;
 - a struct whose codec comes from an embedded non-struct type — it reflects as
   `{}` (see "What Go maps to what"), so any bytes match; describe it with a
   declared schema, since a `Set` delta cannot address an opaque schema;
-- types that declare their own schema to the engine (Exposers) — the schema
-  does not come from their fields;
+- types that declare their own schema (Exposer, RawExposer) — the schema does
+  not come from their fields;
 - a type reached only under a `component` tag: its schema is replaced by the
   `$ref`. The same type reached elsewhere is reported;
-- map keys: the engine reflects only values, and a JSON object key is always a
-  string.
+- map keys: a JSON object key is always a string.
 
 The default is off: with `StrictMarshalers` false `Marshalers` is not read and
 the output is unchanged. `Reflect[T]`, `ReflectType` and, by default, the bridge
@@ -475,15 +685,24 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 
 ## Known boundaries
 
-- **The engine's `ref` tag passes through.** `ref:"X"` on a field (and
+- **The dialect's `ref` tag passes through.** `ref:"X"` on a field (and
   `items.ref`, `additionalProperties.ref`) yields a `$ref` silently, with none
   of the `component` tag's checks: no name check, no conflict check, no guard
   against a value that already reflects to a component. The supported way to
   point a field at a named component is `component`; combining both on one
-  field is an error. A `$ref` the engine did not produce (this tag, or one a
-  Preparer writes) is wrapped as nullable only when the same call also reaches
-  the named type, so the holder can reflect differently in two calls, which
-  the huma bridge refuses as a re-registration.
+  field is an error. A `$ref` the reflector does not produce itself (this tag,
+  or one a Preparer writes) is wrapped as nullable only when the same call also
+  reaches the named type, so the holder can reflect differently in two calls,
+  which the huma bridge refuses as a re-registration.
+- **A nil embedded pointer.** `encoding/json` drops the promoted fields of a
+  nil embedded pointer (`struct{ *Base; A int }`) from the wire, while the
+  schema keeps them, required by the default policy. Give the fields an omit
+  option, or embed by value.
+- **A schema method that recurses forever** ends the process with a `stack
+  overflow`, which no `recover` can catch.
+- **Compatibility strings.** Rule 6 keeps `big.Int`, `big.Float`, `decimal.Decimal`
+  and text pairs as `{"type":"string"}`, as swaggest describes them, although
+  `big.Int` writes a JSON number.
 
 ## Conformance
 

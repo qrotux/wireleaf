@@ -25,7 +25,7 @@ type (
 		L **fcLevelI `json:"l"`
 	}
 	// fcLvp has a pointer MarshalText only, so a map value is written as its
-	// kind, as the engine describes it: the node does not flip.
+	// kind, as the baseline describes it: the node does not flip.
 	fcLvp    int
 	fcLvpMap struct {
 		M map[string]fcLvp `json:"m" additionalProperties.enum:"1,2"`
@@ -39,7 +39,7 @@ type (
 		V fcVTEnum `json:"v"`
 	}
 	// fcLvList is a named collection written as text: its items tag reaches
-	// no shared definition, and constrains the array the engine wrote.
+	// no shared definition, and constrains the array the baseline writes.
 	fcLvList      []int
 	fcLvListItems struct {
 		V fcLvList `json:"v" items.minimum:"1"`
@@ -58,7 +58,7 @@ type (
 	fcLevelWords struct {
 		V corpus.Level `json:"v" enum:"low,high"`
 	}
-	// Quoted scalars: the engine decodes them by the integer it saw, and the
+	// Quoted scalars: the baseline decodes them by the integer it sees, and the
 	// string the field is written as takes the decoded value.
 	fcQuotedDefault struct {
 		V corpus.Level `json:"v" default:"\"x\""`
@@ -69,7 +69,7 @@ type (
 	fcQuotedExample struct {
 		V corpus.Level `json:"v" example:"\"x\""`
 	}
-	// Values the engine could not read by the integer are read as strings.
+	// Values the baseline cannot read by the integer are read as strings.
 	fcConstLevel struct {
 		V corpus.Level `json:"v" const:"x"`
 	}
@@ -97,7 +97,7 @@ func (fcVTEnum) Enum() []any                  { return []any{map[string]any{"n":
 func (fcLvList) MarshalText() ([]byte, error) { return []byte("l"), nil }
 
 // flipErrors are the tag-matrix cases whose tag constrains the node's old
-// JSON type, where the engine applies it.
+// JSON type, where the baseline applies it.
 var flipErrors = map[string]string{
 	"Flip_bytes_const_Blob":              "reflector: Flip_bytes_const_Blob.v: tag const constrains an array but the field is written as a string",
 	"Flip_bytes_const_MyBytes":           "reflector: Flip_bytes_const_MyBytes.v: tag const constrains an array but the field is written as a string",
@@ -154,7 +154,7 @@ var flipErrors = map[string]string{
 	"Flip_bytes_itemsMinimum_Blob": "reflector: Flip_bytes_itemsMinimum_Blob.v: tag items.minimum would constrain the shared definition Blob; put the constraint on Blob itself",
 }
 
-// flipKept are the tag-matrix cases whose tag the engine ignores on the old
+// flipKept are the tag-matrix cases whose tag the baseline ignores on the old
 // node, or which is an annotation: no error, the node flips, an ignored key
 // stays ignored and an annotation moves to the new node.
 var flipKept = map[string]string{
@@ -196,8 +196,8 @@ var flipKept = map[string]string{
 }
 
 // TestFlipClassTags pins every flip class with each tag the tag matrix puts
-// on it: a tag the engine applies to the old JSON type is an error, the
-// untagged field flips, and a key the engine ignores stays ignored.
+// on it: a tag the baseline applies to the old JSON type is an error, the
+// untagged field flips, and a key the baseline ignores stays ignored.
 func TestFlipClassTags(t *testing.T) {
 	seen := 0
 	for _, c := range corpus.TagMatrix {
@@ -256,7 +256,7 @@ func TestFlipClassTags(t *testing.T) {
 			`reflector: fcVTEnum: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
 		{"struct root and field enum", roots(reflect.TypeFor[fcVTEnum](), reflect.TypeFor[fcVTEnumField]()),
 			`reflector: fcVTEnumField.v: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
-		// The engine's: a pointer-only MarshalText leaves a map value its
+		// The baseline's: a pointer-only MarshalText leaves a map value its
 		// kind, so the node does not flip and the tag applies as before.
 		{"pointer text map value", roots(reflect.TypeFor[fcLvpMap]()),
 			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2]}}},"required":["m"]}}`, false},
@@ -274,15 +274,15 @@ func TestFlipClassTags(t *testing.T) {
 			`{"fcExampleLevel":{"type":"object","properties":{"v":{"type":"string","examples":["x"]}},"required":["v"]}}`, false},
 		{"element enum of the new type", roots(reflect.TypeFor[fcItemsWords]()),
 			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string","enum":["low","high"]}}},"required":["v"]}}`, false},
-		// The engine's: examples that are no JSON list stay its error.
+		// The baseline's: examples that are no JSON list stay its error.
 		{"examples that do not parse", roots(reflect.TypeFor[fcExamplesLevel]()),
 			"reflector: reflecting reflector_test.fcExamplesLevel: failed to parse examples in field V: invalid character 'x' looking for beginning of value", true},
-		// The engine's error for scalar values on an array stays.
+		// The baseline's error for scalar values on an array stays.
 		{"scalar enum on a byte slice", roots(reflect.TypeFor[fcBytesEnum]()),
 			"reflector: fcBytesEnum.v: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", true},
 		{"default of the new type", roots(reflect.TypeFor[fcDefaultLevel]()),
 			`{"fcDefaultLevel":{"type":"object","properties":{"v":{"type":"string","default":"x"}},"required":["v"]}}`, false},
-		// Value tags are checked by value: strings, which the engine could not
+		// Value tags are checked by value: strings, which the baseline cannot
 		// read as integers or read as strings, stay on the string the field is
 		// written as; Flip_text_enum_Level's integers are refused.
 		{"enum of the new type", roots(reflect.TypeFor[fcLevelWords]()),

@@ -38,6 +38,11 @@ func TestGeneratedDifferential(t *testing.T) {
 					}
 				}
 			}
+			if slug, ok := failSlug(g, c.Name); ok {
+				if msg := fails(slug, cur); msg != "" {
+					t.Errorf("%s %s (%s %s %s): %s", g.Name, c.Name, g.Pool, g.Position, g.Tags, msg)
+				}
+			}
 			d, ok := routeDiff(g.Name, c, roots, cur, ref)
 			if !ok {
 				continue
@@ -47,6 +52,22 @@ func TestGeneratedDifferential(t *testing.T) {
 			}
 		}
 	}
+}
+
+// fails is empty when cur is the failure the accepted error slug names: a
+// report for a StrictMarshalers label, an error otherwise. Checked for every
+// case the slug covers, whether or not the reference differs.
+func fails(slug, cur string) string {
+	if strings.HasPrefix(slug, "err-strict-") {
+		if !strings.HasPrefix(cur, "strict:") {
+			return slug + " expects a report, got " + cur
+		}
+		return ""
+	}
+	if cur != "error" {
+		return slug + " expects an error, got " + cur
+	}
+	return ""
 }
 
 // judge is empty when d is allowed: a newly failing case needs an accepted

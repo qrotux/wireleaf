@@ -1,52 +1,28 @@
 # Corpus shapes whose reflected schema disagrees with what encoding/json writes.
-ArrPT	an array element with a pointer MarshalText, in a field marshalled through a pointer, writes a string, while the schema references the object component.
 BigIntForms	big.Int is described as a string for compatibility, while it writes a number, or {} where marshalled by value.
 BigN	*big.Int is described as a string for compatibility, while it writes a number.
 Bytes	a nil byte slice writes null, which the default nullability policy does not admit; a documented boundary.
-DomFirst	a field declared before the embed it shadows is described with the shadowed field's type.
 EAL	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 EMJ	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 EmbPtr	a nil embedded pointer drops its promoted fields from the wire, while the schema keeps them required; a known boundary.
-EnumOldBlob	a named byte slice writes a base64 string, while the schema keeps an array of integers with its enum.
-EnumOldLevel	a value MarshalText writes a string, while the schema keeps the integer kind and its integer enum.
-EnumOldMixedMap	a map value whose type has a pointer MarshalJSON and a value MarshalText writes the text string, while the schema keeps the integer kind.
-GenericHolder	the generic component name keeps the type argument's import path, whose slashes break the reference to it.
 InlineEnum	nil slices and maps write null, which the default nullability policy does not admit; a documented boundary.
-Lv	a value MarshalText writes a string, while the schema keeps the integer kind.
 MOEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-MapPtrBytes	a map value of a named byte slice whose MarshalJSON has a pointer receiver writes a base64 string, while the schema keeps an array of integers.
 MixedField	a field marshalled by value writes its value MarshalText string, while the schema describes the Go fields, as for any MarshalJSON type.
-MixedMapValue	a map value whose type has a pointer MarshalJSON and a value MarshalText writes the text string, while the schema keeps the Go fields.
 MoneyEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-NamedBytes	named byte slices write base64 strings, while the schema keeps arrays of integers.
 NestA	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 NilMap	a nil map writes null, which the default nullability policy does not admit; a documented boundary.
 NilSlice	a nil slice writes null, which the default nullability policy does not admit; a documented boundary.
-Num	json.Number writes a number, while the schema describes a string.
-NumField	json.Number writes a number, while the schema describes a string.
 OMEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 OwnM	a struct with its own MarshalJSON writes a string, while the schema describes its Go fields, as for any MarshalJSON type.
 OwnS	a struct with its own MarshalJSON writes a string, while the schema describes its Go fields, as for any MarshalJSON type.
 PAEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-PTElem	a slice element with a pointer MarshalText writes a string, while the schema references the object component.
-PTField	an addressable field with a pointer MarshalText writes a string, while the schema references the object component.
-PTUMapValue	a map value whose text methods have pointer receivers writes the Go fields, while the schema describes a string.
 Price	a field whose type has its own MarshalJSON writes a string, while the schema describes the Go fields, as for any MarshalJSON type.
 RefDescRoot	a root whose declared schema is a $ref gets no component of its own, so there is no root schema to validate against.
 SE	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 StatusEnum	an integer enum with MarshalJSON writes its name, while the schema keeps the integer kind; kept for compatibility.
-StringEnum	a ,string field writes a quoted number, while the schema keeps the integer kind and its enum.
-Stringly	,string fields write quoted values, while the schema keeps their kinds.
 SymEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 TemplateCycle	the declared oneOf requires fields the arm never writes, so the declared schema accepts no value the type writes.
-Tg	a tagged unexported embed writes its property, while the schema leaves it out and so accepts any value there.
 UEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 UnmarshalTextOnly	a struct with only a pointer UnmarshalText writes its fields, while the schema describes a string; kept for compatibility.
 Unsigned	the schema sets no upper bound for a uint8, so it accepts values encoding/json never writes; a known boundary.
-VTField	a value MarshalText writes a string, while the schema references the object component.
 VTRoot	a root with a value MarshalText writes a string, while its component stays the object other schemas build on; kept for compatibility.
-hk-All2	a declared allOf behind a double pointer is lost, and the schema describes the Go fields instead.
-hk-Any2	a declared anyOf behind a double pointer is lost, and the schema describes the Go fields instead.
-hk-O2	a declared oneOf behind a double pointer is lost, and the schema describes the Go fields instead.
-hk-R2	a declared schema behind a double pointer is lost, and the schema describes the Go fields instead.
-hk-R2P	a declared schema behind a double pointer is lost, and the schema describes the Go fields instead.

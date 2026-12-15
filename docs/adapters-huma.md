@@ -260,17 +260,22 @@ Contracts and gotchas:
 - **Anonymous structs cannot become components** — the reflector inlines them,
   and the bridge panics with a message telling you to name the body type. A named
   type whose schema the reflector inlines (a struct that declares a trivial schema
-  of its own, used as a top-level body or a slice element) stops the same way, and
-  the message says to wrap it in a named struct or give it a huma `SchemaProvider`.
+  of its own) gets its own component when it is a top-level body or a slice
+  element, the root the bridge reflects; a same-named type elsewhere is a name
+  collision. A type whose declared schema is a `$ref` gets no component even
+  there, and the bridge panics with a message saying to wrap it in a named
+  struct or give it a huma `SchemaProvider`.
 - **An auxiliary component's owner** (the Go type the bridge serves and validates
-  it as) is the reached type the reflector defined under that name. A same-named
-  type the reflector inlines is not bound to it when a reached struct defines the
-  name, and as a top-level body or a slice element it panics at wiring. When the
+  it as) is the reached type the reflector defined under that name, found by
+  `reflector.ComponentName`, so a generic instantiation (`Page[Leaf]` as
+  `PageLeaf`) is owned and validated too. A same-named type the reflector
+  inlines is not bound to it when a reached struct defines the name. When the
   reflector's answer is ambiguous, the component gets no owner and is served
   opaque.
 - **A reached struct named like a bound component panics.** When the set binds a
   name to one type and a body reaches any other struct that the reflector defines
-  as a component under that Go name (for example another `Error` under
+  as a component under that name (its `reflector.ComponentName`, the
+  sanitised name of a generic instantiation included; for example another `Error` under
   `WithErrorType`), the bridge panics at wiring instead of `$ref`ing it to the
   other type's component; rename the struct, or `Add` a component of its own and
   bind it with `RegisterType`. Stock huma reflects `huma.ErrorModel` and
@@ -662,7 +667,7 @@ does not, which is one more reason it is the shipped path.
 ## Build-time panics vs request-time behavior
 
 Panics (at wiring/startup time, except a component conversion error, below): nil `Components`/`Reflector`, reflection or
-registration failure, anonymous body structs and named types whose schema the reflector inlines, a reached struct named like a component the set binds to another type, node wrappers reaching the
+registration failure (a component name two types claim included), anonymous body structs and named types whose declared schema is a `$ref`, a reached struct named like a component the set binds to another type, node wrappers reaching the
 reflector, unregistered `Node[W]`, `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
 clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as a

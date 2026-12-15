@@ -240,8 +240,8 @@ func checkShapes(m map[string]any, path string) error {
 	return nil
 }
 
-// rejectKeywords refuses the standard keywords the IR does not model, in the
-// order the engine checks them.
+// rejectKeywords refuses the first standard keyword, in this order, that the
+// IR does not model.
 func rejectKeywords(m map[string]any, path string) error {
 	nonEmpty := func(k string) bool {
 		v, _ := m[k].(map[string]any)

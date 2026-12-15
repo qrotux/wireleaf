@@ -90,31 +90,16 @@ func TestTagMatrixGolden(t *testing.T) {
 	checkGolden(t, "testdata/tagmatrix.golden", b.String())
 }
 
+// BadTag's tag name is one the two encoding/json implementations read
+// differently, so the reflector refuses it rather than describe either.
 func TestBadTagName(t *testing.T) {
 	c, ok := corpus.Find("BadTag")
 	if !ok {
 		t.Fatal("BadTag is not in the corpus")
 	}
-	comps, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.T}, nil)
-	if err != nil {
-		t.Fatalf("ReflectComponents: %v", err)
-	}
-	b, err := json.Marshal(comps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded map[string]struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-	}
-	if err := json.Unmarshal(b, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	if len(decoded) != 1 {
-		t.Fatalf("want one component, got %s", b)
-	}
-	for name, comp := range decoded {
-		if _, ok := comp.Properties["it's"]; !ok || len(comp.Properties) != 1 {
-			t.Errorf("component %s: properties %v, want exactly the key it's", name, comp.Properties)
-		}
+	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.T}, nil)
+	const want = `reflector: BadTag.A: json tag name "it's" is not portable across encoding/json implementations; rename the field's tag`
+	if err == nil || err.Error() != want {
+		t.Errorf("got  %v\nwant %s", err, want)
 	}
 }

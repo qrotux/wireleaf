@@ -187,6 +187,10 @@ func TestGenericComponentNames(t *testing.T) {
 	if got := walkJSON(t, nil, reflect.TypeFor[GPage[GLeaf]]()); got != want {
 		t.Errorf("GPage[GLeaf]:\n got  %s\n want %s", got, want)
 	}
+	// Reflect finds the top component under its sanitised name.
+	if got, err := json.Marshal(reflector.Reflect[GPage[GLeaf]]().IR()); err != nil || string(got) != `{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}` {
+		t.Errorf("Reflect[GPage[GLeaf]]: %s (%v)", got, err)
+	}
 	want = `{"Ünit":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[Ünit]()); got != want {
 		t.Errorf("Ünit:\n got  %s\n want %s", got, want)
@@ -414,7 +418,7 @@ func TestNamedErrors(t *testing.T) {
 		// element.
 		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neTags","minItems":1}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
 		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
-		// An items tag on a map has no element to reach, as on the engine.
+		// An items tag on a map has no element to reach, as on the baseline.
 		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
 		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
 		// Without the string option the constraint stays; without the
@@ -747,7 +751,7 @@ type (
 	}
 )
 
-// The expected bytes are the ones the swaggest engine gives.
+// The expected bytes are the baseline's.
 func TestEmptyStructs(t *testing.T) {
 	for _, c := range []struct {
 		root reflect.Type

@@ -12,14 +12,14 @@ import (
 	"github.com/qrotux/wireleaf/apidoc"
 )
 
-// A node flips when the walker gives it another JSON type than the reference
-// engine did, which read the type's kind or fields where encoding/json writes
-// what a codec method produces. A tag, an Enum value or a Preparer result
-// aimed at the old type is refused there, so that it never lands silently on
-// a node of another type.
+// A node flips when the walker gives it another JSON type than swaggest's
+// rules give it, which read the type's kind or fields where encoding/json
+// writes what a codec method produces. A tag, an Enum value or a Preparer
+// result aimed at the old type is refused there, so that it never lands
+// silently on a node of another type.
 
-// baselineType is the JSON type the reference engine gave the non-pointer
-// type t at every reach, or "" where it gave no single type the walker could
+// baselineType is the JSON type swaggest's rules give the non-pointer type t
+// at every reach, or "" where they give no single type the walker could
 // differ from: a declared schema, an interface, an opaque codec struct.
 func baselineType(t reflect.Type) string {
 	switch {
@@ -125,8 +125,8 @@ func (w *walker) flipped(t reflect.Type, n *apidoc.IRNode, visible bool) (old, c
 	return old, cur, true
 }
 
-// baselineRef reports that the reference engine wrote t as a $ref: a named
-// type whose schema is more than a scalar with annotations.
+// baselineRef reports that swaggest's rules write t as a $ref: a named type
+// whose schema is more than a scalar with annotations.
 func (w *walker) baselineRef(t reflect.Type) bool {
 	if !definable(t) {
 		return false
@@ -146,9 +146,9 @@ func (w *walker) baselineRef(t reflect.Type) bool {
 	return false
 }
 
-// oldPrepared reports that t's Preparer, run on the scalar node the
-// reference engine handed it, made that node more than a scalar with
-// annotations. A Preparer that fails there leaves it scalar.
+// oldPrepared reports that t's Preparer, run on the scalar node of t's old
+// type, makes that node more than a scalar with annotations. A Preparer that
+// fails there leaves it scalar.
 func (w *walker) oldPrepared(t reflect.Type) bool {
 	if v, ok := w.oldRefs[t]; ok {
 		return v
@@ -220,10 +220,10 @@ var jsonTypes = map[string]reflect.Type{
 
 // flipTags checks the tag keys under prefix that reach t's node n at a reach
 // where its write methods are visible or not. When the node flips, a
-// constraint key of the old JSON type that the reference engine applied to
-// the old node is an error, and so is a value tag holding a value of a type
-// the new node does not admit, read as the engine read it; a key the engine
-// never read there is removed from the returned tag, so it stays ignored.
+// constraint key of the old JSON type that swaggest's dialect applies to the
+// old node is an error, and so is a value tag holding a value of a type the
+// new node does not admit, read as that dialect reads it; a key the dialect
+// never reads there is removed from the returned tag, so it stays ignored.
 // enumAs, when set, is the Go type the tag's enum list is read by: the new
 // node's, since the old one's no longer describes the values. own marks the
 // field's own node, whose value tags the dialect reads.
@@ -322,11 +322,11 @@ func oldDialectTakes(raw, rel string) bool {
 	return false
 }
 
-// oldValues are the values the reference engine's dialect read from the
-// value tag k, rel under the node's prefix, by t's old JSON type old: the
-// values checked, and written when the new node admits them. A value it
-// could not read by that type is read later by the new one. A
-// scalar enum on an old array is the engine's own error, which stays.
+// oldValues are the values swaggest's dialect reads from the value tag k,
+// rel under the node's prefix, by t's old JSON type old: the values checked,
+// and written when the new node admits them. A value it cannot read by that
+// type is read later by the new one. A scalar enum on an old array is the
+// dialect's own error, which stays.
 func oldValues(tag reflect.StructTag, t reflect.Type, k, rel, old string, own bool, path string) ([]any, error) {
 	raw := tag.Get(k)
 	stub := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{old}}
@@ -360,8 +360,8 @@ func oldValues(tag reflect.StructTag, t reflect.Type, k, rel, old string, own bo
 	return nil, nil
 }
 
-// oldElementTakes reports whether the reference engine's dialect wrote the
-// tag key k, below prefix, inside t's old node: into the shared definition a
+// oldElementTakes reports whether swaggest's dialect writes the tag key k,
+// below prefix, inside t's old node: into the shared definition a
 // $ref names, or onto the inline elements it walked.
 func (w *walker) oldElementTakes(tag reflect.StructTag, t reflect.Type, prefix, k string, ref bool) bool {
 	if ref {
@@ -400,7 +400,7 @@ func (w *walker) oldElementTakes(tag reflect.StructTag, t reflect.Type, prefix, 
 }
 
 // valueText is the tag text the dialect reads back as vals, the values the
-// value tag rel held as the reference engine read them: a JSON list for an
+// value tag rel held as swaggest's dialect reads them: a JSON list for an
 // enum or examples, else the one value, a string as itself, which is how the
 // new node's type reads it.
 func valueText(rel string, vals []any) string {

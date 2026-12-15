@@ -86,7 +86,7 @@ type (
 	}
 )
 
-// TestTagDialectErrors pins the engine's wording for a tag it cannot read:
+// TestTagDialectErrors pins the baseline's wording for a tag it cannot read:
 // the whole message names the reflected root, and a value tag's names the
 // path from it.
 func TestTagDialectErrors(t *testing.T) {
@@ -115,8 +115,8 @@ func TestTagDialectErrors(t *testing.T) {
 	}
 }
 
-// TestTagDialectCoversEngineTags pins the dialect's scalar keys to the
-// engine's: every scalar field of jsonschema.Schema, named by lower-casing
+// TestTagDialectCoversEngineTags pins the dialect's scalar keys to
+// swaggest's: every scalar field of jsonschema.Schema, named by lower-casing
 // its first letter, in field order, which orders the joined parse errors.
 func TestTagDialectCoversEngineTags(t *testing.T) {
 	scalar := map[reflect.Type]bool{}
@@ -149,8 +149,8 @@ type (
 	}
 )
 
-// TestWalkerComponentTag pins the `component` tag on the walker to the
-// engine's bytes and errors.
+// TestWalkerComponentTag pins the `component` tag to the baseline's bytes and
+// errors.
 func TestWalkerComponentTag(t *testing.T) {
 	for _, c := range []struct {
 		holder any
@@ -175,8 +175,8 @@ func TestWalkerComponentTag(t *testing.T) {
 		}
 	}
 
-	// The embed option's map is no target: the engine does not know it, so
-	// the tag replaces the whole struct.
+	// The embed option's map is not the field's own, so the tag replaces the
+	// whole struct.
 	if jsonshape.V2() {
 		want := `{"compEmbedTarget":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X"}},"required":["f"]}}`
 		if got := walkJSON(t, nil, reflect.TypeFor[compEmbedTarget]()); got != want {

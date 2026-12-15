@@ -25,8 +25,8 @@ func TestReflectorContract(t *testing.T) {
 	reflectortest.Run(t, &reflector.Reflector{})
 }
 
-// TestCustomNullabilityPolicyHonored pins that the policy — not the engine —
-// decides nullability: a policy that force-nulls everything makes every field
+// TestCustomNullabilityPolicyHonored pins that the policy alone decides
+// nullability: a policy that force-nulls everything makes every field
 // nullable and required.
 func TestCustomNullabilityPolicyHonored(t *testing.T) {
 	r := &reflector.Reflector{Nullability: func(reflect.StructField) apidoc.Verdict {
@@ -105,7 +105,7 @@ func TestReflectHelpers(t *testing.T) {
 // surfaces as an error naming the keyword.
 type NotExotic struct{}
 
-// JSONSchemaBytes implements the engine's raw-schema exposer.
+// JSONSchemaBytes implements swaggest's raw-schema exposer.
 func (NotExotic) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"object","not":{"patternProperties":{"^x":{"type":"string"}}}}`), nil
 }
@@ -181,12 +181,12 @@ func TestTypelessSchemasFoldIntoOpaque(t *testing.T) {
 }
 
 // RefInNot exposes a TYPELESS schema that reaches a component from inside the
-// fragment. The fold must rewrite the engine's definitions location into the
+// fragment. The fold must rewrite swaggest's definitions location into the
 // document's component location, and the ref must stay visible to components
 // assembly's dangling-ref check.
 type RefInNot struct{}
 
-// JSONSchemaBytes implements the engine's raw-schema exposer.
+// JSONSchemaBytes implements swaggest's raw-schema exposer.
 func (RefInNot) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"not":{"$ref":"#/definitions/Foo"}}`), nil
 }
@@ -207,7 +207,7 @@ func TestFoldedOpaqueRefIsRewrittenAndVisible(t *testing.T) {
 	}
 	body := string(n.Opaque)
 	if strings.Contains(body, "#/definitions/") {
-		t.Errorf("the folded fragment kept the engine's definitions location: %s", body)
+		t.Errorf("the folded fragment kept swaggest's definitions location: %s", body)
 	}
 	if !strings.Contains(body, `"$ref":"`+apidoc.RefPrefix+`Foo"`) {
 		t.Errorf("the folded fragment must reference %sFoo, got %s", apidoc.RefPrefix, body)
@@ -229,7 +229,7 @@ func TestFoldedOpaqueRefIsRewrittenAndVisible(t *testing.T) {
 // XLinked exposes an "x-" extension whose value carries a $ref.
 type XLinked struct{}
 
-// JSONSchemaBytes implements the engine's raw-schema exposer.
+// JSONSchemaBytes implements swaggest's raw-schema exposer.
 func (XLinked) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"object","x-links":{"$ref":"#/definitions/Bar"}}`), nil
 }
@@ -639,9 +639,9 @@ type pAux struct {
 //   - a property emitted as JSON null is one the schema ADMITS null for;
 //   - a key that is absent is one the schema does NOT require.
 //
-// It is engine-agnostic: it reads the schema out of the reflector's IR and the
-// keys out of encoding/json's output. It never consults the nullability policy,
-// so it cannot pass by agreeing with itself.
+// It reads the schema out of the reflector's IR and the keys out of
+// encoding/json's output. It never consults the nullability policy, so it
+// cannot pass by agreeing with itself.
 func TestReflectedSchemaAgreesWithMarshalledBytes(t *testing.T) {
 	set := "v"
 	for _, tc := range []struct {
@@ -781,25 +781,21 @@ type embedsVirtualHolder struct {
 	V embedsVirtual `json:"v"`
 }
 
-// A jsonschema.Struct value is named by the engine itself ("struct<N>"), never
-// through the name hook; the component must keep that name so the $ref to it
-// resolves.
+// A jsonschema.Struct value carries its schema in the value, not in a Go
+// type, so it has no component name and is refused, plain or embedded.
 func TestEngineNamedDefinitionKeepsItsName(t *testing.T) {
-	for _, holder := range []any{virtualHolder{}, embedsVirtualHolder{}} {
-		ht := reflect.TypeOf(holder)
-		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{ht}, nil)
-		if err != nil {
-			t.Fatalf("%v: ReflectComponents: %v", ht, err)
-		}
-		if _, ok := out[""]; ok {
-			t.Errorf("%v: a definition was emitted under the empty name", ht)
-		}
-		p, ok := propOf(out[ht.Name()], "v")
-		if !ok || p.Schema.Kind != apidoc.KindRef {
-			t.Fatalf("%v: want property v to be a $ref, got %+v", ht, p.Schema)
-		}
-		if _, ok := out[p.Schema.Ref]; !ok {
-			t.Errorf("%v: property v references %q, which is not among the components", ht, p.Schema.Ref)
+	for _, c := range []struct {
+		holder any
+		path   string
+	}{
+		{virtualHolder{}, "virtualHolder.v"},
+		{embedsVirtualHolder{}, "embedsVirtual.Struct"},
+	} {
+		ht := reflect.TypeOf(c.holder)
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{ht}, nil)
+		want := "reflector: " + c.path + ": jsonschema.Struct is not supported; declare a named Go type"
+		if err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", ht, err, want)
 		}
 	}
 }
@@ -1028,8 +1024,8 @@ type (
 	}
 )
 
-// The engine nulls a pointer's schema before the schema becomes a shared
-// definition; this pins that the strip runs first.
+// A type first reached through a pointer element keeps null out of its shared
+// definition; the null goes on the reference.
 func TestPointerElementKeepsDefinitionClean(t *testing.T) {
 	clean := map[string]string{
 		"elemStatus": `{"type":"string","enum":["a","b"]}`,
@@ -1179,10 +1175,9 @@ type elemDeclared struct {
 	ExpS    elemExpStruct    `json:"expS"`
 }
 
-// The engine's schema-setup hook stops the hook chain on an Exposer, so a
-// declared null never meets the pointer-null strip; the inline row breaks if the
-// strip ever runs on a declared schema. The declared containers below pin that a
-// declaration owns its elements at every depth, for every receiver kind.
+// A declared null never meets the pointer-null strip; the inline row breaks if
+// the strip ever runs on a declared schema. The declared containers below pin
+// that a declaration owns its elements at every depth, for every receiver kind.
 func TestDeclaredElementNullIsCanonical(t *testing.T) {
 	out := reflectComp(t, elemDeclared{})
 	checkCompProps(t, out, "elemDeclared", []compPropWant{

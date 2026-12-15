@@ -495,8 +495,10 @@ Four tools cover what plain reflection cannot say:
   each pinning the discriminator with `const` and requiring its own property.
   See [`docs/apidoc.md` → Field unions](docs/apidoc.md#field-unions).
 - **`Reflector.StrictMarshalers`** makes reflection fail on every reachable
-  type that writes its own JSON (`MarshalJSON`, or `MarshalText` without
-  `UnmarshalText`) while its schema comes from its Go fields;
+  type whose schema may not match the bytes it writes: a visible `MarshalJSON`
+  over a schema from its Go fields, a pointer-receiver codec whose bytes depend
+  on whether it is marshalled through a pointer, and a text-writing struct root
+  kept as an object;
   `Reflector.Marshalers` acknowledges the ones whose bytes you have described
   with a delta.
 
@@ -736,7 +738,16 @@ Known, deliberate limits — read these before porting an existing huma service.
 - **Named body types only.** The bridge reflects a request/response body
   through the canonical reflector, which names a component after its Go type. A
   root **anonymous struct** body cannot be reflected into a component and
-  panics at registration; give the body a named type.
+  panics at registration; give the body a named type. A named type with a
+  trivial schema of its own is a component of its own as a body or a slice
+  element, so another type of the same name there is a name collision.
+- **Documents follow `encoding/json`.** The reflector describes what
+  `encoding/json` writes at each position: a `json.Number` is a number, a
+  named byte slice a base64 string, a text marshaler without unmarshaler a
+  string (a struct root stays an object), and a pointer-receiver codec as a map
+  value is written from its fields. A constraint tag, an `Enum()` value or a
+  Preparer aimed at the old JSON type of such a node is a reflection error. See
+  [`docs/reflector.md` → Flipped nodes](docs/reflector.md#flipped-nodes).
 - **Strict casing is process-global.** `NewConfig` sets
   `huma.ValidateStrictCasing = true` once, so property names are matched
   byte-for-byte, as JSON Schema says and as the emitted document claims. huma
@@ -772,7 +783,7 @@ Known, deliberate limits — read these before porting an existing huma service.
   enum component has no struct type, so it falls under "Components not bound
   to a struct type are served opaque — and unvalidated": the served document
   carries the enum, but huma's runtime validation does not enforce it.
-- **The engine's own `ref` tag passes through.** `ref:"X"` (and `items.ref`,
+- **The tag dialect's `ref` tag passes through.** `ref:"X"` (and `items.ref`,
   `additionalProperties.ref`) still yields a `$ref` silently, with none of the
   `component` tag's checks. The supported path is `component`; see
   [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries).

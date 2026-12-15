@@ -55,21 +55,20 @@ func (s *tagSite) elem(prefix string) *tagSite {
 	return &tagSite{tag: s.tag, prefix: s.prefix + prefix, path: s.path}
 }
 
-// dialectErr is an error the engine raises while walking, which it reports
-// under the root it was reflecting.
+// dialectErr is an error raised while a field's tags are read, reported
+// under the root being reflected.
 func (w *walker) dialectErr(err error) error {
 	return fmt.Errorf("reflector: reflecting %v: %w", w.root, err)
 }
 
-// trailPath is the engine's path of a walk error: the property names from
+// trailPath is the path a tag error names: the property names from
 // the reflected root, "[]" and "{}" for elements, then name.
 func (w *walker) trailPath(name string) string {
 	return strings.Join(append(slices.Clone(w.trail), name), ".")
 }
 
-// conversion is what the engine settles on a node only when it converts its
-// schema, after the walk and the property hooks: the `component` tag sees a
-// node without it.
+// conversion is what a node gets only once the walk and the property hooks
+// are done: the `component` tag sees a node without it.
 type conversion struct {
 	exotic string // the first keyword the IR does not model
 	ref    string
@@ -78,7 +77,8 @@ type conversion struct {
 	names []string
 }
 
-// finish applies c to n in the engine's conversion order.
+// finish applies c to n: an exotic keyword is refused first, then a ref
+// replaces the node, else an enum lists its values.
 func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error) {
 	if c.exotic != "" {
 		return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, c.exotic)
@@ -103,7 +103,7 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 }
 
 // applyTags writes the dialect's scalar keywords found under prefix onto n,
-// except those the engine settles at conversion, which it returns.
+// except those settled at conversion, which it returns.
 func (w *walker) applyTags(n *apidoc.IRNode, tag reflect.StructTag, prefix string) (*apidoc.IRNode, conversion, error) {
 	kw := map[string]any{}
 	var (
@@ -166,8 +166,7 @@ func (w *walker) applyTags(n *apidoc.IRNode, tag reflect.StructTag, prefix strin
 }
 
 // toRef turns n into a reference to ref, keeping its annotations, those of
-// an Opaque node read from its bytes, as the engine converts a schema whose
-// ref tag is set.
+// an Opaque node read from its bytes.
 func toRef(n *apidoc.IRNode, ref, path string) (*apidoc.IRNode, error) {
 	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
 		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
@@ -284,9 +283,8 @@ func enumValues(raw string, t reflect.Type) []any {
 	return out
 }
 
-// enumify turns n into an enum node listing vals, the conversion the engine
-// gives a schema with an enum: a combinator or reference keeps no enum, and
-// an array or object loses its structure to it.
+// enumify turns n into an enum node listing vals: a combinator or reference
+// keeps no enum, and an array or object loses its structure to it.
 func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) {
 	switch n.Kind {
 	case apidoc.KindRef, apidoc.KindCombinator:
@@ -319,7 +317,7 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 }
 
 // fieldTags applies a field's own tags to its property node n in the
-// engine's order: default, const, the scalar keywords, example and examples.
+// dialect's order: default, const, the scalar keywords, example and examples.
 // The enum and ref keywords are returned for the conversion; enumAs, when
 // set, is the Go type the enum tag's list is read by.
 func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value, enumAs reflect.Type) (*apidoc.IRNode, conversion, error) {
@@ -348,8 +346,8 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if n, err = w.examples(n, types, f.Tag, f.Name, nil); err != nil {
 		return nil, none, err
 	}
-	// The engine reads no enum onto a reference. An inline node takes its
-	// type's own enum again, which a declared schema does not carry.
+	// No enum is read onto a reference. An inline node takes its type's own
+	// enum again, which a declared schema does not carry.
 	if c.ref == "" && n.Kind != apidoc.KindRef {
 		c.enum, c.names = w.reachEnum(f.Type, f.Tag, "", val, enumAs)
 	}
@@ -743,8 +741,8 @@ func stringField(n *apidoc.IRNode, k string) *string {
 }
 
 // setKeywords writes keywords onto a copy of n. An Opaque node holds them in
-// its bytes, written as the engine marshals a typeless schema: keys sorted, a
-// zero lower bound left out.
+// its bytes, as a typeless schema is marshalled: keys sorted, a zero lower
+// bound left out.
 func setKeywords(n *apidoc.IRNode, kw map[string]any) (*apidoc.IRNode, error) {
 	if len(kw) == 0 {
 		return n, nil
@@ -834,8 +832,8 @@ func floatPtr(v any) *float64 {
 	return &f
 }
 
-// countPtr is a count keyword's value. The engine cannot tell a zero lower
-// bound from an absent one, so zeroAbsent drops it.
+// countPtr is a count keyword's value. swaggest's dialect cannot tell a zero
+// lower bound from an absent one, so zeroAbsent drops it.
 func countPtr(v any, zeroAbsent bool) *int {
 	i := v.(int)
 	if zeroAbsent && i == 0 {
