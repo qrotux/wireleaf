@@ -325,7 +325,15 @@ top-level body and its elements read as a struct field of the same type does in
 the reflector (a codec or `SchemaProvider` type keeps huma's answer, and the
 rule reaches parameter schemas huma builds through the registry too, whose
 top-level null `NewConfig`'s filing hook then removes, so a slice parameter
-reads `"type":"array"`); (7) everything else → canonical reflector,
+reads `"type":"array"`), and an integer kind gets the reflector's `format` and
+range where huma writes `int32` for `int8` … `uint32`, `int64` for `uint64`
+and no upper bound (`int8` is `{"type":"integer","format":"int8","minimum":-128,"maximum":127}`,
+`uint` and `uint64` `{"type":"integer","format":"uint64","minimum":0}`; see
+[reflector.md](reflector.md)), so huma validates the value against the range
+the handler's Go type holds, at the top level, as an element and as a
+parameter, where a `minimum`/`maximum`/`format` field tag still replaces the
+derived value (a codec, `SchemaProvider` or `SchemaTransformer` type keeps
+huma's answer); (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`

@@ -844,7 +844,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   `SchemaProvider` type keeps huma's answer. A request parameter (query, path,
   header, cookie) of the same type admits no null at its top level:
   `NewConfig`'s filing hook removes it, because a parameter value cannot be
-  JSON null.
+  JSON null. An integer kind there, a parameter included, gets the reflector's
+  `format` and range (`int8` is `format: int8`, `-128`…`127`; `uint` and
+  `uint64` are `format: uint64`, `minimum: 0`), not huma's `int32`/`int64`, so
+  huma answers an out-of-range value with a 422 at its location, where it
+  would otherwise wrap a parameter (`?q=200` reaching an `int8` as `-56`); a field
+  tag still replaces it, and a codec, `SchemaProvider` or `SchemaTransformer`
+  type keeps huma's answer.
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as
