@@ -97,7 +97,7 @@ func (w *walker) checkNames() error {
 	}
 	for _, name := range names {
 		if err := apidoc.ValidateComponentName(name); err != nil {
-			return fmt.Errorf("reflector: type %v: %w; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding", claims[name][0], err)
+			return nameRefusal(claims[name][0], err)
 		}
 	}
 	for _, name := range names {
@@ -106,4 +106,10 @@ func (w *walker) checkNames() error {
 		}
 	}
 	return nil
+}
+
+// nameRefusal is the error for type t claiming a name ValidateComponentName
+// refuses with err.
+func nameRefusal(t reflect.Type, err error) error {
+	return fmt.Errorf("reflector: type %v: %w; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding", t, err)
 }

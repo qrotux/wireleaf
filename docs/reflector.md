@@ -80,6 +80,11 @@ func ComponentName(t reflect.Type) string
   (`{"type":"string"}`). Both **panic** on a non-struct `T` or a reflection failure: they are meant
   for registration and test time, never per-request. Reach for
   `ReflectComponents` when declaration order or exact numeric types matter.
+  `T`'s own name may lie outside the component-name alphabet (`type Ünit`, a
+  generic over it), since its schema is returned inline; a `T` that refers to
+  itself (`type Ünit struct{ Kids []Ünit }`) still panics with the refusal
+  `ReflectComponents` reports (see "Naming and collisions"). A nested type's
+  name is checked as usual.
 - **`ComponentName`** returns the component name of a type, after its
   pointers, when no `overrides` entry applies (see "Naming and collisions"),
   and `""` for an unnamed type. It does not check the name: `type Ünit` gives

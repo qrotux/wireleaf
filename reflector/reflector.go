@@ -25,6 +25,7 @@
 package reflector
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -156,13 +157,31 @@ func reflectOne(orig reflect.Type) apidoc.Schema {
 	if t == nil || t.Kind() != reflect.Struct {
 		panic(fmt.Sprintf("reflector: Reflect[%v]: T must be a struct", orig))
 	}
+	// An anonymous struct's "" never matches a component and panics below.
+	name := ComponentName(t)
+	var overrides map[reflect.Type]string
+	refused := name != "" && apidoc.ValidateComponentName(name) != nil
+	if refused {
+		// The top schema is returned inline, so a name outside the alphabet
+		// matters only when T refers to itself. No Go or generated name holds
+		// a '.', so none collides with the placeholder.
+		name = "reflector.inline"
+		overrides = map[reflect.Type]string{t: name}
+	}
 	r := &Reflector{}
-	out, err := r.ReflectComponents([]reflect.Type{t}, nil)
+	out, err := r.ReflectComponents([]reflect.Type{t}, overrides)
 	if err != nil {
 		panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, err))
 	}
-	// An anonymous struct's "" never matches a component and panics below.
-	name := ComponentName(t)
+	if refused {
+		raw, err := json.Marshal(out)
+		if err != nil {
+			panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, err))
+		}
+		if bytes.Contains(raw, []byte(`"`+apidoc.RefPrefix+name+`"`)) {
+			panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, nameRefusal(t, apidoc.ValidateComponentName(ComponentName(t)))))
+		}
+	}
 	top, ok := out[name]
 	if !ok {
 		panic(fmt.Sprintf("reflector: Reflect[%s]: the top component %q was not emitted", t, name))

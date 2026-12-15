@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/netip"
 	"os"
@@ -606,6 +607,28 @@ func TestReflectPanicsOnNonStruct(t *testing.T) {
 		}
 	}()
 	_ = reflector.Reflect[int]()
+}
+
+type Ürec struct {
+	Kids []Ürec `json:"kids"`
+}
+
+// Reflect returns T's top schema inline, so T's name needs to be a valid
+// component name only when T refers to itself.
+func TestReflectNameOutsideAlphabet(t *testing.T) {
+	got, err := json.Marshal(reflector.Reflect[Ünit]().IR())
+	if want := `{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}`; err != nil || string(got) != want {
+		t.Errorf("Reflect[Ünit]:\n got  %s (%v)\n want %s", got, err, want)
+	}
+	var msg string
+	func() {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		reflector.ReflectType(reflect.TypeFor[*Ürec]())
+	}()
+	const want = `reflector: Reflect[reflector_test.Ürec]: reflector: type reflector_test.Ürec: apidoc: invalid component name "Ürec": want ^[a-zA-Z0-9._-]+$; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding`
+	if msg != want {
+		t.Errorf("ReflectType(*Ürec) panic:\n got  %s\n want %s", msg, want)
+	}
 }
 
 // ---------------------------------------------------------------------------
