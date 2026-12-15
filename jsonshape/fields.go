@@ -2,6 +2,7 @@ package jsonshape
 
 import (
 	"cmp"
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -216,8 +217,11 @@ func quotable(ft reflect.Type) bool {
 	if c.MarshalJSON != NoMethod || c.MarshalText != NoMethod {
 		return false
 	}
-	return !V2() || (c.MarshalJSONTo == NoMethod && c.AppendText == NoMethod)
+	// json.Number's MarshalJSONTo honours the string option.
+	return !V2() || ((c.MarshalJSONTo == NoMethod || ft == numberType) && c.AppendText == NoMethod)
 }
+
+var numberType = reflect.TypeFor[json.Number]()
 
 // isValidTag is encoding/json's legacy rule for a tag name.
 func isValidTag(s string) bool {

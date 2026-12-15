@@ -93,10 +93,14 @@ returns nil. The rules are those of `encoding/json`'s `typeFields`:
   included), float or string kind, and `CodecOf` on that type reports no
   `MarshalJSON` and no `MarshalText`. When `V2()`, a named pointer type to such
   a kind (`type NP *int`) qualifies too, and the type must also have no
-  `MarshalJSONTo` and no `AppendText`. Otherwise `encoding/json` ignores the
-  option, and so does `AsString`. The codec check looks at the pointer form, so
-  a pointer-receiver marshaler counts even where `encoding/json` writes a
-  non-addressable value without it.
+  `AppendText` and no `MarshalJSONTo`. `json.Number` is the exception: its
+  v2-backed `MarshalJSONTo` honours the string option, so `,string` on it takes
+  effect on both implementations. Any other `MarshalJSONTo` is assumed to
+  ignore the option; one that reads the encoder's options to quote is not
+  followed. Otherwise `encoding/json` ignores the option, and so does
+  `AsString`. The codec check looks at the pointer form, so a pointer-receiver
+  marshaler counts even where `encoding/json` writes a non-addressable value
+  without it.
 
 `Fields` describes the struct's own fields whatever codec methods `t` has: when
 `t` writes or reads through its own or a promoted marshaler, `encoding/json`
@@ -182,7 +186,7 @@ these places, each time as the linked one writes:
 - `OmitEmpty`, `OmitZero` and `AsString`, for an option outside the three
   plain words, such as `omitempty=1`;
 - `AsString`, for `,string` on a named pointer type, on a type with only
-  `AppendText`, or on a type with `MarshalJSONTo`.
+  `AppendText`, or on a type other than `json.Number` with `MarshalJSONTo`.
 
 ## Supported toolchains
 

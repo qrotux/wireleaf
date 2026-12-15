@@ -1,6 +1,7 @@
 package jsonshape
 
 import (
+	"encoding/json"
 	"reflect"
 	"strconv"
 	"testing"
@@ -39,7 +40,7 @@ func TestFieldsOptionProbe(t *testing.T) {
 	one := 1
 	for _, opts := range []string{
 		"omitempty=1", "omitempty:1", "omitempty x", "omitempty'", "omitempty\t",
-		"omitzero=1", "string=1", " omitempty", "omitempty,omitzero=1",
+		"omitzero=1", "string=1", " omitempty", "omitempty,omitzero=1", "omitzero=1,omitempty",
 	} {
 		tag := "a," + opts
 		t.Run(strconv.Quote(tag), func(t *testing.T) {
@@ -53,5 +54,13 @@ func TestFieldsOptionProbe(t *testing.T) {
 	})
 	t.Run("string on an int with only AppendText", func(t *testing.T) {
 		checkOptions(t, reflect.TypeFor[AppendInt](), "a,string", AppendInt(0), AppendInt(1))
+	})
+	// The v2-backed json.Number has a MarshalJSONTo that honours the string
+	// option, unlike the MarshalJSONTo of other types.
+	n := json.Number("12")
+	t.Run("string on json.Number", func(t *testing.T) {
+		checkOptions(t, reflect.TypeFor[json.Number](), "a,string", json.Number(""), n)
+		checkOptions(t, reflect.TypeFor[*json.Number](), "a,string", (*json.Number)(nil), &n)
+		checkOptions(t, reflect.TypeFor[json.Number](), "a,string=1", json.Number(""), n)
 	})
 }
