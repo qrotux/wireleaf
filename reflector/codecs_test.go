@@ -72,7 +72,6 @@ const (
 	labelMarshaler = "json.Marshaler"
 	labelPointer   = "pointer-receiver codec: written as its fields when marshalled through a value"
 	labelMapValue  = "pointer-receiver codec in a map value: written as its fields, read by its method"
-	labelText      = "encoding.TextMarshaler"
 )
 
 // posNode is the node at T's position in the walk of the holder for pos,
@@ -103,6 +102,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 	const (
 		str       = `{"type":"string"}`
 		strNull   = `{"type":["string","null"]}`
+		integer   = `{"type":"integer"}`
 		objN      = `{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}`
 		objA      = `{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}`
 		refMixed  = `{"$ref":"#/components/schemas/Mixed"}`
@@ -120,14 +120,14 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 			{"ptr", strNull, "", ""},
 			{"elem", str, "", ""},
 			{"map", objN, "", ""},
-			{"root", objN, objN, labelText},
+			{"root", str, str, labelPointer},
 		}},
 		{reflect.TypeFor[VT](), "VT", []posCell{
 			{"field", str, "", ""},
 			{"ptr", strNull, "", ""},
 			{"elem", str, "", ""},
 			{"map", str, "", ""},
-			{"root", objN, objN, labelText},
+			{"root", str, str, ""},
 		}},
 		{reflect.TypeFor[PTU](), "PTU", []posCell{
 			{"field", str, "", labelPointer},
@@ -144,11 +144,11 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 			{"root", objN, objN, labelMarshaler},
 		}},
 		{reflect.TypeFor[big.Int](), "Int", []posCell{
-			{"field", str, "", labelMarshaler},
-			{"ptr", strNull, "", labelMarshaler},
-			{"elem", str, "", labelMarshaler},
+			{"field", integer, "", labelPointer},
+			{"ptr", `{"type":["integer","null"]}`, "", ""},
+			{"elem", integer, "", ""},
 			{"map", `{"type":"object"}`, "", labelMapValue},
-			{"root", str, str, labelMarshaler},
+			{"root", integer, integer, labelPointer},
 		}},
 		{reflect.TypeFor[marPointer](), "marPointer", []posCell{
 			{"field", refMarPtr, objA, labelMarshaler},
@@ -241,7 +241,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 	}{
 		{[]reflect.Type{reflect.TypeFor[PT](), reflect.TypeFor[posField[PT]]()}, marTestPkg + "PT (" + labelPointer + ")"},
 		{[]reflect.Type{reflect.TypeFor[posMap[PTU]](), reflect.TypeFor[posField[PTU]]()}, marTestPkg + "PTU (" + labelPointer + ")"},
-		{[]reflect.Type{reflect.TypeFor[posMap[big.Int]](), reflect.TypeFor[posField[big.Int]]()}, "math/big.Int (" + labelMarshaler + ")"},
+		{[]reflect.Type{reflect.TypeFor[posMap[big.Int]](), reflect.TypeFor[posField[big.Int]]()}, "math/big.Int (" + labelPointer + ")"},
 	} {
 		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, c.roots...); err == nil || err.Error() != marWant(c.want) {
 			t.Errorf("%v:\n got  %v\n want %s", c.roots, err, marWant(c.want))
@@ -272,9 +272,9 @@ func posHolder(typ reflect.Type, pos string) reflect.Type {
 	return typ
 }
 
-// The compatibility rules keep swaggest's strings: a struct whose pointer
-// reads text, whatever else it has, and a type with both text methods and no
-// MarshalJSON.
+// The text rule: a visible MarshalText without a visible MarshalJSON is a
+// string; a struct whose pointer reads text is still its fields or its
+// MarshalJSON's kind walk.
 type (
 	txtIn struct {
 		A int `json:"a"`
@@ -308,17 +308,18 @@ func (*txtCode) UnmarshalText([]byte) error    { return nil }
 func (txtPair) MarshalText() ([]byte, error)   { return []byte("p"), nil }
 func (*txtPair) UnmarshalText([]byte) error    { return nil }
 
-// The expected bytes are the baseline's.
-func TestTextCompatibilityRules(t *testing.T) {
+func TestTextRules(t *testing.T) {
 	want := `{"StatusEnum":{"type":"object","properties":{"s":{"type":"integer"}},"required":["s"]},` +
-		`"txtCompat":{"type":"object","properties":{"in":{"type":"string"},"inJSON":{"type":"string"},"big":{"type":"string"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":"array","items":{"type":"string"}},"pIn":{"type":["string","null"]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]}}`
+		`"txtCompat":{"type":"object","properties":{"in":{"$ref":"#/components/schemas/txtIn"},"inJSON":{"$ref":"#/components/schemas/txtInJSON"},"big":{"type":"integer"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":"array","items":{"type":"string"}},"pIn":{"anyOf":[{"$ref":"#/components/schemas/txtIn"},{"type":"null"}]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]},` +
+		`"txtIn":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
+		`"txtInJSON":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[txtCompat](), reflect.TypeFor[corpus.StatusEnum]()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 
-// txtEvent is a union carrier whose value MarshalText makes it a string
-// wherever it is not a root.
+// txtEvent is a union carrier whose value MarshalText makes it a string, a
+// root included.
 type txtEvent struct {
 	Type   string       `json:"type"`
 	Item   *UnionItem   `json:"item,omitempty"`
@@ -358,60 +359,54 @@ func (txtEventNode) Serialize(doc any, _ *include.Ctx) any { return doc }
 func (txtEventNode) Enrich([]any, *include.Ctx) error      { return nil }
 func (txtEventNode) WireSample() any                       { return txtEvent{} }
 
-// A struct root with a text marshaler stays the object apidoc's object-only
-// operations need; reached anywhere else it is the string encoding/json
-// writes.
+// A struct root with a text marshaler is the string encoding/json writes, as
+// at every other reach; apidoc's object-only operations refuse it.
 func TestStructRootTextMarshaler(t *testing.T) {
-	const obj = `{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}`
+	const str = `{"type":"string"}`
 	vt, field := reflect.TypeFor[VT](), reflect.TypeFor[posField[VT]]()
 	for _, roots := range [][]reflect.Type{{vt}, {vt, field}, {field, vt}} {
 		out, err := reflectWith(t, nil, roots...)
 		if err != nil {
 			t.Fatalf("%v: %v", roots, err)
 		}
-		if got := componentJSON(t, out, "VT"); got != obj {
-			t.Errorf("%v: VT:\n got  %s\n want %s", roots, got, obj)
+		if got := componentJSON(t, out, "VT"); got != str {
+			t.Errorf("%v: VT:\n got  %s\n want %s", roots, got, str)
 		}
 		if len(roots) > 1 {
-			if got := jsonOf(t, out["PosFieldVT"].Props[0].Schema); got != `{"type":"string"}` {
+			if got := jsonOf(t, out["PosFieldVT"].Props[0].Schema); got != str {
 				t.Errorf("%v: the field: got %s, want an inline string", roots, got)
 			}
 		}
 	}
-	// A text-writing root reached inside its own definition is the string
-	// there too, whichever root is walked first.
+	// A text-writing root is the string whichever root is walked first; its
+	// fields are never walked.
 	a, b := reflect.TypeFor[txtA](), reflect.TypeFor[txtB]()
-	wantAB := `{"txtA":{"type":"object","properties":{"b":{"$ref":"#/components/schemas/txtB"}},"required":["b"]},` +
+	wantAB := `{"txtA":{"type":"string"},` +
 		`"txtB":{"type":"object","properties":{"a":{"type":["string","null"]}},"required":["a"]}}`
 	for _, roots := range [][]reflect.Type{{a, b}, {b, a}} {
 		if got := walkJSON(t, nil, roots...); got != wantAB {
 			t.Errorf("%v:\n got  %s\n want %s", roots, got, wantAB)
 		}
 	}
-	wantSelf := `{"txtSelf":{"type":"object","properties":{"n":{"type":"integer"},"next":{"type":["string","null"]}},"required":["n","next"]}}`
-	if got := walkJSON(t, nil, reflect.TypeFor[txtSelf]()); got != wantSelf {
-		t.Errorf("txtSelf:\n got  %s\n want %s", got, wantSelf)
+	if got, want := walkJSON(t, nil, reflect.TypeFor[txtSelf]()), `{"txtSelf":{"type":"string"}}`; got != want {
+		t.Errorf("txtSelf:\n got  %s\n want %s", got, want)
 	}
 
-	want := marWant(marTestPkg + "VT (encoding.TextMarshaler)")
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, vt, field); err == nil || err.Error() != want {
-		t.Errorf("strict:\n got  %v\n want %s", err, want)
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, vt, field); err != nil {
+		t.Errorf("strict: %v, want no report", err)
+	}
+	if got := jsonOf(t, reflector.Reflect[VT]().Map()); got != str {
+		t.Errorf("Reflect[VT]: got %s, want %s", got, str)
 	}
 
-	s, err := apidoc.SchemaFor(&reflector.Reflector{}, txtEventNode{}, include.IncludeTree{}, include.Limits{})
-	if err != nil {
-		t.Fatalf("SchemaFor: %v", err)
+	_, err := apidoc.SchemaFor(&reflector.Reflector{}, txtEventNode{}, include.IncludeTree{}, include.Limits{})
+	if want := `apidoc: SchemaFor: node "txtEvent" base schema is a scalar, want an object`; err == nil || err.Error() != want {
+		t.Errorf("SchemaFor:\n got  %v\n want %s", err, want)
 	}
-	if s.IR().Kind != apidoc.KindObject {
-		t.Errorf("SchemaFor: got a %s, want an object", s.IR().Kind)
-	}
-	u, err := apidoc.FieldUnionOf[txtEvent]("type", apidoc.Arm("item", "item"), apidoc.Arm("stream", "stream")).
+	_, err = apidoc.FieldUnionOf[txtEvent]("type", apidoc.Arm("item", "item"), apidoc.Arm("stream", "stream")).
 		Schema(&reflector.Reflector{}, apidoc.NewComponents())
-	if err != nil {
-		t.Fatalf("FieldUnion: %v", err)
-	}
-	if n := len(u.IR().OneOf); n != 2 {
-		t.Errorf("FieldUnion: %d arms, want 2", n)
+	if want := "apidoc: FieldUnion[txtEvent]: txtEvent reflects to a scalar, not an object"; err == nil || err.Error() != want {
+		t.Errorf("FieldUnion:\n got  %v\n want %s", err, want)
 	}
 }
 
@@ -468,5 +463,107 @@ func TestStrictMarshalersMapValueLabel(t *testing.T) {
 	acks := map[reflect.Type]bool{reflect.TypeFor[PTU](): true}
 	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: acks}, ptu); err != nil {
 		t.Errorf("acknowledged: %v", err)
+	}
+}
+
+// The codec rule fixtures: crBig holds big.Int and big.Float through
+// pointers, crBigValue a big.Int by value, crBigMap one at a map value.
+type (
+	crBig struct {
+		N *big.Int   `json:"n"`
+		F *big.Float `json:"f"`
+	}
+	crBigValue struct {
+		N big.Int `json:"n"`
+	}
+	crBigMap struct {
+		M map[string]big.Int `json:"m"`
+	}
+	// crU, crCode and crName read text but write their fields or kind.
+	crU struct {
+		A int `json:"a"`
+	}
+	crUField struct {
+		U crU `json:"u"`
+	}
+	crCode     int
+	crCodeHold struct {
+		C crCode `json:"c"`
+	}
+	crName     string
+	crNameHold struct {
+		N crName `json:"n"`
+	}
+	crBigPattern struct {
+		N *big.Int `json:"n" pattern:"^1$"`
+	}
+	crUPattern struct {
+		U crU `json:"u" pattern:"^1$"`
+	}
+)
+
+func (*crU) UnmarshalText([]byte) error    { return nil }
+func (*crCode) UnmarshalText([]byte) error { return nil }
+func (*crName) UnmarshalText([]byte) error { return nil }
+
+// TestCodecRules pins each codec rule by the components it gives and the
+// marshaler check's report.
+func TestCodecRules(t *testing.T) {
+	const labelTextUnmarshaler = "text unmarshaler: written as its kind or fields, read only from a JSON string"
+	for _, c := range []struct {
+		name   string
+		roots  []reflect.Type
+		want   string
+		report string
+	}{
+		{"big pointers", []reflect.Type{reflect.TypeFor[crBig]()},
+			`{"crBig":{"type":"object","properties":{"n":{"type":["integer","null"]},"f":{"type":["string","null"]}},"required":["n","f"]}}`, ""},
+		{"big.Int by value", []reflect.Type{reflect.TypeFor[crBigValue]()},
+			`{"crBigValue":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`,
+			"math/big.Int (" + labelPointer + ")"},
+		{"big.Int map value", []reflect.Type{reflect.TypeFor[crBigMap]()},
+			`{"crBigMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"object"}}},"required":["m"]}}`,
+			"math/big.Int (" + labelMapValue + ")"},
+		{"text unmarshaler struct", []reflect.Type{reflect.TypeFor[crUField]()},
+			`{"crU":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
+				`"crUField":{"type":"object","properties":{"u":{"$ref":"#/components/schemas/crU"}},"required":["u"]}}`,
+			marTestPkg + "crU (" + labelTextUnmarshaler + ")"},
+		{"text unmarshaler int", []reflect.Type{reflect.TypeFor[crCodeHold]()},
+			`{"crCodeHold":{"type":"object","properties":{"c":{"type":"integer"}},"required":["c"]}}`,
+			marTestPkg + "crCode (" + labelTextUnmarshaler + ")"},
+		{"text unmarshaler string", []reflect.Type{reflect.TypeFor[crNameHold]()},
+			`{"crNameHold":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`, ""},
+		{"value text root", []reflect.Type{reflect.TypeFor[VT]()}, `{"VT":{"type":"string"}}`, ""},
+		{"value text root and field", []reflect.Type{reflect.TypeFor[VT](), reflect.TypeFor[posField[VT]]()},
+			`{"PosFieldVT":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]},"VT":{"type":"string"}}`, ""},
+		{"pointer text root", []reflect.Type{reflect.TypeFor[PT]()}, `{"PT":{"type":"string"}}`,
+			marTestPkg + "PT (" + labelPointer + ")"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := walkJSON(t, nil, c.roots...); got != c.want {
+				t.Errorf("components:\n got  %s\n want %s", got, c.want)
+			}
+			err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, c.roots...)
+			switch {
+			case c.report == "" && err != nil:
+				t.Errorf("strict: %v, want no report", err)
+			case c.report != "" && (err == nil || err.Error() != marWant(c.report)):
+				t.Errorf("strict:\n got  %v\n want %s", err, marWant(c.report))
+			}
+		})
+	}
+
+	// A tag aimed at the string swaggest's rules give these types meets the
+	// node encoding/json writes.
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[crBigPattern](), "reflector: crBigPattern.n: tag pattern constrains a string but the field is written as an integer"},
+		{reflect.TypeFor[crUPattern](), "reflector: crUPattern.u: tag pattern constrains a string but the field is written as an object"},
+	} {
+		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
+			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
+		}
 	}
 }

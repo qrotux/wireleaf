@@ -158,6 +158,7 @@ func tableRows() []tableRow {
 		sentinelRow("uuid", gofrsuuid.NullUUID{UUID: gofrs4, Valid: true}),
 		sentinelRow("uuid", gofrsuuid5.NullUUID{UUID: gofrs5, Valid: true}),
 
+		row(asString, false, decimal.RequireFromString("-12.50")),
 		row(asString, true, decimal.NullDecimal{Decimal: decimal.RequireFromString("-12.50"), Valid: true}),
 
 		row(asTime, true, gorm.DeletedAt{Time: tableInstant, Valid: true}),
@@ -356,17 +357,50 @@ func TestTableKnownEdges(t *testing.T) {
 }
 
 // TestTableDecimalWithoutQuotes pins that decimal.MarshalJSONWithoutQuotes,
-// a package-wide switch, writes numbers the NullDecimal row does not describe.
+// a package-wide switch, writes numbers the Decimal and NullDecimal rows do
+// not describe.
 func TestTableDecimalWithoutQuotes(t *testing.T) {
 	prev := decimal.MarshalJSONWithoutQuotes
 	t.Cleanup(func() { decimal.MarshalJSONWithoutQuotes = prev })
 	decimal.MarshalJSONWithoutQuotes = true
-	v := tableOne[decimal.NullDecimal]{V: decimal.NullDecimal{Decimal: decimal.RequireFromString("1.5"), Valid: true}}
-	doc, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
+	d := decimal.RequireFromString("1.5")
+	for _, v := range []any{tableOne[decimal.Decimal]{V: d}, tableOne[decimal.NullDecimal]{V: decimal.NullDecimal{Decimal: d, Valid: true}}} {
+		doc, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertOutside(t, reflect.TypeOf(v), doc)
 	}
-	assertOutside(t, reflect.TypeOf(v), doc)
+}
+
+type tableNumbers struct {
+	N *big.Int        `json:"n"`
+	F *big.Float      `json:"f"`
+	D decimal.Decimal `json:"d"`
+}
+
+// TestTableNumbers pins the arbitrary-precision numbers: a big.Int is the
+// integer its MarshalJSON writes, a big.Float the string its MarshalText
+// writes and a Decimal its row's string; the marshaler check reports none.
+func TestTableNumbers(t *testing.T) {
+	root := reflect.TypeFor[tableNumbers]()
+	want := `{"type":"object","properties":{"n":{"type":["integer","null"]},"f":{"type":["string","null"]},"d":{"type":"string"}},"required":["n","f","d"]}`
+	if got := holderJSON(t, &reflector.Reflector{StrictMarshalers: true}, root); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	n, ok := new(big.Int).SetString("123456789012345678901234567890", 10)
+	if !ok {
+		t.Fatal("big.Int literal")
+	}
+	for _, v := range []tableNumbers{{}, {N: n, F: big.NewFloat(-2.5), D: decimal.RequireFromString("-12.50")}} {
+		doc, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateDoc(nil, root, doc); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
 }
 
 func assertOutside(t *testing.T, root reflect.Type, doc []byte) {

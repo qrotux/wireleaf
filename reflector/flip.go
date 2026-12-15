@@ -45,8 +45,11 @@ func walkerType(t reflect.Type, visible bool) string {
 	if n := fixedSchema(t); n != nil {
 		return singleType(n.Types)
 	}
-	if textString(t, visible, false) || t.Kind() == reflect.Slice && base64Slice(t, visible) {
+	switch {
+	case textString(t, visible) || t.Kind() == reflect.Slice && base64Slice(t, visible):
 		return "string"
+	case bigInteger(t, visible):
+		return "integer"
 	}
 	return kindType(t)
 }
@@ -174,8 +177,7 @@ func (w *walker) nodeType(n *apidoc.IRNode, t reflect.Type) string {
 // encoding/json writes through a codec method; a tag, an Enum value or a
 // Preparer result aimed at the old type is refused there, so that it never
 // lands silently on a node of another type. A node that does not carry the
-// type the codec rules give it, such as a reference to a struct root kept as
-// an object, does not flip.
+// type the codec rules give it does not flip.
 func (w *walker) flipped(t reflect.Type, n *apidoc.IRNode, visible bool) (old, cur string, ok bool) {
 	old, cur = baselineType(t), w.enumType(t, visible)
 	if cur == "" {

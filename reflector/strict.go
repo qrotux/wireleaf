@@ -16,8 +16,8 @@ type strictLabel uint8
 
 const (
 	labelNone strictLabel = iota
-	// The schema is the kind walk or a compatibility string, neither of
-	// which describes what MarshalJSON writes.
+	// The schema is the kind walk, which does not describe what MarshalJSON
+	// writes.
 	labelMarshaler
 	// A field or root written by a pointer-receiver method only when
 	// json.Marshal is given a pointer: the schema assumes it is.
@@ -25,15 +25,16 @@ const (
 	// A map value written from its fields, which the schema describes, but
 	// read by an unmarshal method.
 	labelMapValue
-	// A struct root kept as an object although it writes text.
-	labelText
+	// A type with no write method, written as its kind or fields, which the
+	// schema describes, but read only from the JSON string UnmarshalText takes.
+	labelTextUnmarshaler
 )
 
 var strictLabelText = [...]string{
-	labelMarshaler:    "json.Marshaler",
-	labelPointerCodec: "pointer-receiver codec: written as its fields when marshalled through a value",
-	labelMapValue:     "pointer-receiver codec in a map value: written as its fields, read by its method",
-	labelText:         "encoding.TextMarshaler",
+	labelMarshaler:       "json.Marshaler",
+	labelPointerCodec:    "pointer-receiver codec: written as its fields when marshalled through a value",
+	labelMapValue:        "pointer-receiver codec in a map value: written as its fields, read by its method",
+	labelTextUnmarshaler: "text unmarshaler: written as its kind or fields, read only from a JSON string",
 }
 
 // strictReach is the label t gets at a reach through k pointers. flipped
@@ -43,10 +44,9 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	c, lost := visibleCodec(t, k > 0 || at.addressable)
 	full := jsonshape.CodecOf(t)
 	switch {
-	case c.MarshalJSON != jsonshape.NoMethod && !flipped:
+	case c.MarshalJSON != jsonshape.NoMethod && !flipped && t != bigIntType:
+		// A big.Int's node is the integer its MarshalJSON writes.
 		return labelMarshaler
-	case at.kind == reachRoot && textRoot(t):
-		return labelText
 	case flipped:
 		// Through a value encoding/json bypasses only a pointer MarshalJSON; a
 		// pointer MarshalText beside a value MarshalJSON is never called.
@@ -60,6 +60,11 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	case k == 0 && at.kind == reachMapValue && lost &&
 		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
 		return labelMapValue
+	case full.MarshalJSON == jsonshape.NoMethod && full.MarshalText == jsonshape.NoMethod &&
+		full.UnmarshalJSON == jsonshape.NoMethod && full.UnmarshalText != jsonshape.NoMethod &&
+		t.Kind() != reflect.String:
+		// A string kind writes the JSON string it reads.
+		return labelTextUnmarshaler
 	}
 	return labelNone
 }

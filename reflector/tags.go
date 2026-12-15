@@ -500,7 +500,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 	kind := fixedSchema(t)
 	if kind == nil {
 		var err error
-		if kind, err = w.shape(t, path, nil, reach{addressable: true}, false); err != nil {
+		if kind, err = w.shape(t, path, nil, reach{addressable: true}); err != nil {
 			return nil, none, err
 		}
 	}

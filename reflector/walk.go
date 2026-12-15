@@ -191,7 +191,7 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 		w.report(st, pointers(t), at)
 		if !w.definable(st) {
 			// An unnamed root has no component; it is walked for its errors.
-			n, err := w.build(st, st.String(), nil, at, true)
+			n, err := w.build(st, st.String(), nil, at)
 			if _, err := w.settle(st, st.String(), nil, at, n, err); err != nil {
 				return nil, err, true
 			}
@@ -326,7 +326,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return w.failedReach(t, path, site, at, d, f)
 	}
 	if !def {
-		n, err := w.build(t, path, site, at, false)
+		n, err := w.build(t, path, site, at)
 		return w.settle(t, path, site, at, n, err)
 	}
 	w.reached[t] = true
@@ -353,11 +353,6 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// kind or fields, which may hold the same map value again.
 	if _, lost := visibleCodec(t, false); lost && at.kind == reachMapValue && k == 0 && w.mapRecursive(t) {
 		return w.mapFormReach(t, path, site, at, d)
-	}
-	// A text-writing root's definition is the object while every other reach
-	// writes the string, also one met while that object is being built.
-	if d.building && w.roots[t] && textRoot(t) && textString(t, visible, false) {
-		return w.build(t, path, site, at, false)
 	}
 	if !d.building && w.formDiffers(t, visible) {
 		// The comparison is with the definition, which has its nulls.
@@ -432,8 +427,8 @@ func fixedSchema(t reflect.Type) *apidoc.IRNode {
 // build is the schema of the non-pointer type t: the schema it declares, a
 // well-known type's fixed schema, else what its codec methods write or its
 // kind, with its one-level schema methods applied. at is the position after
-// its pointers; asRoot reports that t is a requested root's definition.
-func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asRoot bool) (*apidoc.IRNode, error) {
+// its pointers.
+func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	none := w.skipped(t, "*")
 	switch {
 	case t.Kind() == reflect.Interface:
@@ -452,7 +447,7 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asR
 	// A skipped Preparer leaves the walked shape final, not its input.
 	w.bare = bare || preparer(t) && !w.skipped(t, "PrepareJSONSchema")
 	defer func() { w.bare = bare }()
-	n, err := w.shape(t, path, site, at, asRoot)
+	n, err := w.shape(t, path, site, at)
 	if err != nil || none {
 		return n, err
 	}
@@ -465,9 +460,12 @@ func (w *walker) skipped(t reflect.Type, method string) bool {
 }
 
 // shape is what t's codec methods write, else its kind.
-func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach, asRoot bool) (*apidoc.IRNode, error) {
-	if textString(t, at.addressable, asRoot) {
+func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	if textString(t, at.addressable) {
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, nil
+	}
+	if bigInteger(t, at.addressable) {
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}}, nil
 	}
 	if typ := w.enumType(t, at.addressable); typ != "" {
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{typ}}, nil

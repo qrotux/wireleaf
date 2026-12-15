@@ -813,20 +813,27 @@ func TestInlineCycles(t *testing.T) {
 		`"WrapNode":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}`
 	icHolderWant := `{"icHolder":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]},` +
 		`"icNode":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]}}`
+	// A root's component is the string, so its map-value form is inline and a
+	// map value inside that form takes the root's reference.
+	cycNodeRoot := `{"CycNode":{"type":"string"},` +
+		`"InlineCycle":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"type":"object","properties":{"Kids":{"type":"object","additionalProperties":{"type":"string"}}},"required":["Kids"]}}},"required":["M"]}}`
+	icNodeRoot := `{"icHolder":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"string"}}},"required":["m"]}}},"required":["m"]},` +
+		`"icNode":{"type":"string"}}`
 	checkReaches(t, []reachCase{
 		// The baseline's: the node's only definition is its map-value form.
 		{"map value", roots(reflect.TypeFor[corpus.InlineCycle]()), cycNode, false},
-		{"map value and root", roots(reflect.TypeFor[corpus.InlineCycle](), reflect.TypeFor[corpus.CycNode]()), cycNode, false},
+		{"map value and root", roots(reflect.TypeFor[corpus.InlineCycle](), reflect.TypeFor[corpus.CycNode]()), cycNodeRoot, false},
 		// The baseline's: the cycle closes through a named definition.
 		{"wrap", roots(reflect.TypeFor[corpus.Wrap]()), wrap, false},
-		{"wrap and root", roots(reflect.TypeFor[corpus.WrapNode](), reflect.TypeFor[corpus.Wrap]()), wrap, false},
-		// The baseline's: a struct root kept as an object is its map-value form.
-		{"root map value", roots(reflect.TypeFor[icNode](), reflect.TypeFor[icHolder]()), icHolderWant, false},
+		{"wrap and root", roots(reflect.TypeFor[corpus.WrapNode](), reflect.TypeFor[corpus.Wrap]()),
+			`{"Wrap":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}},"required":["M"]},` +
+				`"WrapNode":{"type":"string"}}`, false},
+		{"root map value", roots(reflect.TypeFor[icNode](), reflect.TypeFor[icHolder]()), icNodeRoot, false},
 		{"holder", roots(reflect.TypeFor[icHolder]()), icHolderWant, false},
-		// A value-receiver text root is an object; its map values are the
-		// string encoding/json writes.
+		// A value-receiver text root and its map values are the string
+		// encoding/json writes.
 		{"value text root", roots(reflect.TypeFor[icText](), reflect.TypeFor[icTextHolder]()),
-			`{"icText":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"string"}}},"required":["m"]},` +
+			`{"icText":{"type":"string"},` +
 				`"icTextHolder":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"string"}}},"required":["m"]}}`, false},
 		// The template's value form differs from the field's zero receiver:
 		// the arm is inline, and its live pointer the zero-receiver reference.

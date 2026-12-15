@@ -25,8 +25,8 @@ var (
 // table holds the built-in substitutes of library types, keyed by
 // PkgPath()+"."+Name(); a type that declares its own schema overrides its row.
 // Known writes outside their row: pgtype.Numeric's NaN and infinities, the
-// infinities of pgtype's Timestamptz and Date, and a NullDecimal under
-// decimal.MarshalJSONWithoutQuotes.
+// infinities of pgtype's Timestamptz and Date, and a Decimal or NullDecimal
+// under decimal.MarshalJSONWithoutQuotes.
 var table = builtinTable()
 
 func builtinTable() map[string]Substitute {
@@ -57,6 +57,7 @@ func builtinTable() map[string]Substitute {
 		"github.com/google/uuid.NullUUID":           null(uuidStringType),
 		"github.com/gofrs/uuid.NullUUID":            null(uuidStringType),
 		"github.com/gofrs/uuid/v5.NullUUID":         null(uuidStringType),
+		"github.com/shopspring/decimal.Decimal":     {As: str},
 		"github.com/shopspring/decimal.NullDecimal": null(str),
 		"gorm.io/gorm.DeletedAt":                    null(timeType),
 		"gorm.io/datatypes.JSON":                    {As: reflect.TypeFor[any]()},

@@ -1,6 +1,5 @@
 # Corpus shapes whose reflected schema disagrees with what encoding/json writes.
-BigIntForms	big.Int is described as a string for compatibility, while it writes a number, or {} where marshalled by value.
-BigN	*big.Int is described as a string for compatibility, while it writes a number.
+BigIntForms	a big.Int field marshalled by value writes {}, while the schema describes the integer it writes through a pointer; the marshaler check reports it.
 Bytes	a nil byte slice writes null, which the default nullability policy does not admit; a documented boundary.
 EAL	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 EMJ	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
@@ -16,6 +15,7 @@ OMEmb	a struct with an embedded codec is described as {}, which also accepts for
 OwnM	a struct with its own MarshalJSON writes a string, while the schema describes its Go fields, as for any MarshalJSON type.
 OwnS	a struct with its own MarshalJSON writes a string, while the schema describes its Go fields, as for any MarshalJSON type.
 PAEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
+PTRoot	a root with a pointer MarshalText marshalled by value writes its fields, while the schema describes the string it writes through a pointer; the marshaler check reports it.
 Price	a field whose type has its own MarshalJSON writes a string, while the schema describes the Go fields, as for any MarshalJSON type.
 RefDescRoot	a root whose declared schema is a $ref gets no component of its own, so there is no root schema to validate against.
 SE	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
@@ -23,6 +23,4 @@ StatusEnum	an integer enum with MarshalJSON writes its name, while the schema ke
 SymEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 TemplateCycle	the declared oneOf requires fields the arm never writes, so the declared schema accepts no value the type writes.
 UEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-UnmarshalTextOnly	a struct with only a pointer UnmarshalText writes its fields, while the schema describes a string; kept for compatibility.
 Unsigned	the schema sets no upper bound for a uint8, so it accepts values encoding/json never writes; a known boundary.
-VTRoot	a root with a value MarshalText writes a string, while its component stays the object other schemas build on; kept for compatibility.

@@ -5,8 +5,8 @@ AnonElemAnno	{"AnonElemAnno":{"type":"object","properties":{"v":{"type":"array",
 Any	{"Any":{"type":"object","properties":{"v":{}},"required":["v"]}}
 AppendOnly	{"AppendOnly":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Appender"}},"required":["v"]},"Appender":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}
 ArrPT	{"ArrPT":{"type":"object","properties":{"a":{"type":"array","items":{"type":"string"}}},"required":["a"]}}
-BigIntForms	{"BigIntForms":{"type":"object","properties":{"f":{"type":"string"},"s":{"type":"array","items":{"type":"string"}},"p":{"type":["string","null"]},"m":{"type":"object","additionalProperties":{"type":"object"}}},"required":["f","s","p","m"]}}
-BigN	{"BigN":{"type":"object","properties":{"n":{"type":["string","null"]}},"required":["n"]}}
+BigIntForms	{"BigIntForms":{"type":"object","properties":{"f":{"type":"integer"},"s":{"type":"array","items":{"type":"integer"}},"p":{"type":["integer","null"]},"m":{"type":"object","additionalProperties":{"type":"object"}}},"required":["f","s","p","m"]}}
+BigN	{"BigN":{"type":"object","properties":{"n":{"type":["integer","null"]}},"required":["n"]}}
 BlankTags	{"BlankTags":{"type":"object","properties":{"a":{"type":"integer"},"b":{"type":"integer"}},"required":["a","b"],"additionalProperties":false,"description":"from the embed","title":"blank"}}
 Bytes	{"Bytes":{"type":"object","properties":{"b":{"type":"string","format":"base64"}},"required":["b"]}}
 Bytes4	{"Bytes4":{"type":"object","properties":{"b":{"type":"array","items":{"type":"integer","minimum":0}}},"required":["b"]}}
@@ -79,7 +79,7 @@ PStrOmit	{"PStrOmit":{"type":"object","properties":{"v":{"type":"string"}}}}
 PTElem	{"PTElem":{"type":"object","properties":{"s":{"type":"array","items":{"type":"string"}}},"required":["s"]}}
 PTField	{"PTField":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]}}
 PTMapValue	{"PTMapValue":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["m"]}}
-PTRoot	{"PT":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}
+PTRoot	{"PT":{"type":"string"}}
 PTUField	{"PTUField":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]}}
 PTUMapValue	{"PTUMapValue":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["m"]}}
 Price	{"Money":{"type":"object","properties":{"Units":{"type":"integer"},"Nanos":{"type":"integer"}},"required":["Units","Nanos"]},"Price":{"type":"object","properties":{"m":{"$ref":"#/components/schemas/Money"}},"required":["m"]}}
@@ -103,12 +103,12 @@ TgChan	error
 Tie	{"Tie":{"type":"object","properties":{"z":{"type":"integer"}},"required":["z"]}}
 TieTag	{"TieTag":{"type":"object","properties":{"n":{"type":"integer"},"N":{"type":"string"}},"required":["n","N"]}}
 UEmb	{"UEmb":{}}
-UnmarshalTextOnly	{"UnmarshalTextOnly":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}
+UnmarshalTextOnly	{"TextIn":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"UnmarshalTextOnly":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/TextIn"}},"required":["v"]}}
 Unsigned	{"Unsigned":{"type":"object","properties":{"u":{"type":"integer","minimum":0}},"required":["u"]}}
 Untagged	{"Untagged":{"type":"object","properties":{"Name":{"type":"string"},"Age":{"type":"integer"}},"required":["Name"]}}
 VTField	{"VTField":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}
-VTRoot	{"VT":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}
-Wrap	{"Wrap":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/WrapNode"}}},"required":["M"]},"WrapNode":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}
+VTRoot	{"VT":{"type":"string"}}
+Wrap	{"Wrap":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}},"required":["M"]},"WrapNode":{"type":"string"}}
 hk-All1	{"AllS":{"allOf":[{"$ref":"#/components/schemas/Leaf2"}]},"HkAll1":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/AllS"},{"type":"null"}]}},"required":["v"]},"Leaf2":{"type":"object","properties":{"b":{"type":"string"}},"required":["b"]}}
 hk-All2	{"AllS":{"allOf":[{"$ref":"#/components/schemas/Leaf2"}]},"HkAll2":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/AllS"},{"type":"null"}]}},"required":["v"]},"Leaf2":{"type":"object","properties":{"b":{"type":"string"}},"required":["b"]}}
 hk-Any1	{"AnyS":{"anyOf":[{"type":"string"},{"type":"integer"}]},"HkAny1":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/AnyS"},{"type":"null"}]}},"required":["v"]}}

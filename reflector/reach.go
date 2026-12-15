@@ -376,7 +376,7 @@ func (w *walker) withoutMethods(t reflect.Type, path string, site *tagSite, at r
 	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": true}
 	w.forming[t]++
-	n, err := w.build(t, path, site, at, false)
+	n, err := w.build(t, path, site, at)
 	w.forming[t]--
 	delete(w.skip, t)
 	if skipped {
@@ -566,7 +566,7 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 	// after it, and must not read back a method the fallback left out.
 	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": true}
-	n, err = w.build(t, path, site, at, false)
+	n, err = w.build(t, path, site, at)
 	delete(w.skip, t)
 	if skipped {
 		w.skip[t] = skip
@@ -630,7 +630,7 @@ func (w *walker) valueForm(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 	w.ctx, w.untracked, w.bare, w.hidden = t, 0, false, 0
 	w.forming, w.mapForming = maps.Clone(r.forming), maps.Clone(r.mapForming)
 	w.forming[t]++
-	n, err := w.build(t, r.path, nil, r.at, false)
+	n, err := w.build(t, r.path, nil, r.at)
 	w.forming, w.mapForming = forming, mapForming
 	w.ctx, w.untracked, w.bare, w.hidden = ctx, untracked, bare, hidden
 	if err != nil {
@@ -803,7 +803,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	bare := w.bare
 	w.bare = false
 	w.forming[t]++
-	own, err := w.build(t, path, nil, at, false)
+	own, err := w.build(t, path, nil, at)
 	w.forming[t]--
 	w.bare = bare
 	if fail := asFailure(err, t); fail != nil {
@@ -828,7 +828,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	}
 	w.forming[t]++
 	defer func() { w.forming[t]-- }()
-	return w.build(t, path, site, at, false)
+	return w.build(t, path, site, at)
 }
 
 // placedForm is the form t's component stands for, built apart from the
@@ -851,7 +851,7 @@ func (w *walker) zeroForm(t reflect.Type) (*apidoc.IRNode, error) {
 	forming, mapForming := w.forming, w.mapForming
 	w.ctx, w.untracked, w.bare, w.hidden = t, 0, false, w.hiddenOnly(t)
 	w.forming, w.mapForming = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}
-	n, err := w.build(t, w.name(t), nil, reach{addressable: true, typ: t}, w.roots[t])
+	n, err := w.build(t, w.name(t), nil, reach{addressable: true, typ: t})
 	w.forming, w.mapForming = forming, mapForming
 	w.ctx, w.untracked, w.bare, w.hidden = ctx, untracked, bare, hidden
 	if asFailure(err, t) != nil {
@@ -871,7 +871,7 @@ func (w *walker) censusReach(t reflect.Type, path string, at reach, ref *apidoc.
 	var inner []string
 	w.kids, w.bare = &inner, false
 	w.forming[t]++
-	own, err := w.build(t, path, nil, at, false)
+	own, err := w.build(t, path, nil, at)
 	w.forming[t]--
 	w.kids, w.bare = outer, bare
 	if asFailure(err, t) != nil {
@@ -964,7 +964,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	defer func() { w.mapForming[t]-- }()
 	bare := w.bare
 	w.bare = false
-	own, err := w.build(t, path, nil, at, false)
+	own, err := w.build(t, path, nil, at)
 	w.bare = bare
 	if fail := asFailure(err, t); fail != nil {
 		return nil, fail.reported(path, true)
@@ -979,7 +979,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		if site == nil {
 			return own, nil
 		}
-		return w.build(t, path, site, at, false)
+		return w.build(t, path, site, at)
 	}
 	if d.mapNode == nil {
 		d.mapNode = own
@@ -993,7 +993,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 // definition.
 func (w *walker) ownForm(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	w.forming[t]++
-	n, err := w.build(t, path, site, at, false)
+	n, err := w.build(t, path, site, at)
 	w.forming[t]--
 	if asFailure(err, t) != nil {
 		return w.usualRef(t, w.defs[t], at, site)

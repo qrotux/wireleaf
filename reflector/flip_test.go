@@ -30,8 +30,8 @@ type (
 	fcLvpMap struct {
 		M map[string]fcLvp `json:"m" additionalProperties.enum:"1,2"`
 	}
-	// fcVTEnum is a struct written as text whose Enum lists objects: a root
-	// keeps its object, a field is written as a string.
+	// fcVTEnum is a struct written as text whose Enum lists objects, which
+	// the string it is written as does not admit.
 	fcVTEnum struct {
 		N int `json:"n"`
 	}
@@ -252,14 +252,13 @@ func TestFlipClassTags(t *testing.T) {
 		{"string enum", roots(reflect.TypeFor[fcLevelSHolder]()),
 			`{"fcLevelS":{"type":"string","enum":["a","b"]},` +
 				`"fcLevelSHolder":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/fcLevelS"}},"required":["l"]}}`, false},
-		// A struct root keeps its object, where its Enum applies; as a field
-		// it is written as a string.
+		// A struct root is written as a string too.
 		{"struct root enum", roots(reflect.TypeFor[fcVTEnum]()),
-			`{"fcVTEnum":{"type":"object","enum":[{"n":1}]}}`, false},
+			`reflector: fcVTEnum: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
 		{"struct field enum", roots(reflect.TypeFor[fcVTEnumField]()),
 			`reflector: fcVTEnum: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
 		{"struct root and field enum", roots(reflect.TypeFor[fcVTEnum](), reflect.TypeFor[fcVTEnumField]()),
-			`reflector: fcVTEnumField.v: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
+			`reflector: fcVTEnum: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
 		// The baseline's: a pointer-only MarshalText leaves a map value its
 		// kind, so the node does not flip and the tag applies as before.
 		{"pointer text map value", roots(reflect.TypeFor[fcLvpMap]()),
@@ -474,8 +473,9 @@ type (
 	seArrayHolder struct {
 		V seArray `json:"v"`
 	}
-	// seTextStruct's pointer UnmarshalText makes it a string node, beside a
-	// MarshalJSON its integer Enum values do not retype.
+	// seTextStruct reads text through its pointer but writes through
+	// MarshalJSON, so it is its fields, not the string swaggest's rules give
+	// it.
 	seTextStruct struct {
 		A int `json:"a"`
 	}
@@ -569,9 +569,8 @@ func TestEnumFlipScalarEnum(t *testing.T) {
 			"reflector: seObject: reflector_test.seObject.Enum value {} is not an integer" + tail, true},
 		{"array value beside a marshaler", roots(reflect.TypeFor[seArrayHolder]()),
 			"reflector: seArray: reflector_test.seArray.Enum value [1] is not an integer" + tail, true},
-		// A struct written as a string is a scalar node too.
-		{"struct written as a string", roots(reflect.TypeFor[seTextStructHolder]()),
-			"reflector: seTextStruct: reflector_test.seTextStruct.Enum value 1 is not a string" + tail, true},
+		{"struct reading text", roots(reflect.TypeFor[seTextStructHolder]()),
+			"reflector: seTextStruct: reflector_test.seTextStruct.Enum value 1 constrains a string but the type is written as an object", true},
 		// The node's type is read on a zero receiver; the live values the
 		// flipped node does not admit fail as for other flips.
 		{"live values beside a flip", roots(reflect.TypeFor[seLiveHolder]()),

@@ -63,28 +63,21 @@ func visibleCodec(t reflect.Type, visible bool) (c jsonshape.Codec, lost bool) {
 	return c, had && c.MarshalJSON == jsonshape.NoMethod && c.MarshalText == jsonshape.NoMethod
 }
 
-// textString reports a type described as a JSON string. A struct whose
-// pointer reads text and a type with both text methods and no MarshalJSON
-// are swaggest's strings, kept for compatibility; a MarshalText without
-// either is the string encoding/json writes. A struct root keeps its object
-// instead, which apidoc's object-only operations need.
-func textString(t reflect.Type, visible, asRoot bool) bool {
-	c, lost := visibleCodec(t, visible)
-	switch {
-	case lost:
-		return false
-	case t.Kind() == reflect.Struct && c.UnmarshalText != jsonshape.NoMethod:
-		return true
-	case c.MarshalText == jsonshape.NoMethod || c.MarshalJSON != jsonshape.NoMethod:
-		return false
-	}
-	return !asRoot || t.Kind() != reflect.Struct
+// textString reports a type with a visible MarshalText and no visible
+// MarshalJSON: encoding/json writes it as the string MarshalText returns.
+func textString(t reflect.Type, visible bool) bool {
+	c, _ := visibleCodec(t, visible)
+	return c.MarshalText != jsonshape.NoMethod && c.MarshalJSON == jsonshape.NoMethod
 }
 
-// textRoot reports a struct that is an object as a root only, where
-// textString makes it a string everywhere else.
-func textRoot(t reflect.Type) bool {
-	return t.Kind() == reflect.Struct && !textString(t, true, true) && textString(t, true, false)
+// bigInteger reports a big.Int whose MarshalJSON is visible, which writes
+// a JSON number of any size.
+func bigInteger(t reflect.Type, visible bool) bool {
+	if t != bigIntType {
+		return false
+	}
+	c, _ := visibleCodec(t, visible)
+	return c.MarshalJSON != jsonshape.NoMethod
 }
 
 // opaqueCodecStruct reports a struct whose JSON codec comes from a non-struct
@@ -126,13 +119,9 @@ func embedsJSONCodec(st reflect.Type, seen map[reflect.Type]bool) bool {
 }
 
 // formDiffers reports a reach of t whose schema may differ from t's
-// definition, which is built where every method is visible, and as an
-// object for a struct root that writes text. An array passes its
-// visibility on to its elements.
+// definition, which is built where every method is visible. An array passes
+// its visibility on to its elements.
 func (w *walker) formDiffers(t reflect.Type, visible bool) bool {
-	if w.roots[t] && textRoot(t) {
-		return true
-	}
 	if visible {
 		return false
 	}

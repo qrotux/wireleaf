@@ -241,16 +241,21 @@ rule decides:
    `MarshalText` at a map value, or in an array held there) is ignored; with
    no write method left, `T` is walked from its kind or fields, as
    `encoding/json` writes it.
-6. **Text strings kept for compatibility:** a struct whose pointer has
-   `UnmarshalText` (`big.Int`, `big.Float`, `decimal.Decimal`), or a type with
-   both `MarshalText` and `UnmarshalText` and no `MarshalJSON`, is
-   `{"type":"string"}`. A non-struct type with `MarshalJSON`, `MarshalText` and
-   `UnmarshalText` (the `type Status int` enum pattern) follows rule 8.
-7. **A text marshaler without unmarshaler** (a visible `MarshalText`, no
-   `UnmarshalText`, no `MarshalJSON`) is `{"type":"string"}`, the string it
-   writes. A **struct requested as a root** stays the object of its fields, so
-   `SchemaFor`, edge stitching, `FieldUnion` and `Set` keep an object to work
-   on; reached anywhere else it is the string, inline.
+6. **A text marshaler** (a visible `MarshalText`, no visible `MarshalJSON`) is
+   `{"type":"string"}`, the string it writes, at every position, a **struct
+   requested as a root** included (`big.Float`, `net.IP`). Such a root is a
+   string component, which `SchemaFor`, edge stitching, `FieldUnion` and `Set`
+   refuse with their non-object errors. `UnmarshalText` plays no part: a type
+   with `UnmarshalText` and no write method is walked from its kind or fields
+   (rule 9), as `encoding/json` writes it, and the marshaler check reports it
+   (see "Strict marshalers"). A non-struct type with `MarshalJSON`,
+   `MarshalText` and `UnmarshalText` (the `type Status int` enum pattern)
+   follows rule 8.
+7. **`math/big.Int`** with a visible `MarshalJSON` is `{"type":"integer"}`, the
+   number it writes, with no `format`, since it is unbounded. Where rule 5
+   hides its methods (a map value) it is the object of its fields,
+   `{"type":"object"}`. `decimal.Decimal` is a string by its built-in row (see
+   "Substitutes").
 8. **A JSON marshaler** (a visible `MarshalJSON`) is described from its kind or
    fields, and `StrictMarshalers` reports it. A scalar one whose
    `Enum()`/`NamedEnum()` values include one its kind's JSON type does not
@@ -507,7 +512,9 @@ the reflector describes what `encoding/json` writes:
 
 | Class | Old node | New node |
 | --- | --- | --- |
-| a text marshaler without an unmarshaler (rule 7) | the kind, or an object | a string |
+| a text marshaler without an unmarshaler (rule 6) | the kind, or an object | a string |
+| `big.Int` with a visible `MarshalJSON` (rule 7) | a string | an integer |
+| a struct whose pointer has `UnmarshalText`, with no visible `MarshalText` (rule 6) | a string | an object |
 | `json.Number` | a string | a number |
 | a named byte slice (a non-exact byte slice) | an array | a base64 string |
 | a pointer-receiver codec at a map value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
@@ -525,6 +532,7 @@ the element its `items.`/`additionalProperties.` prefix names; it is
 | a text marshaler, old node an array or map | the byte-slice list, or the text-marshaler object list |
 | `json.Number` | `minLength`, `maxLength`, `pattern`, `format`, `enum`, `const`, `default`, `example`, `examples` |
 | a named byte slice | `minItems`, `maxItems`, `uniqueItems`, `enum`, `const`, `default`, `example`, `examples`, any `items.*` constraint key |
+| `big.Int`, a struct whose pointer has `UnmarshalText` | the `json.Number` list: the old node is a string |
 | a pointer-receiver codec at a map value | the list of the old node's type, by the rows above |
 | a scalar JSON marshaler typed by its `Enum()` values | the list of the old node's type, by the rows above |
 
@@ -724,11 +732,13 @@ of a type (a root, a field, an element, a map value, an anonymous struct, a
 combinator arm or `not` template) yields at most one label:
 
 1. `json.Marshaler`: a `MarshalJSON` visible at the reach (see "Positions and
-   rules"). The schema is the kind walk or a compatibility string, and neither
-   describes the marshaler's bytes.
+   rules"). The schema is the kind walk, which does not describe the
+   marshaler's bytes. `big.Int` is not reported: its node is the integer it
+   writes (rule 7).
 2. `pointer-receiver codec: written as its fields when marshalled through a value`:
    a field or root reached by value, or an array element through one, whose
-   `MarshalJSON` or `MarshalText` has a pointer receiver. The schema assumes
+   `MarshalJSON` or `MarshalText` has a pointer receiver (a `big.Int` field, a
+   struct root with a pointer `MarshalText`). The schema assumes
    `json.Marshal` gets a pointer; through a value `encoding/json` writes the
    fields instead.
 3. `pointer-receiver codec in a map value: written as its fields, read by its method`:
@@ -737,8 +747,14 @@ combinator arm or `not` template) yields at most one label:
    `UnmarshalText`, so a body matching the document is read by the method and
    may be rejected. Fix: acknowledge it, use `map[K]*T`, or give the methods
    value receivers.
-4. `encoding.TextMarshaler`: a struct root kept as an object by rule 7 although
-   it writes text.
+4. `text unmarshaler: written as its kind or fields, read only from a JSON string`:
+   a type with `UnmarshalText` and none of `MarshalJSON`, `MarshalText` and
+   `UnmarshalJSON`, of a kind other than string. `encoding/json` writes its
+   kind or fields, which the schema describes, but reads it only from a JSON
+   string, so a body matching the document is rejected. A type whose write
+   methods exist but are hidden at the reach gets label 2 or 3 instead, and a
+   type with `UnmarshalJSON` is not reported, since that method may read the
+   form it writes.
 
 A type gets one entry, its strongest label (1 over 2 over 3 over 4). A type
 whose schema matches what it writes is not reported: a text marshaler
@@ -889,7 +905,8 @@ map values, is validated against the reflected schema with formats asserted.
 | | `Date` | `{"type":"string","format":"date"}` | yes |
 | | `UUID` | `{"type":"string","format":"uuid","examples":[…]}` | yes |
 | `github.com/google/uuid` (v1.6.0), `github.com/gofrs/uuid` (v4.4.0), `github.com/gofrs/uuid/v5` (v5.5.1) | `NullUUID` | `{"type":"string","format":"uuid","examples":[…]}` | yes |
-| `github.com/shopspring/decimal` (v1.6.0) | `NullDecimal` | `string` | yes |
+| `github.com/shopspring/decimal` (v1.6.0) | `Decimal` | `string` | no |
+| | `NullDecimal` | `string` | yes |
 | `gorm.io/gorm` (v1.31.2) | `DeletedAt` | `time.Time` | yes |
 | `gorm.io/datatypes` (v1.2.7) | `JSON` | `any` | no |
 | | `Date` | `time.Time`: it writes a full RFC 3339 date-time, not a date | no |
@@ -966,16 +983,20 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   reach each other, exponentially in sparser shapes such as a chain of pairs
   where each pair reaches both members of the next. A cycle where they reach
   each other through one hub type stays linear.
-- **Compatibility strings.** Rule 6 keeps `big.Int`, `big.Float`, `decimal.Decimal`
-  and text pairs as `{"type":"string"}`, as swaggest describes them, although
-  `big.Int` writes a JSON number.
+- **A recursive map-value form of a root.** A requested root's component is
+  its own form, so where rule 5 gives one of its map values another form
+  holding the same map value again (`type Node struct{ Kids map[string]Node }`
+  with a pointer `MarshalText`, requested as a root), that form is inline and
+  a map value inside it takes the root's schema, the string, which is not
+  what `encoding/json` writes there. Not requested as a root, the type's
+  component is that form and the recursion is exact.
 - **Values outside a built-in row.** A few values the table's types write
   fail the schema of their row: `pgtype.Numeric` writes `"NaN"`, `"Infinity"`
   and `"-Infinity"` as strings, not numbers; `pgtype.Timestamptz` and
   `pgtype.Date` write `"infinity"` and `"-infinity"`, which fail the
   `date-time` and `date` formats; and with `decimal.MarshalJSONWithoutQuotes`
-  set, `NullDecimal` writes a number instead of a string. `reflector/compat`
-  pins each as an expected failure. `pgtype.Timestamp`'s infinities are not
+  set, `Decimal` and `NullDecimal` write a number instead of a string.
+  `reflector/compat` pins each as an expected failure. `pgtype.Timestamp`'s infinities are not
   among them: its `As` is a plain string. Where such values occur, a
   `Substitutes` entry with a wider `As` (`any` gives `{}`) or a `Set` delta on
   the field describes them.

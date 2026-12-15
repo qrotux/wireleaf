@@ -3,6 +3,7 @@ package reflector
 import (
 	"encoding"
 	"encoding/json"
+	"math/big"
 	"reflect"
 	"time"
 )
@@ -12,6 +13,7 @@ var (
 	textMarshalerType   = reflect.TypeFor[encoding.TextMarshaler]()
 	textUnmarshalerType = reflect.TypeFor[encoding.TextUnmarshaler]()
 	timeType            = reflect.TypeFor[time.Time]()
+	bigIntType          = reflect.TypeFor[big.Int]()
 	// Matched by identity, not by name: on the current toolchain
 	// json.RawMessage prints as jsontext.Value.
 	rawMessageType = reflect.TypeFor[json.RawMessage]()

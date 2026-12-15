@@ -260,10 +260,11 @@ func (acPFArm) JSONSchemaOneOf() []any { return []any{PF{P: &DepInner{X: "a"}}, 
 func TestFlipClassTags(t *testing.T) {
 	checkAcceptance(t, &reflector.Reflector{}, []acCase{
 		{"preparer on a flipped field", types(reflect.TypeFor[PrepFlipHolder]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
-		{"preparer root", types(reflect.TypeFor[PrepFlipText]()), `{"PrepFlipText":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`, false},
+		{"preparer root", types(reflect.TypeFor[PrepFlipText]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
 		{"string enum", types(reflect.TypeFor[acLvPrepField]()), `{"acLvPrep":{"type":"string","enum":["low","high"]},"acLvPrepField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/acLvPrep"}},"required":["v"]}}`, false},
 		{"failing behind two pointers", types(reflect.TypeFor[acObjPrepDeep]()), `{"acObjPrepDeep":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"]}}`, false},
-		{"failing beside a working root", types(reflect.TypeFor[acObjPrep](), reflect.TypeFor[acObjPrepField]()), `{"acObjPrep":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"],"description":"obj"},"acObjPrepField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/acObjPrep"}},"required":["v"]}}`, false},
+		{"failing at a root", types(reflect.TypeFor[acObjPrep]()), `reflector: reflecting compat.acObjPrep: not an object`, true},
+		{"failing at a field", types(reflect.TypeFor[acObjPrepField]()), `reflector: reflecting compat.acObjPrepField: not an object`, true},
 		{"format on a map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":"object","additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
 		{"panicking behind two pointers", types(reflect.TypeFor[acPFDeep]()), `{"acPFDeep":{"type":"object","properties":{"a":{"type":["string","null"]},"b":{"type":"string"}},"required":["a","b"]}}`, false},
 		{"panicking field beside a template", types(reflect.TypeFor[acPFMixed]()), `{"acPFArm":{"oneOf":[{"type":"string","description":"a"},{"type":"integer"}]},"acPFMixed":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acPFArm"},"f":{"type":"string","description":"a"}},"required":["a","f"]}}`, false},

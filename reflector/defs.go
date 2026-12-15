@@ -178,7 +178,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		w.facts.failed[t] = true
 		w.skip[t] = map[string]bool{"*": !shortCircuited(fail.method), fail.method: true}
 	}
-	n, err := w.build(t, w.name(t), nil, at, w.roots[t])
+	n, err := w.build(t, w.name(t), nil, at)
 	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
 		if d.fail == nil {
 			d.fail = fail
@@ -192,7 +192,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		} else {
 			w.skip[t]["*"] = true
 		}
-		n, err = w.build(t, w.name(t), nil, at, w.roots[t])
+		n, err = w.build(t, w.name(t), nil, at)
 	}
 	delete(w.skip, t)
 	w.forming, w.mapForming = forming, mapForming

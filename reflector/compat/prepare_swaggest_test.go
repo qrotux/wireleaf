@@ -111,25 +111,18 @@ func (pfFormat) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 // TestPreparerOnFlippedNode pins a completed Preparer on a node written as a
-// string where swaggest's rules give an object: adding a property is
-// refused, writing a string keyword works. As a root the type stays the
-// object, and a property no field writes is not read back.
+// string where swaggest's rules give an object, at a field and as a root:
+// adding a property is refused, writing a string keyword works.
 func TestPreparerOnFlippedNode(t *testing.T) {
-	_, err := reflectWith(t, nil, reflect.TypeFor[pfFlipField]())
 	want := "reflector: pfFlip: compat.pfFlip.PrepareJSONSchema targets an object but the type is written as a string"
-	if err == nil || err.Error() != want {
-		t.Errorf("field: error %v, want %s", err, want)
-	}
-	for _, c := range []struct {
-		root reflect.Type
-		want string
-	}{
-		{reflect.TypeFor[pfFlip](), `{"pfFlip":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`},
-		{reflect.TypeFor[pfFormatField](), `{"pfFormat":{"type":"string","format":"token"},"pfFormatField":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/pfFormat"}},"required":["f"]}}`},
-	} {
-		if got := walkJSON(t, nil, c.root); got != c.want {
-			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+	for _, root := range []reflect.Type{reflect.TypeFor[pfFlipField](), reflect.TypeFor[pfFlip]()} {
+		if _, err := reflectWith(t, nil, root); err == nil || err.Error() != want {
+			t.Errorf("%v: error %v, want %s", root, err, want)
 		}
+	}
+	wantFormat := `{"pfFormat":{"type":"string","format":"token"},"pfFormatField":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/pfFormat"}},"required":["f"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[pfFormatField]()); got != wantFormat {
+		t.Errorf("pfFormatField:\n got  %s\n want %s", got, wantFormat)
 	}
 }
 
