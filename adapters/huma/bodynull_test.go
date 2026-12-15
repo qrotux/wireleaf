@@ -2,6 +2,7 @@ package huma
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -294,4 +295,126 @@ func TestSubstitutedAsTakesNoNullFromHuma(t *testing.T) {
 			}
 		}
 	}
+}
+
+// BodyNullText writes its text, never null, through a value receiver.
+type BodyNullText []int
+
+func (BodyNullText) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+// elemAdmitsNull reports whether an element schema admits null: a null type,
+// a null arm, or no type at all, as {} and a bare description admit anything.
+func elemAdmitsNull(s any) bool {
+	m, _ := s.(map[string]any)
+	if arms, ok := m["anyOf"].([]any); ok {
+		for _, a := range arms {
+			if elemAdmitsNull(a) {
+				return true
+			}
+		}
+		return false
+	}
+	switch v := m["type"].(type) {
+	case string:
+		return v == "null"
+	case []any:
+		for _, x := range v {
+			if x == "null" {
+				return true
+			}
+		}
+		return false
+	}
+	_, ref := m["$ref"]
+	return !ref
+}
+
+// elementOf is the items, or else the additionalProperties, of a JSON schema.
+func elementOf(t *testing.T, raw []byte) any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	if it, ok := m["items"]; ok {
+		return it
+	}
+	return m["additionalProperties"]
+}
+
+// reflectorElemNull is whether the reflector's property for a field of type C
+// admits null in its element. The codec element types are acknowledged, as
+// the marshaler check requires.
+func reflectorElemNull[C any](t *testing.T) bool {
+	t.Helper()
+	ft := reflect.TypeFor[bodyNullField[C]]()
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyNullCodec](): true, reflect.TypeFor[BodyNullPtrCodec](): true}
+	out, err := (&reflector.Reflector{Marshalers: acks}).ReflectComponents([]reflect.Type{ft}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range out[reflector.ComponentName(ft)].Props {
+		if p.Name == "v" {
+			b, err := p.Schema.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return elemAdmitsNull(elementOf(t, b))
+		}
+	}
+	t.Fatalf("%v: no property v", ft)
+	return false
+}
+
+// BodyNullIface is bound to a component on the bridge, so huma answers its
+// $ref rather than an untyped {} that admits null by itself.
+type BodyNullIface interface{ M() }
+
+// bridgeElemNull is whether the bridge's request schema for a C body admits
+// null in its element.
+func bridgeElemNull[C any](t *testing.T) bool {
+	t.Helper()
+	cfg := NewConfig("t", "1")
+	c := BridgeOf(cfg.OpenAPI).Components()
+	c.Add("BodyNullIface", apidoc.RawFragment(map[string]any{"type": "object"}))
+	c.RegisterType(reflect.TypeFor[BodyNullIface](), "BodyNullIface")
+	_, api := humatest.New(t, cfg)
+	return elemAdmitsNull(elementOf(t, []byte(putBody[C](t, api, "/b"))))
+}
+
+// checkElemNull compares the bridge's element null for E with the reflector's,
+// as a slice element and as a map value.
+func checkElemNull[E any](t *testing.T) {
+	t.Helper()
+	e := reflect.TypeFor[E]()
+	if r, b := reflectorElemNull[[]E](t), bridgeElemNull[[]E](t); r != b {
+		t.Errorf("[]%v: reflector element null %v, bridge %v", e, r, b)
+	}
+	if r, b := reflectorElemNull[map[string]E](t), bridgeElemNull[map[string]E](t); r != b {
+		t.Errorf("map[string]%v: reflector value null %v, bridge %v", e, r, b)
+	}
+}
+
+// TestElementNullMatchesReflector pins the bridge's copy of the reflector's
+// element rule to the original, at a slice element and at a map value, which
+// is not addressable. huma.DefaultArrayNullable is off, so huma adds no null of
+// its own to a codec type's array, which the bridge keeps; hence not parallel.
+func TestElementNullMatchesReflector(t *testing.T) {
+	prev := humav2.DefaultArrayNullable
+	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
+	humav2.DefaultArrayNullable = false
+	checkElemNull[*BodyNullSub](t)
+	checkElemNull[*string](t)
+	checkElemNull[any](t)
+	checkElemNull[fmt.Stringer](t)
+	checkElemNull[BodyNullIface](t)
+	checkElemNull[[]int](t)
+	checkElemNull[map[string]int](t)
+	checkElemNull[[]byte](t)
+	checkElemNull[BodyNullCodec](t)
+	checkElemNull[BodyNullPtrCodec](t)
+	checkElemNull[BodyNullText](t)
+	checkElemNull[json.RawMessage](t)
+	checkElemNull[[2]int](t)
+	checkElemNull[BodyNullSub](t)
 }
