@@ -109,17 +109,11 @@ func (w *walker) definable(t reflect.Type) bool {
 	return definable(t) || w.promoted[t]
 }
 
-// inline marks t, an InlineJSONSchema type, as built inline at at until leave
-// runs. Met there again at the same inlineKey with no definition built
-// between, t closes a cycle of inline types: the census records every such
-// type since t's reach, and leave is nil, the reach being cut. A reach at
-// another key is another form of t, which ends the cycle when it reaches
-// nothing back. A cycle through a substituted key is walked on, so that the
-// key's refusal reports it, and so is one through an interface's value, which
-// ends with the value. The census also cuts a type met again in its layer, at
-// the same key, while its strongly connected group is open or once the group
-// closed on a cycle, so a type on a cycle is expanded once per layer and key.
-// A reach with a live value or a pending failure of t is never cut that way,
+// inline marks t as built inline until leave runs, nil where the census cuts
+// the reach: only t met again in its layer at the same inlineKey closes a cycle,
+// while t's other form, a substituted key, whose refusal then reports the
+// cycle, or an interface's value ends it, and t is walked on there. A reach
+// with a live value or a pending failure of t is never cut as already walked,
 // its children depending on more than the key.
 func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}

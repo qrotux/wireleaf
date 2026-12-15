@@ -94,9 +94,8 @@ type walker struct {
 	refused error
 }
 
-// inlineReach is an InlineJSONSchema type being built inline, at its key, with
-// the size of inlining and held when it was met. The census also keeps its
-// layer and its visit there.
+// inlineReach is an InlineJSONSchema type being built inline, with the size of
+// inlining and held when it was met; layer and v are nil outside the census.
 type inlineReach struct {
 	inlineKey
 	keys, held int
@@ -112,18 +111,16 @@ type inlineLayer struct {
 	stack []*inlineVisit
 }
 
-// inlineKey is an inline type with the parts of its reach its build reads to
-// choose what it walks: a write method on its pointer is visible only where it
-// is addressable, and an array hands assumed to its elements. A Preparer's
-// arguments and the field's tags change the node, not the types walked.
+// inlineKey is an inline type with the parts of its reach that decide what its
+// build walks, a write method on its pointer being visible only where it is
+// addressable; a Preparer's arguments and the field's tags change the node only.
 type inlineKey struct {
 	t                    reflect.Type
 	addressable, assumed bool
 }
 
-// inlineVisit is a type's Tarjan visit in a layer. open is set while it is on
-// the layer's stack, self when it reaches itself directly, and cyclic once its
-// group closes on a cycle.
+// inlineVisit is a type's Tarjan visit in a layer, open while on the layer's
+// stack, where it stays after its walk until its group closes.
 type inlineVisit struct {
 	t                  reflect.Type
 	index, low         int
