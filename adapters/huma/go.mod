@@ -9,11 +9,11 @@ require (
 	// the same instances against the emitted document schema with a real
 	// draft-2020-12 validator. No non-test file in this module imports it.
 	github.com/qrotux/wireleaf/apidoc/crosscheck v0.6.0
+	github.com/qrotux/wireleaf/jsonshape v0.0.0-00010101000000-000000000000
 	github.com/qrotux/wireleaf/reflector v0.6.0
 )
 
 require (
-	github.com/qrotux/wireleaf/jsonshape v0.0.0-00010101000000-000000000000 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
 	golang.org/x/text v0.40.0 // indirect
 )

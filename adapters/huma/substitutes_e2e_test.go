@@ -361,3 +361,26 @@ func TestElementNullLeavesASchemaProviderAlone(t *testing.T) {
 		t.Fatal("the bridge edited a SchemaProvider's own schema")
 	}
 }
+
+type SubKeys []string
+
+type subEmbedSlice struct{ SubKeys }
+
+type subEmbedNamed struct {
+	SubEmbedded `json:"e"`
+}
+
+// An embedded field encoding/json writes under a key of its own is a regular
+// field, and the reflector substitutes it.
+func TestAuxTypesSubstitutesUnflattenedEmbeds(t *testing.T) {
+	stub := stubSubstituter{
+		reflect.TypeFor[SubKeys]():     {As: reflect.TypeFor[SubTarget]()},
+		reflect.TypeFor[SubEmbedded](): {As: reflect.TypeFor[SubTarget]()},
+	}
+	for _, root := range []reflect.Type{reflect.TypeFor[subEmbedSlice](), reflect.TypeFor[subEmbedNamed]()} {
+		got := auxTypes(root, stub)
+		if len(got["SubTarget"]) != 1 || len(got["SubEmbedded"]) != 0 {
+			t.Fatalf("%v: candidates = %v, want SubTarget and no SubEmbedded", root, got)
+		}
+	}
+}

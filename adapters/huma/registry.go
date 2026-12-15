@@ -48,6 +48,7 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -468,20 +469,20 @@ func nullable(e *humav2.Schema) *humav2.Schema {
 // is kept as a candidate for its name, in walk order; ownerOf picks the owner.
 //
 // A type sub substitutes is walked as its As, so it is never a candidate; the
-// root and an embedded field keep their own fields, as they do in the
-// reflector. A nil sub substitutes nothing.
+// root and an embedded field encoding/json flattens keep their own fields, as
+// they do in the reflector. A nil sub substitutes nothing.
 func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 	out := map[string][]reflect.Type{}
 	seen := map[reflect.Type]bool{}
 	root := apidoc.DerefType(t)
 	subbed := map[reflect.Type]bool{}
-	var walk func(cur reflect.Type, embedded bool)
-	walk = func(cur reflect.Type, embedded bool) {
+	var walk func(cur reflect.Type, flattened bool)
+	walk = func(cur reflect.Type, flattened bool) {
 		cur = apidoc.DerefType(cur)
 		if cur == nil {
 			return
 		}
-		if sub != nil && cur != root && !embedded {
+		if sub != nil && cur != root && !flattened {
 			if s, ok := sub.SubstituteOf(cur); ok {
 				if !subbed[cur] {
 					subbed[cur] = true
@@ -506,12 +507,20 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 			if n := reflector.ComponentName(cur); n != "" {
 				out[n] = append(out[n], cur)
 			}
+			// An embedded field jsonshape lists under its own index is written
+			// under a key, not flattened, so the reflector substitutes it.
+			keyed := map[int]bool{}
+			for _, f := range jsonshape.Fields(cur) {
+				if len(f.Index) == 1 {
+					keyed[f.Index[0]] = true
+				}
+			}
 			for i := range cur.NumField() {
 				f := cur.Field(i)
 				if !f.IsExported() || f.Tag.Get("json") == "-" {
 					continue
 				}
-				walk(f.Type, f.Anonymous)
+				walk(f.Type, f.Anonymous && !keyed[i])
 			}
 		}
 	}
