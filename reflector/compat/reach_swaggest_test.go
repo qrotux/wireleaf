@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/swaggest/jsonschema-go"
+
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 type (
@@ -115,12 +117,16 @@ type reachCase struct {
 }
 
 // checkReaches reflects every case's roots in the given order and in
-// reverse, which must not change the result.
-func checkReaches(t *testing.T, cases []reachCase) {
+// reverse, which must not change the result, with marshalers acknowledged.
+func checkReaches(t *testing.T, cases []reachCase, marshalers ...reflect.Type) {
 	t.Helper()
+	acks := map[reflect.Type]bool{}
+	for _, m := range marshalers {
+		acks[m] = true
+	}
 	for _, c := range cases {
 		for _, roots := range [][]reflect.Type{c.roots, reversed(c.roots)} {
-			out, err := reflectWith(t, nil, roots...)
+			out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, roots...)
 			got := ""
 			switch {
 			case err != nil && c.err:

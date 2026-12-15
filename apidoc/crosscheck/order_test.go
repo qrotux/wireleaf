@@ -109,19 +109,22 @@ func (roNullOnly) JSONSchemaBytes() ([]byte, error) {
 }
 
 type orderPair struct {
-	name string // "<A>\t<B>", the key in order-unequal.txt
-	a, b reflect.Type
+	name       string // "<A>\t<B>", the key in order-unequal.txt
+	a, b       reflect.Type
+	marshalers []reflect.Type
 }
 
 func orderPairs(t *testing.T) []orderPair {
 	t.Helper()
 	pair := func(a, b reflect.Type) orderPair {
-		return orderPair{a.Name() + "\t" + b.Name(), a, b}
+		return orderPair{a.Name() + "\t" + b.Name(), a, b, nil}
 	}
 	wrap, ok := corpus.Find("Wrap")
 	if !ok || len(wrap.Roots) != 2 {
 		t.Fatal("the Wrap corpus case has no two roots")
 	}
+	wrapPair := pair(wrap.Roots[0], wrap.Roots[1])
+	wrapPair.marshalers = wrap.Marshalers
 	rd, ok := corpus.Find("RefDescRoot")
 	if !ok || len(rd.Roots) != 2 {
 		t.Fatal("the RefDescRoot corpus case has no two roots")
@@ -137,7 +140,7 @@ func orderPairs(t *testing.T) []orderPair {
 		pair(reflect.TypeFor[roNullListProp](), reflect.TypeFor[roNullListElem]()),
 		pair(reflect.TypeFor[roNullEnumProp](), reflect.TypeFor[roNullEnumElem]()),
 		pair(reflect.TypeFor[roNullOnlyProp](), reflect.TypeFor[roNullOnlyElem]()),
-		pair(wrap.Roots[0], wrap.Roots[1]),
+		wrapPair,
 		pair(rd.Roots[0], rd.Roots[1]),
 	}
 }
@@ -179,8 +182,8 @@ func TestReachOrderPairs(t *testing.T) {
 	for _, p := range orderPairs(t) {
 		seen[p.name] = true
 		t.Run(strings.ReplaceAll(p.name, "\t", "_"), func(t *testing.T) {
-			ab := reflectLine(t, []reflect.Type{p.a, p.b})
-			ba := reflectLine(t, []reflect.Type{p.b, p.a})
+			ab := reflectLine(t, []reflect.Type{p.a, p.b}, p.marshalers)
+			ba := reflectLine(t, []reflect.Type{p.b, p.a}, p.marshalers)
 			if ab == "error" || ba == "error" {
 				t.Fatalf("a pair must reflect in both orders: [A, B] %s, [B, A] %s", ab, ba)
 			}

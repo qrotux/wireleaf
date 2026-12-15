@@ -38,11 +38,11 @@ type marExcluded struct {
 // marTestPkg is the package path the report names this package's types under.
 const marTestPkg = "github.com/qrotux/wireleaf/reflector/compat."
 
-// marWant is the exact StrictMarshalers error for entries already in report
+// marWant is the exact marshaler-check error for entries already in report
 // order.
 func marWant(entries ...string) string {
-	return "reflector: StrictMarshalers: " + strconv.Itoa(len(entries)) +
-		" type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write;" +
+	return "reflector: unacknowledged marshalers: " + strconv.Itoa(len(entries)) +
+		" type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read;" +
 		" acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: " +
 		strings.Join(entries, ", ")
 }
@@ -57,24 +57,7 @@ func strictErr(t *testing.T, r *reflector.Reflector, roots ...reflect.Type) erro
 }
 
 func TestStrictMarshalersExclusions(t *testing.T) {
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marExcluded]()); err != nil {
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marExcluded]()); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// TestStrictMarshalersOffByDefault holds the swaggest-typed root of the
-// reflector's test of the same name; no type under it needs acknowledging.
-func TestStrictMarshalersOffByDefault(t *testing.T) {
-	roots := []reflect.Type{reflect.TypeFor[marExcluded]()}
-	off, err := (&reflector.Reflector{}).ReflectComponents(roots, nil)
-	if err != nil {
-		t.Fatalf("zero Reflector: %v", err)
-	}
-	strict, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents(roots, nil)
-	if err != nil {
-		t.Fatalf("strict: %v", err)
-	}
-	if !reflect.DeepEqual(off, strict) {
-		t.Fatal("StrictMarshalers changes the reflected components")
 	}
 }

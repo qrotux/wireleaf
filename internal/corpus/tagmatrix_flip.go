@@ -262,6 +262,23 @@ type Flip_mapvalue_aTitle_PTUMap struct {
 	V map[string]PTU `json:"v" additionalProperties.title:"T"`
 }
 
+// tagMarshalers holds the map-value cases whose tags the reflector takes, so
+// that the marshaler check, which runs after the tags, reports the value type.
+var tagMarshalers = map[string][]reflect.Type{
+	"Flip_mapvalue_none_BigIntMap":      {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_aConst_BigIntMap":    {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_aDefault_BigIntMap":  {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_aExample_BigIntMap":  {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_aExamples_BigIntMap": {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_aTitle_BigIntMap":    {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_none_PTUMap":         {reflect.TypeFor[PTU]()},
+	"Flip_mapvalue_aConst_PTUMap":       {reflect.TypeFor[PTU]()},
+	"Flip_mapvalue_aDefault_PTUMap":     {reflect.TypeFor[PTU]()},
+	"Flip_mapvalue_aExample_PTUMap":     {reflect.TypeFor[PTU]()},
+	"Flip_mapvalue_aExamples_PTUMap":    {reflect.TypeFor[PTU]()},
+	"Flip_mapvalue_aTitle_PTUMap":       {reflect.TypeFor[PTU]()},
+}
+
 type Flip_mapvalue_aMinProperties_MixedMap struct {
 	V map[string]Mixed `json:"v" additionalProperties.minProperties:"1"`
 }

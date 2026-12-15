@@ -123,14 +123,12 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 	for _, v := range []any{codEAL{}, codEMJ{}, codSym{}, codUEmb{}, codOM{}, codPA{}, codNest{}, codMoney{}, codIface{}, codLeafs{}, codSelf{codSelf: &codSelf{}}, codRaw{}} {
 		typ := reflect.TypeOf(v)
 		t.Run(typ.Name(), func(t *testing.T) {
-			for _, strict := range []bool{false, true} {
-				out, err := (&reflector.Reflector{StrictMarshalers: strict}).ReflectComponents([]reflect.Type{typ}, nil)
-				if err != nil {
-					t.Fatalf("strict=%v: %v", strict, err)
-				}
-				if got := componentJSON(t, out, typ.Name()); got != `{}` {
-					t.Errorf("strict=%v: got %s, want {}", strict, got)
-				}
+			out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{typ}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := componentJSON(t, out, typ.Name()); got != `{}` {
+				t.Errorf("got %s, want {}", got)
 			}
 		})
 	}
@@ -139,7 +137,7 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 		t.Error("codLeaf is emitted, but only the opaque codLeafs reaches it")
 	}
 
-	out, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{reflect.TypeFor[codHolder]()}, nil)
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[codHolder]()}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +158,9 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 		t.Errorf("Reflect[codEAL] = %v, want an empty schema", got)
 	}
 
+	// codOwn and codOwnS write their own JSON; acknowledged, they show the
+	// schema of their fields.
+	acks := map[reflect.Type]bool{reflect.TypeFor[codOwn](): true, reflect.TypeFor[codOwnS](): true}
 	for _, g := range []struct {
 		typ  reflect.Type
 		want string
@@ -169,7 +170,7 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 		{reflect.TypeFor[codOwnS](), `{"type":"object","properties":{"x":{"type":"integer"},"a":{"type":"integer"}},"required":["x","a"]}`},
 		{reflect.TypeFor[codFixed](), `{"type":"array","items":{"type":"string"}}`},
 	} {
-		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{g.typ}, nil)
+		out, err := (&reflector.Reflector{Marshalers: acks}).ReflectComponents([]reflect.Type{g.typ}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -178,9 +179,9 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 		}
 	}
 	for _, typ := range []reflect.Type{reflect.TypeFor[codOwn](), reflect.TypeFor[codOwnS]()} {
-		_, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{typ}, nil)
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{typ}, nil)
 		if err == nil || !strings.Contains(err.Error(), "reflector_test."+typ.Name()+" (json.Marshaler)") {
-			t.Errorf("StrictMarshalers on %s: err = %v", typ.Name(), err)
+			t.Errorf("marshaler check on %s: err = %v", typ.Name(), err)
 		}
 	}
 }

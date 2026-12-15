@@ -490,7 +490,7 @@ type dnPrepMarHolder struct {
 
 // The Preparer pass runs on its own engine, so it adds no marshaler report.
 func TestDeclaredNullPreparerPassReportsNoMarshaler(t *testing.T) {
-	err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[dnPrepMarHolder]())
+	err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[dnPrepMarHolder]())
 	if want := marWant(marTestPkg + "dnPrepMar (json.Marshaler)"); err == nil || err.Error() != want {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}

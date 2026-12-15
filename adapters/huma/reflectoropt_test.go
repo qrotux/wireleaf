@@ -130,3 +130,37 @@ func TestWithReflectorNilAsNull(t *testing.T) {
 		t.Errorf("required = %v, want the default reflector's %v", got["required"], def["required"])
 	}
 }
+
+type MarshalingBody struct {
+	A int `json:"a"`
+}
+
+func (MarshalingBody) MarshalJSON() ([]byte, error) { return []byte(`{"a":1}`), nil }
+
+type marshalingIn struct{ Body MarshalingBody }
+
+func registerMarshalingBody(t *testing.T, opts ...ConfigOpt) humav2.Config {
+	t.Helper()
+	cfg := NewConfig("t", "1", opts...)
+	_, api := humatest.New(t, cfg)
+	humav2.Register(api, humav2.Operation{
+		OperationID: "put-marshaling", Method: http.MethodPut, Path: "/marshaling",
+	}, func(context.Context, *marshalingIn) (*struct{}, error) { return nil, nil })
+	return cfg
+}
+
+// The default reflector runs the marshaler check, so a body type that writes
+// its own JSON fails registration until WithReflector acknowledges it.
+func TestDefaultReflectorChecksMarshalers(t *testing.T) {
+	want := `adapters/huma: reflecting huma.MarshalingBody into component "MarshalingBody": ` +
+		"reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read;" +
+		" acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes:" +
+		" github.com/qrotux/wireleaf/adapters/huma.MarshalingBody (json.Marshaler)"
+	assertPanicsWith(t, want, func() { registerMarshalingBody(t) })
+
+	acked := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[MarshalingBody](): true}}
+	cfg := registerMarshalingBody(t, WithReflector(acked))
+	if _, ok := BridgeOf(cfg.OpenAPI).Components().Get("MarshalingBody"); !ok {
+		t.Fatal("MarshalingBody component missing")
+	}
+}

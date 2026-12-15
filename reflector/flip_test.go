@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/qrotux/wireleaf/internal/corpus"
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 type (
@@ -213,7 +214,11 @@ func TestFlipClassTags(t *testing.T) {
 				continue
 			}
 		}
-		out, err := reflectWith(t, nil, c.T)
+		acks := map[reflect.Type]bool{}
+		for _, m := range c.Marshalers() {
+			acks[m] = true
+		}
+		out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, c.T)
 		switch {
 		case isErr && (err == nil || err.Error() != want):
 			t.Errorf("%s: error %v\n want %s", c.Name, err, want)
@@ -430,7 +435,7 @@ func TestEnumFlip(t *testing.T) {
 		// kind.
 		{"panicking enum behind two pointers", roots(reflect.TypeFor[efPanicColorDeep]()),
 			`{"efPanicColorDeep":{"type":"object","properties":{"d":{"type":["integer","null"]}},"required":["d"]}}`, false},
-	})
+	}, reflect.TypeFor[efOk](), reflect.TypeFor[efPanicColor]())
 }
 
 type (
@@ -579,7 +584,7 @@ func TestEnumFlipScalarEnum(t *testing.T) {
 			`reflector: sePlainLiveArm.oneOf[0].v: reflector_test.sePlainLive.Enum value "x" is not an integer` + tail, true},
 		{"already flipped", roots(reflect.TypeFor[fcLevelIHolder]()),
 			"reflector: fcLevelI: reflector_test.fcLevelI.Enum value 0 constrains an integer but the type is written as a string", true},
-	})
+	}, reflect.TypeFor[sePtrColor]())
 }
 
 type (
@@ -638,7 +643,7 @@ func TestEnumFlipScalarEnumBounds(t *testing.T) {
 			"reflector: seNamedMixed: reflector_test.seNamedMixed.NamedEnum values are of several JSON types (a boolean, a string)" + several, true},
 		{"no codec behind two pointers", roots(reflect.TypeFor[sePlainDeep]()), `reflector: sePlain: reflector_test.sePlain.Enum value "red" is not an integer` + tail, true},
 		{"several types behind two pointers", roots(reflect.TypeFor[seMixedDeep]()), "reflector: seMixed: reflector_test.seMixed.Enum values are of several JSON types (a string, an integer)" + several, true},
-	})
+	}, reflect.TypeFor[seMixedArm]())
 }
 
 type (
@@ -788,7 +793,7 @@ func TestEnumFlipTags(t *testing.T) {
 			`{` + prop("efDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1}}`) + `}`, false},
 		{"inline items minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepItems]()),
 			`{` + prop("efInlineDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1}}`) + `}`, false},
-	})
+	}, reflect.TypeFor[efColor](), reflect.TypeFor[efInline]())
 }
 
 type (
@@ -828,5 +833,5 @@ func TestEnumFlipStringOption(t *testing.T) {
 		{"pointer marshaler", roots(reflect.TypeFor[efQuotedPtr]()),
 			`{"efQuotedPtr":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/sePtrColor"}},"required":["c"]},` +
 				`"sePtrColor":{"type":"string","enum":["red","green"]}}`, false},
-	})
+	}, reflect.TypeFor[sePtrColor]())
 }

@@ -527,13 +527,15 @@ Four tools cover what plain reflection cannot say:
   property per variant. `Schema` composes one object per arm into a `oneOf`,
   each pinning the discriminator with `const` and requiring its own property.
   See [`docs/apidoc.md` → Field unions](docs/apidoc.md#field-unions).
-- **`Reflector.StrictMarshalers`** makes reflection fail on every reachable
-  type whose schema may not match the bytes it writes: a visible `MarshalJSON`
+- **The marshaler check** makes reflection fail on every reachable type whose
+  schema may not match the bytes it writes or reads: a visible `MarshalJSON`
   over a schema from its Go fields, a pointer-receiver codec whose bytes depend
   on whether it is marshalled through a pointer, and a type written as its
-  kind or fields but read only from a JSON string by its `UnmarshalText`;
-  `Reflector.Marshalers` acknowledges the ones whose bytes you have described
-  with a delta.
+  kind or fields but read only from a JSON string by its `UnmarshalText`. It
+  always runs, in the huma bridge's default reflector too;
+  `Reflector.Marshalers` acknowledges the types whose bytes you have described
+  with a delta. See
+  [`docs/reflector.md` → Marshaler check](docs/reflector.md#marshaler-check).
 
 ```go
 type MessageState string
@@ -559,7 +561,7 @@ type Batch struct {
 	Events []Event `json:"events"`
 }
 
-refl := &reflector.Reflector{StrictMarshalers: true}
+refl := &reflector.Reflector{}
 c := apidoc.NewComponents()
 c.Add("MessageState", apidoc.StringEnum(StateQueued, StateSent))
 

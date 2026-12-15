@@ -71,7 +71,7 @@ type acExposed struct {
 // TestExposerBehindPointers pins a declared schema at every pointer depth and
 // in every container, through a value and a pointer receiver, the same
 // whichever root comes first. A declared type describes what it writes, so
-// StrictMarshalers does not report it.
+// the marshaler check does not report it.
 func TestExposerBehindPointers(t *testing.T) {
 	ref := func(name string) string {
 		return `{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}`
@@ -90,9 +90,6 @@ func TestExposerBehindPointers(t *testing.T) {
 	checkAcceptance(t, &reflector.Reflector{}, []acCase{
 		{"exposed", roots[:1], want, false},
 		{"exposed and root", roots, want, false},
-	})
-	checkAcceptance(t, &reflector.Reflector{StrictMarshalers: true}, []acCase{
-		{"strict", roots, want, false},
 	})
 }
 
@@ -258,7 +255,8 @@ func (acPFArm) JSONSchemaOneOf() []any { return []any{PF{P: &DepInner{X: "a"}}, 
 // and kept where it does not; one that fails there follows the fallbacks of
 // any failing method.
 func TestFlipClassTags(t *testing.T) {
-	checkAcceptance(t, &reflector.Reflector{}, []acCase{
+	fmtNode := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
+	checkAcceptance(t, fmtNode, []acCase{
 		{"preparer on a flipped field", types(reflect.TypeFor[PrepFlipHolder]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
 		{"preparer root", types(reflect.TypeFor[PrepFlipText]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
 		{"string enum", types(reflect.TypeFor[acLvPrepField]()), `{"acLvPrep":{"type":"string","enum":["low","high"]},"acLvPrepField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/acLvPrep"}},"required":["v"]}}`, false},
@@ -323,15 +321,16 @@ func (acCycEqArm) JSONSchemaOneOf() []any {
 // TestInlineCycles pins a Preparer type whose map-value form contains itself,
 // and a template holding a pointer to itself.
 func TestInlineCycles(t *testing.T) {
-	checkAcceptance(t, &reflector.Reflector{}, []acCase{
+	fmtNode := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
+	checkAcceptance(t, fmtNode, []acCase{
 		{"map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":"object","additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
 		{"self-referential template", types(reflect.TypeFor[acCycHolder]()), `{"acCyc":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"]},"acCycArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"],"title":"live"}]},"acCycHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycArm"},"n":{"$ref":"#/components/schemas/acCyc"}},"required":["a","n"]}}`, false},
 		{"self-referential template, same form", types(reflect.TypeFor[acCycEqHolder]()), `{"acCycEq":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCycEq"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"],"title":"cyc"},"acCycEqArm":{"oneOf":[{"$ref":"#/components/schemas/acCycEq"}]},"acCycEqHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycEqArm"},"n":{"$ref":"#/components/schemas/acCycEq"}},"required":["a","n"]}}`, false},
 	})
 	// FmtNode's pointer-only MarshalText leaves the map value written as its
-	// fields, which StrictMarshalers reports.
-	checkAcceptance(t, &reflector.Reflector{StrictMarshalers: true}, []acCase{
-		{"map-value cycle, strict", types(reflect.TypeFor[FmtHolder]()), `reflector: StrictMarshalers: 1 type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: github.com/qrotux/wireleaf/reflector/compat.FmtNode (pointer-receiver codec: written as its fields when marshalled through a value)`, true},
+	// fields, which the marshaler check reports.
+	checkAcceptance(t, &reflector.Reflector{}, []acCase{
+		{"map-value cycle, strict", types(reflect.TypeFor[FmtHolder]()), `reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: github.com/qrotux/wireleaf/reflector/compat.FmtNode (pointer-receiver codec: written as its fields when marshalled through a value)`, true},
 	})
 	t.Run("another form", func(t *testing.T) {
 		checkReaches(t, []reachCase{
@@ -340,7 +339,7 @@ func TestInlineCycles(t *testing.T) {
 			{"another form", roots(reflect.TypeFor[icFmtHolder]()),
 				`{"icFmt":{"type":"string","format":"fmt"},"icFmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/icFmt"},` +
 					`"m":{"type":"object","additionalProperties":{"type":"object","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icFmt"}}},"required":["kids"]}}},"required":["f","m"]}}`, false},
-		})
+		}, reflect.TypeFor[icFmt]())
 	})
 }
 

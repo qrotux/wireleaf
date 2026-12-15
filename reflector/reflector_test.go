@@ -1238,12 +1238,12 @@ func TestPointerElementWithReflectorOptions(t *testing.T) {
 		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
 	})
 
-	_, err = (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()}, nil)
+	_, err = (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()}, nil)
 	if err == nil || !strings.Contains(err.Error(), "reflector_test.elemMarshaler (json.Marshaler)") {
-		t.Errorf("StrictMarshalers on a pointer element: err = %v", err)
+		t.Errorf("marshaler check on a pointer element: err = %v", err)
 	}
 
-	renamed, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()},
+	renamed, err := (&reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[elemMarshaler](): true}}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()},
 		map[reflect.Type]string{reflect.TypeFor[elemMarshaler](): "Renamed"})
 	if err != nil {
 		t.Fatal(err)

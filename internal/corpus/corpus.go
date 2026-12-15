@@ -29,6 +29,9 @@ type Case struct {
 	NeverClosed []string
 	// Roots lists the types reflected together; nil means just T.
 	Roots []reflect.Type
+	// Marshalers lists the types the reflector's marshaler check reports for
+	// the case, acknowledged so that its schema is reflected.
+	Marshalers []reflect.Type
 }
 
 // Cases lists every shape, sorted by Name.
@@ -80,7 +83,7 @@ var Cases = build(slices.Concat([]Case{
 	{Name: "MapU8", Group: "mapkey", T: reflect.TypeFor[MapU8](), Samples: []any{MapU8{map[uint8]bool{7: true}}}, Never: []string{`[]`, `{"v":{"1":"x"}}`}},
 	{Name: "MapTK", Group: "mapkey", T: reflect.TypeFor[MapTK](), Samples: []any{MapTK{map[TK]int{{"a", "b"}: 1}}}, Never: []string{`[]`, `{"v":{"a:b":"x"}}`}},
 
-	{Name: "Price", Group: "codec", T: reflect.TypeFor[Price](), Samples: []any{Price{}}, Never: []string{`[]`, `{"m":{}}`}},
+	{Name: "Price", Group: "codec", T: reflect.TypeFor[Price](), Samples: []any{Price{}}, Never: []string{`[]`, `{"m":{}}`}, Marshalers: []reflect.Type{reflect.TypeFor[Money]()}},
 	{Name: "Lv", Group: "codec", T: reflect.TypeFor[Lv](), Samples: []any{Lv{}}, Never: []string{`[]`, `{"l":1}`}},
 	{Name: "Dur", Group: "codec", T: reflect.TypeFor[Dur](), Samples: []any{Dur{time.Second}}, Never: []string{`[]`, `{"d":"1s"}`, `{"d":null}`}},
 	{Name: "Num", Group: "codec", T: reflect.TypeFor[Num](), Samples: []any{Num{"1.5"}}, Never: []string{`[]`, `{"n":"1.5"}`, `{"n":[]}`}},

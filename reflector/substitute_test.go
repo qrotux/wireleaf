@@ -715,7 +715,7 @@ func TestSubstituteStringOption(t *testing.T) {
 }
 
 type (
-	// subMarAs writes itself, so StrictMarshalers reports it.
+	// subMarAs writes itself, so the marshaler check reports it.
 	subMarAs struct {
 		A int `json:"a"`
 	}
@@ -729,10 +729,10 @@ func (subMarAs) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
 
 func TestSubstituteStrict(t *testing.T) {
 	root := reflect.TypeFor[subStrictHolder]()
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Substitutes: subKAs()}, root); err != nil {
+	if err := strictErr(t, &reflector.Reflector{Substitutes: subKAs()}, root); err != nil {
 		t.Errorf("a substituted key is reported: %v", err)
 	}
-	r := &reflector.Reflector{StrictMarshalers: true, Substitutes: map[reflect.Type]reflector.Substitute{
+	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
 		reflect.TypeFor[subK](): {As: reflect.TypeFor[subMarAs]()},
 	}}
 	want := marWant(marTestPkg + "subMarAs (json.Marshaler)")

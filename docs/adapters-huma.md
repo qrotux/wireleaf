@@ -312,6 +312,14 @@ Contracts and gotchas:
   collision. A type whose declared schema is a `$ref` gets no component even
   there, and the bridge panics with a message saying to wrap it in a named
   struct or give it a huma `SchemaProvider`.
+- **The default reflector runs the marshaler check.** A body that reaches a
+  type writing its own JSON (a visible `MarshalJSON`, or another codec its
+  schema may not match) panics at registration with
+  `adapters/huma: reflecting <T> into component "<name>": reflector: unacknowledged marshalers: …`.
+  Describe the type's bytes and acknowledge it with
+  `WithReflector(&reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[T](): true}})`,
+  or describe it in `Substitutes` (see
+  [reflector.md → Marshaler check](reflector.md#marshaler-check)).
 - **An auxiliary component's owner** (the Go type the bridge serves and validates
   it as) is the reached type the reflector defined under that name, found by
   `reflector.ComponentName`, so a generic instantiation (`Page[Leaf]` as

@@ -32,13 +32,10 @@ type Reflector struct {
     // and whether it admits null. nil means apidoc.DefaultNullability.
     Nullability apidoc.NullabilityPolicy
 
-    // StrictMarshalers makes ReflectComponents fail on every reachable type
-    // whose schema may not match the bytes it writes or reads through its codec
-    // methods, unless Marshalers acknowledges it.
-    StrictMarshalers bool
-
-    // Marshalers acknowledges types StrictMarshalers reports, whatever the
-    // report's label; keys are normalized through apidoc.DerefType.
+    // Marshalers acknowledges types the marshaler check reports, whatever the
+    // report's label; keys are normalized through apidoc.DerefType. Without
+    // an acknowledgement, ReflectComponents fails on every reachable type
+    // whose schema may not match the bytes its codec methods write or read.
     Marshalers map[reflect.Type]bool
 
     // CloseObjects sets additionalProperties to false on every object schema
@@ -95,7 +92,7 @@ func ComponentName(t reflect.Type) string
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
 calls. A declared schema is only read: an Exposer that returns a shared
 `jsonschema.Schema` value finds it unchanged after any call.
-`StrictMarshalers` and `Marshalers` are described under "Strict marshalers",
+`Marshalers` is described under "Marshaler check",
 `Substitutes` under "Substitutes", `CloseObjects` under "Closed objects".
 
 ### Registering with apidoc / graph
@@ -213,8 +210,8 @@ decides which write methods are visible:
 | map value | no | the element rule |
 
 A struct field is addressable only when `json.Marshal` receives a pointer; the
-reflector assumes it does, for fields and roots alike, and `StrictMarshalers`
-reports the types where that assumption matters (see "Strict marshalers").
+reflector assumes it does, for fields and roots alike, and the marshaler check
+reports the types where that assumption matters (see "Marshaler check").
 
 A type with a substitute is replaced by its `As` at every position but a root,
 before these rules, and `As` goes through them in its place: a `Substitutes`
@@ -258,11 +255,11 @@ rule decides:
    `{"type":"object"}`. `decimal.Decimal` is a string by its built-in row (see
    "Substitutes").
 8. **A JSON marshaler** (a visible `MarshalJSON`) is described from its kind or
-   fields, and `StrictMarshalers` reports it. A scalar one whose
+   fields, and the marshaler check reports it. A scalar one whose
    `Enum()`/`NamedEnum()` values include one its kind's JSON type does not
    admit takes the one JSON type the values share (`type Color int` listing
    `"red","green"` is `{"type":"string","enum":["red","green"]}`) and is not
-   reported as a `json.Marshaler` (see "Strict marshalers"); values of several
+   reported as a `json.Marshaler` (see "Marshaler check"); values of several
    JSON types are an error (see "Flipped nodes" and "Errors").
 9. **The kind walk:** a struct is an object, a slice or array an array, a map
    an object with `additionalProperties`, a scalar its JSON type.
@@ -306,7 +303,7 @@ error (see "Errors"): that nested map value has no component to refer to.
   components reached only through it are not emitted. For a precise schema give
   the struct `JSONSchemaBytes` or `JSONSchema`, which wins over this rule; a
   Preparer on it is not applied. A struct that declares its own codec next to
-  embeds without one keeps the marshaler rule of "Strict marshalers".
+  embeds without one keeps the marshaler rule of "Marshaler check".
 - **The `embed` option** (`json:",embed"`) follows the linked
   `encoding/json`. Go 1.27's default, backed by `encoding/json/v2`, writes the
   field's members in place: a struct's fields become properties of the parent,
@@ -489,7 +486,7 @@ the enum or a Preparer runs: they own the final schema.
 
 `Substitutes` is checked once per `ReflectComponents` call, before the walk.
 Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
-after its pointers, named as in "Strict marshalers"; when several entries are
+after its pointers, named as in "Marshaler check"; when several entries are
 refused, the error names the first by that name. The last three rows, a key
 requested as a root, a `,string` option and an inline `As` holding its key,
 are not part of that check: the walk raises them where it meets them.
@@ -727,11 +724,12 @@ fragment, and therefore the component, is byte-identical between runs.
 An array whose items are typeless (or absent) gets the empty Opaque fragment
 as its `items`.
 
-## Strict marshalers
+## Marshaler check
 
 A type with its own `MarshalJSON` is still reflected from its Go fields or
-kind, so the document can describe bytes the type never writes.
-`StrictMarshalers: true` turns that silent mismatch into an error. Every reach
+kind, so the document can describe bytes the type never writes. Every
+`ReflectComponents` call turns that silent mismatch into an error, and so do
+`Reflect`, `ReflectType` and the huma bridge's default reflector. Every reach
 of a type (a root, a field, an element, a map value, an anonymous struct, a
 combinator arm or `not` template) yields at most one label:
 
@@ -772,7 +770,7 @@ collected into one error, each type once, sorted by name — the full import pat
 and type name, or the Go type string of an anonymous type:
 
 ```
-reflector: StrictMarshalers: N type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: <pkg.Type> (json.Marshaler), <pkg.Type> (pointer-receiver codec: written as its fields when marshalled through a value)
+reflector: unacknowledged marshalers: N type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: <pkg.Type> (json.Marshaler), <pkg.Type> (pointer-receiver codec: written as its fields when marshalled through a value)
 ```
 
 **Acknowledging.** Put the type in `Marshalers` once its real bytes are
@@ -803,10 +801,13 @@ reported or is never reached is not an error.
   `As` is reported like any other type when it writes its own JSON;
 - map keys: a JSON object key is always a string.
 
-The default is off: with `StrictMarshalers` false `Marshalers` is not read and
-the output is unchanged. `Reflect[T]`, `ReflectType` and, by default, the bridge
-`NewConfig` builds use a zero `Reflector`, so they never run the check;
-`WithReflector` replaces the bridge's.
+An acknowledgement only silences the report; it does not change the schema.
+`Reflect[T]` and `ReflectType` use a zero `Reflector` and panic with
+`reflector: Reflect[T]: ` and the error; for such a type call
+`ReflectComponents` on a `Reflector` with `Marshalers`. The bridge `NewConfig`
+builds uses a zero `Reflector` too, and registering an operation whose body
+needs acknowledging panics with the error; `WithReflector` hands it one with
+`Marshalers` (see [adapters-huma.md](adapters-huma.md)).
 
 ## Substitutes
 
@@ -838,7 +839,7 @@ the value an interface holds in a sub-schema template, of type `K` under any
 number of pointers, is walked as `As` under the same pointers. `K` itself is
 never built: it claims no component name, its declared schema and its
 one-level schema methods (`Enum`, `Description`, the sub-schema exposers, the
-Preparer) never run, and `StrictMarshalers` does not report it. Tags on a `K`
+Preparer) never run, and the marshaler check does not report it. Tags on a `K`
 field are read by `As`'s Go kind (`enum`, `default`, `maxLength` work on a
 string `As`), and so is a `component` tag. A Preparer on the enclosing struct
 has its result read back by `As` where `K` stands. What `Null: true` adds is

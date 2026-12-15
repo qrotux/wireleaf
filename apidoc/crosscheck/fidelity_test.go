@@ -20,6 +20,15 @@ const divergencesPath = "testdata/corpus_expected_divergences.txt"
 // pinned by TestBadTagName, AppendOnly by TestAppendOnlyFidelity.
 var fidelityExcluded = map[string]bool{"BadTag": true, "AppendOnly": true}
 
+// acknowledged is the Reflector.Marshalers entry for a case's list.
+func acknowledged(types []reflect.Type) map[reflect.Type]bool {
+	out := map[reflect.Type]bool{}
+	for _, t := range types {
+		out[t] = true
+	}
+	return out
+}
+
 func caseRoots(c corpus.Case) []reflect.Type {
 	if c.Roots == nil {
 		return []reflect.Type{c.T}
@@ -49,7 +58,7 @@ func compileCase(r *reflector.Reflector, c corpus.Case) (*crosscheck.Validator, 
 // what encoding/json writes for c, or "" when they agree.
 func fidelityFailure(t *testing.T, c corpus.Case) string {
 	t.Helper()
-	v, err := compileCase(&reflector.Reflector{}, c)
+	v, err := compileCase(&reflector.Reflector{Marshalers: acknowledged(c.Marshalers)}, c)
 	if err != nil {
 		return err.Error()
 	}
@@ -70,7 +79,7 @@ func fidelityFailure(t *testing.T, c corpus.Case) string {
 	if len(c.NeverClosed) == 0 {
 		return ""
 	}
-	v, err = compileCase(&reflector.Reflector{CloseObjects: true}, c)
+	v, err = compileCase(&reflector.Reflector{CloseObjects: true, Marshalers: acknowledged(c.Marshalers)}, c)
 	if err != nil {
 		return "CloseObjects: " + err.Error()
 	}
@@ -138,7 +147,7 @@ func TestCorpusFidelity(t *testing.T) {
 			continue
 		}
 		t.Run(c.Name, func(t *testing.T) {
-			if _, err := (&reflector.Reflector{}).ReflectComponents(caseRoots(c), nil); err != nil {
+			if _, err := (&reflector.Reflector{Marshalers: acknowledged(c.Marshalers)}).ReflectComponents(caseRoots(c), nil); err != nil {
 				if _, isListed := listed[c.Name]; isListed {
 					t.Fatalf("reflection fails, so the listed divergence is stale; remove it from %s: %v", divergencesPath, err)
 				}

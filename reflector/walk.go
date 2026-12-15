@@ -35,7 +35,7 @@ type walker struct {
 	// unless something references it.
 	ctx  reflect.Type
 	uses map[reflect.Type]map[reflect.Type]bool
-	// reports is nil unless StrictMarshalers is set.
+	// reports is nil in a walk that only reads a Preparer type's own schema.
 	reports map[reflect.Type]map[reflect.Type]strictLabel
 	// untracked counts the `component`-tagged fields being walked.
 	untracked int
@@ -113,11 +113,9 @@ func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callK
 		calls:     calls,
 		prev:      prev,
 		subs:      subs,
+		reports:   map[reflect.Type]map[reflect.Type]strictLabel{},
 	}
 	w.reset()
-	if r != nil && r.StrictMarshalers {
-		w.reports = map[reflect.Type]map[reflect.Type]strictLabel{}
-	}
 	return w
 }
 
@@ -222,16 +220,16 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 	if err := w.checkNames(); err != nil {
 		return nil, err, false
 	}
-	if w.reports != nil {
-		acked := map[reflect.Type]bool{}
+	acked := map[reflect.Type]bool{}
+	if r != nil {
 		for t, ok := range r.Marshalers {
 			if ok {
 				acked[apidoc.DerefType(t)] = true
 			}
 		}
-		if err := w.strictErr(acked, live); err != nil {
-			return nil, err, false
-		}
+	}
+	if err := w.strictErr(acked, live); err != nil {
+		return nil, err, false
 	}
 	// checkNames leaves one emitted type per name, so the names order them and
 	// the first validation error is the same in every run.

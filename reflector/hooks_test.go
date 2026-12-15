@@ -38,7 +38,7 @@ func (*hkPtr) MarshalJSON() ([]byte, error) { return []byte(`"ptr"`), nil }
 
 // TestExposerBehindPointers pins a declared schema at every pointer depth and
 // in every container, the same whichever root comes first. A declared type
-// describes what it writes, so StrictMarshalers does not report it.
+// describes what it writes, so the marshaler check does not report it.
 func TestExposerBehindPointers(t *testing.T) {
 	ref := func(name string) string {
 		return `{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}`
@@ -59,8 +59,8 @@ func TestExposerBehindPointers(t *testing.T) {
 		if got := walkJSON(t, nil, roots...); got != want {
 			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
 		}
-		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, roots...); err != nil {
-			t.Errorf("%v with StrictMarshalers: %v", roots, err)
+		if err := strictErr(t, &reflector.Reflector{}, roots...); err != nil {
+			t.Errorf("%v under the marshaler check: %v", roots, err)
 		}
 	}
 }
@@ -81,6 +81,10 @@ func (*hkPtrTitle) Title() string { return "pt" }
 // pointers: both reaches resolve to the same schema, which carries the hook,
 // in both root orders.
 func TestHooksBehindPointers(t *testing.T) {
+	// The combinator hook types write their own JSON.
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[corpus.OneS](): true, reflect.TypeFor[corpus.AnyS](): true, reflect.TypeFor[corpus.AllS](): true,
+	}}
 	for _, c := range []struct {
 		one, two reflect.Type
 		mark     string
@@ -95,8 +99,8 @@ func TestHooksBehindPointers(t *testing.T) {
 		{reflect.TypeFor[corpus.HkAll1](), reflect.TypeFor[corpus.HkAll2](), `"allOf":[{"$ref":"#/components/schemas/Leaf2"}]`},
 		{reflect.TypeFor[corpus.HkNot1](), reflect.TypeFor[corpus.HkNot2](), `"not":{"type":"string"}`},
 	} {
-		forward := walkJSON(t, nil, c.one, c.two)
-		if backward := walkJSON(t, nil, c.two, c.one); backward != forward {
+		forward := walkJSON(t, acks, c.one, c.two)
+		if backward := walkJSON(t, acks, c.two, c.one); backward != forward {
 			t.Errorf("%v: the root order changes the result:\n %s\n %s", c.one, forward, backward)
 		}
 		if !strings.Contains(forward, c.mark) {

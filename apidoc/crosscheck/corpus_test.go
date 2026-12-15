@@ -15,11 +15,12 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 // reflectLine is the golden output of one case: the marshalled components of
-// a default Reflector, or the literal "error". Error text never reaches a
-// golden; the tests that pin messages assert them exactly.
-func reflectLine(t *testing.T, roots []reflect.Type) string {
+// a Reflector acknowledging the case's marshalers, or the literal "error".
+// Error text never reaches a golden; the tests that pin messages assert them
+// exactly.
+func reflectLine(t *testing.T, roots, marshalers []reflect.Type) string {
 	t.Helper()
-	comps, err := (&reflector.Reflector{}).ReflectComponents(roots, nil)
+	comps, err := (&reflector.Reflector{Marshalers: acknowledged(marshalers)}).ReflectComponents(roots, nil)
 	if err != nil {
 		return "error"
 	}
@@ -77,7 +78,7 @@ func TestCorpusGolden(t *testing.T) {
 		if c.Name == "BadTag" {
 			continue
 		}
-		b.WriteString(c.Name + "\t" + reflectLine(t, caseRoots(c)) + "\n")
+		b.WriteString(c.Name + "\t" + reflectLine(t, caseRoots(c), c.Marshalers) + "\n")
 	}
 	checkGolden(t, "testdata/corpus.golden", b.String())
 }
@@ -85,7 +86,7 @@ func TestCorpusGolden(t *testing.T) {
 func TestTagMatrixGolden(t *testing.T) {
 	var b strings.Builder
 	for _, c := range corpus.TagMatrix {
-		b.WriteString(c.Name + "\t" + reflectLine(t, []reflect.Type{c.T}) + "\n")
+		b.WriteString(c.Name + "\t" + reflectLine(t, []reflect.Type{c.T}, c.Marshalers()) + "\n")
 	}
 	checkGolden(t, "testdata/tagmatrix.golden", b.String())
 }

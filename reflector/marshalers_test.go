@@ -141,11 +141,11 @@ type marAfterTaggedSlice struct {
 // marTestPkg is the package path the report names this file's types under.
 const marTestPkg = "github.com/qrotux/wireleaf/reflector_test."
 
-// marWant is the exact StrictMarshalers error for entries already in report
+// marWant is the exact marshaler-check error for entries already in report
 // order.
 func marWant(entries ...string) string {
-	return "reflector: StrictMarshalers: " + strconv.Itoa(len(entries)) +
-		" type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write;" +
+	return "reflector: unacknowledged marshalers: " + strconv.Itoa(len(entries)) +
+		" type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read;" +
 		" acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: " +
 		strings.Join(entries, ", ")
 }
@@ -171,11 +171,27 @@ func TestStrictMarshalersReportsEveryType(t *testing.T) {
 		marTestPkg+"marValue (json.Marshaler)",
 		anon+" (json.Marshaler)",
 	)
-	err := strictErr(t, &reflector.Reflector{StrictMarshalers: true},
+	err := strictErr(t, &reflector.Reflector{},
 		reflect.TypeFor[marRoot](), reflect.TypeFor[marSecondRoot]())
 	if err == nil || err.Error() != want {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}
+}
+
+// The zero Reflector runs the check, and so does Reflect, which has no
+// Marshalers to acknowledge with and panics.
+func TestStrictMarshalersZeroReflector(t *testing.T) {
+	want := marWant(marTestPkg + "marAck (json.Marshaler)")
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marAckHolder]()); err == nil || err.Error() != want {
+		t.Fatalf("zero Reflector:\n got  %v\n want %s", err, want)
+	}
+	defer func() {
+		wantPanic := "reflector: Reflect[reflector_test.marAckHolder]: " + want
+		if r := recover(); r != wantPanic {
+			t.Fatalf("Reflect:\n got  %v\n want %s", r, wantPanic)
+		}
+	}()
+	reflector.Reflect[marAckHolder]()
 }
 
 func TestStrictMarshalersAcknowledged(t *testing.T) {
@@ -193,7 +209,7 @@ func TestStrictMarshalersAcknowledged(t *testing.T) {
 		// reached, is not an error.
 		{"extra", map[reflect.Type]bool{ack: true, reflect.TypeFor[Inner](): true, reflect.TypeFor[marCode](): true}, ""},
 	} {
-		err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: c.acks}, root)
+		err := strictErr(t, &reflector.Reflector{Marshalers: c.acks}, root)
 		if c.want == "" && err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
@@ -208,7 +224,7 @@ func TestStrictMarshalersAcknowledged(t *testing.T) {
 func TestStrictMarshalersTextMarshaler(t *testing.T) {
 	root := reflect.TypeFor[marTextRoot]()
 	want := marWant(marTestPkg + "marTextJSON (json.Marshaler)")
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err == nil || err.Error() != want {
+	if err := strictErr(t, &reflector.Reflector{}, root); err == nil || err.Error() != want {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}
 	acks := map[reflect.Type]bool{
@@ -216,13 +232,13 @@ func TestStrictMarshalersTextMarshaler(t *testing.T) {
 		reflect.TypeFor[marTextInt]():  true,
 		reflect.TypeFor[marTextJSON](): true,
 	}
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: acks}, root); err != nil {
+	if err := strictErr(t, &reflector.Reflector{Marshalers: acks}, root); err != nil {
 		t.Fatalf("acknowledged: %v", err)
 	}
 }
 
 func TestStrictMarshalersComponentTag(t *testing.T) {
-	r := &reflector.Reflector{StrictMarshalers: true}
+	r := &reflector.Reflector{}
 	if err := strictErr(t, r, reflect.TypeFor[marTagOnly]()); err != nil {
 		t.Errorf("only under the tag: %v", err)
 	}
@@ -243,11 +259,11 @@ func TestStrictMarshalersComponentDepthGuard(t *testing.T) {
 			G string `json:"g" component:"Y"`
 		} `json:"f" component:"X"`
 	}{})
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, nested); err == nil || !strings.Contains(err.Error(), "reflects to component") {
+	if err := strictErr(t, &reflector.Reflector{}, nested); err == nil || !strings.Contains(err.Error(), "reflects to component") {
 		t.Errorf("nested tags: got %v, want the reflects-to-component error", err)
 	}
 
-	r := &reflector.Reflector{StrictMarshalers: true}
+	r := &reflector.Reflector{}
 	midWalk := reflect.TypeOf(struct {
 		F struct {
 			G string `json:"g" component:"a b"`
@@ -260,20 +276,16 @@ func TestStrictMarshalersComponentDepthGuard(t *testing.T) {
 		t.Errorf("same Reflector after an error:\n got  %v\n want %s", err, wantValue)
 	}
 
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marAfterTaggedSlice]()); err == nil || err.Error() != wantValue {
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marAfterTaggedSlice]()); err == nil || err.Error() != wantValue {
 		t.Errorf("sibling after a tagged field:\n got  %v\n want %s", err, wantValue)
 	}
 }
 
-func TestStrictMarshalersOffByDefault(t *testing.T) {
+func TestStrictMarshalersAllAcknowledged(t *testing.T) {
 	roots := []reflect.Type{
 		reflect.TypeFor[marRoot](), reflect.TypeFor[marSecondRoot](), reflect.TypeFor[marAckHolder](),
 		reflect.TypeFor[marTextRoot](), reflect.TypeFor[marTagAndPlain](),
 		reflect.TypeFor[marTagOnly](), reflect.TypeFor[marAfterTag](), reflect.TypeFor[marAfterTaggedSlice](),
-	}
-	off, err := (&reflector.Reflector{}).ReflectComponents(roots, nil)
-	if err != nil {
-		t.Fatalf("zero Reflector: %v", err)
 	}
 	acks := map[reflect.Type]bool{}
 	for _, v := range []any{
@@ -282,12 +294,8 @@ func TestStrictMarshalersOffByDefault(t *testing.T) {
 	} {
 		acks[reflect.TypeOf(v)] = true
 	}
-	strict, err := (&reflector.Reflector{StrictMarshalers: true, Marshalers: acks}).ReflectComponents(roots, nil)
-	if err != nil {
-		t.Fatalf("strict, all acknowledged: %v", err)
-	}
-	if !reflect.DeepEqual(off, strict) {
-		t.Fatal("StrictMarshalers changes the reflected components")
+	if err := strictErr(t, &reflector.Reflector{Marshalers: acks}, roots...); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -357,23 +365,23 @@ type marPtrOkHolder struct {
 // not apply, stay.
 func TestStrictMarshalersEnumFlip(t *testing.T) {
 	root := reflect.TypeFor[marEnumColorHolder]()
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err != nil {
+	if err := strictErr(t, &reflector.Reflector{}, root); err != nil {
 		t.Errorf("flipped: %v", err)
 	}
 	// The flip assumes a pointer; through a value json.Marshal writes the kind.
 	wantPtr := marWant(marTestPkg + "marPtrColor (pointer-receiver codec: written as its fields when marshalled through a value)")
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrColorHolder]()); err == nil || err.Error() != wantPtr {
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marPtrColorHolder]()); err == nil || err.Error() != wantPtr {
 		t.Errorf("pointer marshaler at a field:\n got  %v\n want %s", err, wantPtr)
 	}
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marTextPtrColorHolder]()); err != nil {
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marTextPtrColorHolder]()); err != nil {
 		t.Errorf("value marshaler with a pointer MarshalText at a field: %v", err)
 	}
-	plain, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{root}, nil)
+	plain, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, ack := range []bool{true, false} {
-		acked, err := (&reflector.Reflector{StrictMarshalers: true,
+		acked, err := (&reflector.Reflector{
 			Marshalers: map[reflect.Type]bool{reflect.TypeFor[marEnumColor](): ack}}).ReflectComponents([]reflect.Type{root}, nil)
 		if err != nil {
 			t.Errorf("acknowledged %v: %v", ack, err)
@@ -389,12 +397,12 @@ func TestStrictMarshalersEnumFlip(t *testing.T) {
 		reflect.TypeFor[efInlineDeepMinimum](), reflect.TypeFor[efInlineDeepItems](), reflect.TypeFor[marDescColorDeep]()} {
 		name := strings.TrimPrefix(root.Field(0).Type.String(), "[]")
 		want := marWant(marTestPkg + strings.TrimLeft(name, "*")[len("reflector_test."):] + " (json.Marshaler)")
-		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err == nil || err.Error() != want {
+		if err := strictErr(t, &reflector.Reflector{}, root); err == nil || err.Error() != want {
 			t.Errorf("%v, kind fallback behind two pointers:\n got  %v\n want %s", root, err, want)
 		}
 	}
 	want := marWant(marTestPkg + "marPtrOk (pointer-receiver codec in a map value: written as its fields, read by its method)")
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrOkHolder]()); err == nil || err.Error() != want {
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marPtrOkHolder]()); err == nil || err.Error() != want {
 		t.Errorf("hidden at a map value:\n got  %v\n want %s", err, want)
 	}
 }

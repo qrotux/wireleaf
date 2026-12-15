@@ -10,7 +10,7 @@ import (
 	"github.com/qrotux/wireleaf/jsonshape"
 )
 
-// strictLabel is why StrictMarshalers reports a type at a reach. A lower
+// strictLabel is why the marshaler check reports a type at a reach. A lower
 // label wins when one type's reaches give several.
 type strictLabel uint8
 
@@ -153,5 +153,5 @@ func (w *walker) strictErr(acked map[reflect.Type]bool, live map[reflect.Type]bo
 	for i, en := range entries {
 		list[i] = en.name + " (" + en.label + ")"
 	}
-	return fmt.Errorf("reflector: StrictMarshalers: %d type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: %s", len(entries), strings.Join(list, ", "))
+	return fmt.Errorf("reflector: unacknowledged marshalers: %d type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: %s", len(entries), strings.Join(list, ", "))
 }

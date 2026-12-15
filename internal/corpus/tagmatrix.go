@@ -1366,6 +1366,10 @@ type TagCase struct {
 	T    reflect.Type
 }
 
+// Marshalers lists the types the reflector's marshaler check reports for the
+// case, acknowledged so that its schema is reflected.
+func (c TagCase) Marshalers() []reflect.Type { return tagMarshalers[c.Name] }
+
 // TagMatrix lists the tag cases: the numbered ones first, then the additions
 // sorted by name.
 var TagMatrix = slices.Concat(numberedTagCases, sortedTagCases(addedTagCases))

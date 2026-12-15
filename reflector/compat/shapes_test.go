@@ -11,7 +11,7 @@ import (
 )
 
 // XE declares a string through an Exposer and writes one through MarshalJSON,
-// so a reach that ignores the Exposer is a StrictMarshalers report.
+// so a reach that ignores the Exposer is a marshaler-check report.
 type XE struct{ A int }
 
 func (XE) JSONSchema() (jsonschema.Schema, error) {
@@ -244,5 +244,4 @@ func TestSwaggestShapes(t *testing.T) {
 		{"swaggest Date", types(reflect.TypeFor[SwDate]()), `{"SwDate":{"type":"object","properties":{"d":{"type":"string","format":"date"},"pd":{"type":["string","null"],"format":"date"}},"required":["d","pd"]}}`, false},
 	}
 	checkAcceptance(t, &reflector.Reflector{}, cases)
-	checkAcceptance(t, &reflector.Reflector{StrictMarshalers: true}, cases)
 }

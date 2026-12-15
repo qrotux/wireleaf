@@ -233,4 +233,9 @@ func TestTagMatrixShape(t *testing.T) {
 			t.Errorf("no case %q", name)
 		}
 	}
+	for name := range tagMarshalers {
+		if !seen[name] {
+			t.Errorf("tagMarshalers names no case %q", name)
+		}
+	}
 }

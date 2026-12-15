@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/swaggest/jsonschema-go"
+
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 type (
@@ -211,7 +213,7 @@ func TestPreparerOwnsEnumType(t *testing.T) {
 		{reflect.TypeFor[pbPlainHolder](), `{"pbPlain":{"type":"string","enum":["a","b"]},` +
 			`"pbPlainHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbPlain"}},"required":["v"]}}`},
 	} {
-		out, err := reflectWith(t, nil, c.root)
+		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[pbMixed](): true}}, c.root)
 		if err != nil {
 			t.Errorf("%v: %v", c.root, err)
 			continue

@@ -385,7 +385,7 @@ type tableNumbers struct {
 func TestTableNumbers(t *testing.T) {
 	root := reflect.TypeFor[tableNumbers]()
 	want := `{"type":"object","properties":{"n":{"type":["integer","null"]},"f":{"type":["string","null"]},"d":{"type":"string"}},"required":["n","f","d"]}`
-	if got := holderJSON(t, &reflector.Reflector{StrictMarshalers: true}, root); got != want {
+	if got := holderJSON(t, &reflector.Reflector{}, root); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	n, ok := new(big.Int).SetString("123456789012345678901234567890", 10)
@@ -451,7 +451,7 @@ func TestTablePrecedence(t *testing.T) {
 	}
 
 	want = `{"type":"object","properties":{"String":{"type":"string"},"Valid":{"type":"boolean"}},"required":["String","Valid"]}`
-	if got := holderJSON(t, &reflector.Reflector{}, text); got != want {
+	if got := holderJSON(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{text: true}}, text); got != want {
 		t.Errorf("table type as root: got %s, want %s", got, want)
 	}
 }

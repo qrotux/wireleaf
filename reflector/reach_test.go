@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/qrotux/wireleaf/internal/corpus"
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 type rcInner struct{ X string }
@@ -596,12 +597,16 @@ type reachCase struct {
 }
 
 // checkReaches reflects every case's roots in the given order and in
-// reverse, which must not change the result.
-func checkReaches(t *testing.T, cases []reachCase) {
+// reverse, which must not change the result, with marshalers acknowledged.
+func checkReaches(t *testing.T, cases []reachCase, marshalers ...reflect.Type) {
 	t.Helper()
+	acks := map[reflect.Type]bool{}
+	for _, m := range marshalers {
+		acks[m] = true
+	}
 	for _, c := range cases {
 		for _, roots := range [][]reflect.Type{c.roots, reversed(c.roots)} {
-			out, err := reflectWith(t, nil, roots...)
+			out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, roots...)
 			got := ""
 			switch {
 			case err != nil && c.err:
@@ -844,7 +849,7 @@ func TestInlineCycles(t *testing.T) {
 			`{"TCArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"]}]},` +
 				`"TCNode":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{}},"required":["next","v"]},` +
 				`"TemplateCycle":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/TCArm"},"n":{"$ref":"#/components/schemas/TCNode"}},"required":["a","n"]}}`, false},
-	})
+	}, reflect.TypeFor[corpus.WrapNode]())
 }
 
 // TestMistypedRequiredIsRefused pins a declared required list with a

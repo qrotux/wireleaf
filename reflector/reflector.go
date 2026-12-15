@@ -48,13 +48,10 @@ type Reflector struct {
 	// whether it admits null. nil means apidoc.DefaultNullability.
 	Nullability apidoc.NullabilityPolicy
 
-	// StrictMarshalers makes ReflectComponents fail on every reachable type
-	// whose schema may not match the bytes it writes or reads through its codec
-	// methods, unless Marshalers acknowledges it.
-	StrictMarshalers bool
-
-	// Marshalers acknowledges types StrictMarshalers reports, whatever the
-	// report's label; keys are normalized through apidoc.DerefType.
+	// Marshalers acknowledges types the marshaler check reports, whatever the
+	// report's label; keys are normalized through apidoc.DerefType. Without
+	// an acknowledgement, ReflectComponents fails on every reachable type
+	// whose schema may not match the bytes its codec methods write or read.
 	Marshalers map[reflect.Type]bool
 
 	// CloseObjects sets additionalProperties to false on every object schema

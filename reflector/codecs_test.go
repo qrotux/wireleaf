@@ -161,7 +161,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		for _, cell := range c.cells {
 			t.Run(c.name+"/"+cell.pos, func(t *testing.T) {
 				root := posHolder(c.typ, cell.pos)
-				out, err := reflectWith(t, nil, root)
+				out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{c.typ: true}}, root)
 				if err != nil {
 					t.Fatalf("walk: %v", err)
 				}
@@ -172,7 +172,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 				if component != cell.component {
 					t.Errorf("%s component:\n got  %s\n want %s", c.name, component, cell.component)
 				}
-				err = strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root)
+				err = strictErr(t, &reflector.Reflector{}, root)
 				switch {
 				case cell.label == "" && err != nil:
 					t.Errorf("strict: %v, want no report", err)
@@ -182,7 +182,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 						t.Errorf("strict:\n got  %v\n want %s", err, want)
 					}
 					acks := map[reflect.Type]bool{reflect.PointerTo(c.typ): true}
-					if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: acks}, root); err != nil {
+					if err := strictErr(t, &reflector.Reflector{Marshalers: acks}, root); err != nil {
 						t.Errorf("acknowledged: %v", err)
 					}
 				}
@@ -203,7 +203,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		{reflect.TypeFor[posField[[2]PT]](), "field", `{"type":"array","items":{"type":"string"}}`, "PT", marTestPkg + "PT (" + labelPointer + ")"},
 		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":"string","format":"base64"}`, "prBytes", ""},
 	} {
-		out, err := reflectWith(t, nil, c.root)
+		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[PT](): true}}, c.root)
 		if err != nil {
 			t.Fatalf("%v: %v", c.root, err)
 		}
@@ -213,7 +213,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		if _, ok := out[c.component]; ok {
 			t.Errorf("%v: %s has a component", c.root, c.component)
 		}
-		err = strictErr(t, &reflector.Reflector{StrictMarshalers: true}, c.root)
+		err = strictErr(t, &reflector.Reflector{}, c.root)
 		if c.report == "" && err != nil {
 			t.Errorf("%v strict: %v, want no report", c.root, err)
 		}
@@ -225,11 +225,11 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 	// A named array is one definition, but its elements are reported at the
 	// reach that uses it.
 	wantPair := marWant(marTestPkg + "PT (" + labelPointer + ")")
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[posField[ptPair]]()); err == nil || err.Error() != wantPair {
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[posField[ptPair]]()); err == nil || err.Error() != wantPair {
 		t.Errorf("ptPair field:\n got  %v\n want %s", err, wantPair)
 	}
 	for _, root := range []reflect.Type{reflect.TypeFor[posPtr[ptPair]](), reflect.TypeFor[posElem[ptPair]]()} {
-		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err != nil {
+		if err := strictErr(t, &reflector.Reflector{}, root); err != nil {
 			t.Errorf("%v: %v, want no report", root, err)
 		}
 	}
@@ -243,7 +243,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		{[]reflect.Type{reflect.TypeFor[posMap[PTU]](), reflect.TypeFor[posField[PTU]]()}, marTestPkg + "PTU (" + labelPointer + ")"},
 		{[]reflect.Type{reflect.TypeFor[posMap[big.Int]](), reflect.TypeFor[posField[big.Int]]()}, "math/big.Int (" + labelPointer + ")"},
 	} {
-		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, c.roots...); err == nil || err.Error() != marWant(c.want) {
+		if err := strictErr(t, &reflector.Reflector{}, c.roots...); err == nil || err.Error() != marWant(c.want) {
 			t.Errorf("%v:\n got  %v\n want %s", c.roots, err, marWant(c.want))
 		}
 	}
@@ -313,7 +313,11 @@ func TestTextRules(t *testing.T) {
 		`"txtCompat":{"type":"object","properties":{"in":{"$ref":"#/components/schemas/txtIn"},"inJSON":{"$ref":"#/components/schemas/txtInJSON"},"big":{"type":"integer"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":"array","items":{"type":"string"}},"pIn":{"anyOf":[{"$ref":"#/components/schemas/txtIn"},{"type":"null"}]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]},` +
 		`"txtIn":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
 		`"txtInJSON":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`
-	if got := walkJSON(t, nil, reflect.TypeFor[txtCompat](), reflect.TypeFor[corpus.StatusEnum]()); got != want {
+	acks := map[reflect.Type]bool{
+		reflect.TypeFor[txtIn](): true, reflect.TypeFor[txtInJSON](): true, reflect.TypeFor[corpus.State](): true,
+		reflect.TypeFor[big.Int](): true, reflect.TypeFor[big.Float](): true, reflect.TypeFor[big.Rat](): true,
+	}
+	if got := walkJSON(t, &reflector.Reflector{Marshalers: acks}, reflect.TypeFor[txtCompat](), reflect.TypeFor[corpus.StatusEnum]()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
@@ -392,7 +396,7 @@ func TestStructRootTextMarshaler(t *testing.T) {
 		t.Errorf("txtSelf:\n got  %s\n want %s", got, want)
 	}
 
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, vt, field); err != nil {
+	if err := strictErr(t, &reflector.Reflector{}, vt, field); err != nil {
 		t.Errorf("strict: %v, want no report", err)
 	}
 	if got := jsonOf(t, reflector.Reflect[VT]().Map()); got != str {
@@ -443,7 +447,7 @@ type (
 func TestWalkerStrictComponentTagOrder(t *testing.T) {
 	want := marWant(marTestPkg+"marValue (json.Marshaler)", marTestPkg+"tagHeld (json.Marshaler)")
 	for _, root := range []reflect.Type{reflect.TypeFor[tagHeldFirst](), reflect.TypeFor[tagHeldLast]()} {
-		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err == nil || err.Error() != want {
+		if err := strictErr(t, &reflector.Reflector{}, root); err == nil || err.Error() != want {
 			t.Errorf("%v:\n got  %v\n want %s", root, err, want)
 		}
 	}
@@ -452,16 +456,16 @@ func TestWalkerStrictComponentTagOrder(t *testing.T) {
 func TestStrictMarshalersMapValueLabel(t *testing.T) {
 	ptu := reflect.TypeFor[posMap[PTU]]()
 	want := marWant(marTestPkg + "PTU (pointer-receiver codec in a map value: written as its fields, read by its method)")
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, ptu); err == nil || err.Error() != want {
+	if err := strictErr(t, &reflector.Reflector{}, ptu); err == nil || err.Error() != want {
 		t.Errorf("map[string]PTU:\n got  %v\n want %s", err, want)
 	}
 	for _, root := range []reflect.Type{reflect.TypeFor[posMap[*PTU]](), reflect.TypeFor[posMap[VTU]]()} {
-		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err != nil {
+		if err := strictErr(t, &reflector.Reflector{}, root); err != nil {
 			t.Errorf("%v: %v", root, err)
 		}
 	}
 	acks := map[reflect.Type]bool{reflect.TypeFor[PTU](): true}
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Marshalers: acks}, ptu); err != nil {
+	if err := strictErr(t, &reflector.Reflector{Marshalers: acks}, ptu); err != nil {
 		t.Errorf("acknowledged: %v", err)
 	}
 }
@@ -545,10 +549,13 @@ func TestCodecRules(t *testing.T) {
 			marTestPkg + "PT (" + labelPointer + ")"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := walkJSON(t, nil, c.roots...); got != c.want {
+			acks := map[reflect.Type]bool{
+				reflect.TypeFor[big.Int](): true, reflect.TypeFor[crU](): true, reflect.TypeFor[crCode](): true, reflect.TypeFor[PT](): true,
+			}
+			if got := walkJSON(t, &reflector.Reflector{Marshalers: acks}, c.roots...); got != c.want {
 				t.Errorf("components:\n got  %s\n want %s", got, c.want)
 			}
-			err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, c.roots...)
+			err := strictErr(t, &reflector.Reflector{}, c.roots...)
 			switch {
 			case c.report == "" && err != nil:
 				t.Errorf("strict: %v, want no report", err)
