@@ -251,6 +251,90 @@ func TestPreparerFailingOnDefinitionArguments(t *testing.T) {
 	})
 }
 
+type (
+	// rpSeesX's Preparer reads whether its parent already has an x property,
+	// dereferencing the parent; rpSeesXSafe's checks for none first.
+	rpSeesX struct {
+		A string `json:"a"`
+	}
+	rpSeesXWith struct {
+		W rpSeesX `json:"w"`
+		Y int     `json:"x"`
+	}
+	rpSeesXWithout struct {
+		W rpSeesX `json:"w"`
+	}
+	// rpCountsParent's Preparer writes how many properties its parent has.
+	rpCountsParent struct {
+		A string `json:"a"`
+	}
+	rpCountsParentHolder struct {
+		W rpCountsParent `json:"w"`
+		Y int            `json:"y"`
+	}
+	rpSeesXSafe struct {
+		A string `json:"a"`
+	}
+	rpSeesXSafeWith struct {
+		W rpSeesXSafe `json:"w"`
+		Y int         `json:"x"`
+	}
+	rpSeesXSafeWithout struct {
+		W rpSeesXSafe `json:"w"`
+	}
+	rpSeesXArmWith    struct{}
+	rpSeesXArmWithout struct{}
+)
+
+func (rpSeesX) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if _, ok := s.Parent.Properties["x"]; ok {
+		s.WithDescription("has x")
+	}
+	return nil
+}
+
+func (rpCountsParent) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithDescription(fmt.Sprint(len(s.Parent.Properties)))
+	return nil
+}
+
+func (rpSeesXSafe) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if s.Parent == nil {
+		return nil
+	}
+	if _, ok := s.Parent.Properties["x"]; ok {
+		s.WithDescription("has x")
+	}
+	return nil
+}
+
+func (rpSeesXArmWith) JSONSchemaOneOf() []any    { return []any{rpSeesXSafeWith{}} }
+func (rpSeesXArmWithout) JSONSchemaOneOf() []any { return []any{rpSeesXSafeWithout{}} }
+
+// TestPreparerSeesParentAsReached pins the parent a recorded reach is built
+// again with: the one the reach saw, before the properties that follow it, as
+// the baseline's bytes show. A fuller parent would make the reach's form
+// differ from itself and leave the placement to the order of the roots.
+func TestPreparerSeesParentAsReached(t *testing.T) {
+	const (
+		sx   = `"rpSeesX":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`
+		with = `"rpSeesXWith":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesX"},"x":{"type":"integer"}},"required":["w","x"]}`
+	)
+	checkReaches(t, []reachCase{
+		{"two holders", roots(reflect.TypeFor[rpSeesXWith](), reflect.TypeFor[rpSeesXWithout]()),
+			`{` + sx + `,` + with + `,"rpSeesXWithout":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesX"}},"required":["w"]}}`, false},
+		{"one holder", roots(reflect.TypeFor[rpSeesXWith]()), `{` + sx + `,` + with + `}`, false},
+		{"property count", roots(reflect.TypeFor[rpCountsParentHolder]()),
+			`{"rpCountsParent":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"description":"0"},` +
+				`"rpCountsParentHolder":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpCountsParent"},"y":{"type":"integer"}},"required":["w","y"]}}`, false},
+		{"templates", roots(reflect.TypeFor[rpSeesXArmWith](), reflect.TypeFor[rpSeesXArmWithout]()),
+			`{"rpSeesXArmWith":{"oneOf":[{"$ref":"#/components/schemas/rpSeesXSafeWith"}]},"rpSeesXArmWithout":{"oneOf":[{"$ref":"#/components/schemas/rpSeesXSafeWithout"}]},` +
+				`"rpSeesXSafe":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]},` +
+				`"rpSeesXSafeWith":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesXSafe"},"x":{"type":"integer"}},"required":["w","x"]},` +
+				`"rpSeesXSafeWithout":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpSeesXSafe"}},"required":["w"]}}`, false},
+	})
+}
+
 // TestPreparerInputMatchesEngine pins the schema a Preparer is handed with
 // the baseline's bytes: required only from the required tag, and the walked
 // shape beside the arms.

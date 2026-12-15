@@ -848,8 +848,10 @@ func (w *walker) zeroForm(t reflect.Type) (*apidoc.IRNode, error) {
 
 // censusReach records the value reach at of t: its key, t's own form with
 // every value reach inside written as a reference, and its full key, which
-// adds those reaches' full keys.
+// adds those reaches' full keys. The parent is kept as the reach sees it,
+// since the walk goes on filling it while the form is rebuilt only later.
 func (w *walker) censusReach(t reflect.Type, path string, at reach, ref *apidoc.IRNode) (*apidoc.IRNode, error) {
+	at.parent = frozen(at.parent)
 	forming, mapForming := maps.Clone(w.forming), maps.Clone(w.mapForming)
 	outer, bare := w.kids, w.bare
 	var inner []string
@@ -885,6 +887,20 @@ func (w *walker) censusReach(t reflect.Type, path string, at reach, ref *apidoc.
 	}
 	w.use(t)
 	return ref, nil
+}
+
+// frozen is a copy of the schema n as it is now, which later changes to n
+// leave alone; nil when n is nil or cannot be serialized, which a Preparer
+// receives as no parent either way.
+func frozen(n *apidoc.IRNode) *apidoc.IRNode {
+	if n == nil {
+		return nil
+	}
+	b, err := json.Marshal(n)
+	if err != nil {
+		return nil
+	}
+	return &apidoc.IRNode{Kind: apidoc.KindOpaque, Opaque: b}
 }
 
 // failedValue places a value reach of t whose own form fails: a
