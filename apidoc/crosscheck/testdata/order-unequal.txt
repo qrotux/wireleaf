@@ -1,0 +1,4 @@
+# Root pairs whose two orders reflect to different bytes: <A>\t<B>, A listed first.
+roOne1	roOne2
+roPortHold	roPort2
+roRaw1	roRaw2
