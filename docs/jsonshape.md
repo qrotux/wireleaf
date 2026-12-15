@@ -54,8 +54,9 @@ returns nil. The rules are those of `encoding/json`'s `typeFields`:
   - `T` is a struct and the tag gives no valid name: its fields are walked in
     place, exported or not, across a pointer embed too;
   - `T` is a struct and the tag names it: an ordinary field under that name,
-    exported or not. Go 1.27's default leaves out some unexported ones (see
-    Supported toolchains);
+    exported or not. Go 1.27's default leaves out an unexported one whose type
+    has a codec method, or `IsZero` under `omitzero` (see Supported
+    toolchains);
   - `T` is not a struct and the field is exported: an ordinary field, named by
     its tag or its type name.
 - **Dominance.** For each name, only the fields at the shallowest depth
@@ -210,13 +211,16 @@ report names, omission and quoting only, do not follow:
   tagged `json:"a,case:strict"` decodes only from the key `a`, while legacy
   also matches `A`. `Fields` has no field for it.
 
-The third is an unexported embedded struct that a json tag names, when
-`encoding/json` would call a method on it: a value-receiver `MarshalJSON`, a
-`MarshalText` with either receiver, or `IsZero` under `omitzero`, as in
-`` zr `json:"z,omitzero"` ``, directly or through an embedded pointer.
-Go 1.27's default leaves the field out, and `Fields` reports it. Legacy panics
-in `json.Marshal` where it reaches the method, and writes the struct's fields
-for a pointer-receiver `MarshalText` on a value it cannot address.
+The third is an unexported embedded struct that a json tag names, directly or
+through an embedded pointer, when its type `T` or `*T` has any of
+`MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `UnmarshalText`, `AppendText`,
+`MarshalJSONTo` or `UnmarshalJSONFrom`, or has `IsZero` and the tag says
+`omitzero` (`` zr `json:"z,omitzero"` ``). Go 1.27's default leaves such a
+field out, because it cannot call methods through an unexported field, and
+`Fields` reports it. Legacy writes the struct's fields, except where it calls
+one of those methods on the value, and there `json.Marshal` panics: for
+example a pointer-receiver `MarshalJSON` writes the fields of a value it
+cannot address and panics through a pointer.
 
 **Go 1.26 with `GOEXPERIMENT=jsonv2` is not supported.** It is a third
 behaviour: it drops an `inline`-tagged struct field and honours single-quoted
