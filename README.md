@@ -795,9 +795,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   pointer-receiver codec as a map value is written from its fields, and a
   scalar with `MarshalJSON` whose `Enum()` values include one its kind does
   not admit is the one JSON type they share. A tag is judged by that JSON
-  type: a constraint keyword of another type, or a `default`, `const` or
-  `example` value of another type, is a reflection error, and so is an
-  `Enum()` value. See
+  type: a constraint keyword of another type, or a `default`, `const`,
+  `example` or `enum` value of another type, is a reflection error, and so is
+  an `Enum()` value of another type. An `enum` comma list is parsed by that
+  type, and an `enum` tag on a field written as a `$ref` is an error. See
   [`docs/reflector.md` → Flipped nodes](docs/reflector.md#flipped-nodes).
 - **Strict casing is process-global.** `NewConfig` sets
   `huma.ValidateStrictCasing = true` once, so property names are matched

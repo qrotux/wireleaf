@@ -1,6 +1,8 @@
 package reflector
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -9,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/jsonshape"
 )
 
 // typeKeys are the dialect keywords that constrain only some JSON types,
@@ -48,10 +51,28 @@ func (w *walker) checkKeys(types []string, tag reflect.StructTag, prefix, path s
 			continue
 		}
 		if !slices.ContainsFunc(types, func(typ string) bool { return slices.Contains(typeKeys[typ], d.key) }) {
-			return fmt.Errorf("reflector: %s: tag %s does not apply to %s, the JSON type the field is written as", path, prefix+d.key, article(types[0]))
+			return notApplied(path, prefix+d.key, types)
 		}
 	}
 	return nil
+}
+
+// notApplied is the error of the tag key that applies to none of types, named
+// by the first.
+func notApplied(path, key string, types []string) error {
+	return fmt.Errorf("reflector: %s: tag %s does not apply to %s, the JSON type the field is written as", path, key, article(types[0]))
+}
+
+// notOfType is the error of the value text v of the tag key that has none of
+// types, named by the first.
+func notOfType(path, key, v string, types []string) error {
+	return fmt.Errorf("reflector: %s: tag %s value %s is not %s, the JSON type the field is written as", path, key, v, article(types[0]))
+}
+
+// rangeErr is the error of the value text v of the tag key that lies outside
+// the range of the Go kind.
+func rangeErr(path, key, v, kind string) error {
+	return fmt.Errorf("reflector: %s: tag %s value %s is out of range for %s", path, key, v, kind)
 }
 
 // typed reports a keyword that some JSON type takes and another does not.
@@ -83,16 +104,17 @@ func checkValue(types []string, t reflect.Type, key string, v any, path string) 
 		}
 	}
 	if !fits {
-		return fmt.Errorf("reflector: %s: tag %s value %s is not %s, the JSON type the field is written as", path, key, b, article(types[0]))
+		return notOfType(path, key, string(b), types)
 	}
 	if !slices.Contains(types, "integer") || len(b) == 0 || b[0] == 'n' || !outOfRange(t, string(b)) {
 		return nil
 	}
-	return fmt.Errorf("reflector: %s: tag %s value %s is out of range for %s", path, key, b, t.Kind())
+	return rangeErr(path, key, string(b), t.Kind().String())
 }
 
 // outOfRange reports that the JSON number text s lies outside the range of t's
-// integer kind; a type of another kind takes any number.
+// integer kind; a type of another kind takes any number. An integer literal
+// is judged exactly, a fraction or exponent form through a float64.
 func outOfRange(t reflect.Type, s string) bool {
 	if t == nil {
 		return false
@@ -103,18 +125,46 @@ func outOfRange(t reflect.Type, s string) bool {
 	}
 	switch k := t.Kind(); {
 	case k >= reflect.Int && k <= reflect.Int64:
-		if _, err := strconv.ParseInt(s, 10, t.Bits()); err == nil {
-			return false
+		if _, err := strconv.ParseInt(s, 10, t.Bits()); err == nil || errors.Is(err, strconv.ErrRange) {
+			return err != nil
 		}
 		lim := math.Ldexp(1, t.Bits()-1)
 		return f < -lim || f >= lim
 	case k >= reflect.Uint && k <= reflect.Uint64:
-		if _, err := strconv.ParseUint(s, 10, t.Bits()); err == nil {
-			return false
+		if _, err := strconv.ParseUint(s, 10, t.Bits()); err == nil || errors.Is(err, strconv.ErrRange) {
+			return err != nil
 		}
 		return f < 0 || f >= math.Ldexp(1, t.Bits())
 	}
 	return false
+}
+
+// checkList checks each value of vals, the JSON array raw decoded, against
+// types and t's range by its literal text, which a float64 would round. An
+// integer node takes each integer it is handed exactly.
+func checkList(raw string, vals []any, types []string, t reflect.Type, key, path string) error {
+	var lits []any
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.UseNumber()
+	if err := d.Decode(&lits); err != nil || len(lits) != len(vals) {
+		return err
+	}
+	integer := slices.Contains(types, "integer")
+	for i, lit := range lits {
+		if err := checkValue(types, t, key, lit, path); err != nil {
+			return err
+		}
+		num, ok := lit.(json.Number)
+		if !ok || !integer {
+			continue
+		}
+		if v, err := strconv.ParseInt(string(num), 10, 64); err == nil {
+			vals[i] = v
+		} else if v, err := strconv.ParseUint(string(num), 10, 64); err == nil {
+			vals[i] = v
+		}
+	}
+	return nil
 }
 
 // elementKeys are the prefixes a tag key names an element by, and whether a
@@ -132,15 +182,21 @@ var elementKeys = []struct {
 
 // checkElements refuses a dialect or enum key below prefix whose element n,
 // t's node, does not have: the key would reach no node. A $ref is judged by
-// its definition, and a node with no type, or a definition not built yet, is
-// not checked.
+// its definition, one still being built by its Go kind, and a node with no
+// type is not checked.
 func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix, path string) error {
 	if n.Kind == apidoc.KindRef {
-		d := w.defs[apidoc.DerefType(t)]
-		if d == nil || d.node == nil || n.Ref != w.name(apidoc.DerefType(t)) {
+		dt := apidoc.DerefType(t)
+		d := w.defs[dt]
+		if d == nil || n.Ref != w.name(dt) {
 			return nil
 		}
-		n = d.node
+		if n = d.node; n == nil && d.building {
+			n = kindSkeleton(dt)
+		}
+		if n == nil {
+			return nil
+		}
 	}
 	types := checkedTypes(n.Types)
 	if types == nil || n.Kind == apidoc.KindOpaque || n.Kind == apidoc.KindCombinator || n.Kind == apidoc.KindRef {
@@ -153,9 +209,34 @@ func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.Str
 		}
 		for _, e := range elementKeys {
 			if strings.HasPrefix(rel, e.prefix) && !e.has(n) {
-				return fmt.Errorf("reflector: %s: tag %s does not apply to %s, the JSON type the field is written as", path, k, article(types[0]))
+				return notApplied(path, k, types)
 			}
 		}
+	}
+	return nil
+}
+
+// kindSkeleton is the elements t's Go kind gives its node, for a definition
+// still being built: a struct an object with additionalProperties only
+// through an embed field, a slice or array an array, a map an object of
+// values. It is nil where a schema method or codec may write t otherwise.
+func kindSkeleton(t reflect.Type) *apidoc.IRNode {
+	if declares(t) || preparer(t) || jsonshape.CodecOf(t) != (jsonshape.Codec{}) || fixedSchema(t) != nil ||
+		slices.ContainsFunc([]string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"}, func(m string) bool { return armsExposer(t, m) }) {
+		return nil
+	}
+	elem := emptyOpaque()
+	switch t.Kind() {
+	case reflect.Struct:
+		n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}}
+		if slices.ContainsFunc(jsonshape.Fields(t), func(f jsonshape.Field) bool { return f.Embed }) {
+			n.AdditionalProperties = elem
+		}
+		return n
+	case reflect.Slice, reflect.Array:
+		return &apidoc.IRNode{Kind: apidoc.KindArray, Types: []string{"array"}, Items: elem}
+	case reflect.Map:
+		return &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, AdditionalProperties: elem}
 	}
 	return nil
 }

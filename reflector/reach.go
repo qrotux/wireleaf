@@ -304,6 +304,9 @@ func (w *walker) rejectsHook(t reflect.Type, fresh bool, n *apidoc.IRNode, err e
 // description, else the first method that makes t's node more than its
 // kind.
 func rejectedHook(t reflect.Type, err error) *methodFailure {
+	if _, ok := errors.AsType[*refEnumError](err); ok {
+		err = nil
+	}
 	methods := []string{"Enum", "NamedEnum", "Description", "Title", "PrepareJSONSchema",
 		"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf", "JSONSchemaNot"}
 	if err != nil {

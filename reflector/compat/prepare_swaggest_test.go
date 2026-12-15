@@ -163,14 +163,14 @@ func (pfIntMaximum) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 // TestPreparerJudgesWrittenNode pins that a Preparer type is a $ref by what its
 // Preparer writes on the node the type is written as: a $ref takes no enum
-// tag, an inline node reads it by the Go kind.
+// tag, an inline node reads it by the string it is written as.
 func TestPreparerJudgesWrittenNode(t *testing.T) {
-	got := walkJSON(t, nil, reflect.TypeFor[pfStringPatternField]())
-	if want := `{"pfStringPattern":{"type":"string","pattern":"^x$"},"pfStringPatternField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pfStringPattern"}},"required":["v"]}}`; got != want {
-		t.Errorf("string pattern:\n got  %s\n want %s", got, want)
+	_, err := reflectWith(t, nil, reflect.TypeFor[pfStringPatternField]())
+	if want := "reflector: pfStringPatternField.v: tag enum cannot constrain a $ref to pfStringPattern; put the constraint on pfStringPattern itself"; err == nil || err.Error() != want {
+		t.Errorf("string pattern: error %v, want %s", err, want)
 	}
-	got = walkJSON(t, nil, reflect.TypeFor[pfIntMaximumField]())
-	if want := `{"pfIntMaximumField":{"type":"object","properties":{"v":{"type":"string","enum":[1,2]}},"required":["v"]}}`; got != want {
+	got := walkJSON(t, nil, reflect.TypeFor[pfIntMaximumField]())
+	if want := `{"pfIntMaximumField":{"type":"object","properties":{"v":{"type":"string","enum":["1","2"]}},"required":["v"]}}`; got != want {
 		t.Errorf("integer maximum:\n got  %s\n want %s", got, want)
 	}
 }

@@ -238,6 +238,13 @@ type (
 	rcEnumPtr struct {
 		V *corpus.EnumS `json:"v" enum:"x,y"`
 	}
+	// rcDescEnum's Description is short-circuited and its Enum is not: an
+	// enum tag its $ref drops falls back on every method, not the description
+	// alone, which would leave the $ref.
+	rcDescEnum     string
+	rcDescEnumDeep struct {
+		V **rcDescEnum `json:"v" enum:"x,y"`
+	}
 	// The new reach rejects a short-circuited method, which falls back at
 	// the other reach too, in either field order.
 	rcDescMixed struct {
@@ -255,6 +262,9 @@ func (rcIfDecl) JSONSchemaBytes() ([]byte, error) {
 }
 
 func (rcEArr) Enum() []any { return []any{"a"} }
+
+func (rcDescEnum) Description() string { return "d" }
+func (rcDescEnum) Enum() []any         { return []any{"a", "b"} }
 
 type (
 	// rcNL declares a non-empty string array; rcNilEmbed promotes its method
@@ -775,6 +785,8 @@ func TestNewReachTagConflict(t *testing.T) {
 				`"rcRefDescDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/RefDesc"},{"type":"null"}],"description":"x"}},"required":["v"]}}`, false},
 		{"enum behind two pointers", roots(reflect.TypeFor[rcEnumDeep]()),
 			`{"rcEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
+		{"described enum behind two pointers", roots(reflect.TypeFor[rcDescEnumDeep]()),
+			`{"rcDescEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
 		{"description behind a pointer", roots(reflect.TypeFor[rcDescPtr]()),
 			`reflector: reflecting reflector_test.rcDescPtr: reflector: v: doc and description tags disagree ("x" vs "described")`, true},
 		{"declared description behind a pointer", roots(reflect.TypeFor[rcIEnumPtr]()),
@@ -788,9 +800,9 @@ func TestNewReachTagConflict(t *testing.T) {
 			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string"}},"required":["a","b"]}}`, false},
 		{"short-circuited method beside a plain reach, reversed", roots(reflect.TypeFor[rcDescMixedRev]()),
 			`{"rcDescMixedRev":{"type":"object","properties":{"b":{"type":"string"},"a":{"type":["string","null"],"description":"x"}},"required":["b","a"]}}`, false},
+		// The $ref takes no enum tag.
 		{"enum behind a pointer", roots(reflect.TypeFor[rcEnumPtr]()),
-			`{"EnumS":{"type":"string","enum":["a","b"]},` +
-				`"rcEnumPtr":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/EnumS"},{"type":"null"}]}},"required":["v"]}}`, false},
+			"reflector: rcEnumPtr.v: tag enum cannot constrain a $ref to EnumS; put the constraint on EnumS itself", true},
 	})
 }
 

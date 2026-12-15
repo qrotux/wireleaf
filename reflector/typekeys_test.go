@@ -100,7 +100,44 @@ type (
 	tkStringOptionMinItems struct {
 		V int `json:"v,string" minItems:"1"`
 	}
+	tkInt64Examples struct {
+		V int64 `json:"v" examples:"[9223372036854775807]"`
+	}
+	tkUint64Examples struct {
+		V uint64 `json:"v" examples:"[18446744073709551615]"`
+	}
+	tkInt64DefaultLow struct {
+		V int64 `json:"v" default:"-9223372036854775809"`
+	}
+	tkIntDefaultWord struct {
+		V int `json:"v" default:"abc"`
+	}
+	tkIntConstWord struct {
+		V int `json:"v" const:"x"`
+	}
+	tkPtrIntMaxLength struct {
+		V *int `json:"v" maxLength:"3"`
+	}
+	// tkStrInt is written as a string or an integer.
+	tkStrInt        int
+	tkStrIntMinimum struct {
+		V tkStrInt `json:"v" minimum:"1"`
+	}
+	// tkRec and tkKids reach their own definition while it is being built.
+	tkRec struct {
+		Next *tkRec `json:"next" additionalProperties.minimum:"1"`
+	}
+	tkKids struct {
+		Kids []tkKids `json:"kids" items.additionalProperties.minimum:"1"`
+	}
+	tkRecItems struct {
+		Next *tkRecItems `json:"next" items.minimum:"1"`
+	}
 )
+
+func (tkStrInt) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":["string","integer"]}`), nil
+}
 
 // TestTypeKeys pins that a tag is judged by the JSON type its node is
 // written as: a keyword of another type, and a value of another type or out
@@ -160,6 +197,23 @@ func TestTypeKeys(t *testing.T) {
 			"reflector: tkStringOptionDefault.v: tag default value 5.5 is not an integer" + tail, true},
 		{",string field takes string keywords only", roots(reflect.TypeFor[tkStringOptionMinItems]()),
 			"reflector: tkStringOptionMinItems.v: tag minItems does not apply to a string" + tail, true},
+		// The raw text is range-checked, not a float64 rounding of it.
+		{"default below int64", roots(reflect.TypeFor[tkInt64DefaultLow]()),
+			"reflector: tkInt64DefaultLow.v: tag default value -9223372036854775809 is out of range for int64", true},
+		{"default that is no integer", roots(reflect.TypeFor[tkIntDefaultWord]()),
+			`reflector: tkIntDefaultWord.v: tag default value "abc" is not an integer` + tail, true},
+		{"const that is no integer", roots(reflect.TypeFor[tkIntConstWord]()),
+			`reflector: tkIntConstWord.v: tag const value "x" is not an integer` + tail, true},
+		// The article names the first type besides null.
+		{"maxLength on a pointer to an integer", roots(reflect.TypeFor[tkPtrIntMaxLength]()),
+			"reflector: tkPtrIntMaxLength.v: tag maxLength does not apply to an integer" + tail, true},
+		// A definition still being built is judged by its Go kind.
+		{"additionalProperties tag on a recursive struct", roots(reflect.TypeFor[tkRec]()),
+			"reflector: tkRec.next: tag additionalProperties.minimum does not apply to an object" + tail, true},
+		{"items tag below a recursive struct element", roots(reflect.TypeFor[tkKids]()),
+			"reflector: tkKids.kids: tag items.additionalProperties.minimum does not apply to an object" + tail, true},
+		{"items tag on a recursive struct", roots(reflect.TypeFor[tkRecItems]()),
+			"reflector: tkRecItems.next: tag items.minimum does not apply to an object" + tail, true},
 
 		// The Format Registry defines int32 for numbers.
 		{"format on an integer", roots(reflect.TypeFor[tkIntFormat]()),
@@ -167,6 +221,14 @@ func TestTypeKeys(t *testing.T) {
 		// Read exactly, not through a float64.
 		{"largest uint64 default", roots(reflect.TypeFor[tkUint64Default]()),
 			prop("tkUint64Default", `{"type":"integer","minimum":0,"format":"uint64","default":18446744073709551615}`), false},
+		{"largest int64 among examples", roots(reflect.TypeFor[tkInt64Examples]()),
+			prop("tkInt64Examples", `{"type":"integer","format":"int64","examples":[9223372036854775807]}`), false},
+		{"largest uint64 among examples", roots(reflect.TypeFor[tkUint64Examples]()),
+			prop("tkUint64Examples", `{"type":"integer","minimum":0,"format":"uint64","examples":[18446744073709551615]}`), false},
+		// A node of several types takes a keyword of any of them.
+		{"minimum on a string or integer", roots(reflect.TypeFor[tkStrIntMinimum]()),
+			`{"tkStrInt":{"type":["string","integer"]},` +
+				`"tkStrIntMinimum":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/tkStrInt","minimum":1}},"required":["v"]}}`, false},
 		{"items tag on an array", roots(reflect.TypeFor[tkIntsItems]()),
 			prop("tkIntsItems", `{"type":["array","null"],"items":{"type":"integer","minimum":1,"format":"int64"}}`), false},
 		{"items tag on a node with no type", roots(reflect.TypeFor[tkAnyItems]()),
@@ -177,5 +239,90 @@ func TestTypeKeys(t *testing.T) {
 			prop("tkStringDefault", `{"type":"string","default":"5"}`), false},
 		{"pattern on a text marshaler", roots(reflect.TypeFor[tkLevelPattern]()),
 			prop("tkLevelPattern", `{"type":"string","pattern":"^a"}`), false},
+	})
+}
+
+type (
+	teIntPtr struct {
+		V *int `json:"v" enum:"1,2"`
+	}
+	teBool struct {
+		V bool `json:"v" enum:"true,false"`
+	}
+	teIntWords struct {
+		V int `json:"v" enum:"x,y"`
+	}
+	teIntMixed struct {
+		V int `json:"v" enum:"1,x"`
+	}
+	teUint8 struct {
+		V uint8 `json:"v" enum:"1,-2,300"`
+	}
+	teFloat32 struct {
+		V float32 `json:"v" enum:"1.5,2"`
+	}
+	teLevel struct {
+		V corpus.Level `json:"v" enum:"1,2"`
+	}
+	teRef struct {
+		S Inner `json:"s" enum:"a"`
+	}
+	teItems struct {
+		V []int `json:"v" items.enum:"1,2"`
+	}
+	teStringOption struct {
+		V int `json:"v,string" enum:"1,2"`
+	}
+	teStringOptionWord struct {
+		V int `json:"v,string" enum:"x"`
+	}
+	teArrayJSON struct {
+		V []int `json:"v" enum:"[[1,2]]"`
+	}
+	teArrayWords struct {
+		V []string `json:"v" enum:"a,b"`
+	}
+	teJSONWrongType struct {
+		V int `json:"v" enum:"[1,\"a\"]"`
+	}
+)
+
+// TestEnumByNodeType pins that an enum tag is read by the JSON type the field
+// is written as: a JSON array as written, else each part of a comma list
+// parsed by that type and the Go kind's range, and that a $ref takes none.
+func TestEnumByNodeType(t *testing.T) {
+	const tail = ", the JSON type the field is written as"
+	prop := func(holder, node string) string {
+		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
+	}
+	checkReaches(t, []reachCase{
+		{"pointer to an integer", roots(reflect.TypeFor[teIntPtr]()),
+			prop("teIntPtr", `{"type":["integer","null"],"enum":[1,2,null],"format":"int64"}`), false},
+		{"boolean", roots(reflect.TypeFor[teBool]()),
+			prop("teBool", `{"type":"boolean","enum":[true,false]}`), false},
+		{"words on an integer", roots(reflect.TypeFor[teIntWords]()),
+			`reflector: teIntWords.v: tag enum value "x" is not an integer` + tail, true},
+		{"a word among integers", roots(reflect.TypeFor[teIntMixed]()),
+			`reflector: teIntMixed.v: tag enum value "x" is not an integer` + tail, true},
+		{"out of uint8", roots(reflect.TypeFor[teUint8]()),
+			"reflector: teUint8.v: tag enum value -2 is out of range for uint8", true},
+		{"float32", roots(reflect.TypeFor[teFloat32]()),
+			prop("teFloat32", `{"type":"number","enum":[1.5,2]}`), false},
+		{"text marshaler of an int kind", roots(reflect.TypeFor[teLevel]()),
+			prop("teLevel", `{"type":"string","enum":["1","2"]}`), false},
+		{"struct reference", roots(reflect.TypeFor[teRef]()),
+			"reflector: teRef.s: tag enum cannot constrain a $ref to Inner; put the constraint on Inner itself", true},
+		{"items", roots(reflect.TypeFor[teItems]()),
+			prop("teItems", `{"type":["array","null"],"items":{"type":"integer","enum":[1,2],"format":"int64"}}`), false},
+		{",string integer", roots(reflect.TypeFor[teStringOption]()),
+			prop("teStringOption", `{"type":"string","enum":["1","2"]}`), false},
+		{",string word", roots(reflect.TypeFor[teStringOptionWord]()),
+			`reflector: teStringOptionWord.v: tag enum value "x" is not an integer` + tail, true},
+		{"JSON array on an array", roots(reflect.TypeFor[teArrayJSON]()),
+			prop("teArrayJSON", `{"type":["array","null"],"enum":[[1,2],null]}`), false},
+		{"comma list on an array", roots(reflect.TypeFor[teArrayWords]()),
+			`reflector: teArrayWords.v: tag enum value "a" is not an array` + tail, true},
+		{"JSON array value of another type", roots(reflect.TypeFor[teJSONWrongType]()),
+			`reflector: teJSONWrongType.v: tag enum value "a" is not an integer` + tail, true},
 	})
 }

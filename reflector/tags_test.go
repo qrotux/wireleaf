@@ -82,11 +82,19 @@ type (
 			Y tdBadDefault `json:"y"`
 		} `json:"l"`
 	}
+	tdAnyDefault struct {
+		V any `json:"v" default:"x"`
+	}
+	tdAnyDefaultHolder struct {
+		L []struct {
+			Y tdAnyDefault `json:"y"`
+		} `json:"l"`
+	}
 )
 
 // TestTagDialectErrors pins the baseline's wording for a tag it cannot read:
-// the whole message names the reflected root, and a value tag's names the
-// path from it.
+// the whole message names the reflected root, and a value tag's on a node
+// with no type names the path from it.
 func TestTagDialectErrors(t *testing.T) {
 	var junk []any
 	examplesErr := json.Unmarshal([]byte("1"), &junk)
@@ -104,7 +112,9 @@ func TestTagDialectErrors(t *testing.T) {
 		{reflect.TypeFor[tdDocConflict](), `reflector: reflecting reflector_test.tdDocConflict: reflector: v: doc and description tags disagree ("a" vs "b")`},
 		{reflect.TypeFor[tdBlankBad](), `reflector: reflecting reflector_test.tdBlankBad: failed to parse bool value nope in tag additionalProperties: strconv.ParseBool: parsing "nope": invalid syntax`},
 		{reflect.TypeFor[tdHolder](), `reflector: reflecting reflector_test.tdHolder: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
-		{reflect.TypeFor[tdDefaultHolder](), `reflector: reflecting reflector_test.tdDefaultHolder: l.[].y.V: parsing default as JSON: ` + defaultErr.Error()},
+		// A value no JSON type of the node reads is named by that type.
+		{reflect.TypeFor[tdDefaultHolder](), `reflector: tdBadDefault.v: tag default value "x" is not an array, the JSON type the field is written as`},
+		{reflect.TypeFor[tdAnyDefaultHolder](), `reflector: reflecting reflector_test.tdAnyDefaultHolder: l.[].y.V: parsing default as JSON: ` + defaultErr.Error()},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {

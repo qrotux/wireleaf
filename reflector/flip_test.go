@@ -99,6 +99,8 @@ func (fcLvList) MarshalText() ([]byte, error) { return []byte("l"), nil }
 // flipErrors are the tag-matrix cases whose tag does not apply to the JSON
 // type the node is written as, or holds a value of another type.
 var flipErrors = map[string]string{
+	"Flip_bytes_enum_Blob":        "reflector: Flip_bytes_enum_Blob.v: tag enum cannot constrain a $ref to Blob; put the constraint on Blob itself",
+	"Flip_bytes_enum_MyBytes":     "reflector: Flip_bytes_enum_MyBytes.v: tag enum value [1,2] is not a string, the JSON type the field is written as",
 	"Flip_bytes_examples_Blob":    "reflector: Flip_bytes_examples_Blob.v: tag examples value [1,2] is not a string, the JSON type the field is written as",
 	"Flip_bytes_examples_MyBytes": "reflector: Flip_bytes_examples_MyBytes.v: tag examples value [1,2] is not a string, the JSON type the field is written as",
 	// Blob is a shared definition, which the items tag reaches first.
@@ -110,7 +112,9 @@ var flipErrors = map[string]string{
 	"Flip_bytes_minItems_MyBytes":           "reflector: Flip_bytes_minItems_MyBytes.v: tag minItems does not apply to a string, the JSON type the field is written as",
 	"Flip_bytes_uniqueItems_Blob":           "reflector: Flip_bytes_uniqueItems_Blob.v: tag uniqueItems does not apply to a string, the JSON type the field is written as",
 	"Flip_bytes_uniqueItems_MyBytes":        "reflector: Flip_bytes_uniqueItems_MyBytes.v: tag uniqueItems does not apply to a string, the JSON type the field is written as",
-	"Flip_mapvalue_aEnum_PTUMap":            "reflector: Flip_mapvalue_aEnum_PTUMap.v.additionalProperties: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum",
+	"Flip_mapvalue_aEnum_BigIntMap":         "reflector: Flip_mapvalue_aEnum_BigIntMap.v: tag additionalProperties.enum value \"a\" is not an object, the JSON type the field is written as",
+	"Flip_mapvalue_aEnum_MixedMap":          "reflector: Flip_mapvalue_aEnum_MixedMap.v: tag additionalProperties.enum value {\"N\":1} is not a string, the JSON type the field is written as",
+	"Flip_mapvalue_aEnum_PTUMap":            "reflector: Flip_mapvalue_aEnum_PTUMap.v: tag additionalProperties.enum value \"a\" is not an object, the JSON type the field is written as",
 	"Flip_mapvalue_aFormat_BigIntMap":       "reflector: Flip_mapvalue_aFormat_BigIntMap.v: tag additionalProperties.format does not apply to an object, the JSON type the field is written as",
 	"Flip_mapvalue_aFormat_PTUMap":          "reflector: Flip_mapvalue_aFormat_PTUMap.v: tag additionalProperties.format does not apply to an object, the JSON type the field is written as",
 	"Flip_mapvalue_aMaxLength_BigIntMap":    "reflector: Flip_mapvalue_aMaxLength_BigIntMap.v: tag additionalProperties.maxLength does not apply to an object, the JSON type the field is written as",
@@ -122,14 +126,16 @@ var flipErrors = map[string]string{
 	"Flip_mapvalue_aPattern_BigIntMap":      "reflector: Flip_mapvalue_aPattern_BigIntMap.v: tag additionalProperties.pattern does not apply to an object, the JSON type the field is written as",
 	"Flip_mapvalue_aPattern_PTUMap":         "reflector: Flip_mapvalue_aPattern_PTUMap.v: tag additionalProperties.pattern does not apply to an object, the JSON type the field is written as",
 	"Flip_mapvalue_aaMinimum_MixedMap":      "reflector: Flip_mapvalue_aaMinimum_MixedMap.v: tag additionalProperties.additionalProperties.minimum does not apply to a string, the JSON type the field is written as",
-	"Flip_number_const_Number":              "reflector: reflecting corpus.Flip_number_const_Number: parsing const as JSON: invalid character 'a' looking for beginning of value",
-	"Flip_number_default_Number":            "reflector: reflecting corpus.Flip_number_default_Number: V: parsing default as JSON: invalid character 'a' looking for beginning of value",
-	"Flip_number_example_Number":            "reflector: reflecting corpus.Flip_number_example_Number: V: parsing example as JSON: invalid character 'a' looking for beginning of value",
+	"Flip_number_const_Number":              "reflector: Flip_number_const_Number.v: tag const value \"a\" is not a number, the JSON type the field is written as",
+	"Flip_number_default_Number":            "reflector: Flip_number_default_Number.v: tag default value \"a\" is not a number, the JSON type the field is written as",
+	"Flip_number_enum_Number":               "reflector: Flip_number_enum_Number.v: tag enum value \"a\" is not a number, the JSON type the field is written as",
+	"Flip_number_example_Number":            "reflector: Flip_number_example_Number.v: tag example value \"a\" is not a number, the JSON type the field is written as",
 	"Flip_number_examples_Number":           "reflector: Flip_number_examples_Number.v: tag examples value \"a\" is not a number, the JSON type the field is written as",
 	"Flip_number_maxLength_Number":          "reflector: Flip_number_maxLength_Number.v: tag maxLength does not apply to a number, the JSON type the field is written as",
 	"Flip_number_minLength_Number":          "reflector: Flip_number_minLength_Number.v: tag minLength does not apply to a number, the JSON type the field is written as",
 	"Flip_number_pattern_Number":            "reflector: Flip_number_pattern_Number.v: tag pattern does not apply to a number, the JSON type the field is written as",
 	"Flip_text_aMinimum_VT":                 "reflector: Flip_text_aMinimum_VT.v: tag additionalProperties.minimum does not apply to a string, the JSON type the field is written as",
+	"Flip_text_enum_VT":                     "reflector: Flip_text_enum_VT.v: tag enum value {\"N\":1} is not a string, the JSON type the field is written as",
 	"Flip_text_examples_Level":              "reflector: Flip_text_examples_Level.v: tag examples value 1 is not a string, the JSON type the field is written as",
 	"Flip_text_examples_VT":                 "reflector: Flip_text_examples_VT.v: tag examples value {\"N\":1} is not a string, the JSON type the field is written as",
 	"Flip_text_exclusiveMaximum_Level":      "reflector: Flip_text_exclusiveMaximum_Level.v: tag exclusiveMaximum does not apply to a string, the JSON type the field is written as",
@@ -148,8 +154,6 @@ var flipKept = map[string]string{
 	"Flip_bytes_const_MyBytes":          `{"Flip_bytes_const_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"const":"[1,2]","contentEncoding":"base64"}},"required":["v"]}}`,
 	"Flip_bytes_default_Blob":           `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_default_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"default":"[1,2]"}},"required":["v"]}}`,
 	"Flip_bytes_default_MyBytes":        `{"Flip_bytes_default_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","default":"[1,2]"}},"required":["v"]}}`,
-	"Flip_bytes_enum_Blob":              `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}`,
-	"Flip_bytes_enum_MyBytes":           `{"Flip_bytes_enum_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"enum":[[1,2],null],"contentEncoding":"base64"}},"required":["v"]}}`,
 	"Flip_bytes_example_Blob":           `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_example_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"examples":["[1,2]"]}},"required":["v"]}}`,
 	"Flip_bytes_example_MyBytes":        `{"Flip_bytes_example_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","examples":["[1,2]"]}},"required":["v"]}}`,
 	"Flip_bytes_none_Blob":              `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}`,
@@ -162,8 +166,6 @@ var flipKept = map[string]string{
 	"Flip_mapvalue_aDefault_BigIntMap":  `{"Flip_mapvalue_aDefault_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aDefault_MixedMap":   `{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aDefault_PTUMap":     `{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
-	"Flip_mapvalue_aEnum_BigIntMap":     `{"Flip_mapvalue_aEnum_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","enum":["a","b"]}}},"required":["v"]}}`,
-	"Flip_mapvalue_aEnum_MixedMap":      `{"Flip_mapvalue_aEnum_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string","enum":[{"N":1}]}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExample_BigIntMap":  `{"Flip_mapvalue_aExample_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExample_MixedMap":   `{"Flip_mapvalue_aExample_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aExample_PTUMap":     `{"Flip_mapvalue_aExample_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
@@ -176,7 +178,6 @@ var flipKept = map[string]string{
 	"Flip_mapvalue_none_BigIntMap":      `{"Flip_mapvalue_none_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_none_MixedMap":       `{"Flip_mapvalue_none_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_none_PTUMap":         `{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
-	"Flip_number_enum_Number":           `{"Flip_number_enum_Number":{"type":"object","properties":{"v":{"type":"number","enum":["a","b"]}},"required":["v"]}}`,
 	"Flip_number_format_Number":         `{"Flip_number_format_Number":{"type":"object","properties":{"v":{"type":"number","format":"email"}},"required":["v"]}}`,
 	"Flip_number_none_Number":           `{"Flip_number_none_Number":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"]}}`,
 	"Flip_number_title_Number":          `{"Flip_number_title_Number":{"type":"object","properties":{"v":{"type":"number","title":"T"}},"required":["v"]}}`,
@@ -184,8 +185,7 @@ var flipKept = map[string]string{
 	"Flip_text_const_VT":                `{"Flip_text_const_VT":{"type":"object","properties":{"v":{"type":"string","const":"{\"N\":1}"}},"required":["v"]}}`,
 	"Flip_text_default_Level":           `{"Flip_text_default_Level":{"type":"object","properties":{"v":{"type":"string","default":"1"}},"required":["v"]}}`,
 	"Flip_text_default_VT":              `{"Flip_text_default_VT":{"type":"object","properties":{"v":{"type":"string","default":"{\"N\":1}"}},"required":["v"]}}`,
-	"Flip_text_enum_Level":              `{"Flip_text_enum_Level":{"type":"object","properties":{"v":{"type":"string","enum":[1,2]}},"required":["v"]}}`,
-	"Flip_text_enum_VT":                 `{"Flip_text_enum_VT":{"type":"object","properties":{"v":{"type":"string","enum":[{"N":1}]}},"required":["v"]}}`,
+	"Flip_text_enum_Level":              `{"Flip_text_enum_Level":{"type":"object","properties":{"v":{"type":"string","enum":["1","2"]}},"required":["v"]}}`,
 	"Flip_text_example_Level":           `{"Flip_text_example_Level":{"type":"object","properties":{"v":{"type":"string","examples":["1"]}},"required":["v"]}}`,
 	"Flip_text_example_VT":              `{"Flip_text_example_VT":{"type":"object","properties":{"v":{"type":"string","examples":["{\"N\":1}"]}},"required":["v"]}}`,
 	"Flip_text_none_Level":              `{"Flip_text_none_Level":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
@@ -281,7 +281,7 @@ func TestFlipClassTags(t *testing.T) {
 		{"example of the new type", roots(reflect.TypeFor[fcExampleLevel]()),
 			`{"fcExampleLevel":{"type":"object","properties":{"v":{"type":"string","examples":["x"]}},"required":["v"]}}`, false},
 		{"element enum of the new type", roots(reflect.TypeFor[fcItemsWords]()),
-			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"string"}}},"required":["v"]}}`, false},
+			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"string","enum":["low","high"]}}},"required":["v"]}}`, false},
 		// Examples that are no JSON list are the dialect's error.
 		{"examples that do not parse", roots(reflect.TypeFor[fcExamplesLevel]()),
 			"reflector: reflecting reflector_test.fcExamplesLevel: failed to parse examples in field V: invalid character 'x' looking for beginning of value", true},
@@ -289,10 +289,10 @@ func TestFlipClassTags(t *testing.T) {
 			`{"fcBytesEnum":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["1","2",null],"contentEncoding":"base64"}},"required":["v"]}}`, false},
 		{"default of the new type", roots(reflect.TypeFor[fcDefaultLevel]()),
 			`{"fcDefaultLevel":{"type":"object","properties":{"v":{"type":"string","default":"x"}},"required":["v"]}}`, false},
-		// An enum comma list is read by the Go kind, which drops the words an
-		// integer kind does not parse; a JSON list is taken as written.
+		// An enum comma list is read by the string the field is written as; a
+		// JSON list is taken as written.
 		{"enum of the new type", roots(reflect.TypeFor[fcLevelWords]()),
-			`{"fcLevelWords":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`, false},
+			`{"fcLevelWords":{"type":"object","properties":{"v":{"type":"string","enum":["low","high"]}},"required":["v"]}}`, false},
 		{"enum of the new type as JSON", roots(reflect.TypeFor[fcLevelWordsJSON]()),
 			`{"fcLevelWordsJSON":{"type":"object","properties":{"v":{"type":"string","enum":["low","high"]}},"required":["v"]}}`, false},
 		// A string keyword constrains the string the field is written as.
@@ -749,7 +749,7 @@ func TestEnumFlipTags(t *testing.T) {
 			"reflector: efMinimum.v: tag minimum does not apply to a string, the JSON type the field is written as", true},
 		// A field's $ref takes no enum tag; the definition lists the values.
 		{"enum on a reference", roots(reflect.TypeFor[efEnumTag]()),
-			`{` + colorDef + `,` + prop("efEnumTag", "v", `{"$ref":`+colorRef+`}`) + `}`, false},
+			"reflector: efEnumTag.v: tag enum cannot constrain a $ref to efColor; put the constraint on efColor itself", true},
 		{"annotations", roots(reflect.TypeFor[efAnnotated]()),
 			`{` + prop("efAnnotated", "v", `{"$ref":`+colorRef+`,"description":"D","title":"T"}`) + `,` + colorDef + `}`, false},
 		// The dialect reads no value tag below a field, and writes its other
@@ -771,20 +771,20 @@ func TestEnumFlipTags(t *testing.T) {
 			"reflector: efInlineMinimum.v: tag minimum does not apply to a string, the JSON type the field is written as", true},
 		{"inline enum of the new type", roots(reflect.TypeFor[efInlineEnum]()),
 			`{` + prop("efInlineEnum", "v", `{"type":"string","enum":["red","green"]}`) + `}`, false},
-		// The comma list is read by the int kind: words are dropped and the
-		// type's own Enum stands, numbers are kept as numbers.
+		// The comma list is read by the string the field is written as: the
+		// tag's values replace the type's own Enum, numbers stay strings.
 		{"inline enum of the new type, reversed", roots(reflect.TypeFor[efInlineEnumReversed]()),
-			`{` + prop("efInlineEnumReversed", "v", `{"type":"string","enum":["red","green"]}`) + `}`, false},
+			`{` + prop("efInlineEnumReversed", "v", `{"type":"string","enum":["green","red"]}`) + `}`, false},
 		{"inline enum of the kind", roots(reflect.TypeFor[efInlineEnumOld]()),
-			`{` + prop("efInlineEnumOld", "v", `{"type":"string","enum":[1,2]}`) + `}`, false},
+			`{` + prop("efInlineEnumOld", "v", `{"type":"string","enum":["1","2"]}`) + `}`, false},
 		{"inline annotations", roots(reflect.TypeFor[efInlineAnnotated]()),
 			`{` + prop("efInlineAnnotated", "v", `{`+inline+`,"description":"D","title":"T"}`) + `}`, false},
 		{"inline items", roots(reflect.TypeFor[efInlineItems]()),
-			`{` + prop("efInlineItems", "s", `{"type":["array","null"],"items":{"type":"string","enum":["red","green"],"title":"T"}}`) + `}`, false},
+			`{` + prop("efInlineItems", "s", `{"type":["array","null"],"items":{"type":"string","enum":["green","red"],"title":"T"}}`) + `}`, false},
 		{"inline items minimum", roots(reflect.TypeFor[efInlineItemsMinimum]()),
 			"reflector: efInlineItemsMinimum.s: tag items.minimum does not apply to a string, the JSON type the field is written as", true},
 		{"inline items enum of the kind", roots(reflect.TypeFor[efInlineItemsEnumOld]()),
-			`{` + prop("efInlineItemsEnumOld", "s", `{"type":["array","null"],"items":{"type":"string","enum":[1,2]}}`) + `}`, false},
+			`{` + prop("efInlineItemsEnumOld", "s", `{"type":["array","null"],"items":{"type":"string","enum":["1","2"]}}`) + `}`, false},
 		{"minimum behind two pointers", roots(reflect.TypeFor[efDeepMinimum]()),
 			`{` + prop("efDeepMinimum", "d", `{"type":["integer","null"],"minimum":1,"format":"int64"}`) + `}`, false},
 		{"inline minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepMinimum]()),

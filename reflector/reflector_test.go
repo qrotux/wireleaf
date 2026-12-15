@@ -1005,8 +1005,6 @@ func TestEnumOnContainerIsAnError(t *testing.T) {
 		typ  any
 		want string
 	}{
-		{"slice", enumOnSlice{}, "reflector: enumOnSlice.l: enum on an array or object"},
-		{"map", enumOnMap{}, "reflector: enumOnMap.m: enum on an array or object"},
 		{"named slice", enumKindsHolder{}, "reflector: EnumKinds: enum on an array or object"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -1018,6 +1016,19 @@ func TestEnumOnContainerIsAnError(t *testing.T) {
 				t.Fatalf("err = %v: message tail differs", err)
 			}
 		})
+	}
+	// A comma list is no value of an array or object node.
+	for _, c := range []struct {
+		typ  any
+		want string
+	}{
+		{enumOnSlice{}, `reflector: enumOnSlice.l: tag enum value "a" is not an array, the JSON type the field is written as`},
+		{enumOnMap{}, `reflector: enumOnMap.m: tag enum value "a" is not an object, the JSON type the field is written as`},
+	} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(c.typ)}, nil)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%T: err = %v, want %s", c.typ, err, c.want)
+		}
 	}
 
 	got, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(enumOnElements{})}, nil)

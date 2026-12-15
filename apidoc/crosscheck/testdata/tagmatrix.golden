@@ -181,7 +181,7 @@ T180_doc_Tm_	{"T180_doc_Tm_":{"type":"object","properties":{"v":{"type":"string"
 T181_enum_Str_	{"T181_enum_Str_":{"type":"object","properties":{"v":{"type":"string","enum":["a","b"]}},"required":["v"]}}
 T182_enum_Int_	{"T182_enum_Int_":{"type":"object","properties":{"v":{"type":"integer","enum":[1,2],"format":"int64"}},"required":["v"]}}
 T183_enum_Flt_	{"T183_enum_Flt_":{"type":"object","properties":{"v":{"type":"number","enum":[1.5,2.5]}},"required":["v"]}}
-T184_enum_Bool_	{"T184_enum_Bool_":{"type":"object","properties":{"v":{"type":"boolean","enum":["true","false"]}},"required":["v"]}}
+T184_enum_Bool_	{"T184_enum_Bool_":{"type":"object","properties":{"v":{"type":"boolean","enum":[true,false]}},"required":["v"]}}
 T185_enum_SStr_	error
 T186_enum_SStr_items	{"T186_enum_SStr_items":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"string","enum":["a","b"]}}},"required":["v"]}}
 T187_enum_SInt_	error
@@ -190,7 +190,7 @@ T189_enum_MInt_	error
 T190_enum_MInt_additionalProperties	{"T190_enum_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","enum":[1,2],"format":"int64"}}},"required":["v"]}}
 T191_enum_PStr_	{"T191_enum_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["a","b",null]}},"required":["v"]}}
 T192_enum_NStr_	{"T192_enum_NStr_":{"type":"object","properties":{"v":{"type":"string","enum":["a","b"]}},"required":["v"]}}
-T193_enum_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T193_enum_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}]}},"required":["v"]}}
+T193_enum_NList_	error
 T194_enum_NList_items	error
 T195_enum_Tm_	{"T195_enum_Tm_":{"type":"object","properties":{"v":{"type":"string","enum":["a","b"],"format":"date-time"}},"required":["v"]}}
 T196_const_Str_	{"T196_const_Str_":{"type":"object","properties":{"v":{"type":"string","const":"a"}},"required":["v"]}}
@@ -458,8 +458,8 @@ Flip_bytes_const_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip
 Flip_bytes_const_MyBytes	{"Flip_bytes_const_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"const":"[1,2]","contentEncoding":"base64"}},"required":["v"]}}
 Flip_bytes_default_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_default_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"default":"[1,2]"}},"required":["v"]}}
 Flip_bytes_default_MyBytes	{"Flip_bytes_default_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","default":"[1,2]"}},"required":["v"]}}
-Flip_bytes_enum_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}
-Flip_bytes_enum_MyBytes	{"Flip_bytes_enum_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"enum":[[1,2],null],"contentEncoding":"base64"}},"required":["v"]}}
+Flip_bytes_enum_Blob	error
+Flip_bytes_enum_MyBytes	error
 Flip_bytes_example_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_example_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"examples":["[1,2]"]}},"required":["v"]}}
 Flip_bytes_example_MyBytes	{"Flip_bytes_example_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","examples":["[1,2]"]}},"required":["v"]}}
 Flip_bytes_examples_Blob	error
@@ -482,8 +482,8 @@ Flip_mapvalue_aConst_PTUMap	{"Flip_mapvalue_aConst_PTUMap":{"type":"object","pro
 Flip_mapvalue_aDefault_BigIntMap	{"Flip_mapvalue_aDefault_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}
 Flip_mapvalue_aDefault_MixedMap	{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}
 Flip_mapvalue_aDefault_PTUMap	{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}
-Flip_mapvalue_aEnum_BigIntMap	{"Flip_mapvalue_aEnum_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","enum":["a","b"]}}},"required":["v"]}}
-Flip_mapvalue_aEnum_MixedMap	{"Flip_mapvalue_aEnum_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string","enum":[{"N":1}]}}},"required":["v"]}}
+Flip_mapvalue_aEnum_BigIntMap	error
+Flip_mapvalue_aEnum_MixedMap	error
 Flip_mapvalue_aEnum_PTUMap	error
 Flip_mapvalue_aExample_BigIntMap	{"Flip_mapvalue_aExample_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}
 Flip_mapvalue_aExample_MixedMap	{"Flip_mapvalue_aExample_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}
@@ -510,7 +510,7 @@ Flip_mapvalue_none_MixedMap	{"Flip_mapvalue_none_MixedMap":{"type":"object","pro
 Flip_mapvalue_none_PTUMap	{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}
 Flip_number_const_Number	error
 Flip_number_default_Number	error
-Flip_number_enum_Number	{"Flip_number_enum_Number":{"type":"object","properties":{"v":{"type":"number","enum":["a","b"]}},"required":["v"]}}
+Flip_number_enum_Number	error
 Flip_number_example_Number	error
 Flip_number_examples_Number	error
 Flip_number_format_Number	{"Flip_number_format_Number":{"type":"object","properties":{"v":{"type":"number","format":"email"}},"required":["v"]}}
@@ -524,8 +524,8 @@ Flip_text_const_Level	{"Flip_text_const_Level":{"type":"object","properties":{"v
 Flip_text_const_VT	{"Flip_text_const_VT":{"type":"object","properties":{"v":{"type":"string","const":"{\"N\":1}"}},"required":["v"]}}
 Flip_text_default_Level	{"Flip_text_default_Level":{"type":"object","properties":{"v":{"type":"string","default":"1"}},"required":["v"]}}
 Flip_text_default_VT	{"Flip_text_default_VT":{"type":"object","properties":{"v":{"type":"string","default":"{\"N\":1}"}},"required":["v"]}}
-Flip_text_enum_Level	{"Flip_text_enum_Level":{"type":"object","properties":{"v":{"type":"string","enum":[1,2]}},"required":["v"]}}
-Flip_text_enum_VT	{"Flip_text_enum_VT":{"type":"object","properties":{"v":{"type":"string","enum":[{"N":1}]}},"required":["v"]}}
+Flip_text_enum_Level	{"Flip_text_enum_Level":{"type":"object","properties":{"v":{"type":"string","enum":["1","2"]}},"required":["v"]}}
+Flip_text_enum_VT	error
 Flip_text_example_Level	{"Flip_text_example_Level":{"type":"object","properties":{"v":{"type":"string","examples":["1"]}},"required":["v"]}}
 Flip_text_example_VT	{"Flip_text_example_VT":{"type":"object","properties":{"v":{"type":"string","examples":["{\"N\":1}"]}},"required":["v"]}}
 Flip_text_examples_Level	error
