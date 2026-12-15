@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"runtime/debug"
 	"strings"
@@ -374,5 +375,104 @@ func TestInlineCycleCutsSubstitute(t *testing.T) {
 				t.Errorf("%v:\n got  %s\n want %s", roots, got, c.want)
 			}
 		}
+	}
+}
+
+type (
+	inlK0 struct {
+		F1 []inlK1 `json:"f1"`
+		F2 []inlK2 `json:"f2"`
+		F3 []inlK3 `json:"f3"`
+		F4 []inlK4 `json:"f4"`
+		F5 []inlK5 `json:"f5"`
+		F6 []inlK6 `json:"f6"`
+	}
+	inlK1 struct {
+		F0 []inlK0 `json:"f0"`
+		F2 []inlK2 `json:"f2"`
+		F3 []inlK3 `json:"f3"`
+		F4 []inlK4 `json:"f4"`
+		F5 []inlK5 `json:"f5"`
+		F6 []inlK6 `json:"f6"`
+	}
+	inlK2 struct {
+		F0 []inlK0 `json:"f0"`
+		F1 []inlK1 `json:"f1"`
+		F3 []inlK3 `json:"f3"`
+		F4 []inlK4 `json:"f4"`
+		F5 []inlK5 `json:"f5"`
+		F6 []inlK6 `json:"f6"`
+	}
+	inlK3 struct {
+		F0 []inlK0 `json:"f0"`
+		F1 []inlK1 `json:"f1"`
+		F2 []inlK2 `json:"f2"`
+		F4 []inlK4 `json:"f4"`
+		F5 []inlK5 `json:"f5"`
+		F6 []inlK6 `json:"f6"`
+	}
+	inlK4 struct {
+		F0 []inlK0 `json:"f0"`
+		F1 []inlK1 `json:"f1"`
+		F2 []inlK2 `json:"f2"`
+		F3 []inlK3 `json:"f3"`
+		F5 []inlK5 `json:"f5"`
+		F6 []inlK6 `json:"f6"`
+	}
+	inlK5 struct {
+		F0 []inlK0 `json:"f0"`
+		F1 []inlK1 `json:"f1"`
+		F2 []inlK2 `json:"f2"`
+		F3 []inlK3 `json:"f3"`
+		F4 []inlK4 `json:"f4"`
+		F6 []inlK6 `json:"f6"`
+	}
+	inlK6 struct {
+		F0 []inlK0 `json:"f0"`
+		F1 []inlK1 `json:"f1"`
+		F2 []inlK2 `json:"f2"`
+		F3 []inlK3 `json:"f3"`
+		F4 []inlK4 `json:"f4"`
+		F5 []inlK5 `json:"f5"`
+	}
+	inlKHolder struct {
+		V inlK0 `json:"v"`
+	}
+)
+
+func (inlK0) InlineJSONSchema() {}
+func (inlK1) InlineJSONSchema() {}
+func (inlK2) InlineJSONSchema() {}
+func (inlK3) InlineJSONSchema() {}
+func (inlK4) InlineJSONSchema() {}
+func (inlK5) InlineJSONSchema() {}
+func (inlK6) InlineJSONSchema() {}
+
+// TestInlineCompleteCycle pins that a cycle where every inline type reaches
+// every other ends, each a component; the first census walks every simple path
+// through them, which grows factorially with their number.
+func TestInlineCompleteCycle(t *testing.T) {
+	limitStack(t)
+	const n = 7
+	var want strings.Builder
+	want.WriteString("{")
+	for i := range n {
+		fmt.Fprintf(&want, `"inlK%d":{"type":"object","properties":{`, i)
+		var req []string
+		for j := range n {
+			if j == i {
+				continue
+			}
+			if len(req) > 0 {
+				want.WriteString(",")
+			}
+			fmt.Fprintf(&want, `"f%d":{"type":"array","items":{"$ref":"#/components/schemas/inlK%d"}}`, j, j)
+			req = append(req, fmt.Sprintf(`"f%d"`, j))
+		}
+		fmt.Fprintf(&want, `},"required":[%s]},`, strings.Join(req, ","))
+	}
+	want.WriteString(holderJSON("inlKHolder", "inlK0") + "}")
+	if got := walkJSON(t, nil, reflect.TypeFor[inlKHolder]()); got != want.String() {
+		t.Errorf("got  %s\nwant %s", got, want.String())
 	}
 }
