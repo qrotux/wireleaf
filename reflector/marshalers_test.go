@@ -314,6 +314,18 @@ type marPtrColorHolder struct {
 	C marPtrColor `json:"c"`
 }
 
+// marTextPtrColor writes through its value MarshalJSON at every reach; its
+// pointer MarshalText is never called by encoding/json.
+type marTextPtrColor int
+
+func (marTextPtrColor) MarshalJSON() ([]byte, error)  { return []byte(`"red"`), nil }
+func (*marTextPtrColor) MarshalText() ([]byte, error) { return []byte("red"), nil }
+func (marTextPtrColor) Enum() []any                   { return []any{"red", "green"} }
+
+type marTextPtrColorHolder struct {
+	C marTextPtrColor `json:"c"`
+}
+
 // marPtrOk's codec is hidden at a map value, and its Enum values are of its
 // kind: no flip there.
 type marPtrOk int
@@ -339,6 +351,9 @@ func TestStrictMarshalersEnumFlip(t *testing.T) {
 	wantPtr := marWant(marTestPkg + "marPtrColor (pointer-receiver codec: written as its fields when marshalled through a value)")
 	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrColorHolder]()); err == nil || err.Error() != wantPtr {
 		t.Errorf("pointer marshaler at a field:\n got  %v\n want %s", err, wantPtr)
+	}
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marTextPtrColorHolder]()); err != nil {
+		t.Errorf("value marshaler with a pointer MarshalText at a field: %v", err)
 	}
 	plain, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{root}, nil)
 	if err != nil {

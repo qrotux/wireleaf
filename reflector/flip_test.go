@@ -423,8 +423,8 @@ func TestEnumFlip(t *testing.T) {
 		{"panicking enum", roots(reflect.TypeFor[efPanicColorHolder]()),
 			"reflector: efPanicColorHolder.v: reflector_test.efPanicColor.Enum panicked on a zero receiver: no colors" +
 				"; a schema method must not depend on field values", true},
-		// Behind two pointers the type is described without its methods, as
-		// its kind.
+		// Behind two pointers a failing Enum leaves the type described by its
+		// kind.
 		{"panicking enum behind two pointers", roots(reflect.TypeFor[efPanicColorDeep]()),
 			`{"efPanicColorDeep":{"type":"object","properties":{"d":{"type":["integer","null"]}},"required":["d"]}}`, false},
 	})

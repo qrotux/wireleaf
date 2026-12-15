@@ -47,6 +47,13 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 		return labelMarshaler
 	case at.kind == reachRoot && textRoot(t):
 		return labelText
+	case flipped:
+		// Through a value encoding/json bypasses only a pointer MarshalJSON; a
+		// pointer MarshalText beside a value MarshalJSON is never called.
+		if k == 0 && at.assumed && full.MarshalJSON == jsonshape.PointerMethod {
+			return labelPointerCodec
+		}
+		return labelNone
 	case k == 0 && at.assumed &&
 		(full.MarshalJSON == jsonshape.PointerMethod || full.MarshalText == jsonshape.PointerMethod):
 		return labelPointerCodec
