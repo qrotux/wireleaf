@@ -178,3 +178,57 @@ func TestPreparerJudgesOldNode(t *testing.T) {
 		t.Errorf("integer maximum:\n got  %s\n want %s", got, want)
 	}
 }
+
+type (
+	// pbMixed's Preparer writes the two JSON types its Enum values span.
+	pbMixed       int
+	pbMixedHolder struct {
+		V pbMixed `json:"v"`
+	}
+	// pbPlain has no codec; its Preparer retypes the integer of its kind to
+	// the strings its Enum lists.
+	pbPlain       int
+	pbPlainHolder struct {
+		V pbPlain `json:"v"`
+	}
+)
+
+func (pbMixed) MarshalJSON() ([]byte, error) { return []byte(`"a"`), nil }
+func (pbMixed) Enum() []any                  { return []any{"a", 1} }
+func (pbMixed) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithType(jsonschema.Type{SliceOfSimpleTypeValues: []jsonschema.SimpleType{jsonschema.String, jsonschema.Integer}})
+	return nil
+}
+func (pbPlain) Enum() []any { return []any{"a", "b"} }
+func (pbPlain) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithType(jsonschema.String.Type())
+	return nil
+}
+
+// TestPreparerOwnsEnumType pins that a Preparer, handed the enum node of a
+// type whose Enum values its walked node does not admit, settles the final
+// schema: no scalar Enum error is raised before it runs.
+func TestPreparerOwnsEnumType(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[pbMixedHolder](), `{"pbMixed":{"type":["string","integer"],"enum":["a",1]},` +
+			`"pbMixedHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbMixed"}},"required":["v"]}}`},
+		{reflect.TypeFor[pbPlainHolder](), `{"pbPlain":{"type":"string","enum":["a","b"]},` +
+			`"pbPlainHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pbPlain"}},"required":["v"]}}`},
+	} {
+		out, err := reflectWith(t, nil, c.root)
+		if err != nil {
+			t.Errorf("%v: %v", c.root, err)
+			continue
+		}
+		b, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(b); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}

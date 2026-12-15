@@ -522,15 +522,21 @@ func flipEnum(t reflect.Type, n *apidoc.IRNode, vals []any, path string) error {
 // scalarEnum refuses an Enum or NamedEnum value of t that the scalar node n,
 // t's walked shape at a reach, does not admit outside a flip. marshaler
 // reports a MarshalJSON visible at the reach: its values then take the node's
-// type only when they share one, so values of several JSON types are named.
+// type only when they share one, so values of several JSON types are named,
+// and an object or array value is named before a scalar the kind refuses.
 func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, path string) error {
 	typ := singleType(n.Types)
 	if n.Kind != apidoc.KindScalar || typ == "" {
 		return nil
 	}
 	method := enumMethod(t)
+	refused := func(b []byte) error {
+		return fmt.Errorf("reflector: %s: %v.%s value %s is not %s, the JSON type the type is written as; return values of that type",
+			path, methodOwner(t, method), method, b, article(typ))
+	}
 	if marshaler {
 		var kinds []string
+		var nested []byte
 		number := "integer"
 		for _, v := range vals {
 			b, err := json.Marshal(v)
@@ -539,7 +545,12 @@ func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, pa
 			}
 			var k string
 			switch b[0] {
-			case 'n', '{', '[':
+			case 'n':
+				continue
+			case '{', '[':
+				if nested == nil {
+					nested = b
+				}
 				continue
 			case '"':
 				k = "string"
@@ -566,11 +577,13 @@ func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, pa
 			return fmt.Errorf("reflector: %s: %v.%s values are of several JSON types (%s); a type with MarshalJSON takes its JSON type from its Enum values only when they share one",
 				path, methodOwner(t, method), method, strings.Join(names, ", "))
 		}
+		if nested != nil {
+			return refused(nested)
+		}
 	}
 	for _, v := range vals {
 		if b, ok := admits(typ, v); !ok {
-			return fmt.Errorf("reflector: %s: %v.%s value %s is not %s, the JSON type the type is written as; return values of that type",
-				path, methodOwner(t, method), method, b, article(typ))
+			return refused(b)
 		}
 	}
 	return nil

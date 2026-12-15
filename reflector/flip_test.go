@@ -564,3 +564,62 @@ func TestEnumFlipScalarEnum(t *testing.T) {
 			"reflector: fcLevelI: reflector_test.fcLevelI.Enum value 0 constrains an integer but the type is written as a string", true},
 	})
 }
+
+type (
+	// seMixedArm's arms replace its enum, whose values span two types.
+	seMixedArm       int
+	seMixedArmHolder struct {
+		V seMixedArm `json:"v"`
+	}
+	sePlainArm       int
+	sePlainArmHolder struct {
+		V sePlainArm `json:"v"`
+	}
+	seObjectFirst       int
+	seObjectFirstHolder struct {
+		V seObjectFirst `json:"v"`
+	}
+	seNamedMixed       int
+	seNamedMixedHolder struct {
+		V seNamedMixed `json:"v"`
+	}
+	sePlainDeep struct {
+		D **sePlain `json:"d"`
+	}
+	seMixedDeep struct {
+		D **seMixed `json:"d"`
+	}
+)
+
+func (seMixedArm) MarshalJSON() ([]byte, error)    { return []byte(`"a"`), nil }
+func (seMixedArm) Enum() []any                     { return []any{"a", 1} }
+func (seMixedArm) JSONSchemaOneOf() []any          { return []any{"", 0} }
+func (sePlainArm) Enum() []any                     { return []any{"a", "b"} }
+func (sePlainArm) JSONSchemaOneOf() []any          { return []any{"", 0} }
+func (seObjectFirst) MarshalJSON() ([]byte, error) { return []byte(`"a"`), nil }
+func (seObjectFirst) Enum() []any                  { return []any{"a", map[string]any{}} }
+func (seNamedMixed) MarshalJSON() ([]byte, error)  { return []byte(`"a"`), nil }
+func (seNamedMixed) NamedEnum() ([]any, []string) {
+	return []any{true, "a"}, []string{"Yes", "A"}
+}
+
+// TestEnumFlipScalarEnumBounds pins where the scalar Enum check stays out:
+// arms replace the enum, so its values judge nothing. It also pins the value
+// E1 names beside a MarshalJSON, the NamedEnum supplier in E2, and the error
+// at a reach behind two pointers, which no method failure fallback swallows.
+func TestEnumFlipScalarEnumBounds(t *testing.T) {
+	const tail = ", the JSON type the type is written as; return values of that type"
+	const several = "; a type with MarshalJSON takes its JSON type from its Enum values only when they share one"
+	checkReaches(t, []reachCase{
+		{"arms beside mixed values", roots(reflect.TypeFor[seMixedArmHolder]()), `{"seMixedArm":{"oneOf":[{"type":"string"},{"type":"integer"}]},` +
+			`"seMixedArmHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/seMixedArm"}},"required":["v"]}}`, false},
+		{"arms beside a plain mismatch", roots(reflect.TypeFor[sePlainArmHolder]()), `{"sePlainArm":{"oneOf":[{"type":"string"},{"type":"integer"}]},` +
+			`"sePlainArmHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/sePlainArm"}},"required":["v"]}}`, false},
+		{"object value beside a marshaler", roots(reflect.TypeFor[seObjectFirstHolder]()),
+			"reflector: seObjectFirst: reflector_test.seObjectFirst.Enum value {} is not an integer" + tail, true},
+		{"named enum, several types", roots(reflect.TypeFor[seNamedMixedHolder]()),
+			"reflector: seNamedMixed: reflector_test.seNamedMixed.NamedEnum values are of several JSON types (a boolean, a string)" + several, true},
+		{"no codec behind two pointers", roots(reflect.TypeFor[sePlainDeep]()), `reflector: sePlain: reflector_test.sePlain.Enum value "red" is not an integer` + tail, true},
+		{"several types behind two pointers", roots(reflect.TypeFor[seMixedDeep]()), "reflector: seMixed: reflector_test.seMixed.Enum values are of several JSON types (a string, an integer)" + several, true},
+	})
+}
