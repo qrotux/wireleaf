@@ -235,6 +235,7 @@ func (w *walker) flipTags(n *apidoc.IRNode, t reflect.Type, visible bool, tag re
 	}
 	ref := w.baselineRef(t)
 	drop := map[string]bool{}
+	set := map[string]string{}
 	seen := map[string]bool{}
 	for _, k := range tagKeys(tag) {
 		if seen[k] || !strings.HasPrefix(k, prefix) || k == prefix {
@@ -264,11 +265,14 @@ func (w *walker) flipTags(n *apidoc.IRNode, t reflect.Type, visible bool, tag re
 					return "", nil, flipTagError(path, k, old, cur)
 				}
 			}
+			if len(vals) > 0 {
+				set[k] = valueText(rel, vals)
+			}
 		case slices.Contains(oldTypeKeys[old], rel) && oldDialectTakes(tag.Get(k), rel):
 			return "", nil, flipTagError(path, k, old, cur)
 		}
 	}
-	return withoutKeys(tag, drop), jsonTypes[cur], nil
+	return retag(tag, drop, set), jsonTypes[cur], nil
 }
 
 func flipTagError(path, key, old, cur string) error {
@@ -319,8 +323,9 @@ func oldDialectTakes(raw, rel string) bool {
 }
 
 // oldValues are the values the reference engine's dialect read from the
-// value tag k, rel under the node's prefix, by t's old JSON type old. A
-// value it could not read by that type is read later by the new one. A
+// value tag k, rel under the node's prefix, by t's old JSON type old: the
+// values checked, and written when the new node admits them. A value it
+// could not read by that type is read later by the new one. A
 // scalar enum on an old array is the engine's own error, which stays.
 func oldValues(tag reflect.StructTag, t reflect.Type, k, rel, old string, own bool, path string) ([]any, error) {
 	raw := tag.Get(k)
@@ -394,9 +399,26 @@ func (w *walker) oldElementTakes(tag reflect.StructTag, t reflect.Type, prefix, 
 	})
 }
 
-// withoutKeys is tag with the keys in drop removed.
-func withoutKeys(tag reflect.StructTag, drop map[string]bool) reflect.StructTag {
-	if len(drop) == 0 {
+// valueText is the tag text the dialect reads back as vals, the values the
+// value tag rel held as the reference engine read them: a JSON list for an
+// enum or examples, else the one value, a string as itself, which is how the
+// new node's type reads it.
+func valueText(rel string, vals []any) string {
+	if rel != "enum" && rel != "examples" {
+		if s, ok := vals[0].(string); ok {
+			return s
+		}
+		b, _ := json.Marshal(vals[0])
+		return string(b)
+	}
+	b, _ := json.Marshal(vals)
+	return string(b)
+}
+
+// retag is tag with the keys in drop removed and those in set given the
+// value there.
+func retag(tag reflect.StructTag, drop map[string]bool, set map[string]string) reflect.StructTag {
+	if len(drop) == 0 && len(set) == 0 {
 		return tag
 	}
 	var b strings.Builder
@@ -409,7 +431,11 @@ func withoutKeys(tag reflect.StructTag, drop map[string]bool) reflect.StructTag 
 		if b.Len() > 0 {
 			b.WriteByte(' ')
 		}
-		b.WriteString(k + ":" + strconv.Quote(tag.Get(k)))
+		v, ok := set[k]
+		if !ok {
+			v = tag.Get(k)
+		}
+		b.WriteString(k + ":" + strconv.Quote(v))
 	}
 	return reflect.StructTag(b.String())
 }

@@ -58,6 +58,30 @@ type (
 	fcLevelWords struct {
 		V corpus.Level `json:"v" enum:"low,high"`
 	}
+	// Quoted scalars: the engine decodes them by the integer it saw, and the
+	// string the field is written as takes the decoded value.
+	fcQuotedDefault struct {
+		V corpus.Level `json:"v" default:"\"x\""`
+	}
+	fcQuotedConst struct {
+		V corpus.Level `json:"v" const:"\"x\""`
+	}
+	fcQuotedExample struct {
+		V corpus.Level `json:"v" example:"\"x\""`
+	}
+	// Values the engine could not read by the integer are read as strings.
+	fcConstLevel struct {
+		V corpus.Level `json:"v" const:"x"`
+	}
+	fcExampleLevel struct {
+		V corpus.Level `json:"v" example:"x"`
+	}
+	fcExamplesLevel struct {
+		V corpus.Level `json:"v" examples:"x"`
+	}
+	fcItemsWords struct {
+		V []corpus.Level `json:"v" items.enum:"low,high"`
+	}
 	fcLevelWordsJSON struct {
 		V corpus.Level `json:"v" enum:"[\"low\",\"high\"]"`
 	}
@@ -238,6 +262,21 @@ func TestFlipClassTags(t *testing.T) {
 			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2]}}},"required":["m"]}}`, false},
 		{"items tag on a named collection written as text", roots(reflect.TypeFor[fcLvListItems]()),
 			"reflector: fcLvListItems.v: tag items.minimum constrains an array but the field is written as a string", true},
+		{"quoted default", roots(reflect.TypeFor[fcQuotedDefault]()),
+			`{"fcQuotedDefault":{"type":"object","properties":{"v":{"type":"string","default":"x"}},"required":["v"]}}`, false},
+		{"quoted const", roots(reflect.TypeFor[fcQuotedConst]()),
+			`{"fcQuotedConst":{"type":"object","properties":{"v":{"type":"string","const":"x"}},"required":["v"]}}`, false},
+		{"quoted example", roots(reflect.TypeFor[fcQuotedExample]()),
+			`{"fcQuotedExample":{"type":"object","properties":{"v":{"type":"string","examples":["x"]}},"required":["v"]}}`, false},
+		{"const of the new type", roots(reflect.TypeFor[fcConstLevel]()),
+			`{"fcConstLevel":{"type":"object","properties":{"v":{"type":"string","const":"x"}},"required":["v"]}}`, false},
+		{"example of the new type", roots(reflect.TypeFor[fcExampleLevel]()),
+			`{"fcExampleLevel":{"type":"object","properties":{"v":{"type":"string","examples":["x"]}},"required":["v"]}}`, false},
+		{"element enum of the new type", roots(reflect.TypeFor[fcItemsWords]()),
+			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string","enum":["low","high"]}}},"required":["v"]}}`, false},
+		// The engine's: examples that are no JSON list stay its error.
+		{"examples that do not parse", roots(reflect.TypeFor[fcExamplesLevel]()),
+			"reflector: reflecting reflector_test.fcExamplesLevel: failed to parse examples in field V: invalid character 'x' looking for beginning of value", true},
 		// The engine's error for scalar values on an array stays.
 		{"scalar enum on a byte slice", roots(reflect.TypeFor[fcBytesEnum]()),
 			"reflector: fcBytesEnum.v: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", true},

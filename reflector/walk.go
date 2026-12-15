@@ -76,7 +76,7 @@ type walker struct {
 	// failing is a user method failure the next new reach of its type takes:
 	// the field's tags rejected the method's result there.
 	failing *methodFailure
-	// oldRefs caches baselineRef's verdict on a Preparer type.
+	// oldRefs caches oldPrepared's verdict on a Preparer type.
 	oldRefs map[reflect.Type]bool
 }
 
