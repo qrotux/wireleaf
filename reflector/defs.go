@@ -114,7 +114,9 @@ func (w *walker) definable(t reflect.Type) bool {
 // inline types: the census records every such type since t's reach, and leave
 // is nil, the reach being cut. A cycle through a substituted key is walked on,
 // so that the key's refusal reports it, and so is one through an interface's
-// value, which ends with the value.
+// value, which ends with the value. The census also cuts a type met again in
+// its layer while its strongly connected group is open or once the group
+// closed on a cycle, so a type on a cycle is expanded once per layer.
 func (w *walker) inline(t reflect.Type) (leave func(), err error) {
 	for i, r := range w.inlined {
 		if r.t != t || len(w.inlining) > r.keys || w.held > r.held {
@@ -126,11 +128,64 @@ func (w *walker) inline(t reflect.Type) (leave func(), err error) {
 		for _, on := range w.inlined[i:] {
 			w.cycles[on.t] = true
 		}
+		// A match lies in the current layer, so the top is in it too.
+		top := w.inlined[len(w.inlined)-1].v
+		if i == len(w.inlined)-1 {
+			top.self = true
+		}
+		top.low = min(top.low, w.inlined[i].v.index)
 		return nil, nil
 	}
-	w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held})
+	if !w.census() {
+		w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held})
+		n := len(w.inlined)
+		return func() { w.inlined = w.inlined[:n-1] }, nil
+	}
+	var layer *inlineLayer
+	if n := len(w.inlined); n > 0 && w.inlined[n-1].keys == len(w.inlining) && w.inlined[n-1].held == w.held {
+		layer = w.inlined[n-1].layer
+	} else {
+		layer = &inlineLayer{seen: map[reflect.Type]*inlineVisit{}}
+	}
+	if v := layer.seen[t]; v != nil {
+		if v.open {
+			top := w.inlined[len(w.inlined)-1].v
+			top.low = min(top.low, v.index)
+			w.cycles[t] = true
+			return nil, nil
+		}
+		if v.cyclic {
+			return nil, nil
+		}
+	}
+	v := &inlineVisit{t: t, index: layer.next, low: layer.next, open: true}
+	layer.next++
+	layer.seen[t] = v
+	layer.stack = append(layer.stack, v)
+	w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held, layer: layer, v: v})
 	n := len(w.inlined)
-	return func() { w.inlined = w.inlined[:n-1] }, nil
+	return func() {
+		w.inlined = w.inlined[:n-1]
+		if v.low == v.index {
+			i := len(layer.stack) - 1
+			for layer.stack[i] != v {
+				i--
+			}
+			group := layer.stack[i:]
+			layer.stack = layer.stack[:i]
+			cyclic := len(group) > 1 || v.self
+			for _, on := range group {
+				on.open, on.cyclic = false, cyclic
+				if cyclic {
+					w.cycles[on.t] = true
+				}
+			}
+		}
+		if n > 1 && w.inlined[n-2].layer == layer {
+			top := w.inlined[n-2].v
+			top.low = min(top.low, v.low)
+		}
+	}, nil
 }
 
 // schemaInliner reports swaggest's SchemaInliner marker, InlineJSONSchema(),

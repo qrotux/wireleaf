@@ -1110,12 +1110,6 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   which the huma bridge refuses as a re-registration.
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch.
-- **A dense cycle of inline types.** The first walk of a cycle of
-  `InlineJSONSchema()` types follows every path through them, so its time and
-  memory grow with the number of paths: factorially when nearly all of them
-  reach each other, exponentially in sparser shapes such as a chain of pairs
-  where each pair reaches both members of the next. A cycle where they reach
-  each other through one hub type stays linear.
 - **Values outside a built-in row.** A few values the table's types write
   fail the schema of their row: `pgtype.Numeric` writes `"NaN"`, `"Infinity"`
   and `"-Infinity"` as strings, not numbers; `pgtype.Timestamptz` and

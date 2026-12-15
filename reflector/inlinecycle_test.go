@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qrotux/wireleaf/internal/corpus"
 	"github.com/qrotux/wireleaf/reflector"
@@ -448,9 +451,9 @@ func (inlK4) InlineJSONSchema() {}
 func (inlK5) InlineJSONSchema() {}
 func (inlK6) InlineJSONSchema() {}
 
-// TestInlineCompleteCycle pins that a cycle where every inline type reaches
-// every other ends, each a component; the first census walks every simple path
-// through them, which grows factorially with their number.
+// TestInlineCompleteCycle pins that a group of seven inline types each
+// reaching every other ends with each a component, within a small allocation
+// bound that walking every simple path through them exceeds.
 func TestInlineCompleteCycle(t *testing.T) {
 	limitStack(t)
 	const n = 7
@@ -472,7 +475,369 @@ func TestInlineCompleteCycle(t *testing.T) {
 		fmt.Fprintf(&want, `},"required":[%s]},`, strings.Join(req, ","))
 	}
 	want.WriteString(holderJSON("inlKHolder", "inlK0") + "}")
-	if got := walkJSON(t, nil, reflect.TypeFor[inlKHolder]()); got != want.String() {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	got := walkJSON(t, nil, reflect.TypeFor[inlKHolder]())
+	runtime.ReadMemStats(&after)
+	if got != want.String() {
 		t.Errorf("got  %s\nwant %s", got, want.String())
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 16<<20 {
+		t.Errorf("allocated %d bytes, want at most %d", alloc, 16<<20)
+	}
+}
+
+type (
+	// inlP0..inlP2 reach each other, as do inlQ0..inlQ2, and inlP2 reaches
+	// the Q group, which reaches no P back.
+	inlP0 struct {
+		P1 []inlP1 `json:"p1"`
+		P2 []inlP2 `json:"p2"`
+		S  inlS    `json:"s"`
+	}
+	inlP1 struct {
+		P0 []inlP0 `json:"p0"`
+		P2 []inlP2 `json:"p2"`
+		S  inlS    `json:"s"`
+	}
+	inlP2 struct {
+		P0 []inlP0 `json:"p0"`
+		P1 []inlP1 `json:"p1"`
+		Q0 []inlQ0 `json:"q0"`
+	}
+	inlQ0 struct {
+		Q1 []inlQ1 `json:"q1"`
+		Q2 []inlQ2 `json:"q2"`
+	}
+	inlQ1 struct {
+		Q0 []inlQ0 `json:"q0"`
+		Q2 []inlQ2 `json:"q2"`
+	}
+	inlQ2 struct {
+		Q0 []inlQ0 `json:"q0"`
+		Q1 []inlQ1 `json:"q1"`
+	}
+	// inlS is reached from the P group and lies on no cycle.
+	inlS struct {
+		N int `json:"n"`
+	}
+	inlPH struct {
+		V inlP0 `json:"v"`
+	}
+	inlQH struct {
+		V inlQ1 `json:"v"`
+	}
+	inlSH struct {
+		V inlS `json:"v"`
+	}
+
+	// inlR0..inlR3 reach each other, and inlR3 also reaches inlR1 through
+	// inlRN, a definition.
+	inlR0 struct {
+		R1 []inlR1 `json:"r1"`
+		R2 []inlR2 `json:"r2"`
+		R3 []inlR3 `json:"r3"`
+	}
+	inlR1 struct {
+		R0 []inlR0 `json:"r0"`
+		R2 []inlR2 `json:"r2"`
+		R3 []inlR3 `json:"r3"`
+	}
+	inlR2 struct {
+		R0 []inlR0 `json:"r0"`
+		R1 []inlR1 `json:"r1"`
+		R3 []inlR3 `json:"r3"`
+	}
+	inlR3 struct {
+		R0 []inlR0 `json:"r0"`
+		R1 []inlR1 `json:"r1"`
+		R2 []inlR2 `json:"r2"`
+		N  inlRN   `json:"n"`
+	}
+	inlRN struct {
+		R1 []inlR1 `json:"r1"`
+	}
+	inlRH0 struct {
+		V inlR0 `json:"v"`
+	}
+	inlRH2 struct {
+		V inlR2 `json:"v"`
+	}
+)
+
+func (inlP0) InlineJSONSchema() {}
+func (inlP1) InlineJSONSchema() {}
+func (inlP2) InlineJSONSchema() {}
+func (inlQ0) InlineJSONSchema() {}
+func (inlQ1) InlineJSONSchema() {}
+func (inlQ2) InlineJSONSchema() {}
+func (inlS) InlineJSONSchema()  {}
+func (inlR0) InlineJSONSchema() {}
+func (inlR1) InlineJSONSchema() {}
+func (inlR2) InlineJSONSchema() {}
+func (inlR3) InlineJSONSchema() {}
+
+// TestInlineSCCShapes pins the components of groups of inline types that
+// reach each other: a group another group reaches is its own, an inline type
+// several members reach stays inline at each reach, and a member reached again
+// through a definition is walked there anew.
+func TestInlineSCCShapes(t *testing.T) {
+	limitStack(t)
+	arr := func(field, name string) string {
+		return `"` + field + `":{"type":["array","null"],"items":{"$ref":"#/components/schemas/` + name + `"}}`
+	}
+	obj := func(name string, fields ...string) string {
+		var req []string
+		for _, f := range fields {
+			req = append(req, f[:strings.Index(f[1:], `"`)+2])
+		}
+		return `"` + name + `":{"type":"object","properties":{` + strings.Join(fields, ",") + `},"required":[` + strings.Join(req, ",") + `]}`
+	}
+	s := `"s":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}`
+	p := obj("inlP0", arr("p1", "inlP1"), arr("p2", "inlP2"), s) + `,` +
+		obj("inlP1", arr("p0", "inlP0"), arr("p2", "inlP2"), s) + `,` +
+		obj("inlP2", arr("p0", "inlP0"), arr("p1", "inlP1"), arr("q0", "inlQ0")) + `,` +
+		holderJSON("inlPH", "inlP0") + `,` +
+		obj("inlQ0", arr("q1", "inlQ1"), arr("q2", "inlQ2")) + `,` +
+		obj("inlQ1", arr("q0", "inlQ0"), arr("q2", "inlQ2")) + `,` +
+		obj("inlQ2", arr("q0", "inlQ0"), arr("q1", "inlQ1"))
+	for _, c := range []struct {
+		name  string
+		roots []reflect.Type
+		want  string
+	}{
+		{"bridge", []reflect.Type{reflect.TypeFor[inlPH](), reflect.TypeFor[inlQH]()},
+			`{` + p + `,` + holderJSON("inlQH", "inlQ1") + `}`},
+		{"shared-leaf", []reflect.Type{reflect.TypeFor[inlPH](), reflect.TypeFor[inlSH]()},
+			`{` + p + `,"inlSH":{"type":"object","properties":{"v":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["v"]}}`},
+		{"skip-open", []reflect.Type{reflect.TypeFor[inlRH0](), reflect.TypeFor[inlRH2](), reflect.TypeFor[inlRN]()},
+			`{` + obj("inlR0", arr("r1", "inlR1"), arr("r2", "inlR2"), arr("r3", "inlR3")) + `,` +
+				obj("inlR1", arr("r0", "inlR0"), arr("r2", "inlR2"), arr("r3", "inlR3")) + `,` +
+				obj("inlR2", arr("r0", "inlR0"), arr("r1", "inlR1"), arr("r3", "inlR3")) + `,` +
+				obj("inlR3", arr("r0", "inlR0"), arr("r1", "inlR1"), arr("r2", "inlR2"), `"n":{"$ref":"#/components/schemas/inlRN"}`) + `,` +
+				holderJSON("inlRH0", "inlR0") + `,` + holderJSON("inlRH2", "inlR2") + `,` +
+				obj("inlRN", arr("r1", "inlR1")) + `}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, roots := range permutations(c.roots) {
+				if got := walkJSON(t, nil, roots...); got != c.want {
+					t.Errorf("%v:\n got  %s\n want %s", roots, got, c.want)
+				}
+			}
+		})
+	}
+}
+
+type (
+	inlJ0 struct {
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ1 struct {
+		F0  []inlJ0  `json:"f0"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ2 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ3 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ4 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ5 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ6 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ7 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ8 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ9 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F10 []inlJ10 `json:"f10"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ10 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F11 []inlJ11 `json:"f11"`
+	}
+	inlJ11 struct {
+		F0  []inlJ0  `json:"f0"`
+		F1  []inlJ1  `json:"f1"`
+		F2  []inlJ2  `json:"f2"`
+		F3  []inlJ3  `json:"f3"`
+		F4  []inlJ4  `json:"f4"`
+		F5  []inlJ5  `json:"f5"`
+		F6  []inlJ6  `json:"f6"`
+		F7  []inlJ7  `json:"f7"`
+		F8  []inlJ8  `json:"f8"`
+		F9  []inlJ9  `json:"f9"`
+		F10 []inlJ10 `json:"f10"`
+	}
+	inlJHolder struct {
+		V inlJ0 `json:"v"`
+	}
+)
+
+func (inlJ0) InlineJSONSchema()  {}
+func (inlJ1) InlineJSONSchema()  {}
+func (inlJ2) InlineJSONSchema()  {}
+func (inlJ3) InlineJSONSchema()  {}
+func (inlJ4) InlineJSONSchema()  {}
+func (inlJ5) InlineJSONSchema()  {}
+func (inlJ6) InlineJSONSchema()  {}
+func (inlJ7) InlineJSONSchema()  {}
+func (inlJ8) InlineJSONSchema()  {}
+func (inlJ9) InlineJSONSchema()  {}
+func (inlJ10) InlineJSONSchema() {}
+func (inlJ11) InlineJSONSchema() {}
+
+// TestInlineCompleteCycleBounded pins that a group of twelve inline types
+// each reaching every other ends with each a component in bounded time and
+// memory, where walking every simple path through them would not end.
+func TestInlineCompleteCycleBounded(t *testing.T) {
+	limitStack(t)
+	const n = 12
+	var comps []string
+	for i := range n {
+		var props, req []string
+		for j := range n {
+			if j != i {
+				props = append(props, fmt.Sprintf(`"f%d":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlJ%d"}}`, j, j))
+				req = append(req, fmt.Sprintf(`"f%d"`, j))
+			}
+		}
+		comps = append(comps, fmt.Sprintf(`"inlJ%d":{"type":"object","properties":{%s},"required":[%s]}`, i, strings.Join(props, ","), strings.Join(req, ",")))
+	}
+	// Components come in name order, where inlJ10 precedes inlJ2.
+	slices.Sort(comps)
+	want := "{" + strings.Join(comps, ",") + "," + holderJSON("inlJHolder", "inlJ0") + "}"
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	got := walkJSON(t, nil, reflect.TypeFor[inlJHolder]())
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&after)
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if elapsed > time.Second {
+		t.Errorf("took %v, want under a second", elapsed)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
+		t.Errorf("allocated %d bytes, want at most %d", alloc, 64<<20)
 	}
 }

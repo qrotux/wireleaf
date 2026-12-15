@@ -95,10 +95,30 @@ type walker struct {
 }
 
 // inlineReach is an InlineJSONSchema type being built inline, with the size
-// of inlining and held when it was met.
+// of inlining and held when it was met. The census also keeps its layer and
+// its visit there.
 type inlineReach struct {
 	t          reflect.Type
 	keys, held int
+	layer      *inlineLayer
+	v          *inlineVisit
+}
+
+// inlineLayer is the census's Tarjan state for a run of inline reaches with
+// one size of inlining and held, the reaches a cycle of inline types can join.
+type inlineLayer struct {
+	next  int
+	seen  map[reflect.Type]*inlineVisit
+	stack []*inlineVisit
+}
+
+// inlineVisit is a type's Tarjan visit in a layer. open is set while it is on
+// the layer's stack, self when it reaches itself directly, and cyclic once its
+// group closes on a cycle.
+type inlineVisit struct {
+	t                  reflect.Type
+	index, low         int
+	open, self, cyclic bool
 }
 
 // newWalker is a pass of a call whose zero-receiver results are calls, whose
