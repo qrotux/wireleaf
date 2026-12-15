@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/internal/corpus"
 )
 
@@ -38,6 +39,23 @@ func TestFlipClasses(t *testing.T) {
 	}
 	slugs := manifestPairs(t, "flips-expected")
 	run := readRun(t, "testdata/flips.txt")
+	byKey := map[[2]string]diffLine{}
+	for _, d := range run {
+		byKey[[2]string{d.Shape, d.Config}] = d
+	}
+	// lineOf adds to a strict line the default reference output and classes,
+	// against which the reflector's JSON there is judged.
+	lineOf := func(d diffLine, roots []reflect.Type) gateLine {
+		l := gateLine{Shape: d.Shape, Config: d.Config, Roots: roots, Ref: d.Ref, Cur: d.Cur, Slugs: slugs[[2]string{d.Shape, d.Config}]}
+		if d.Config == "strict" {
+			if def, ok := byKey[[2]string{d.Shape, "default"}]; ok {
+				l.DefaultRef, l.DefaultSlugs = def.Ref, slugs[[2]string{d.Shape, "default"}]
+			} else {
+				_, l.DefaultRef = runBoth(configs[0], roots)
+			}
+		}
+		return l
+	}
 	counts := map[string]map[string]int{}
 	for _, d := range run {
 		s, ok := slugs[[2]string{d.Shape, d.Config}]
@@ -49,8 +67,7 @@ func TestFlipClasses(t *testing.T) {
 			t.Errorf("%s is neither a corpus, a tag-matrix nor a compat case", d.Shape)
 			continue
 		}
-		l := gateLine{Shape: d.Shape, Config: d.Config, Roots: roots, Ref: d.Ref, Cur: d.Cur, Slugs: s}
-		if err := judgeFlip(l); err != nil {
+		if err := judgeFlip(lineOf(d, roots)); err != nil {
 			t.Errorf("%s\t%s\t%s:\n%v\n ref %s\n cur %s", d.Shape, d.Config, strings.Join(s, ","), err, d.Ref, d.Cur)
 		}
 		for _, slug := range s {
@@ -65,10 +82,6 @@ func TestFlipClasses(t *testing.T) {
 	}
 
 	t.Run("rejects", func(t *testing.T) {
-		byKey := map[[2]string]diffLine{}
-		for _, d := range run {
-			byKey[[2]string{d.Shape, d.Config}] = d
-		}
 		covered := map[string]bool{}
 		for _, m := range classMutations {
 			covered[m.slug] = true
@@ -79,15 +92,17 @@ func TestFlipClasses(t *testing.T) {
 					t.Fatalf("%s: no flips line %s %s", m.slug, m.shape, m.config)
 				}
 				roots, _ := shapeRoots(m.shape)
-				l = gateLine{Shape: d.Shape, Config: d.Config, Roots: roots, Ref: d.Ref, Cur: d.Cur, Slugs: slugs[[2]string{d.Shape, d.Config}]}
+				l = lineOf(d, roots)
 			}
 			if err := judgeFlip(l); err != nil {
 				t.Errorf("%s: the unmutated line fails: %v", m.slug, err)
 			}
 			mut := l
-			mut.Cur = strings.ReplaceAll(l.Cur, m.from, m.to)
-			if mut.Cur == l.Cur {
-				t.Fatalf("%s: %q is not in %s", m.slug, m.from, l.Cur)
+			for _, e := range append([][2]string{{m.from, m.to}}, m.more...) {
+				if !strings.Contains(mut.Cur, e[0]) {
+					t.Fatalf("%s: %q is not in %s", m.slug, e[0], mut.Cur)
+				}
+				mut.Cur = strings.ReplaceAll(mut.Cur, e[0], e[1])
 			}
 			g, err := newGate(mut)
 			if err != nil {
@@ -111,20 +126,28 @@ func TestFlipClasses(t *testing.T) {
 }
 
 // classMutations each break one class's difference. A mutation without ref
-// edits the reflector's side of a flips line; one with ref is a made-up line of
-// a class no corpus shape exercises.
+// edits the reflector's side of a flips line, from for to and then each of
+// more; one with ref is a made-up line of a class no corpus shape exercises.
 var classMutations = []struct {
 	slug, shape, config string
 	roots               []reflect.Type
 	ref, cur            string
 	from, to            string
+	more                [][2]string
 }{
 	{slug: "text-marshaler-string", shape: "PTField", config: "default", from: `"f":{"type":"string"}`, to: `"f":{"type":"integer"}`},
 	{slug: "map-value-mixed-receiver", shape: "MixedMapValue", config: "default", from: `"additionalProperties":{"type":"string"}`, to: `"additionalProperties":{"type":"string","title":"x"}`},
 	{slug: "map-value-pointer-only", shape: "PTMapValue", config: "default", from: `{"N":{"type":"integer"}},"required":["N"]`, to: `{"n":{"type":"integer"}},"required":["n"]`},
 	{slug: "json-number", shape: "Num", config: "default", from: `"number"`, to: `"integer"`},
 	{slug: "string-option", shape: "StringEnum", config: "default", from: `"enum":["1","2"]`, to: `"enum":[1,2]`},
+	{slug: "map-value-pointer-only", shape: "Flip_mapvalue_none_BigIntMap", config: "default", from: `"additionalProperties":{"type":"object"}`, to: `"additionalProperties":{"type":"object","required":["zz"],"additionalProperties":{"type":"boolean"}}`},
+	{
+		slug: "map-value-pointer-only", shape: "Flip_mapvalue_none_BigIntMap", config: "default",
+		from: `"additionalProperties":{"type":"object"}`, to: `"additionalProperties":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/Bogus"}}`,
+		more: [][2]string{{`{"Flip_mapvalue_none_BigIntMap":`, `{"Bogus":{"type":"string"},"Flip_mapvalue_none_BigIntMap":`}},
+	},
 	{slug: "shadowing-field", shape: "DomFirst", config: "default", from: `"x":{"type":"integer"}`, to: `"x":{"type":"boolean"}`},
+	{slug: "shadowing-field", shape: "DomFirst", config: "default", from: `"x":{"type":"integer"}`, to: `"x":{"type":"number"}`},
 	{slug: "exposer-behind-pointers", shape: "hk-X2", config: "default", from: `"format":"xe"`, to: `"format":"xx"`},
 	{slug: "hooks-behind-pointers", shape: "hk-D2", config: "default", from: `"described"`, to: `"other"`},
 	{
@@ -134,6 +157,13 @@ var classMutations = []struct {
 		from: `["string","null"]`, to: `["integer","null"]`,
 	},
 	{slug: "tagged-unexported-embed", shape: "Tg", config: "default", from: `"in"`, to: `"inn"`},
+	{slug: "tagged-unexported-embed", shape: "Tg", config: "default", from: `"x":{"type":"integer"}`, to: `"x":{"type":"boolean"}`},
+	{slug: "tagged-unexported-embed", shape: "Tg", config: "default", from: `"required":["x"]`, to: `"required":[]`},
+	{
+		slug: "tagged-unexported-embed", shape: "Tg", config: "default",
+		from: `"x":{"type":"integer"}`, to: `"x":{"$ref":"#/components/schemas/Bogus"}`,
+		more: [][2]string{{`{"Tg":`, `{"Bogus":{"type":"integer"},"Tg":`}},
+	},
 	{slug: "byte-slice-base64", shape: "NamedBytes", config: "default", from: `"format":"base64"`, to: `"format":"byte"`},
 	{slug: "generic-name", shape: "GenericHolder", config: "default", from: `PageLeaf`, to: `Page_Leaf`},
 	{
@@ -144,6 +174,8 @@ var classMutations = []struct {
 	},
 	{slug: "pointer-unsigned-inline", shape: "PtrPort", config: "default", from: `"v":{"type":"integer","minimum":0}`, to: `"v":{"type":"integer","minimum":1}`},
 	{slug: "strict-report", shape: "PTField", config: "strict", from: `(pointer-receiver codec: written as its fields when marshalled through a value)`, to: `(json.Marshaler)`},
+	{slug: "strict-report", shape: "hk-X2", config: "strict", from: `"XE":{"type":"string","format":"xe"}`, to: `"XE":{"type":"boolean"}`},
+	{slug: "strict-report", shape: "Lv", config: "strict", from: `"l":{"type":"string"}`, to: `"l":{"type":"integer"}`},
 	{slug: "template-cycle", shape: "TemplateCycle", config: "default", from: `"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]}`, to: `"oneOf":[{"type":"object","properties":{"next":{"type":"null"}`},
 	{slug: "map-value-cycle", shape: "FmtNode", config: "default", from: `"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}`, to: `"kids":{"type":"object","additionalProperties":{"type":"string"}}},"required":["kids"]}}`},
 	{slug: "value-reach-differs", shape: "TemplateIface", config: "default", from: `"payload":{}`, to: `"payload":{"type":"string"}`},
@@ -154,6 +186,7 @@ var classMutations = []struct {
 		from: `"two"`, to: `"one"`,
 	},
 	{slug: "nested-element-field-tags", shape: "NestedElemTag", config: "default", from: `"maxLength":3`, to: `"maxLength":4`},
+	{slug: "nested-element-field-tags", shape: "NestedElemTag", config: "default", from: `"additionalProperties":{"type":"integer","minimum":1}`, to: `"additionalProperties":{"type":"integer"}`},
 	{slug: "anonymous-element-annotation", shape: "AnonElemAnno", config: "default", from: `"description":"d"`, to: `"description":"e"`},
 }
 
@@ -240,12 +273,16 @@ func shapeRoots(name string) ([]reflect.Type, bool) {
 	return nil, false
 }
 
-// gateLine is one flips line with the roots of its shape and its classes.
+// gateLine is one flips line with the roots of its shape and its classes. A
+// strict line also carries the reference's default output and, when that
+// line is a flip, its classes.
 type gateLine struct {
 	Shape, Config string
 	Roots         []reflect.Type
 	Ref, Cur      string
 	Slugs         []string
+	DefaultRef    string
+	DefaultSlugs  []string
 }
 
 // gate holds a line's parsed components and the paths its class checks
@@ -553,6 +590,12 @@ func nonstructural(n map[string]any) map[string]any {
 	return out
 }
 
+func structural(n map[string]any) map[string]any {
+	out := maps.Clone(n)
+	maps.DeleteFunc(out, func(k string, _ any) bool { return !slices.Contains(structuralKeys, k) })
+	return out
+}
+
 func merge(ms ...map[string]any) map[string]any {
 	out := map[string]any{}
 	for _, m := range ms {
@@ -853,20 +896,54 @@ func mapValueWire(t reflect.Type) (any, error) {
 	return w.(map[string]any)["k"], nil
 }
 
-func wireTypes(v any) []string {
-	switch v.(type) {
-	case float64:
-		return []string{"integer", "number"}
-	case string:
-		return []string{"string"}
-	case bool:
-		return []string{"boolean"}
-	case map[string]any:
-		return []string{"object"}
-	case []any:
-		return []string{"array"}
+// kindType is the JSON type of a scalar Go kind, "" for any other kind.
+func kindType(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return "integer"
+	case reflect.Float32, reflect.Float64:
+		return "number"
+	case reflect.String:
+		return "string"
+	case reflect.Bool:
+		return "boolean"
 	}
-	return []string{"null"}
+	return ""
+}
+
+// fieldsObject is the object schema of struct t's fields, which must be of
+// scalar kinds, under the line's nullability policy and CloseObjects.
+func (g *gate) fieldsObject(t reflect.Type) (map[string]any, error) {
+	r, _ := g.cfg.New()
+	policy := r.Nullability
+	if policy == nil {
+		policy = apidoc.DefaultNullability
+	}
+	out := map[string]any{"type": "object"}
+	props := map[string]any{}
+	var req []any
+	for _, f := range jsonFields(t) {
+		typ := kindType(derefType(f.f.Type))
+		if typ == "" {
+			return nil, fmt.Errorf("%s field %s is not of a scalar kind", t, f.name)
+		}
+		v := policy(f.f)
+		props[f.name] = typed(typ, v == apidoc.VerdictNull || v == apidoc.VerdictOptionalNull)
+		if v == apidoc.VerdictPlain || v == apidoc.VerdictNull {
+			req = append(req, f.name)
+		}
+	}
+	if len(props) > 0 {
+		out["properties"] = props
+	}
+	if len(req) > 0 {
+		out["required"] = req
+	}
+	if r.CloseObjects {
+		out["additionalProperties"] = false
+	}
+	return out, nil
 }
 
 type position int
@@ -1173,28 +1250,34 @@ func renameRefs(v any, to map[string]string) any {
 // The class checks. Each claims the paths whose difference it explains and
 // fails when none of the line's differences has its documented form.
 
-var classChecks = map[string]func(*gate) error{
-	"text-marshaler-string":        checkTextString,
-	"map-value-mixed-receiver":     checkMixedMapValue,
-	"map-value-pointer-only":       checkPointerOnlyMapValue,
-	"json-number":                  checkJSONNumber,
-	"string-option":                checkStringOption,
-	"shadowing-field":              checkShadowingField,
-	"exposer-behind-pointers":      checkExposerBehindPointers,
-	"hooks-behind-pointers":        checkHooksBehindPointers,
-	"shared-exposer-value":         checkSharedExposerValue,
-	"tagged-unexported-embed":      checkTaggedEmbed,
-	"byte-slice-base64":            checkByteSlice,
-	"generic-name":                 checkGenericName,
-	"trivial-root-component":       checkTrivialRoot,
-	"pointer-unsigned-inline":      checkUnsignedInline,
-	"strict-report":                checkStrictReport,
-	"template-cycle":               checkTemplateCycle,
-	"map-value-cycle":              checkMapValueCycle,
-	"value-reach-differs":          checkValueReach,
-	"templates-disagree":           checkTemplatesDisagree,
-	"nested-element-field-tags":    checkNestedElementTags,
-	"anonymous-element-annotation": checkAnonElementAnnotation,
+var classChecks map[string]func(*gate) error
+
+// init fills classChecks, which judgeFlip reads and checkStrictReport reaches
+// through judgeFlip.
+func init() {
+	classChecks = map[string]func(*gate) error{
+		"text-marshaler-string":        checkTextString,
+		"map-value-mixed-receiver":     checkMixedMapValue,
+		"map-value-pointer-only":       checkPointerOnlyMapValue,
+		"json-number":                  checkJSONNumber,
+		"string-option":                checkStringOption,
+		"shadowing-field":              checkShadowingField,
+		"exposer-behind-pointers":      checkExposerBehindPointers,
+		"hooks-behind-pointers":        checkHooksBehindPointers,
+		"shared-exposer-value":         checkSharedExposerValue,
+		"tagged-unexported-embed":      checkTaggedEmbed,
+		"byte-slice-base64":            checkByteSlice,
+		"generic-name":                 checkGenericName,
+		"trivial-root-component":       checkTrivialRoot,
+		"pointer-unsigned-inline":      checkUnsignedInline,
+		"strict-report":                checkStrictReport,
+		"template-cycle":               checkTemplateCycle,
+		"map-value-cycle":              checkMapValueCycle,
+		"value-reach-differs":          checkValueReach,
+		"templates-disagree":           checkTemplatesDisagree,
+		"nested-element-field-tags":    checkNestedElementTags,
+		"anonymous-element-annotation": checkAnonElementAnnotation,
+	}
 }
 
 var kindOrObject = []string{"integer", "number", "boolean", "object"}
@@ -1310,6 +1393,13 @@ func checkPointerOnlyMapValue(g *gate) error {
 				continue
 			}
 		case "string":
+			want, err := g.fieldsObject(t)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(structural(pr.c), want) {
+				continue
+			}
 		default:
 			continue
 		}
@@ -1407,18 +1497,11 @@ func checkShadowingField(g *gate) error {
 		if !ok || owner.Kind() != reflect.Struct || !embedsName(owner, name) {
 			continue
 		}
-		w, err := wire(reflect.New(owner).Elem().Interface())
-		if err != nil {
-			return err
-		}
-		wv, ok := w.(map[string]any)[name]
-		if !ok {
-			continue
-		}
+		winner, _ := fieldByJSON(owner, name)
+		kind := kindType(derefType(winner.Type))
 		rt, rnull, rok := schemaType(pr.r)
 		ct, cnull, cok := schemaType(pr.c)
-		kinds := wireTypes(wv)
-		if !rok || !cok || rnull != cnull || !slices.Contains(kinds, ct) || slices.Contains(kinds, rt) {
+		if !rok || !cok || rnull != cnull || kind == "" || ct != kind || rt == kind {
 			continue
 		}
 		want := maps.Clone(pr.r)
@@ -1582,13 +1665,13 @@ func checkTaggedEmbed(g *gate) error {
 			if cn == nil {
 				return fmt.Errorf("the reflector gives no %s, encoding/json writes the embed there", strings.Join(p, "/"))
 			}
-			w, err := wire(reflect.New(root).Elem().Interface())
+			want, err := g.fieldsObject(derefType(sf.Type))
 			if err != nil {
 				return err
 			}
 			cb, _, cp, _ := base(g.cur, cn, p)
-			if want := keysOf(w.(map[string]any)[tn]); cb == nil || !slices.Equal(keysOf(cb["properties"]), want) {
-				return fmt.Errorf("%s: the reflector gives %v, encoding/json writes the keys %v", strings.Join(p, "/"), cb, want)
+			if !reflect.DeepEqual(cb, want) {
+				return fmt.Errorf("%s: the reflector gives %v, the embed's fields give %v", strings.Join(p, "/"), cb, want)
 			}
 			g.claim(p...)
 			g.claim(cp...)
@@ -1625,9 +1708,7 @@ func checkByteSlice(g *gate) error {
 		if rb == nil {
 			continue
 		}
-		structural := maps.Clone(rb)
-		maps.DeleteFunc(structural, func(k string, _ any) bool { return !slices.Contains(structuralKeys, k) })
-		if !reflect.DeepEqual(structural, array) {
+		if !reflect.DeepEqual(structural(rb), array) {
 			continue
 		}
 		want := merge(nonstructural(rb), sib, typed("string", rnull), map[string]any{"format": "base64"})
@@ -1751,14 +1832,29 @@ func checkStrictReport(g *gate) error {
 		return errors.New("a StrictMarshalers report outside the strict configuration")
 	}
 	want := strictExpected(g.line.Roots)
-	if len(want) == 0 {
-		if strings.HasPrefix(g.line.Cur, "{") {
-			return nil
+	if len(want) > 0 {
+		if w := "strict:" + strings.Join(want, ";"); g.line.Cur != w {
+			return fmt.Errorf("the reflector gives %s, the labels give %s", g.line.Cur, w)
 		}
+		return nil
+	}
+	if !strings.HasPrefix(g.line.Cur, "{") {
 		return fmt.Errorf("the reflector gives %s, the labels give no report", g.line.Cur)
 	}
-	if w := "strict:" + strings.Join(want, ";"); g.line.Cur != w {
-		return fmt.Errorf("the reflector gives %s, the labels give %s", g.line.Cur, w)
+	// The reflector's JSON here is its default output, so it is judged as the
+	// default line is, or must equal the reference's default output.
+	if g.line.DefaultRef == "" {
+		return errors.New("no default reference output to judge the reflector's JSON against")
+	}
+	if len(g.line.DefaultSlugs) == 0 {
+		if g.line.Cur != g.line.DefaultRef {
+			return fmt.Errorf("the reflector gives %s, the reference's default output is %s", g.line.Cur, g.line.DefaultRef)
+		}
+		return nil
+	}
+	def := gateLine{Shape: g.line.Shape, Config: "default", Roots: g.line.Roots, Ref: g.line.DefaultRef, Cur: g.line.Cur, Slugs: g.line.DefaultSlugs}
+	if err := judgeFlip(def); err != nil {
+		return fmt.Errorf("against the default reference output: %w", err)
 	}
 	return nil
 }
@@ -1961,10 +2057,48 @@ func checkNestedElementTags(g *gate) error {
 		}
 		fits++
 	}
+	// Every prefixed tag of such a field takes effect, not only the ones that
+	// make a difference.
+	for _, t := range slices.SortedFunc(maps.Keys(nested), func(a, b reflect.Type) int { return strings.Compare(a.String(), b.String()) }) {
+		if t.Kind() != reflect.Struct {
+			continue
+		}
+		for _, f := range jsonFields(t) {
+			for _, k := range tagKeys(f.f.Tag) {
+				if !strings.HasPrefix(k, "items.") && !strings.HasPrefix(k, "additionalProperties.") {
+					continue
+				}
+				segs := strings.Split(k, ".")
+				p := append([]string{t.Name(), "properties", f.name}, segs[:len(segs)-1]...)
+				v, _ := f.f.Tag.Lookup(k)
+				if n := nodeAt(g.cur, p); n == nil || !reflect.DeepEqual(n[segs[len(segs)-1]], tagValue(v)) {
+					return fmt.Errorf("%s: the reflector gives %v, the tag %s is %q", strings.Join(p, "/"), n, k, v)
+				}
+			}
+		}
+	}
 	if fits == 0 {
 		return errNoFit("the written keyword on a field of a struct reached as an element or map value")
 	}
 	return nil
+}
+
+// tagKeys lists the keys of a conventional struct tag.
+func tagKeys(tag reflect.StructTag) []string {
+	var keys []string
+	for s := strings.TrimLeft(string(tag), " "); s != ""; s = strings.TrimLeft(s, " ") {
+		i := strings.Index(s, ":\"")
+		if i <= 0 {
+			break
+		}
+		keys = append(keys, s[:i])
+		q, err := strconv.QuotedPrefix(s[i+1:])
+		if err != nil {
+			break
+		}
+		s = s[i+1+len(q):]
+	}
+	return keys
 }
 
 // checkAnonElementAnnotation: a prefixed description on an anonymous-struct
