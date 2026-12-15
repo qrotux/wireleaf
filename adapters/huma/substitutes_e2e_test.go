@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -425,6 +426,70 @@ func TestInlineAsReachingItsKeyPanics(t *testing.T) {
 	b := NewRegistry(apidoc.NewComponents(), r)
 	const want = "adapters/huma: describing huma.SubLoopK by its substitute: reflector: Substitutes[github.com/qrotux/wireleaf/adapters/huma.SubLoopK]: " +
 		"As []huma.SubLoopK reaches the key again without a named type; name the recursive part"
+	var msg string
+	func() {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		b.Schema(key, true, "")
+	}()
+	if msg != want {
+		t.Fatalf("panic:\n got  %s\n want %s", msg, want)
+	}
+}
+
+// SubTableStamp stands for a table type whose As is time.Time.
+type SubTableStamp struct{ T time.Time }
+
+func (s SubTableStamp) MarshalJSON() ([]byte, error) { return json.Marshal(s.T) }
+
+// stampReflector reports SubTableStamp the way the built-in table reports pgtype.Timestamptz.
+type stampReflector struct{ *reflector.Reflector }
+
+func (r stampReflector) SubstituteOf(t reflect.Type) (reflector.Substitute, bool) {
+	if apidoc.DerefType(t) == reflect.TypeFor[SubTableStamp]() {
+		return reflector.Substitute{As: reflect.TypeFor[time.Time](), Null: true}, true
+	}
+	return r.Reflector.SubstituteOf(t)
+}
+
+// Substitution happens once on the bridge too: an entry for time.Time does
+// not reach a row whose As is time.Time.
+func TestSubstituteAsIsNotSubstitutedAgain(t *testing.T) {
+	r := stampReflector{&reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[time.Time](): {As: reflect.TypeFor[string]()},
+	}}}
+	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(r)))
+	if got, want := putBody[[]SubTableStamp](t, api, "/stamps"), `{"items":{"format":"date-time","type":["string","null"]},"type":["array","null"]}`; got != want {
+		t.Fatalf("/stamps request schema = %s, want %s", got, want)
+	}
+}
+
+// Owner indexing does not substitute an As again either.
+func TestAuxTypesDoesNotSubstituteAsAgain(t *testing.T) {
+	stub := stubSubstituter{
+		reflect.TypeFor[SubRef]():    {As: reflect.TypeFor[SubTarget]()},
+		reflect.TypeFor[SubTarget](): {As: reflect.TypeFor[SubEmbedded]()},
+	}
+	got := auxTypes(reflect.TypeFor[subChainHolder](), stub)
+	if len(got["SubTarget"]) != 1 || len(got["SubEmbedded"]) != 0 {
+		t.Fatalf("auxTypes: candidates = %v, want SubTarget and no SubEmbedded", got)
+	}
+}
+
+type subChainHolder struct {
+	F SubRef `json:"f"`
+}
+
+// SubSelfK is its own As, which the reflector refuses.
+type SubSelfK struct{ Hidden int }
+
+func (SubSelfK) MarshalJSON() ([]byte, error) { return []byte(`{}`), nil }
+
+func TestInvalidSubstitutePanicsWithItsError(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	key := reflect.TypeFor[SubSelfK]()
+	b := NewRegistry(apidoc.NewComponents(), &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: key}}})
+	const want = "adapters/huma: describing huma.SubSelfK by its substitute: reflector: Substitutes[github.com/qrotux/wireleaf/adapters/huma.SubSelfK]: As is the key itself"
 	var msg string
 	func() {
 		defer func() { msg = fmt.Sprint(recover()) }()

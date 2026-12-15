@@ -131,21 +131,28 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 // Schema answers huma's schema request for t. Order matters:
 //  1. a type registered through RegisterTypeAlias resolves as its alias
 //     (the lookup recurses, so the alias walks the rest of this list);
-//  2. a type the reflector substitutes resolves as its As, the same way;
+//  2. a type the reflector substitutes resolves as its As, which walks the
+//     rest of this list without being substituted again;
 //  3. a node WRAPPER type resolves to the component its wire type owns;
 //  4. a type already bound to a component name resolves to that component;
 //  5. a struct matching the success-envelope convention (envelope.go) is
 //     DERIVED as an envelope — before any reflection, so the document describes
 //     the envelope rather than the Go field shape;
 //  6. a type wireleaf does not model as a component is generated inline by huma
-//     itself — see the boundary-idiom note at the top of this file — with
-//     null added to an element the reflector substitutes with Null;
+//     itself (see the boundary-idiom note at the top of this file), with null
+//     added to an element the reflector substitutes when its entry is Null or
+//     the element is a pointer;
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
 // A reflection or registration failure PANICS: this runs at startup wiring
 // time, where a half-built document is worse than a loud stop.
 func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Schema {
+	return b.schema(t, allowRef, hint, true)
+}
+
+// schema is Schema, with step 2 skipped unless substitute is set.
+func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool) *humav2.Schema {
 	orig := t
 	t = apidoc.DerefType(t)
 	if t == nil {
@@ -156,7 +163,12 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	}
 	// The reflector refuses a Substitutes key as a root; the bridge describes
 	// any substituted type by its As. A bare body takes no null from Null.
-	if sub, ok := b.substituteOf(t); ok {
+	if sub, ok := b.substituteOf(t); ok && substitute {
+		// The reflector's validation, which an empty call runs alone; As is
+		// read only from entries it accepts.
+		if _, err := b.r.ReflectComponents(nil, nil); err != nil {
+			panic(fmt.Sprintf("adapters/huma: describing %v by its substitute: %v", t, err))
+		}
 		// Met again inside its own As, t is inside huma's inline generation,
 		// which has no $ref to cut the recursion; the reflector refuses it too.
 		if b.inlining[t] {
@@ -165,7 +177,7 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 		}
 		b.inlining[t] = true
 		defer delete(b.inlining, t)
-		return b.Schema(sub.As, allowRef, hint)
+		return b.schema(sub.As, allowRef, hint, false)
 	}
 	if name, ok := b.c.NodeComponent(t); ok {
 		return b.answer(name, allowRef)
@@ -481,24 +493,24 @@ func nullable(e *humav2.Schema) *humav2.Schema {
 // is kept as a candidate for its name, in walk order; ownerOf picks the owner.
 //
 // A type sub substitutes is walked as its As, so it is never a candidate; the
-// root and an embedded field encoding/json flattens keep their own fields, as
-// they do in the reflector. A nil sub substitutes nothing.
+// root, an embedded field encoding/json flattens and an As itself keep their
+// own type, as they do in the reflector. A nil sub substitutes nothing.
 func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 	out := map[string][]reflect.Type{}
 	seen := map[reflect.Type]bool{}
 	root := apidoc.DerefType(t)
 	subbed := map[reflect.Type]bool{}
-	var walk func(cur reflect.Type, flattened bool)
-	walk = func(cur reflect.Type, flattened bool) {
+	var walk func(cur reflect.Type, kept bool)
+	walk = func(cur reflect.Type, kept bool) {
 		cur = apidoc.DerefType(cur)
 		if cur == nil {
 			return
 		}
-		if sub != nil && cur != root && !flattened {
+		if sub != nil && cur != root && !kept {
 			if s, ok := sub.SubstituteOf(cur); ok {
 				if !subbed[cur] {
 					subbed[cur] = true
-					walk(s.As, false)
+					walk(s.As, true)
 				}
 				return
 			}

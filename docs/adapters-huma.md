@@ -258,7 +258,8 @@ func (b *Registry) Components() *apidoc.Components
 ```
 
 `Schema(t, allowRef, hint)` resolution order: (1) `RegisterTypeAlias` aliases;
-(2) types the reflector substitutes → resolved as their `As` type;
+(2) types the reflector substitutes → resolved as their `As` type, which is
+not substituted again (an entry the reflector refuses panics with its error);
 (3) node wrapper types → `$ref` to W's component; (4) types already bound to a
 component name; (5) the success-envelope derivation (before any reflection);
 (6) non-component-worthy types (scalars, slices, maps, `time.Time`, `url.URL`,
