@@ -4,6 +4,7 @@
 package corpus
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"math/big"
@@ -23,15 +24,15 @@ type Case struct {
 	// Never holds bytes encoding/json writes for no value of T and a faithful
 	// default-configuration schema rejects.
 	Never []string
-	// NeverClosed holds an object with a key T has no field for; only a schema
-	// reflected with CloseObjects rejects it.
+	// NeverClosed holds an object with a key T has no field for, which a schema
+	// reflected with CloseObjects rejects.
 	NeverClosed []string
 	// Roots lists the types reflected together; nil means just T.
 	Roots []reflect.Type
 }
 
 // Cases lists every shape, sorted by Name.
-var Cases = build([]Case{
+var Cases = build(slices.Concat([]Case{
 	{Name: "PStr", Group: "ptr", T: reflect.TypeFor[PStr](), Samples: []any{PStr{}, PStr{s("a")}}, Never: []string{`[]`, `{"v":1}`}},
 	{Name: "PPStr", Group: "ptr", T: reflect.TypeFor[PPStr](), Samples: []any{PPStr{}, PPStr{new(*string)}, PPStr{func() **string { p := s("a"); return &p }()}}, Never: []string{`[]`, `{"v":1}`}},
 	{Name: "SPStr", Group: "ptr", T: reflect.TypeFor[SPStr](), Samples: []any{SPStr{[]*string{nil, s("a")}}}, Never: []string{`[]`, `{"v":{}}`, `{"v":[1]}`}},
@@ -93,7 +94,7 @@ var Cases = build([]Case{
 	{Name: "Unsigned", Group: "codec", T: reflect.TypeFor[Unsigned](), Samples: []any{Unsigned{7}}, Never: []string{`[]`, `{"u":-1}`, `{"u":256}`}},
 	{Name: "TA", Group: "codec", T: reflect.TypeFor[TA](), Samples: []any{TA{}}, Never: []string{`[]`, `{"t":"1970-01-01T00:00:00Z"}`, `{"t":1}`}},
 	{Name: "NullStr", Group: "codec", T: reflect.TypeFor[NullStr](), Samples: []any{NullStr{sql.NullString{String: "x", Valid: true}}}, Never: []string{`[]`, `{"n":"x"}`}},
-})
+}, addedCases))
 
 // Find returns the case named name.
 func Find(name string) (Case, bool) {
@@ -105,8 +106,8 @@ func Find(name string) (Case, bool) {
 	return Case{}, false
 }
 
-// build sorts cases and completes each: every root type writes an object, so an
-// array is a Never, and the first sample plus an extra key is a NeverClosed.
+// build sorts cases and, where the first sample writes an object, makes that
+// object plus an extra key the case's NeverClosed.
 func build(cases []Case) []Case {
 	for i := range cases {
 		c := &cases[i]
@@ -116,6 +117,9 @@ func build(cases []Case) []Case {
 		b, err := json.Marshal(c.Samples[0])
 		if err != nil {
 			panic(c.Name + ": " + err.Error())
+		}
+		if !bytes.HasPrefix(b, []byte("{")) {
+			continue
 		}
 		extra := `"unknown":1}`
 		if s := string(b); s == "{}" {
