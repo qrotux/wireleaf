@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/qrotux/wireleaf/apidoc"
@@ -13,19 +14,36 @@ import (
 // walkerGroups are the corpus groups the walker already covers.
 var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey"}
 
-// walkerSkip holds the shapes of walkerGroups left out of the comparison:
-// either the walker differs from the engine on purpose, which their own
-// tests pin, or the walker does not cover them yet.
+// walkerSkip holds the shapes of walkerGroups the walker does not cover yet.
 var walkerSkip = map[string]string{
-	"DomFirst":      "shadowing-field",
-	"GenericHolder": "generic-name",
-	"PtrPort":       "pointer-unsigned-inline",
-	"IfaceFields":   "interface fields, not covered yet",
+	"IfaceFields": "interface fields, not covered yet",
 }
 
-// expectedDifference reports whether shape may reflect differently on the
-// walker and on the engine in config.
-func expectedDifference(shape, config string) bool { return false }
+// manifestLines are both corpus manifests, read once.
+var manifestLines = sync.OnceValues(func() ([]corpus.ManifestLine, error) {
+	flips, err := corpus.Manifest("flips-expected")
+	if err != nil {
+		return nil, err
+	}
+	failing, err := corpus.Manifest("newly-failing-expected")
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(flips, failing), nil
+})
+
+// expectedDifference reports whether a manifest lists shape in config, the
+// only way the walker may reflect it differently from the engine.
+func expectedDifference(t *testing.T, shape, config string) bool {
+	t.Helper()
+	lines, err := manifestLines()
+	if err != nil {
+		t.Fatalf("manifests: %v", err)
+	}
+	return slices.ContainsFunc(lines, func(l corpus.ManifestLine) bool {
+		return l.Shape == shape && (l.Config == config || l.Config == "*")
+	})
+}
 
 // componentsLine is the marshalled result, or the error.
 func componentsLine(out map[string]*apidoc.IRNode, err error) string {
@@ -74,7 +92,7 @@ func TestWalkerMatchesEngine(t *testing.T) {
 			r := &Reflector{}
 			engine := componentsLine(r.ReflectComponents(roots, nil))
 			walker := componentsLine(r.walkComponents(roots, nil))
-			if engine != walker && !expectedDifference(c.Name, "default") {
+			if engine != walker && !expectedDifference(t, c.Name, "default") {
 				t.Errorf("walker differs from the engine:\n walker %s\n engine %s", walker, engine)
 			}
 		})
