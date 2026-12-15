@@ -109,19 +109,22 @@ func (w *walker) definable(t reflect.Type) bool {
 	return definable(t) || w.promoted[t]
 }
 
-// inline marks t, an InlineJSONSchema type, as built inline until leave runs.
-// Met there again with no definition built between, t closes a cycle of
-// inline types: the census records every such type since t's reach, and leave
-// is nil, the reach being cut. A cycle through a substituted key is walked on,
-// so that the key's refusal reports it, and so is one through an interface's
-// value, which ends with the value. The census also cuts a type met again in
-// its layer, at the same inlineKey, while its strongly connected group is open
-// or once the group closed on a cycle, so a type on a cycle is expanded once
-// per layer and key. A reach with a live value or a pending failure of t is
-// never cut that way, its children depending on more than the key.
+// inline marks t, an InlineJSONSchema type, as built inline at at until leave
+// runs. Met there again at the same inlineKey with no definition built
+// between, t closes a cycle of inline types: the census records every such
+// type since t's reach, and leave is nil, the reach being cut. A reach at
+// another key is another form of t, which ends the cycle when it reaches
+// nothing back. A cycle through a substituted key is walked on, so that the
+// key's refusal reports it, and so is one through an interface's value, which
+// ends with the value. The census also cuts a type met again in its layer, at
+// the same key, while its strongly connected group is open or once the group
+// closed on a cycle, so a type on a cycle is expanded once per layer and key.
+// A reach with a live value or a pending failure of t is never cut that way,
+// its children depending on more than the key.
 func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
+	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}
 	for i, r := range w.inlined {
-		if r.t != t || len(w.inlining) > r.keys || w.held > r.held {
+		if r.inlineKey != key || len(w.inlining) > r.keys || w.held > r.held {
 			continue
 		}
 		if !w.census() {
@@ -139,7 +142,7 @@ func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 		return nil, nil
 	}
 	if !w.census() {
-		w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held})
+		w.inlined = append(w.inlined, inlineReach{inlineKey: key, keys: len(w.inlining), held: w.held})
 		n := len(w.inlined)
 		return func() { w.inlined = w.inlined[:n-1] }, nil
 	}
@@ -149,7 +152,6 @@ func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	} else {
 		layer = &inlineLayer{seen: map[inlineKey]*inlineVisit{}}
 	}
-	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}
 	stored := !at.val.IsValid() && (w.failing == nil || w.failing.t != t || !at.fresh)
 	if v := layer.seen[key]; stored && v != nil {
 		if v.open {
@@ -168,7 +170,7 @@ func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 		layer.seen[key] = v
 	}
 	layer.stack = append(layer.stack, v)
-	w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held, layer: layer, v: v})
+	w.inlined = append(w.inlined, inlineReach{inlineKey: key, keys: len(w.inlining), held: w.held, layer: layer, v: v})
 	n := len(w.inlined)
 	return func() {
 		w.inlined = w.inlined[:n-1]

@@ -628,11 +628,65 @@ func (inlFU) InlineJSONSchema()             {}
 func (*inlFU) MarshalText() ([]byte, error) { return nil, nil }
 func (inlFT) InlineJSONSchema()             {}
 
+type (
+	// inlMT has a pointer-receiver MarshalText: as a map value it is an object
+	// reaching inlMY, and as a slice element a string. inlMY and inlMW reach
+	// each other.
+	inlMT struct {
+		A []inlMA `json:"a"`
+	}
+	inlMA struct {
+		Y []inlMY `json:"y"`
+	}
+	inlMY struct {
+		T []inlMT `json:"t"`
+		W []inlMW `json:"w"`
+	}
+	inlMW struct {
+		Y []inlMY `json:"y"`
+	}
+	inlMYH struct {
+		V []inlMY `json:"v"`
+	}
+	inlMTH struct {
+		V map[string]inlMT `json:"v"`
+	}
+
+	// inlNT is reached as a map value and again as the field of inlNS, itself
+	// a map value.
+	inlNT struct {
+		B []inlNB `json:"b"`
+	}
+	inlNB struct {
+		S map[string]inlNS `json:"s"`
+	}
+	inlNS struct {
+		T inlNT `json:"t"`
+	}
+	inlNTH struct {
+		V map[string]inlNT `json:"v"`
+	}
+	inlNBH struct {
+		V inlNB `json:"v"`
+	}
+)
+
+func (inlMT) InlineJSONSchema()             {}
+func (*inlMT) MarshalText() ([]byte, error) { return nil, nil }
+func (inlMA) InlineJSONSchema()             {}
+func (inlMY) InlineJSONSchema()             {}
+func (inlMW) InlineJSONSchema()             {}
+func (inlNT) InlineJSONSchema()             {}
+func (*inlNT) MarshalText() ([]byte, error) { return nil, nil }
+func (inlNB) InlineJSONSchema()             {}
+func (inlNS) InlineJSONSchema()             {}
+
 // TestInlineSCCShapes pins the components of groups of inline types that
 // reach each other: a group another group reaches is its own, an inline type
 // several members reach stays inline at each reach, a member reached again
 // through a definition is walked there anew, and a type whose pointer codec
-// makes it a string where addressable joins a group only where it is not.
+// makes it a string where addressable joins a group only where it is not: a
+// reach of its string form ends the cycle there.
 func TestInlineSCCShapes(t *testing.T) {
 	limitStack(t)
 	arr := func(field, name string) string {
@@ -649,6 +703,11 @@ func TestInlineSCCShapes(t *testing.T) {
 	m := func(name string) string {
 		return `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/` + name + `"}}`
 	}
+	// inlNT is written as its fields as a map value, which the marshaler check
+	// asks to acknowledge.
+	ackNT := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[inlNT](): true}}
+	// inlNB, whose map values hold inlNT as an addressable field: a string.
+	nb := `{"type":"object","properties":{"s":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"t":{"type":"string"}},"required":["t"]}}},"required":["s"]}`
 	// The codec types' slice element, whose MarshalText writes a string.
 	text := `{"type":"object","properties":{"u":{"type":["array","null"],"items":{"type":"string"}}},"required":["u"]}`
 	p := obj("inlP0", arr("p1", "inlP1"), arr("p2", "inlP2"), s) + `,` +
@@ -660,32 +719,42 @@ func TestInlineSCCShapes(t *testing.T) {
 		obj("inlQ2", arr("q0", "inlQ0"), arr("q1", "inlQ1"))
 	for _, c := range []struct {
 		name  string
+		r     *reflector.Reflector
 		roots []reflect.Type
 		want  string
 	}{
-		{"bridge", []reflect.Type{reflect.TypeFor[inlPH](), reflect.TypeFor[inlQH]()},
+		{"bridge", nil, []reflect.Type{reflect.TypeFor[inlPH](), reflect.TypeFor[inlQH]()},
 			`{` + p + `,` + holderJSON("inlQH", "inlQ1") + `}`},
-		{"shared-leaf", []reflect.Type{reflect.TypeFor[inlPH](), reflect.TypeFor[inlSH]()},
+		{"shared-leaf", nil, []reflect.Type{reflect.TypeFor[inlPH](), reflect.TypeFor[inlSH]()},
 			`{` + p + `,"inlSH":{"type":"object","properties":{"v":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["v"]}}`},
-		{"skip-open", []reflect.Type{reflect.TypeFor[inlRH0](), reflect.TypeFor[inlRH2](), reflect.TypeFor[inlRN]()},
+		{"skip-open", nil, []reflect.Type{reflect.TypeFor[inlRH0](), reflect.TypeFor[inlRH2](), reflect.TypeFor[inlRN]()},
 			`{` + obj("inlR0", arr("r1", "inlR1"), arr("r2", "inlR2"), arr("r3", "inlR3")) + `,` +
 				obj("inlR1", arr("r0", "inlR0"), arr("r2", "inlR2"), arr("r3", "inlR3")) + `,` +
 				obj("inlR2", arr("r0", "inlR0"), arr("r1", "inlR1"), arr("r3", "inlR3")) + `,` +
 				obj("inlR3", arr("r0", "inlR0"), arr("r1", "inlR1"), arr("r2", "inlR2"), `"n":{"$ref":"#/components/schemas/inlRN"}`) + `,` +
 				holderJSON("inlRH0", "inlR0") + `,` + holderJSON("inlRH2", "inlR2") + `,` +
 				obj("inlRN", arr("r1", "inlR1")) + `}`},
-		{"codec-reach", []reflect.Type{reflect.TypeFor[inlEH](), reflect.TypeFor[inlETH]()},
+		{"codec-reach", nil, []reflect.Type{reflect.TypeFor[inlEH](), reflect.TypeFor[inlETH]()},
 			`{"inlEA":{"type":"object","properties":{"m":` + m("inlEU") + `,"t":{"type":["array","null"],"items":` + text + `}},"required":["m","t"]},` +
 				holderJSON("inlEH", "inlEA") + `,"inlETH":{"type":"object","properties":{"v":` + text + `},"required":["v"]},` +
 				obj("inlEU", arr("a", "inlEA")) + `}`},
-		{"codec-reach-string-first", []reflect.Type{reflect.TypeFor[inlFH](), reflect.TypeFor[inlFTH]()},
+		{"codec-other-form", nil, []reflect.Type{reflect.TypeFor[inlMYH](), reflect.TypeFor[inlMTH]()},
+			`{"inlMTH":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"a":{"type":["array","null"],"items":` +
+				`{"type":"object","properties":{` + arr("y", "inlMY") + `},"required":["y"]}}},"required":["a"]}}},"required":["v"]},` +
+				obj("inlMW", arr("y", "inlMY")) + `,` +
+				obj("inlMY", `"t":{"type":["array","null"],"items":{"type":"string"}}`, arr("w", "inlMW")) + `,` +
+				obj("inlMYH", arr("v", "inlMY")) + `}`},
+		{"codec-field-in-map-value", ackNT, []reflect.Type{reflect.TypeFor[inlNTH](), reflect.TypeFor[inlNBH]()},
+			`{"inlNBH":{"type":"object","properties":{"v":` + nb + `},"required":["v"]},` +
+				`"inlNTH":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"b":{"type":["array","null"],"items":` + nb + `}},"required":["b"]}}},"required":["v"]}}`},
+		{"codec-reach-string-first", nil, []reflect.Type{reflect.TypeFor[inlFH](), reflect.TypeFor[inlFTH]()},
 			`{"inlFA":{"type":"object","properties":{"t":{"type":["array","null"],"items":` + text + `},"m":` + m("inlFU") + `},"required":["t","m"]},` +
 				holderJSON("inlFH", "inlFA") + `,"inlFTH":{"type":"object","properties":{"v":` + text + `},"required":["v"]},` +
 				obj("inlFU", arr("a", "inlFA")) + `}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, roots := range permutations(c.roots) {
-				if got := walkJSON(t, nil, roots...); got != c.want {
+				if got := walkJSON(t, c.r, roots...); got != c.want {
 					t.Errorf("%v:\n got  %s\n want %s", roots, got, c.want)
 				}
 			}

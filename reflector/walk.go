@@ -94,11 +94,11 @@ type walker struct {
 	refused error
 }
 
-// inlineReach is an InlineJSONSchema type being built inline, with the size
-// of inlining and held when it was met. The census also keeps its layer and
-// its visit there.
+// inlineReach is an InlineJSONSchema type being built inline, at its key, with
+// the size of inlining and held when it was met. The census also keeps its
+// layer and its visit there.
 type inlineReach struct {
-	t          reflect.Type
+	inlineKey
 	keys, held int
 	layer      *inlineLayer
 	v          *inlineVisit

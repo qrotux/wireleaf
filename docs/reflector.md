@@ -713,7 +713,10 @@ inlines, such as `type Node struct{ Children []Node }`, is a component
 referenced at every reach, as if it had no marker. Every marked type on such a
 cycle is one, whichever the walk enters first, while a marked type the cycle
 only reaches stays inline; a reach inside an interface's value, which ends
-with the value, does not count. A cycle through a `Substitutes` key does not make
+with the value, does not count. A marked type whose write method has a pointer
+receiver has one form where it is addressable and another where it is not, as
+a map value: only a form that reaches itself again counts, so a reach of the
+other form ends the cycle there. A cycle through a `Substitutes` key does not make
 a marked type a component, but one that is a component by its own cycle cuts
 the key's recursion as a named type does.
 
