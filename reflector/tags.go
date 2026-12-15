@@ -357,6 +357,12 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if err != nil {
 		return nil, none, err
 	}
+	// A component tag refuses every key below the field with its own error.
+	if _, tagged := f.Tag.Lookup("component"); !tagged {
+		if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
+			return nil, none, err
+		}
+	}
 	if n, err = w.examples(n, types, t, f.Tag, f.Name, path, nil); err != nil {
 		return nil, none, err
 	}
@@ -430,6 +436,11 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 // et, as swaggest does for an element that is not a reference, and et's own
 // enum, also where no field's tags reach.
 func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value) (*apidoc.IRNode, error) {
+	if s != nil {
+		if err := w.checkElements(n, et, s.tag, s.prefix, s.path); err != nil {
+			return nil, err
+		}
+	}
 	if n.Kind == apidoc.KindRef {
 		return n, nil
 	}
@@ -539,6 +550,9 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 	}
 	n, c, err := w.applyTags(n, n.Types, f.Tag, "", path)
 	if err != nil {
+		return nil, none, err
+	}
+	if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
 		return nil, none, err
 	}
 	if n, err = w.examples(n, kind.Types, t, f.Tag, f.Name, path, quoted); err != nil {

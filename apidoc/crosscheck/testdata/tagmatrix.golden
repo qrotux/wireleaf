@@ -465,7 +465,7 @@ Flip_bytes_example_MyBytes	{"Flip_bytes_example_MyBytes":{"type":"object","prope
 Flip_bytes_examples_Blob	error
 Flip_bytes_examples_MyBytes	error
 Flip_bytes_itemsMinimum_Blob	error
-Flip_bytes_itemsMinimum_MyBytes	{"Flip_bytes_itemsMinimum_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64"}},"required":["v"]}}
+Flip_bytes_itemsMinimum_MyBytes	error
 Flip_bytes_maxItems_Blob	error
 Flip_bytes_maxItems_MyBytes	error
 Flip_bytes_minItems_Blob	error
@@ -504,7 +504,7 @@ Flip_mapvalue_aPattern_PTUMap	error
 Flip_mapvalue_aTitle_BigIntMap	{"Flip_mapvalue_aTitle_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","title":"T"}}},"required":["v"]}}
 Flip_mapvalue_aTitle_MixedMap	{"Flip_mapvalue_aTitle_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string","title":"T"}}},"required":["v"]}}
 Flip_mapvalue_aTitle_PTUMap	{"Flip_mapvalue_aTitle_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"],"title":"T"}}},"required":["v"]}}
-Flip_mapvalue_aaMinimum_MixedMap	{"Flip_mapvalue_aaMinimum_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}
+Flip_mapvalue_aaMinimum_MixedMap	error
 Flip_mapvalue_none_BigIntMap	{"Flip_mapvalue_none_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}
 Flip_mapvalue_none_MixedMap	{"Flip_mapvalue_none_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}
 Flip_mapvalue_none_PTUMap	{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}
@@ -519,7 +519,7 @@ Flip_number_minLength_Number	error
 Flip_number_none_Number	{"Flip_number_none_Number":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"]}}
 Flip_number_pattern_Number	error
 Flip_number_title_Number	{"Flip_number_title_Number":{"type":"object","properties":{"v":{"type":"number","title":"T"}},"required":["v"]}}
-Flip_text_aMinimum_VT	{"Flip_text_aMinimum_VT":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}
+Flip_text_aMinimum_VT	error
 Flip_text_const_Level	{"Flip_text_const_Level":{"type":"object","properties":{"v":{"type":"string","const":"1"}},"required":["v"]}}
 Flip_text_const_VT	{"Flip_text_const_VT":{"type":"object","properties":{"v":{"type":"string","const":"{\"N\":1}"}},"required":["v"]}}
 Flip_text_default_Level	{"Flip_text_default_Level":{"type":"object","properties":{"v":{"type":"string","default":"1"}},"required":["v"]}}

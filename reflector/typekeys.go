@@ -6,6 +6,9 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/qrotux/wireleaf/apidoc"
 )
 
 // typeKeys are the dialect keywords that constrain only some JSON types,
@@ -112,4 +115,63 @@ func outOfRange(t reflect.Type, s string) bool {
 		return f < 0 || f >= math.Ldexp(1, t.Bits())
 	}
 	return false
+}
+
+// elementKeys are the prefixes a tag key names an element by, and whether a
+// node has that element.
+var elementKeys = []struct {
+	prefix string
+	has    func(n *apidoc.IRNode) bool
+}{
+	{"items.", func(n *apidoc.IRNode) bool { return n.Kind == apidoc.KindArray && n.Items != nil }},
+	{"additionalProperties.", func(n *apidoc.IRNode) bool {
+		ap, _ := n.AdditionalProperties.(*apidoc.IRNode)
+		return ap != nil
+	}},
+}
+
+// checkElements refuses a dialect or enum key below prefix whose element n,
+// t's node, does not have: the key would reach no node. A $ref is judged by
+// its definition, and a node with no type, or a definition not built yet, is
+// not checked.
+func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix, path string) error {
+	if n.Kind == apidoc.KindRef {
+		d := w.defs[apidoc.DerefType(t)]
+		if d == nil || d.node == nil || n.Ref != w.name(apidoc.DerefType(t)) {
+			return nil
+		}
+		n = d.node
+	}
+	types := checkedTypes(n.Types)
+	if types == nil || n.Kind == apidoc.KindOpaque || n.Kind == apidoc.KindCombinator || n.Kind == apidoc.KindRef {
+		return nil
+	}
+	for _, k := range tagKeys(tag) {
+		rel, ok := strings.CutPrefix(k, prefix)
+		if !ok || !elementKey(rel) {
+			continue
+		}
+		for _, e := range elementKeys {
+			if strings.HasPrefix(rel, e.prefix) && !e.has(n) {
+				return fmt.Errorf("reflector: %s: tag %s does not apply to %s, the JSON type the field is written as", path, k, article(types[0]))
+			}
+		}
+	}
+	return nil
+}
+
+// elementKey reports a key below an element prefix that the dialect reads
+// there: a scalar keyword or enum.
+func elementKey(rel string) bool {
+	i := strings.LastIndexByte(rel, '.')
+	if i < 0 {
+		return false
+	}
+	last := rel[i+1:]
+	return last == "enum" || slices.ContainsFunc(dialectKeys, func(d struct {
+		key  string
+		kind byte
+	}) bool {
+		return d.key == last
+	})
 }

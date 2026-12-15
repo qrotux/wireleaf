@@ -73,6 +73,27 @@ type (
 		_ struct{} `minimum:"1"`
 		A int      `json:"a"`
 	}
+	tkBytesItems struct {
+		V []corpus.MyByte `json:"v" items.minimum:"1"`
+	}
+	tkStringItems struct {
+		V string `json:"v" items.pattern:"x"`
+	}
+	tkIntValues struct {
+		V int `json:"v" additionalProperties.minimum:"1"`
+	}
+	tkStructValues struct {
+		V tkLeaf `json:"v" additionalProperties.minimum:"1"`
+	}
+	tkNestedItems struct {
+		V [][]string `json:"v" items.items.items.pattern:"x"`
+	}
+	tkIntsItems struct {
+		V []int `json:"v" items.minimum:"1"`
+	}
+	tkAnyItems struct {
+		V any `json:"v" items.minimum:"1"`
+	}
 	tkStringOptionDefault struct {
 		V int `json:"v,string" default:"5.5"`
 	}
@@ -122,6 +143,18 @@ func TestTypeKeys(t *testing.T) {
 			"reflector: tkStructMinimum.v: tag minimum does not apply to an object" + tail, true},
 		{"blank field configuring an object", roots(reflect.TypeFor[tkBlank]()),
 			"reflector: tkBlank._: tag minimum does not apply to an object" + tail, true},
+		// A prefixed key is judged where its prefix stops: a node of that
+		// type with no such element.
+		{"items tag on a byte slice written as a string", roots(reflect.TypeFor[tkBytesItems]()),
+			"reflector: tkBytesItems.v: tag items.minimum does not apply to a string" + tail, true},
+		{"items tag on a string", roots(reflect.TypeFor[tkStringItems]()),
+			"reflector: tkStringItems.v: tag items.pattern does not apply to a string" + tail, true},
+		{"additionalProperties tag on an integer", roots(reflect.TypeFor[tkIntValues]()),
+			"reflector: tkIntValues.v: tag additionalProperties.minimum does not apply to an integer" + tail, true},
+		{"additionalProperties tag on a struct reference", roots(reflect.TypeFor[tkStructValues]()),
+			"reflector: tkStructValues.v: tag additionalProperties.minimum does not apply to an object" + tail, true},
+		{"items tag below the innermost array", roots(reflect.TypeFor[tkNestedItems]()),
+			"reflector: tkNestedItems.v: tag items.items.items.pattern does not apply to a string" + tail, true},
 		// A ,string field's default is read by the kind, then quoted.
 		{",string default of the wrong type", roots(reflect.TypeFor[tkStringOptionDefault]()),
 			"reflector: tkStringOptionDefault.v: tag default value 5.5 is not an integer" + tail, true},
@@ -134,6 +167,10 @@ func TestTypeKeys(t *testing.T) {
 		// Read exactly, not through a float64.
 		{"largest uint64 default", roots(reflect.TypeFor[tkUint64Default]()),
 			prop("tkUint64Default", `{"type":"integer","minimum":0,"format":"uint64","default":18446744073709551615}`), false},
+		{"items tag on an array", roots(reflect.TypeFor[tkIntsItems]()),
+			prop("tkIntsItems", `{"type":["array","null"],"items":{"type":"integer","minimum":1,"format":"int64"}}`), false},
+		{"items tag on a node with no type", roots(reflect.TypeFor[tkAnyItems]()),
+			prop("tkAnyItems", `{}`), false},
 		{"minimum on a node with no type", roots(reflect.TypeFor[tkAnyMinimum]()),
 			prop("tkAnyMinimum", `{"minimum":1}`), false},
 		{"numeric default on a string", roots(reflect.TypeFor[tkStringDefault]()),

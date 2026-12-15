@@ -107,29 +107,6 @@ func singleType(types []string) string {
 	return out
 }
 
-// nodeType is the JSON type of n, t's node at a reach: a reference to t is
-// read through t's definition.
-func (w *walker) nodeType(n *apidoc.IRNode, t reflect.Type) string {
-	if n.Kind == apidoc.KindRef {
-		d := w.defs[t]
-		if d == nil || n.Ref != w.name(t) {
-			return ""
-		}
-		n = d.node
-		if w.census() || n == nil {
-			n = d.own
-		}
-		if n == nil {
-			return ""
-		}
-	}
-	switch n.Kind {
-	case apidoc.KindRef, apidoc.KindOpaque, apidoc.KindCombinator:
-		return ""
-	}
-	return singleType(n.Types)
-}
-
 // article is the indefinite article of a JSON type name.
 func article(typ string) string {
 	if strings.ContainsRune("aeiou", rune(typ[0])) {

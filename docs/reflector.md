@@ -525,7 +525,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | an embed reference: an untagged embedded struct with `refer:"true"`, or whose type has `ReferEmbedded()` | `embed references (refer) are not supported` | drop the marker |
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
-| a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
+| a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
 | a `default`, `const`, `example` or `examples` value of another JSON type than the node is written as: `default:"5.5"` on an `int`, also with the `,string` option, whose value is read by the kind before it is quoted | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
@@ -605,6 +605,14 @@ A constraint keyword applies only to the JSON types it constrains:
 `description`, `doc`, `deprecated`, `readOnly`, `writeOnly`, `x-` keys) and
 the value keys (`default`, `const`, `example`, `examples`, `enum`) apply to
 every type.
+
+A dialect key or `enum` under an `items.` or `additionalProperties.` prefix
+needs that element on the node where the prefix stops: `items.` an array,
+`additionalProperties.` an object with `additionalProperties` (a map). On any
+other typed node the key does not apply either (`items.minimum` on a
+`[]MyByte` written as a string, `additionalProperties.minimum` on a struct).
+An element written as a `$ref` keeps the shared-definition error, and a
+`component`-tagged field reports the key with the `component` tag's error.
 
 A `default`, `const`, `example` or `examples` value is read by the node's
 JSON type and must be of it; on an integer node of a sized Go integer kind it

@@ -446,6 +446,8 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neReferMethod](), "reflector: neReferMethod.NeReferEmb: embed references (refer) are not supported"},
 		{reflect.TypeFor[neReferDeep](), "reflector: neReferDeep.NeReferMid.NeReferIn: embed references (refer) are not supported"},
 		{reflect.TypeFor[neFlipTag](), "reflector: neFlipTag.v: tag minimum does not apply to a string, the JSON type the field is written as"},
+		// An items tag on a map has no element to reach.
+		{reflect.TypeFor[neItemsMapLeaf](), "reflector: neItemsMapLeaf.v: tag items.minItems does not apply to an object, the JSON type the field is written as"},
 		{reflect.TypeFor[neEnumOld](), "reflector: neLevelEnum: reflector_test.neLevelEnum.Enum value 1 is not a string, the JSON type the type is written as; return values of that type"},
 	} {
 		_, err := reflectWith(t, nil, c.root)
@@ -465,8 +467,6 @@ func TestNamedErrors(t *testing.T) {
 		// element.
 		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/neTags","minItems":1},{"type":"null"}]}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
 		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":["array","null"],"minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
-		// An items tag on a map has no element to reach, as on the baseline.
-		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
 		// Without the string option the constraint stays; without the
 		// constraint the string option stays.
