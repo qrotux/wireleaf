@@ -160,9 +160,10 @@ huma answers an extra request key with 422. The runnable version is
 A reflector with a `SubstituteOf` method, as `*reflector.Reflector` has, carries
 its substitutes (its `Substitutes` entries and its built-in table) into the
 bridge. A body that is itself a substituted type is documented and validated as
-its `As` type; it admits `null` only as the element of a top-level slice, array
-or map body, when its entry is `Null` or the element is a pointer, never as a
-bare body. Owner indexing follows the substitutes too, so an `As` struct
+its `As` type; `Null` or a pointer makes it admit `null` only as the element of
+a top-level slice, array or map body, never as a bare body. A key that is
+itself a slice or map without a codec method of its own admits `null` as a
+bare body and as an element, whatever its `As`, as a field of it does. Owner indexing follows the substitutes too, so an `As` struct
 reached only through a substituted field is served typed. A reflector without
 `SubstituteOf` substitutes nothing on the bridge side. See
 [`docs/reflector.md` → Substitutes](reflector.md#substitutes).
@@ -270,7 +271,9 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
 
 There are deliberately **no knobs** for `AllowAdditionalPropertiesByDefault` /
 `FieldsOptionalByDefault`: huma applies them only to its own map registry, so
-they would be silently inert against the bridge. Required-ness and
+they would be silently inert against the bridge. huma's global
+`DefaultArrayNullable` is inert too for a slice without a codec method, which
+the bridge always answers nullable. Required-ness and
 additional-properties are the canonical reflector's verdict. Note the migration
 gotcha: by default the reflector does *not* emit `additionalProperties: false`,
 so bodies accept unknown properties where stock huma rejects them; pass
@@ -291,7 +294,12 @@ not substituted again (an entry the reflector refuses panics with its error);
 component name; (5) the success-envelope derivation (before any reflection);
 (6) non-component-worthy types (scalars, slices, maps, `time.Time`, `url.URL`,
 `SchemaProvider`/`TextUnmarshaler` implementors) → huma's own `SchemaFromType`,
-recursing back through the bridge; (7) everything else → canonical reflector,
+recursing back through the bridge, with the null `encoding/json` writes: a
+slice, map or `[]byte` without a codec method of its own is nullable and a
+fixed-length array is not, whatever `huma.DefaultArrayNullable` says, so a
+top-level body and its elements read as a struct field of the same type does in
+the reflector (a codec or `SchemaProvider` type keeps huma's answer, and the
+rule reaches parameter schemas huma builds through the registry too); (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`

@@ -305,7 +305,7 @@ func TestSubstitutedMapValueAdmitsNull(t *testing.T) {
 		reflect.TypeFor[SubRef]():      {As: reflect.TypeFor[SubTarget](), Null: true},
 	}
 	api, _ := substitutesAPI(t, subs)
-	if got, want := putBody[map[string]SubNullText](t, api, "/texts"), `{"additionalProperties":{"type":["string","null"]},"type":"object"}`; got != want {
+	if got, want := putBody[map[string]SubNullText](t, api, "/texts"), `{"additionalProperties":{"type":["string","null"]},"type":["object","null"]}`; got != want {
 		t.Fatalf("/texts request schema = %s, want %s", got, want)
 	}
 	if r := api.Put("/texts", strings.NewReader(`{"a":null,"b":"x"}`)); r.Code >= 300 {
@@ -316,7 +316,7 @@ func TestSubstitutedMapValueAdmitsNull(t *testing.T) {
 	}
 
 	api, _ = substitutesAPI(t, subs)
-	want := `{"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/SubTarget"},{"enum":[null],"type":"null"}]},"type":"object"}`
+	want := `{"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/SubTarget"},{"enum":[null],"type":"null"}]},"type":["object","null"]}`
 	if got := putBody[map[string]SubRef](t, api, "/refs"); got != want {
 		t.Fatalf("/refs request schema = %s, want %s", got, want)
 	}
@@ -340,7 +340,7 @@ func TestSubstitutedPointerElementAdmitsNull(t *testing.T) {
 	}
 
 	api, _ = substitutesAPI(t, subs)
-	if got, want := putBody[map[string]*SubNullText](t, api, "/map"), `{"additionalProperties":{"type":["string","null"]},"type":"object"}`; got != want {
+	if got, want := putBody[map[string]*SubNullText](t, api, "/map"), `{"additionalProperties":{"type":["string","null"]},"type":["object","null"]}`; got != want {
 		t.Fatalf("/map request schema = %s, want %s", got, want)
 	}
 	if r := api.Put("/map", strings.NewReader(`{"a":null,"b":"x"}`)); r.Code >= 300 {
