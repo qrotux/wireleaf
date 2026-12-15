@@ -122,7 +122,7 @@ func TestInlineSelfReachAsBody(t *testing.T) {
 		},
 	}
 	for _, order := range [][]string{{"/one", "/list"}, {"/list", "/one"}} {
-		t.Run(order[0], func(t *testing.T) {
+		t.Run(strings.TrimPrefix(order[0], "/")+"-first", func(t *testing.T) {
 			api, bridge := substitutesAPI(t, nil)
 			for _, path := range order {
 				register[path](api)
@@ -138,7 +138,11 @@ func TestInlineSelfReachAsBody(t *testing.T) {
 				} {
 					var node any = doc
 					for _, k := range append([]string{"paths", path, "put"}, at...) {
-						node, _ = node.(map[string]any)[k]
+						m, ok := node.(map[string]any)
+						if !ok {
+							t.Fatalf("%s %s: no object at %q", path, at[0], k)
+						}
+						node = m[k]
 					}
 					if raw, _ := json.Marshal(node); string(raw) != want {
 						t.Errorf("%s %s = %s, want %s", path, at[0], raw, want)
