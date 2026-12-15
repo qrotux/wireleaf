@@ -243,7 +243,7 @@ func NewComponents() *Components                       // zero value works too
 func (c *Components) Add(name string, s Schema)        // PANICS on duplicates, invalid names and invalid IR
 func (c *Components) RegisterReflected(name string, n *IRNode, t reflect.Type) error
 func (c *Components) Get(name string) (Schema, bool)   // shares the stored node — read-only unless you own it
-func (c *Components) ExternalRefs(names ...string)
+func (c *Components) ExternalRefs(names ...string)     // PANICS on invalid names
 func (c *Components) Verify() error
 func (c *Components) Merge(dst map[string]any) error
 func ValidateComponent(name string, n *IRNode) error
@@ -255,9 +255,11 @@ var ErrInvalidComponentName error
   `^[a-zA-Z0-9._-]+$`. `Add`, `RegisterReflected` and `ValidateComponent`
   refuse a name outside it, and a typed `$ref` target (`IRNode.Ref`) anywhere
   in the component, with an error wrapping `ErrInvalidComponentName` (`Add`
-  panics with its text). A name is never sanitised: a renamed component would
-  no longer match the name its references use. `ValidateComponentName` is the
-  check on its own.
+  panics with its text). `RegisterType`, `RegisterWrapperType`, `RegisterNode`
+  and `ExternalRefs` panic with the same text before they record anything
+  (`ExternalRefs` checks every name first). A name is never sanitised: a
+  renamed component would no longer match the name its references use.
+  `ValidateComponentName` is the check on its own.
 - `Add` is declaration-time: a duplicate name or invariant-violating IR
   panics — two writers for one fact is a wiring bug. `RegisterReflected` is
   the bridge-facing sibling: an **identical** re-registration

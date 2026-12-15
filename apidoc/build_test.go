@@ -3,6 +3,7 @@ package apidoc
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -156,6 +157,34 @@ func TestAddPanicsOnInvalidComponentName(t *testing.T) {
 	assertPanicsWith(t, "invalid component name", func() {
 		c.Add("Ünit", RawFragment(map[string]any{"type": "object"}))
 	})
+}
+
+// Every entry point that takes a component name refuses one outside the
+// alphabet the way Add does, before it records anything.
+func TestNameEntryPointsPanicOnInvalidName(t *testing.T) {
+	const want = `apidoc: invalid component name "a b": want ^[a-zA-Z0-9._-]+$`
+	wire, wrapper := reflect.TypeFor[regWire](), reflect.TypeFor[Node[regWire]]()
+	for name, fn := range map[string]func(c *Components){
+		"RegisterType":        func(c *Components) { c.RegisterType(wire, "a b") },
+		"RegisterWrapperType": func(c *Components) { c.RegisterWrapperType(wrapper, "a b") },
+		"RegisterNode":        func(c *Components) { RegisterNode[regWire](c, "a b") },
+		"ExternalRefs":        func(c *Components) { c.ExternalRefs("Ok", "a b") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := NewComponents()
+			func() {
+				defer func() {
+					if got := fmt.Sprint(recover()); got != want {
+						t.Errorf("panic = %q, want %q", got, want)
+					}
+				}()
+				fn(c)
+			}()
+			if len(c.byType) != 0 || len(c.byName) != 0 || len(c.nodeWrappers) != 0 || len(c.external) != 0 {
+				t.Errorf("a refused name left state: types %v, wrappers %v, external %v", c.byType, c.nodeWrappers, c.external)
+			}
+		})
+	}
 }
 
 func TestRegisterReflectedRefusesInvalidRefTarget(t *testing.T) {

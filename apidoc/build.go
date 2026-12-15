@@ -121,10 +121,14 @@ func (c *Components) RegisterReflected(name string, n *IRNode, t reflect.Type) e
 }
 
 // RegisterType binds a wire type to a component name. Re-binding the SAME name
-// is a no-op; binding a different name panics (one writer per fact).
+// is a no-op; binding a different name panics (one writer per fact), and so
+// does an invalid name (ValidateComponentName).
 func (c *Components) RegisterType(t reflect.Type, name string) {
 	if t == nil {
 		panic("apidoc: RegisterType: nil type")
+	}
+	if err := ValidateComponentName(name); err != nil {
+		panic(err.Error())
 	}
 	if prev, ok := c.byType[t]; ok {
 		if prev == name {
@@ -184,8 +188,14 @@ func (c *Components) TypeOf(name string) (reflect.Type, bool) {
 
 // ExternalRefs whitelists component names this document REFERENCES but does not
 // OWN (platform-provided schemas merged in elsewhere). Verify treats them as
-// resolvable. Repeats are harmless.
+// resolvable. Repeats are harmless; an invalid name (ValidateComponentName)
+// panics before any name is whitelisted.
 func (c *Components) ExternalRefs(names ...string) {
+	for _, n := range names {
+		if err := ValidateComponentName(n); err != nil {
+			panic(err.Error())
+		}
+	}
 	if c.external == nil {
 		c.external = map[string]bool{}
 	}
@@ -209,10 +219,13 @@ func RegisterNode[W any](c *Components, component string) {
 
 // RegisterWrapperType binds a node WRAPPER type (Node[W], or an adapter's own
 // wrapper) to a component name for reverse lookup. Re-binding the same name is
-// a no-op; a conflicting bind panics.
+// a no-op; a conflicting bind or an invalid name (ValidateComponentName) panics.
 func (c *Components) RegisterWrapperType(t reflect.Type, component string) {
 	if t == nil {
 		panic("apidoc: RegisterWrapperType: nil type")
+	}
+	if err := ValidateComponentName(component); err != nil {
+		panic(err.Error())
 	}
 	if prev, ok := c.nodeWrappers[t]; ok {
 		if prev == component {
