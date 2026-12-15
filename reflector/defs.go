@@ -296,14 +296,6 @@ func derived(v, k *float64) bool { return v == nil || k != nil && *v == *k }
 // apart.
 func isZero(v *int) bool { return v == nil || *v == 0 }
 
-func isUnsigned(k reflect.Kind) bool {
-	switch k {
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return true
-	}
-	return false
-}
-
 func nullWithOtherType(n *apidoc.IRNode) bool {
 	return len(n.Types) > 1 && slices.Contains(n.Types, "null")
 }

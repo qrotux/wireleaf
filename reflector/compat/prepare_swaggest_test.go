@@ -115,10 +115,11 @@ func (pfFormat) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 // TestPreparerOnFlippedNode pins a completed Preparer on a node written as a
-// string where swaggest's rules give an object, at a field and as a root:
-// adding a property is refused, writing a string keyword works.
+// string where the Go type is a struct, at a field and as a root: its result
+// is read as written, so a property added to the string is read by the
+// struct's fields and fails, and a string keyword works.
 func TestPreparerOnFlippedNode(t *testing.T) {
-	want := "reflector: pfFlip: compat.pfFlip.PrepareJSONSchema targets an object but the type is written as a string"
+	want := `reflector: pfFlip: field N (property "n") produced no schema`
 	for _, root := range []reflect.Type{reflect.TypeFor[pfFlipField](), reflect.TypeFor[pfFlip]()} {
 		if _, err := reflectWith(t, nil, root); err == nil || err.Error() != want {
 			t.Errorf("%v: error %v, want %s", root, err, want)
@@ -132,14 +133,13 @@ func TestPreparerOnFlippedNode(t *testing.T) {
 
 type (
 	// pfStringPattern is an int written as text whose Preparer constrains
-	// only a string: under swaggest's rules it is an integer, which takes an
-	// enum tag, and its integers constrain the string the field is written as.
+	// the string it is handed, which makes the node a definition.
 	pfStringPattern      int
 	pfStringPatternField struct {
 		V pfStringPattern `json:"v" enum:"1,2"`
 	}
-	// pfIntMaximum's Preparer constrains only an integer, which makes the node
-	// swaggest's rules give a $ref that ignores the enum tag; it stays ignored.
+	// pfIntMaximum's Preparer constrains only an integer, so the string it is
+	// handed stays inline.
 	pfIntMaximum      int
 	pfIntMaximumField struct {
 		V pfIntMaximum `json:"v" enum:"1,2"`
@@ -161,17 +161,16 @@ func (pfIntMaximum) PrepareJSONSchema(s *jsonschema.Schema) error {
 	return nil
 }
 
-// TestPreparerJudgesOldNode pins whether a Preparer type's old node, the one
-// swaggest's rules give, is a $ref: its Preparer decides that on the old node
-// it is handed, not on the node the type is written as.
-func TestPreparerJudgesOldNode(t *testing.T) {
-	_, err := reflectWith(t, nil, reflect.TypeFor[pfStringPatternField]())
-	want := "reflector: pfStringPatternField.v: tag enum constrains an integer but the field is written as a string"
-	if err == nil || err.Error() != want {
-		t.Errorf("string pattern: error %v, want %s", err, want)
+// TestPreparerJudgesWrittenNode pins that a Preparer type is a $ref by what its
+// Preparer writes on the node the type is written as: a $ref takes no enum
+// tag, an inline node reads it by the Go kind.
+func TestPreparerJudgesWrittenNode(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[pfStringPatternField]())
+	if want := `{"pfStringPattern":{"type":"string","pattern":"^x$"},"pfStringPatternField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/pfStringPattern"}},"required":["v"]}}`; got != want {
+		t.Errorf("string pattern:\n got  %s\n want %s", got, want)
 	}
-	got := walkJSON(t, nil, reflect.TypeFor[pfIntMaximumField]())
-	if want := `{"pfIntMaximumField":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`; got != want {
+	got = walkJSON(t, nil, reflect.TypeFor[pfIntMaximumField]())
+	if want := `{"pfIntMaximumField":{"type":"object","properties":{"v":{"type":"string","enum":[1,2]}},"required":["v"]}}`; got != want {
 		t.Errorf("integer maximum:\n got  %s\n want %s", got, want)
 	}
 }

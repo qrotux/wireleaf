@@ -77,8 +77,6 @@ type walker struct {
 	// failing is a user method failure the next new reach of its type takes:
 	// the field's tags rejected the method's result there.
 	failing *methodFailure
-	// oldRefs caches oldPrepared's verdict on a Preparer type.
-	oldRefs map[reflect.Type]bool
 	// subs is Reflector.Substitutes, normalized and validated.
 	subs map[reflect.Type]Substitute
 	// inlining holds the keys whose As is being walked with no definition
@@ -621,7 +619,7 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 	}
 	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}}
 	// Blank fields go first, so an embed field's additionalProperties wins.
-	n, conv, err := w.blankTags(n, t)
+	n, conv, err := w.blankTags(n, t, path)
 	if err != nil {
 		return nil, err
 	}
@@ -766,13 +764,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		if err != nil {
 			return nil, none, true, err
 		}
-		tag, enumAs, err := w.flipTags(n, f.Type, true, f.Tag, "", path, true)
-		if err != nil {
-			return nil, none, false, err
-		}
-		g := sf
-		g.Tag = tag
-		n, c, err := w.fieldTags(n, g, path, val, enumAs)
+		n, c, err := w.fieldTags(n, sf, path, val)
 		if err == nil {
 			n, err = w.docTag(n, f)
 		}
@@ -888,16 +880,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		if err != nil {
 			return nil, none, err
 		}
-		var enumAs reflect.Type
-		s := site
-		if site != nil {
-			tag, as, err := w.flipTags(n, et, at.addressable || pointers(et) > 0, site.tag, site.prefix, site.path, false)
-			if err != nil {
-				return nil, none, err
-			}
-			s, enumAs = &tagSite{tag: tag, prefix: site.prefix, path: site.path}, as
-		}
-		n, err = w.elementTags(n, et, s, path, at.val, enumAs)
+		n, err = w.elementTags(n, et, site, path, at.val)
 		return n, none, err
 	}
 	n, _, err := attempt()
@@ -1091,9 +1074,6 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if fail != nil {
 		return nil, fail
 	}
-	if err := flipEnum(t, n, vals, path); err != nil {
-		return nil, err
-	}
 	// Arms replace the enum and a Preparer settles the final schema, so the
 	// walked node judges the values only without either.
 	if len(armed) == 0 && (!preparer(t) || w.skipped(t, "PrepareJSONSchema")) {
@@ -1235,9 +1215,6 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	out, fail := w.prepared(t, raw, at.val, reached, parent)
 	if fail != nil {
 		return nil, fail
-	}
-	if err := flipPrepared(t, raw, out, path); err != nil {
-		return nil, err
 	}
 	n, err := w.ingest(out, t, path, ingestion{prepared: true})
 	if err != nil {

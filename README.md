@@ -794,9 +794,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   position, a requested root included, a `big.Int` an integer, a
   pointer-receiver codec as a map value is written from its fields, and a
   scalar with `MarshalJSON` whose `Enum()` values include one its kind does
-  not admit is the one JSON type they share. A constraint tag, an `Enum()`
-  value or a Preparer aimed at the old JSON type of such a node is a
-  reflection error. See
+  not admit is the one JSON type they share. A tag is judged by that JSON
+  type: a constraint keyword of another type, or a `default`, `const` or
+  `example` value of another type, is a reflection error, and so is an
+  `Enum()` value. See
   [`docs/reflector.md` → Flipped nodes](docs/reflector.md#flipped-nodes).
 - **Strict casing is process-global.** `NewConfig` sets
   `huma.ValidateStrictCasing = true` once, so property names are matched

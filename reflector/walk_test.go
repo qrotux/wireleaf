@@ -445,8 +445,8 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neRefer](), "reflector: neRefer.NeReferIn: embed references (refer) are not supported"},
 		{reflect.TypeFor[neReferMethod](), "reflector: neReferMethod.NeReferEmb: embed references (refer) are not supported"},
 		{reflect.TypeFor[neReferDeep](), "reflector: neReferDeep.NeReferMid.NeReferIn: embed references (refer) are not supported"},
-		{reflect.TypeFor[neFlipTag](), "reflector: neFlipTag.v: tag minimum constrains an integer but the field is written as a string"},
-		{reflect.TypeFor[neEnumOld](), "reflector: neLevelEnum: reflector_test.neLevelEnum.Enum value 1 constrains an integer but the type is written as a string"},
+		{reflect.TypeFor[neFlipTag](), "reflector: neFlipTag.v: tag minimum does not apply to a string, the JSON type the field is written as"},
+		{reflect.TypeFor[neEnumOld](), "reflector: neLevelEnum: reflector_test.neLevelEnum.Enum value 1 is not a string, the JSON type the type is written as; return values of that type"},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {

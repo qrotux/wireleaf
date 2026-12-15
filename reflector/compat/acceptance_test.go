@@ -250,15 +250,15 @@ type (
 
 func (acPFArm) JSONSchemaOneOf() []any { return []any{PF{P: &DepInner{X: "a"}}, 0} }
 
-// TestFlipClassTags pins a Preparer on a type whose node flips: one that
-// completes and writes the old type's keys is refused where the node flips,
-// and kept where it does not; one that fails there follows the fallbacks of
-// any failing method.
+// TestFlipClassTags pins a Preparer on a type whose node flips: its result is
+// read as written, so properties added to the string fail the read by the
+// struct's fields where the node flips, and are kept where it does not; one
+// that fails there follows the fallbacks of any failing method.
 func TestFlipClassTags(t *testing.T) {
 	fmtNode := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
 	checkAcceptance(t, fmtNode, []acCase{
-		{"preparer on a flipped field", types(reflect.TypeFor[PrepFlipHolder]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
-		{"preparer root", types(reflect.TypeFor[PrepFlipText]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
+		{"preparer on a flipped field", types(reflect.TypeFor[PrepFlipHolder]()), `reflector: PrepFlipText: field N (property "n") produced no schema`, true},
+		{"preparer root", types(reflect.TypeFor[PrepFlipText]()), `reflector: PrepFlipText: field N (property "n") produced no schema`, true},
 		{"string enum", types(reflect.TypeFor[acLvPrepField]()), `{"acLvPrep":{"type":"string","enum":["low","high"]},"acLvPrepField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/acLvPrep"}},"required":["v"]}}`, false},
 		{"failing behind two pointers", types(reflect.TypeFor[acObjPrepDeep]()), `{"acObjPrepDeep":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"]}}`, false},
 		{"failing at a root", types(reflect.TypeFor[acObjPrep]()), `reflector: reflecting compat.acObjPrep: not an object`, true},
@@ -354,7 +354,7 @@ func TestNamedErrors(t *testing.T) {
 		{"jsonschema.Struct", types(reflect.TypeFor[SwStruct]()), `reflector: SwStruct.v: jsonschema.Struct is not supported; declare a named Go type`, true},
 		{"embedded jsonschema.Struct", types(reflect.TypeFor[SwStructEmbed]()), `reflector: swEmbedsStruct.Struct: jsonschema.Struct is not supported; declare a named Go type`, true},
 		{"a named type instead", types(reflect.TypeFor[acNamedStruct]()), `{"DepInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]},"acNamedStruct":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/DepInner"}},"required":["v"]}}`, false},
-		{"preparer on a flipped node", types(reflect.TypeFor[PrepFlipHolder]()), `reflector: PrepFlipText: compat.PrepFlipText.PrepareJSONSchema targets an object but the type is written as a string`, true},
+		{"preparer on a flipped node", types(reflect.TypeFor[PrepFlipHolder]()), `reflector: PrepFlipText: field N (property "n") produced no schema`, true},
 		{"preparer that targets the string", types(reflect.TypeFor[acLvPrepField]()), `{"acLvPrep":{"type":"string","enum":["low","high"]},"acLvPrepField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/acLvPrep"}},"required":["v"]}}`, false},
 	})
 }

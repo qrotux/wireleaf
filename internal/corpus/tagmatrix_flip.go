@@ -266,6 +266,7 @@ type Flip_mapvalue_aTitle_PTUMap struct {
 // that the marshaler check, which runs after the tags, reports the value type.
 var tagMarshalers = map[string][]reflect.Type{
 	"Flip_mapvalue_none_BigIntMap":      {reflect.TypeFor[big.Int]()},
+	"Flip_mapvalue_aEnum_BigIntMap":     {reflect.TypeFor[big.Int]()},
 	"Flip_mapvalue_aConst_BigIntMap":    {reflect.TypeFor[big.Int]()},
 	"Flip_mapvalue_aDefault_BigIntMap":  {reflect.TypeFor[big.Int]()},
 	"Flip_mapvalue_aExample_BigIntMap":  {reflect.TypeFor[big.Int]()},

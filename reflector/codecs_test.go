@@ -587,14 +587,14 @@ func TestCodecRules(t *testing.T) {
 		})
 	}
 
-	// A tag aimed at the string swaggest's rules give these types meets the
-	// node encoding/json writes.
+	// A string keyword is judged by the JSON type encoding/json writes these
+	// types as.
 	for _, c := range []struct {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[crBigPattern](), "reflector: crBigPattern.n: tag pattern constrains a string but the field is written as an integer"},
-		{reflect.TypeFor[crUPattern](), "reflector: crUPattern.u: tag pattern constrains a string but the field is written as an object"},
+		{reflect.TypeFor[crBigPattern](), "reflector: crBigPattern.n: tag pattern does not apply to an integer, the JSON type the field is written as"},
+		{reflect.TypeFor[crUPattern](), "reflector: crUPattern.u: tag pattern does not apply to an object, the JSON type the field is written as"},
 	} {
 		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
 			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)

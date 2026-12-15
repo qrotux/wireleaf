@@ -103,8 +103,9 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 }
 
 // applyTags writes the dialect's scalar keywords found under prefix onto n,
-// except those settled at conversion, which it returns.
-func (w *walker) applyTags(n *apidoc.IRNode, tag reflect.StructTag, prefix string) (*apidoc.IRNode, conversion, error) {
+// whose JSON types are types, except those settled at conversion, which it
+// returns.
+func (w *walker) applyTags(n *apidoc.IRNode, types []string, tag reflect.StructTag, prefix, path string) (*apidoc.IRNode, conversion, error) {
 	kw := map[string]any{}
 	var (
 		errs []string
@@ -149,6 +150,9 @@ func (w *walker) applyTags(n *apidoc.IRNode, tag reflect.StructTag, prefix strin
 	}
 	if len(errs) > 0 {
 		return nil, c, w.dialectErr(errors.New(strings.Join(errs, ", ")))
+	}
+	if err := w.checkKeys(types, tag, prefix, path); err != nil {
+		return nil, c, err
 	}
 	for _, d := range dialectKeys {
 		if k, ok := exoticTags[d.key]; ok && kw[d.key] != nil {
@@ -221,6 +225,10 @@ func inlineValue(n *apidoc.IRNode, types []string, tag reflect.StructTag, key st
 	}
 	if has("integer") {
 		if v, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			return v, true, nil
+		}
+		// Above math.MaxInt64 the JSON fallback would round to a float64.
+		if v, err := strconv.ParseUint(raw, 10, 64); err == nil {
 			return v, true, nil
 		}
 	}
@@ -318,16 +326,19 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 
 // fieldTags applies a field's own tags to its property node n in the
 // dialect's order: default, const, the scalar keywords, example and examples.
-// The enum and ref keywords are returned for the conversion; enumAs, when
-// set, is the Go type the enum tag's list is read by.
-func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value, enumAs reflect.Type) (*apidoc.IRNode, conversion, error) {
+// The enum and ref keywords are returned for the conversion.
+func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value) (*apidoc.IRNode, conversion, error) {
 	types := w.typeHint(n, f.Type)
+	t := apidoc.DerefType(f.Type)
 	var none conversion
 	v, ok, err := inlineValue(n, types, f.Tag, "default")
 	if err != nil {
 		return nil, none, w.dialectErr(fmt.Errorf("%s: %w", w.trailPath(f.Name), err))
 	}
 	if ok {
+		if err = checkValue(types, t, "default", v, path); err != nil {
+			return nil, none, err
+		}
 		if n, err = setKeywords(n, map[string]any{"default": v}); err != nil {
 			return nil, none, err
 		}
@@ -335,21 +346,24 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if v, ok, err = inlineValue(n, types, f.Tag, "const"); err != nil {
 		return nil, none, w.dialectErr(err)
 	} else if ok {
+		if err = checkValue(types, t, "const", v, path); err != nil {
+			return nil, none, err
+		}
 		if n, err = setKeywords(n, map[string]any{"const": v}); err != nil {
 			return nil, none, err
 		}
 	}
-	n, c, err := w.applyTags(n, f.Tag, "")
+	n, c, err := w.applyTags(n, types, f.Tag, "", path)
 	if err != nil {
 		return nil, none, err
 	}
-	if n, err = w.examples(n, types, f.Tag, f.Name, nil); err != nil {
+	if n, err = w.examples(n, types, t, f.Tag, f.Name, path, nil); err != nil {
 		return nil, none, err
 	}
 	// No enum is read onto a reference. An inline node takes its type's own
 	// enum again, which a declared schema does not carry.
 	if c.ref == "" && n.Kind != apidoc.KindRef {
-		c.enum, c.names = w.reachEnum(f.Type, f.Tag, "", val, enumAs)
+		c.enum, c.names = w.reachEnum(f.Type, f.Tag, "", val)
 	}
 	return n, c, nil
 }
@@ -357,9 +371,8 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 // reachEnum is the enum of an inline node of type t under prefix: the enum
 // tag's values, else t's own read on val, the reach's live value if any,
 // with t's NamedEnum names either way. A method that fails here failed at
-// the node's own build already, which settled the node without it. The tag's
-// list is read by t, or by enumAs when set.
-func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value, enumAs reflect.Type) ([]any, []string) {
+// the node's own build already, which settled the node without it.
+func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value) ([]any, []string) {
 	var (
 		vals  []any
 		names []string
@@ -369,11 +382,7 @@ func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string,
 		vals, names, _ = w.typeEnum(apidoc.DerefType(t), liveElem(val, pointers(t)))
 	}
 	if raw := tag.Get(prefix + "enum"); raw != "" {
-		as := t
-		if enumAs != nil {
-			as = enumAs
-		}
-		vals = enumValues(raw, as)
+		vals = enumValues(raw, t)
 	}
 	if len(vals) == 0 {
 		return nil, nil
@@ -382,9 +391,9 @@ func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string,
 }
 
 // examples applies the example tag, which replaces the examples, then the
-// examples tag, a JSON array appended to them. encode, when set, rewrites
-// each value.
-func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTag, field string, encode func(any) any) (*apidoc.IRNode, error) {
+// examples tag, a JSON array appended to them, each value checked against
+// types and t's range. encode, when set, rewrites each value.
+func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, field, path string, encode func(any) any) (*apidoc.IRNode, error) {
 	if encode == nil {
 		encode = func(v any) any { return v }
 	}
@@ -393,6 +402,9 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTa
 		return nil, w.dialectErr(fmt.Errorf("%s: %w", w.trailPath(field), err))
 	}
 	if ok {
+		if err = checkValue(types, t, "example", v, path); err != nil {
+			return nil, err
+		}
 		if n, err = setKeywords(n, map[string]any{"examples": []any{encode(v)}}); err != nil {
 			return nil, err
 		}
@@ -406,6 +418,9 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTa
 		return nil, w.dialectErr(fmt.Errorf("failed to parse examples in field %s: %w", field, err))
 	}
 	for i := range more {
+		if err := checkValue(types, t, "examples", more[i], path); err != nil {
+			return nil, err
+		}
 		more[i] = encode(more[i])
 	}
 	return setKeywords(n, map[string]any{"examples": slices.Concat(examplesOf(n), more)})
@@ -413,8 +428,8 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTa
 
 // elementTags applies a field's prefixed tags to the element node n of type
 // et, as swaggest does for an element that is not a reference, and et's own
-// enum, also where no field's tags reach. enumAs is as for fieldTags.
-func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value, enumAs reflect.Type) (*apidoc.IRNode, error) {
+// enum, also where no field's tags reach.
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value) (*apidoc.IRNode, error) {
 	if n.Kind == apidoc.KindRef {
 		return n, nil
 	}
@@ -425,12 +440,12 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		err error
 	)
 	if s != nil {
-		if n, c, err = w.applyTags(n, s.tag, s.prefix); err != nil {
+		if n, c, err = w.applyTags(n, n.Types, s.tag, s.prefix, s.path); err != nil {
 			return nil, err
 		}
 		tag, pre = s.tag, s.prefix
 	}
-	c.enum, c.names = w.reachEnum(et, tag, pre, val, enumAs)
+	c.enum, c.names = w.reachEnum(et, tag, pre, val)
 	return finish(n, c, path)
 }
 
@@ -514,16 +529,19 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 			return nil, none, w.dialectErr(err)
 		}
 		if ok {
+			if err = checkValue(kind.Types, t, key, v, path); err != nil {
+				return nil, none, err
+			}
 			if n, err = setKeywords(n, map[string]any{key: quoted(v)}); err != nil {
 				return nil, none, err
 			}
 		}
 	}
-	n, c, err := w.applyTags(n, f.Tag, "")
+	n, c, err := w.applyTags(n, n.Types, f.Tag, "", path)
 	if err != nil {
 		return nil, none, err
 	}
-	if n, err = w.examples(n, kind.Types, f.Tag, f.Name, quoted); err != nil {
+	if n, err = w.examples(n, kind.Types, t, f.Tag, f.Name, path, quoted); err != nil {
 		return nil, none, err
 	}
 	if c.ref != "" {
@@ -577,10 +595,10 @@ func (w *walker) typeEnum(t reflect.Type, recv reflect.Value) (vals []any, names
 }
 
 // blankTags applies the tags of the blank fields that configure st's object
-// n, its own and those of the untagged embedded structs swaggest walks in
-// place, in declaration order. What the conversion settles is returned for
-// once the properties are in.
-func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type) (*apidoc.IRNode, conversion, error) {
+// n at path, its own and those of the untagged embedded structs swaggest
+// walks in place, in declaration order. What the conversion settles is
+// returned for once the properties are in.
+func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*apidoc.IRNode, conversion, error) {
 	var conv conversion
 	inProgress := map[reflect.Type]bool{}
 	var walk func(st reflect.Type) error
@@ -611,7 +629,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type) (*apidoc.IRNode, c
 				c   conversion
 				err error
 			)
-			if n, c, err = w.applyTags(n, f.Tag, ""); err != nil {
+			if n, c, err = w.applyTags(n, n.Types, f.Tag, "", path+"."+f.Name); err != nil {
 				return err
 			}
 			if conv.exotic == "" {
@@ -627,7 +645,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type) (*apidoc.IRNode, c
 				}
 				n.AdditionalProperties = v
 			}
-			if n, err = w.examples(n, n.Types, f.Tag, f.Name, nil); err != nil {
+			if n, err = w.examples(n, n.Types, st, f.Tag, f.Name, path+"."+f.Name, nil); err != nil {
 				return err
 			}
 		}
