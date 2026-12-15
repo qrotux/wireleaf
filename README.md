@@ -788,6 +788,17 @@ Known, deliberate limits — read these before porting an existing huma service.
   ships case-*insensitive* matching, under which the runtime and the document
   disagree. The flag is a huma package variable, so this affects **every** huma
   API in the process, wireleaf-backed or not.
+- **Request bodies decode case-sensitively.** wireleaf's JSON format matches
+  object keys to struct fields byte-for-byte on both `encoding/json`
+  implementations, as strict casing validates them, so a mis-cased key is an
+  additional property: ignored with open objects, a 422 under `CloseObjects`.
+  A field tagged `case:ignore` and a type with its own `UnmarshalJSON` or
+  `UnmarshalText` keep their own matching; see
+  [`docs/adapters-huma.md` → Config](docs/adapters-huma.md#config-configgo).
+- **`readOnly` properties stay required.** One component serves responses and
+  requests, so a `readOnly` property stays in `required`, as OpenAPI 3.1.1
+  permits. huma does not require it in a request, and a sent value reaches the
+  handler, which ignores or rejects it.
 - **`additionalProperties` is not emitted by default.** The canonical
   reflector writes no `"additionalProperties": false` unless
   `reflector.Reflector.CloseObjects` is set, while stock huma does for structs.

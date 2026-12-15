@@ -208,11 +208,42 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
 - **JSON format is wireleaf's own** (registered as `"application/json"` and
   `"json"`, `DefaultFormat: "application/json"`): no trailing newline, no HTML
   escaping — a body must be byte-identical to the jsonsplice fragments it was
-  spliced from. CBOR is deliberately absent.
+  spliced from. Request bodies decode case-sensitively (below). CBOR is
+  deliberately absent.
 - **`humav2.ValidateStrictCasing = true`**, set once per process via
   `sync.Once`. Gotcha: this is a huma package global, so it changes validation
   for *every* huma API in the process; an application wanting case-insensitive
   matching must reset it after building the config.
+- **Request bodies decode with the validator's key matching.** The format's
+  `Unmarshal` matches object keys to struct fields byte-for-byte, as strict
+  casing validates them; plain `json.Unmarshal` folds case and would fill a
+  declared field from a key the validator treats as unknown, past that field's
+  constraints. It decodes every body huma reads through this format, the JSON
+  fields of a multipart form included. On Go 1.27's default `encoding/json` it is
+  `encoding/json/v2` with `MatchCaseInsensitiveNames(false)`; on Go 1.26 and
+  under `GOEXPERIMENT=nojsonv2` one linear pass drops each object member whose
+  key is not exactly a field name, then `json.Unmarshal` decodes the rest. A
+  mis-cased key is therefore an additional property: ignored with open objects,
+  a 422 under `reflector.Reflector{CloseObjects: true}`. No new error code.
+  - A field tagged with the `case:ignore` option reads a key in any casing,
+    because its author asked for it. The document cannot express that, so with
+    open objects a mis-cased key fills such a field without its constraints
+    being checked; under `CloseObjects` it is a 422.
+  - A type with its own `UnmarshalJSON` or `UnmarshalText`, and an `any` or
+    `json.RawMessage` value, receives its bytes untouched and matches keys by
+    its own rules.
+  - Known edge: on Go 1.26 built with `GOEXPERIMENT=jsonv2`, a struct with a
+    `json:",embed"` field keeps all its keys, so a mis-cased key may still fold
+    onto a named field.
+  - Known edge: with a `case:ignore` field and a plain field whose names differ
+    only in case (`ign` with `case:ignore` next to `IGN`), which of them a third
+    casing (`Ign`) lands in can differ between the two implementations.
+- **`readOnly` stays in `required`.** One component serves both a GET response
+  and a PUT or POST body, and OpenAPI 3.1.1 ("Validating `readOnly` and
+  `writeOnly`") permits a property that is both `required` and `readOnly` in
+  such a schema. huma does not require a `readOnly` property in a request, and
+  a value the client sends reaches the handler, which as the owning authority
+  ignores or rejects it.
 - **One reflector.** `New` passes the reflector from
   `WithConfig(WithReflector(r))` to both the graph emission and the bridge, and
   it is the only reflector of the document.
@@ -706,6 +737,9 @@ also at wiring time when a caller requests a full schema (`Registry.Schema` with
 schema link transformer does through `SchemaFromRef`, while a component served
 opaque never goes through `toHuma`. Otherwise nothing new panics at request
 time, and validation follows the served document (strict casing, open objects).
+Body decoding agrees with it: a key validation treats as unknown never reaches
+a field, except one tagged `case:ignore`, and a `readOnly` value a client sends
+reaches the handler (see [Config](#config-configgo)).
 
 ## Versions
 
