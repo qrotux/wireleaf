@@ -336,12 +336,14 @@ func rejectedHook(t reflect.Type, err error) *methodFailure {
 
 // retryRejected runs attempt again with fail taken at t's new reach, so
 // that the reach falls back as at any failure of the method there. The
-// result stands when the tags take it: without the error the first attempt
-// had, or as an inline node where the first was a reference. Otherwise what
-// the second attempt recorded is undone.
-func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, failed bool, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool) {
+// result stands when the tags take it: without first, the first attempt's
+// error, or as an inline node where the first was a reference. Otherwise what
+// the second attempt recorded is undone and first stands, but an enum refused
+// on a $ref gives way to the retry's error, the inline node's judgement of
+// the enum's values.
+func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, first error, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool, error) {
 	if fail == nil {
-		return nil, conversion{}, false
+		return nil, conversion{}, false, first
 	}
 	uses := maps.Clone(w.uses[w.ctx])
 	var reports map[reflect.Type]strictLabel
@@ -358,17 +360,20 @@ func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, failed bool,
 	if skipped {
 		w.skip[t] = skip
 	}
-	if err != nil || !failed && n.Kind == apidoc.KindRef {
+	if err != nil || first == nil && n.Kind == apidoc.KindRef {
 		w.uses[w.ctx] = uses
 		if w.reports != nil {
 			w.reports[w.ctx] = reports
 		}
-		return nil, c, false
+		if _, ok := errors.AsType[*refEnumError](first); ok && err != nil {
+			return nil, c, false, err
+		}
+		return nil, c, false, first
 	}
 	if w.census() {
 		w.facts.rejected = append(w.facts.rejected, rejection{edge{ctx: w.ctx, t: t, class: classFresh}, fail})
 	}
-	return n, c, true
+	return n, c, true, nil
 }
 
 // withoutMethods is t's form at the reach at with none of its user methods,

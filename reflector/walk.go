@@ -775,13 +775,14 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 	}
 	t := apidoc.DerefType(f.Type)
 	if w.rejectsHook(t, pointers(f.Type) > 1 || hidden || w.hidden > 0, n, err, f.Tag.Get("enum") != "") {
-		m, mc, ok := w.retryRejected(t, rejectedHook(t, err), err != nil, func() (*apidoc.IRNode, conversion, error) {
+		m, mc, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, func() (*apidoc.IRNode, conversion, error) {
 			m, c, _, err := attempt()
 			return m, c, err
 		})
 		if ok {
 			return m, mc, nil
 		}
+		err = rerr
 	}
 	return n, c, err
 }
@@ -882,8 +883,10 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	n, _, err := attempt()
 	t := apidoc.DerefType(et)
 	if site != nil && w.rejectsHook(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {
-		if m, _, ok := w.retryRejected(t, rejectedHook(t, err), err != nil, attempt); ok {
+		if m, _, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, attempt); ok {
 			n, err = m, nil
+		} else {
+			err = rerr
 		}
 	}
 	if err != nil {

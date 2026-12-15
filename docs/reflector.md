@@ -676,7 +676,8 @@ parses its comma list by the type it is written as. Behind two pointers a tag
 the flipped node refuses (`minimum`), or an `enum` tag its `$ref` cannot take,
 is a failure of the `Enum` method there, so by "Receivers" the field is
 described as its kind without its methods, where the `enum` tag must parse by
-the kind. On a type with `Description()` a refused tag's failure is the
+the kind: a part that does not (`x` on `**E`, `E` an `int`) is the error, not
+the `$ref`'s. On a type with `Description()` a refused tag's failure is the
 description's, the node stays flipped and the tag is the error; an `enum`
 tag's stays the `Enum` method's.
 

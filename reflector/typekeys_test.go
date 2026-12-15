@@ -255,6 +255,9 @@ type (
 	teIntMixed struct {
 		V int `json:"v" enum:"1,x"`
 	}
+	teIntSpaced struct {
+		V int `json:"v" enum:"1, 2"`
+	}
 	teUint8 struct {
 		V uint8 `json:"v" enum:"1,-2,300"`
 	}
@@ -320,6 +323,9 @@ func TestEnumByNodeType(t *testing.T) {
 			`reflector: teIntWords.v: tag enum value "x" is not an integer` + tail, true},
 		{"a word among integers", roots(reflect.TypeFor[teIntMixed]()),
 			`reflector: teIntMixed.v: tag enum value "x" is not an integer` + tail, true},
+		// A comma list's parts are not trimmed.
+		{"a spaced part", roots(reflect.TypeFor[teIntSpaced]()),
+			`reflector: teIntSpaced.v: tag enum value " 2" is not an integer` + tail, true},
 		{"out of uint8", roots(reflect.TypeFor[teUint8]()),
 			"reflector: teUint8.v: tag enum value -2 is out of range for uint8", true},
 		{"float32", roots(reflect.TypeFor[teFloat32]()),

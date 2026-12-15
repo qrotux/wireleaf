@@ -245,6 +245,12 @@ type (
 	rcDescEnumDeep struct {
 		V **rcDescEnum `json:"v" enum:"x,y"`
 	}
+	// rcIntEnum is written as an integer; behind two pointers the retry
+	// writes it inline, where a part that is not an integer is the error.
+	rcIntEnum     int
+	rcIntEnumDeep struct {
+		V **rcIntEnum `json:"v" enum:"1,x"`
+	}
 	// The new reach rejects a short-circuited method, which falls back at
 	// the other reach too, in either field order.
 	rcDescMixed struct {
@@ -265,6 +271,7 @@ func (rcEArr) Enum() []any { return []any{"a"} }
 
 func (rcDescEnum) Description() string { return "d" }
 func (rcDescEnum) Enum() []any         { return []any{"a", "b"} }
+func (rcIntEnum) Enum() []any          { return []any{1, 2} }
 
 type (
 	// rcNL declares a non-empty string array; rcNilEmbed promotes its method
@@ -787,6 +794,8 @@ func TestNewReachTagConflict(t *testing.T) {
 			`{"rcEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
 		{"described enum behind two pointers", roots(reflect.TypeFor[rcDescEnumDeep]()),
 			`{"rcDescEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
+		{"enum part of another type behind two pointers", roots(reflect.TypeFor[rcIntEnumDeep]()),
+			`reflector: rcIntEnumDeep.v: tag enum value "x" is not an integer, the JSON type the field is written as`, true},
 		{"description behind a pointer", roots(reflect.TypeFor[rcDescPtr]()),
 			`reflector: reflecting reflector_test.rcDescPtr: reflector: v: doc and description tags disagree ("x" vs "described")`, true},
 		{"declared description behind a pointer", roots(reflect.TypeFor[rcIEnumPtr]()),
