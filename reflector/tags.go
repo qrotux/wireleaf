@@ -288,6 +288,8 @@ func enumValues(raw string, types []string, t reflect.Type, key, path string) ([
 		switch {
 		case !ok && kind != "":
 			return nil, rangeErr(path, key, s, kind)
+		case !ok && slices.ContainsFunc(types, func(typ string) bool { return typ == "array" || typ == "object" }):
+			return nil, fmt.Errorf("%w; put the values on the elements with items.enum or additionalProperties.enum", notOfType(path, key, strconv.Quote(s), types))
 		case !ok:
 			return nil, notOfType(path, key, strconv.Quote(s), types)
 		}
@@ -438,7 +440,11 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	// does not carry. A reference takes no enum: its definition's values
 	// stand. A component tag refuses an enum tag with its own error.
 	switch _, tagged := f.Tag.Lookup("component"); {
-	case c.ref != "", tagged && f.Tag.Get("enum") != "":
+	case tagged && f.Tag.Get("enum") != "":
+	case c.ref != "":
+		if f.Tag.Get("enum") != "" {
+			return nil, none, &refEnumError{path: path, key: "enum", name: refTagName(c.ref)}
+		}
 	case n.Kind == apidoc.KindRef:
 		if f.Tag.Get("enum") != "" {
 			return nil, none, &refEnumError{path: path, key: "enum", name: n.Ref}
@@ -449,6 +455,12 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 		}
 	}
 	return n, c, nil
+}
+
+// refTagName is the component a ref tag's target names, without the prefix of
+// its definitions or document form.
+func refTagName(ref string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(ref, defPrefix), apidoc.RefPrefix)
 }
 
 // refEnumError refuses an enum tag on a field or element written as a $ref.
@@ -548,6 +560,9 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 			return nil, err
 		}
 		tag, pre, site = s.tag, s.prefix, s.path
+		if c.ref != "" && tag.Get(pre+"enum") != "" {
+			return nil, &refEnumError{path: site, key: pre + "enum", name: refTagName(c.ref)}
+		}
 	}
 	if c.enum, c.names, err = w.reachEnum(et, tag, pre, val, n.Types, site); err != nil {
 		return nil, err
@@ -655,6 +670,9 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 		return nil, none, err
 	}
 	if c.ref != "" {
+		if f.Tag.Get("enum") != "" {
+			return nil, none, &refEnumError{path: path, key: "enum", name: refTagName(c.ref)}
+		}
 		return n, c, nil
 	}
 	vals, _, fail := w.typeEnum(t, reflect.Value{})

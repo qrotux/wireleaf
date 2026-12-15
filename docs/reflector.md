@@ -431,18 +431,20 @@ error (see "Errors"): that nested map value has no component to refer to.
   another type or a text no type of the node reads, or an integer value
   outside the Go kind's range is an error (see "Flipped nodes" for the table
   of keywords and types). An `enum` tag that is a JSON array is taken as
-  written, its values checked so; otherwise each part of its comma list is
-  parsed by the node's JSON type: a string as written, an integer by
+  written, its values checked so; otherwise each part of its comma list,
+  untrimmed (`enum:"1, 2"` on an `int` refuses `" 2"`), is parsed by the
+  node's JSON type: a string as written, an integer by
   `strconv.ParseInt`/`ParseUint` in the range of the Go kind (64-bit signed
   where the kind is written as another type), a number by `strconv.ParseFloat`
-  at the kind's size, a boolean by `strconv.ParseBool`. An array or object node
-  takes only the JSON array form (`enum:"[[1,2]]"` on `[]int`). A pointer adds
-  null to the values, so `*int` with `enum:"1,2"` is
+  at the kind's size, a boolean by `strconv.ParseBool`. An array or object
+  node takes only the JSON array form (`enum:"[[1,2]]"` on `[]int`); its error
+  on a comma list points to `items.enum` / `additionalProperties.enum`. A
+  pointer adds null to the values, so `*int` with `enum:"1,2"` is
   `{"type":["integer","null"],"enum":[1,2,null]}`, and `Level`, written as a
   string, gives `["1","2"]`. An `enum` tag on a field or element written as a
-  `$ref` is an error: the definition's own values stand. `x-…` keys go into
-  IR Extensions (any
-  `$ref` inside an extension value is rewritten into document coordinates so
+  `$ref`, by its type or by a `ref` tag, is an error: the definition's own
+  values stand. `x-…` keys go into IR Extensions (any `$ref` inside an
+  extension value is rewritten into document coordinates so
   the dangling-ref check sees it); a non-`x-` unmatched key is an error.
   `doc:"…"` is accepted as an alias of `description:"…"` (huma's dialect), so
   wire types, bodies and input structs share one tag; both present with
@@ -536,9 +538,9 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
-| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type |
+| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or an `enum` number beyond a `float32` | `tag <k> value <v> is out of range for <int8>` | a value in range |
-| an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct); an `items.enum` on an element of a shared definition keeps the error of the first row | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
+| an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
@@ -1089,8 +1091,9 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 
 - **The dialect's `ref` tag passes through.** `ref:"X"` on a field (and
   `items.ref`, `additionalProperties.ref`) yields a `$ref` silently, with none
-  of the `component` tag's checks: no name check, no conflict check, no guard
-  against a value that already reflects to a component. The supported way to
+  of the `component` tag's checks: no name check, no conflict check beyond an
+  `enum` tag beside it (see "Errors"), no guard against a value that already
+  reflects to a component. The supported way to
   point a field at a named component is `component`; combining both on one
   field is an error. A `$ref` the reflector does not produce itself (this tag,
   or one a Preparer writes) is wrapped as nullable only when the same call also

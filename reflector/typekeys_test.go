@@ -282,6 +282,21 @@ type (
 	teArrayWords struct {
 		V []string `json:"v" enum:"a,b"`
 	}
+	teRefTag struct {
+		V int `json:"v" ref:"#/components/schemas/X" enum:"1"`
+	}
+	teRefTagDefinitions struct {
+		V int `json:"v" ref:"#/definitions/X" enum:"1"`
+	}
+	teRefTagItems struct {
+		V []int `json:"v" items.ref:"#/definitions/X" items.enum:"1"`
+	}
+	teRefTagString struct {
+		V int `json:"v,string" ref:"#/definitions/X" enum:"1"`
+	}
+	teMapWords struct {
+		V map[string]string `json:"v" enum:"a,b"`
+	}
 	teJSONWrongType struct {
 		V int `json:"v" enum:"[1,\"a\"]"`
 	}
@@ -292,6 +307,7 @@ type (
 // parsed by that type and the Go kind's range, and that a $ref takes none.
 func TestEnumByNodeType(t *testing.T) {
 	const tail = ", the JSON type the field is written as"
+	const hint = "; put the values on the elements with items.enum or additionalProperties.enum"
 	prop := func(holder, node string) string {
 		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
 	}
@@ -321,7 +337,18 @@ func TestEnumByNodeType(t *testing.T) {
 		{"JSON array on an array", roots(reflect.TypeFor[teArrayJSON]()),
 			prop("teArrayJSON", `{"type":["array","null"],"enum":[[1,2],null]}`), false},
 		{"comma list on an array", roots(reflect.TypeFor[teArrayWords]()),
-			`reflector: teArrayWords.v: tag enum value "a" is not an array` + tail, true},
+			`reflector: teArrayWords.v: tag enum value "a" is not an array` + tail + hint, true},
+		{"comma list on an object", roots(reflect.TypeFor[teMapWords]()),
+			`reflector: teMapWords.v: tag enum value "a" is not an object` + tail + hint, true},
+		// A ref tag writes a $ref too, named by the tag's target.
+		{"ref tag", roots(reflect.TypeFor[teRefTag]()),
+			"reflector: teRefTag.v: tag enum cannot constrain a $ref to X; put the constraint on X itself", true},
+		{"ref tag in definitions form", roots(reflect.TypeFor[teRefTagDefinitions]()),
+			"reflector: teRefTagDefinitions.v: tag enum cannot constrain a $ref to X; put the constraint on X itself", true},
+		{"items ref tag", roots(reflect.TypeFor[teRefTagItems]()),
+			"reflector: teRefTagItems.v: tag items.enum cannot constrain a $ref to X; put the constraint on X itself", true},
+		{",string ref tag", roots(reflect.TypeFor[teRefTagString]()),
+			"reflector: teRefTagString.v: tag enum cannot constrain a $ref to X; put the constraint on X itself", true},
 		{"JSON array value of another type", roots(reflect.TypeFor[teJSONWrongType]()),
 			`reflector: teJSONWrongType.v: tag enum value "a" is not an integer` + tail, true},
 	})
