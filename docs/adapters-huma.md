@@ -281,6 +281,10 @@ gotcha: by default the reflector does *not* emit `additionalProperties: false`,
 so bodies accept unknown properties where stock huma rejects them; pass
 `WithReflector(&reflector.Reflector{CloseObjects: true})` to close every
 reflected object ([`docs/reflector.md` → Closed objects](reflector.md#closed-objects)).
+huma's own `required:"true"` and `nullable:"true"` tags on a body type are
+reflection errors: required-ness follows the `json` tag's omit options and
+null the Go type, both through the `Nullability` policy
+([`docs/reflector.md` → Nullability](reflector.md#nullability)).
 
 ## The Registry bridge (registry.go)
 

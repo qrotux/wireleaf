@@ -646,7 +646,8 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 			verdict = liftOptional(verdict)
 		}
 		child = stripNull(child)
-		// swaggest hands a Preparer no required list; the policy's comes after it.
+		// A Preparer's input carries no required list, since a required tag is
+		// refused; the policy's comes after it.
 		required := !w.bare && verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if !w.bare && (verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull) {
 			child = apidoc.Nullable(child)

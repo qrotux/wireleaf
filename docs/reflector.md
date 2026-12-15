@@ -544,7 +544,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or an `enum` number beyond a `float32` | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
-| an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
+| an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
@@ -676,10 +676,10 @@ parses its comma list by the type it is written as. Behind two pointers a tag
 the flipped node refuses (`minimum`), or an `enum` tag its `$ref` cannot take,
 is a failure of the `Enum` method there, so by "Receivers" the field is
 described as its kind without its methods, where the `enum` tag must parse by
-the kind: a part that does not (`x` on `**E`, `E` an `int`) is the error, not
-the `$ref`'s. On a type with `Description()` a refused tag's failure is the
-description's, the node stays flipped and the tag is the error; an `enum`
-tag's stays the `Enum` method's.
+the kind: a part that does not (`x` on `**E` or, under `items.enum`, on
+`[]**E`, `E` an `int`) is the error, not the `$ref`'s. On a type with
+`Description()` a refused tag's failure is the description's, the node stays
+flipped and the tag is the error; an `enum` tag's stays the `Enum` method's.
 
 The articles follow the type: `an integer`, `an object`, `an array`.
 

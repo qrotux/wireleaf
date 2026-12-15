@@ -582,8 +582,16 @@ func (w *walker) sharedTags(t reflect.Type, s *tagSite) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	name := w.name(apidoc.DerefType(t))
-	return fmt.Errorf("reflector: %s: tag %s would constrain the shared definition %s; put the constraint on %s itself", s.path, keys[0], name, name)
+	return &sharedTagsError{path: s.path, key: keys[0], name: w.name(apidoc.DerefType(t))}
+}
+
+// sharedTagsError refuses the element tags a $ref would carry into its shared
+// definition. A new reach that retries the node inline reports the retry's
+// error instead.
+type sharedTagsError struct{ path, key, name string }
+
+func (e *sharedTagsError) Error() string {
+	return fmt.Sprintf("reflector: %s: tag %s would constrain the shared definition %s; put the constraint on %s itself", e.path, e.key, e.name, e.name)
 }
 
 // constrainedKeys lists the tag's keys swaggest applies at prefix within t:

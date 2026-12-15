@@ -478,8 +478,9 @@ nil pointer is omitted and nil element written as `null`: such a field is
 optional and nullable (`VerdictOptionalNull`); a slice or map with
 `MarshalText` and neither `MarshalJSON` nor `MarshalJSONTo` is written as
 text, never `null`, and stays `VerdictOptional`. `omitempty` on a struct
-(`time.Time` included) or an array of positive length omits nothing, so such a field follows the rules without an
-omit option. Any other field is required and never null (`VerdictPlain`).
+(`time.Time` included) or an array of positive length omits nothing, so such
+a field follows the rules without an omit option. Any other field is required
+and never null (`VerdictPlain`).
 A field promoted through an embedded pointer (`struct{ *Base; A int }`) is
 omitted with the rest of a nil one, so its verdict, a custom policy's
 included, turns optional: `VerdictPlain` becomes `VerdictOptional` and

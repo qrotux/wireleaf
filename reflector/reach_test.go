@@ -251,6 +251,13 @@ type (
 	rcIntEnumDeep struct {
 		V **rcIntEnum `json:"v" enum:"1,x"`
 	}
+	// The same retry for an element behind two pointers.
+	rcIntEnumItemsDeep struct {
+		V []**rcIntEnum `json:"v" items.enum:"1,x"`
+	}
+	rcIntEnumItemsDeepOK struct {
+		V []**rcIntEnum `json:"v" items.enum:"1,2"`
+	}
 	// The new reach rejects a short-circuited method, which falls back at
 	// the other reach too, in either field order.
 	rcDescMixed struct {
@@ -796,6 +803,10 @@ func TestNewReachTagConflict(t *testing.T) {
 			`{"rcDescEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
 		{"enum part of another type behind two pointers", roots(reflect.TypeFor[rcIntEnumDeep]()),
 			`reflector: rcIntEnumDeep.v: tag enum value "x" is not an integer, the JSON type the field is written as`, true},
+		{"items enum part of another type behind two pointers", roots(reflect.TypeFor[rcIntEnumItemsDeep]()),
+			`reflector: rcIntEnumItemsDeep.v: tag items.enum value "x" is not an integer, the JSON type the field is written as`, true},
+		{"items enum behind two pointers", roots(reflect.TypeFor[rcIntEnumItemsDeepOK]()),
+			`{"rcIntEnumItemsDeepOK":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"format":"int64"}}},"required":["v"]}}`, false},
 		{"description behind a pointer", roots(reflect.TypeFor[rcDescPtr]()),
 			`reflector: reflecting reflector_test.rcDescPtr: reflector: v: doc and description tags disagree ("x" vs "described")`, true},
 		{"declared description behind a pointer", roots(reflect.TypeFor[rcIEnumPtr]()),
