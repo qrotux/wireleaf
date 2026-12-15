@@ -76,6 +76,26 @@ func rangeErr(path, key, v, kind string) error {
 	return fmt.Errorf("reflector: %s: tag %s value %s is out of range for %s", path, key, v, kind)
 }
 
+// fixedLength refuses a minItems or maxItems tag under prefix on n, the node
+// of t, that differs from the length of t's array: encoding/json writes every
+// element of an array.
+func fixedLength(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix, path string) error {
+	t = apidoc.DerefType(t)
+	if n.Kind != apidoc.KindArray || t.Kind() != reflect.Array {
+		return nil
+	}
+	for _, key := range []string{"minItems", "maxItems"} {
+		raw, ok := tag.Lookup(prefix + key)
+		if !ok {
+			continue
+		}
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v != int64(t.Len()) {
+			return fmt.Errorf("reflector: %s: tag %s %d contradicts the fixed length %d of %v", path, prefix+key, v, t.Len(), t)
+		}
+	}
+	return nil
+}
+
 // typed reports a keyword that some JSON type takes and another does not.
 func typed(key string) bool {
 	for _, keys := range typeKeys {

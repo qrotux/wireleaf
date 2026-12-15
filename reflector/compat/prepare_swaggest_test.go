@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/swaggest/jsonschema-go"
@@ -272,6 +273,42 @@ func TestPreparerRetypesIntegerKind(t *testing.T) {
 		if got := walkJSON(t, acks, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
 		}
+	}
+}
+
+type (
+	// pbTripleText's Preparer moves its array kind to a string, pbTripleNoted's
+	// keeps the array and only describes it.
+	pbTripleText   [3]int
+	pbTripleNoted  [3]int
+	pbTripleHolder struct {
+		T pbTripleText  `json:"t"`
+		N pbTripleNoted `json:"n"`
+	}
+)
+
+func (pbTripleText) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithType(jsonschema.String.Type())
+	s.Items = nil
+	return nil
+}
+func (pbTripleNoted) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithDescription("three")
+	return nil
+}
+
+// TestPreparerRetypesFixedArray pins that a Preparer moving a fixed array off
+// array drops the length the kind derives, so the string stays inline, and
+// one keeping the array keeps it.
+func TestPreparerRetypesFixedArray(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[pbTripleHolder]())
+	want := `{"pbTripleHolder":{"type":"object","properties":{"t":{"type":"string"},"n":{"$ref":"#/components/schemas/pbTripleNoted"}},"required":["t","n"]},` +
+		`"pbTripleNoted":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"int64"},"description":"three"}}`
+	if strconv.IntSize == 32 {
+		want = strings.ReplaceAll(want, `"format":"int64"`, `"minimum":-2147483648,"maximum":2147483647,"format":"int32"`)
+	}
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
 

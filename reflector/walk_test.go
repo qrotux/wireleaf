@@ -960,3 +960,88 @@ func TestArmsDropKindDerivedIntegerKeys(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+type (
+	wFixedHold struct {
+		Two    [2]int     `json:"two"`
+		Zero   [0]int     `json:"zero"`
+		Ptr    *[3]string `json:"ptr"`
+		Bytes  [2]byte    `json:"bytes"`
+		Nested [2][3]int  `json:"nested"`
+		Tagged [2]int     `json:"tagged" minItems:"2" maxItems:"2"`
+		Elems  [][3]int   `json:"elems" items.maxItems:"3"`
+	}
+	wFixedArm  [3]int
+	wFixedArms struct {
+		V wFixedArm `json:"v"`
+	}
+	wFixedFieldMax struct {
+		V [3]int `json:"v" maxItems:"5"`
+	}
+	wFixedFieldMin struct {
+		V [3]int `json:"v" minItems:"0"`
+	}
+	wFixedItemsMin struct {
+		V [][3]int `json:"v" items.minItems:"1"`
+	}
+	wFixedValuesMax struct {
+		V map[string][3]int `json:"v" additionalProperties.maxItems:"2"`
+	}
+)
+
+func (wFixedArm) JSONSchemaOneOf() []any { return []any{"", []int{}} }
+
+// encoding/json writes exactly N elements for [N]T, so every array node gets
+// that length; a zero lower bound is left out, as anywhere else.
+func TestFixedArraysCarryExactLength(t *testing.T) {
+	i := `{"type":"integer","format":"int64"}`
+	if bits.UintSize == 32 {
+		i = `{"type":"integer","minimum":-2147483648,"maximum":2147483647,"format":"int32"}`
+	}
+	got := walkJSON(t, nil, reflect.TypeFor[wFixedHold]())
+	want := `{"wFixedHold":{"type":"object","properties":{` +
+		`"two":{"type":"array","minItems":2,"maxItems":2,"items":` + i + `},` +
+		`"zero":{"type":"array","maxItems":0,"items":` + i + `},` +
+		`"ptr":{"type":["array","null"],"minItems":3,"maxItems":3,"items":{"type":"string"}},` +
+		`"bytes":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"}},` +
+		`"nested":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":3,"maxItems":3,"items":` + i + `}},` +
+		`"tagged":{"type":"array","minItems":2,"maxItems":2,"items":` + i + `},` +
+		`"elems":{"type":["array","null"],"items":{"type":"array","minItems":3,"maxItems":3,"items":` + i + `}}},` +
+		`"required":["two","zero","ptr","bytes","nested","tagged","elems"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// Arms replace the walked shape, so the length the array kind derives does
+// not stay beside them.
+func TestArmsDropFixedArrayLength(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[wFixedArms]())
+	want := `{"wFixedArm":{"oneOf":[{"type":"string"},{"type":"array","items":{"type":"integer","format":"int64"}}]},` +
+		`"wFixedArms":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/wFixedArm"}},"required":["v"]}}`
+	if bits.UintSize == 32 {
+		want = strings.ReplaceAll(want, `"format":"int64"`, `"minimum":-2147483648,"maximum":2147483647,"format":"int32"`)
+	}
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// A minItems or maxItems tag other than N on a [N]T node contradicts what
+// encoding/json writes, on the field and under an element prefix alike.
+func TestFixedArrayLengthTagContradiction(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[wFixedFieldMax](), "tag maxItems 5 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedFieldMin](), "tag minItems 0 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedItemsMin](), "tag items.minItems 1 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedValuesMax](), "tag additionalProperties.maxItems 2 contradicts the fixed length 3 of [3]int"},
+	} {
+		_, err := reflectWith(t, nil, c.root)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: got %v, want an error containing %q", c.root, err, c.want)
+		}
+	}
+}

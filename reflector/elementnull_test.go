@@ -103,7 +103,7 @@ func TestElementNullability(t *testing.T) {
 		{"mapSlice", `{"type":["object","null"],"additionalProperties":{"type":["array","null"],"items":{"type":"integer","format":"int64"}}}`, true},
 		{"sliceMap", `{"type":["array","null"],"items":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}}`, true},
 		{"sliceBytes", `{"type":["array","null"],"items":{"type":["string","null"],"contentEncoding":"base64"}}`, true},
-		{"arrSlice", `{"type":"array","items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
+		{"arrSlice", `{"type":"array","minItems":1,"maxItems":1,"items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
 		{"any", `{"type":["array","null"],"items":{}}`, true},
 		{"stringer", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Stringer"},{"type":"null"}]}}`, true},
 		{"anyTagged", `{"type":["array","null"],"items":{"description":"d"}}`, true},
@@ -117,7 +117,7 @@ func TestElementNullability(t *testing.T) {
 		{"subPlain", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"mapCodecVal", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/elemNilCodecVal"}}`, true},
 		{"mapCodecPtr", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}`, true},
-		{"mapArrPtr", `{"type":["object","null"],"additionalProperties":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}}`, true},
+		{"mapArrPtr", `{"type":["object","null"],"additionalProperties":{"type":"array","minItems":1,"maxItems":1,"items":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}}`, true},
 	})
 	wantComponent(t, out, "elemNilDecl", `{"type":"array","items":{"type":"array","items":{"type":"string"}}}`)
 

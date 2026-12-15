@@ -868,9 +868,13 @@ func (w *walker) embedded(ft reflect.Type, path string, site *tagSite, val refle
 		reach{kind: reachMapValue, val: liveMapValue(val), parent: parent})
 }
 
-// array is a slice or array node whose elements are at elem.
+// array is a slice or array node whose elements are at elem. An array's node
+// has the exact length encoding/json writes.
 func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (*apidoc.IRNode, error) {
 	n := &apidoc.IRNode{Kind: apidoc.KindArray, Types: []string{"array"}}
+	if t.Kind() == reflect.Array {
+		n.MinItems, n.MaxItems = countPtr(t.Len(), true), countPtr(t.Len(), false)
+	}
 	elem.parent = n
 	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]", elem)
 	if err != nil {
@@ -1136,8 +1140,8 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	switch {
 	case len(armed) == 1:
 		n.Kind, n.Types, n.Props, n.Items, n.AdditionalProperties, n.Enum = apidoc.KindCombinator, nil, nil, nil, nil, nil
-		// The kind's format and bounds belong to the replaced shape, not to
-		// the arms.
+		// The kind's format, bounds and length belong to the replaced shape,
+		// not to the arms.
 		dropKindKeys(n, t)
 		n.OneOf = w.armsNull(groups[0].arms, ingestion{declared: w.bare})
 		n.AnyOf = w.armsNull(groups[1].arms, ingestion{declared: w.bare})
@@ -1246,10 +1250,11 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}
-	// The Preparer is handed the format and bounds t's kind derives; once it
-	// moves the type off integer they describe nothing, while a differing
-	// value is its own.
-	if integerSchema(t.Kind()) != nil && !slices.Contains(n.Types, "integer") {
+	// The Preparer is handed the format, bounds and length t's kind derives;
+	// once it moves the type off integer or array they describe nothing, while
+	// a differing value is its own.
+	if integerSchema(t.Kind()) != nil && !slices.Contains(n.Types, "integer") ||
+		t.Kind() == reflect.Array && !slices.Contains(n.Types, "array") {
 		c := *n
 		n = &c
 		dropKindKeys(n, t)
@@ -1258,8 +1263,18 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 }
 
 // dropKindKeys removes from n the format and bounds integerSchema derives
-// from t's kind; a differing value is not the kind's and stays.
+// from t's kind, or an array's length; a differing value is not the kind's
+// and stays.
 func dropKindKeys(n *apidoc.IRNode, t reflect.Type) {
+	if t.Kind() == reflect.Array {
+		if n.MinItems != nil && *n.MinItems == t.Len() {
+			n.MinItems = nil
+		}
+		if n.MaxItems != nil && *n.MaxItems == t.Len() {
+			n.MaxItems = nil
+		}
+		return
+	}
 	k := integerSchema(t.Kind())
 	if k == nil {
 		return

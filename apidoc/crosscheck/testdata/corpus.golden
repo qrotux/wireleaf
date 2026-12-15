@@ -1,19 +1,19 @@
-APInt	{"APInt":{"type":"object","properties":{"v":{"type":"array","items":{"type":["integer","null"],"format":"int64"}}},"required":["v"]}}
+APInt	{"APInt":{"type":"object","properties":{"v":{"type":"array","minItems":2,"maxItems":2,"items":{"type":["integer","null"],"format":"int64"}}},"required":["v"]}}
 AliasU	{"AliasU":{"type":"object","properties":{"CodecKind":{"type":"string"},"a":{"type":"integer","format":"int64"}},"required":["CodecKind","a"]}}
 Anon	{"Anon":{"type":"object","properties":{"v":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}},"required":["v"]}}
 AnonElemAnno	{"AnonElemAnno":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"description":"d"}}},"required":["v"]}}
 Any	{"Any":{"type":"object","properties":{"v":{}},"required":["v"]}}
 AppendOnly	{"AppendOnly":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Appender"}},"required":["v"]},"Appender":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}}
-ArrPT	{"ArrPT":{"type":"object","properties":{"a":{"type":"array","items":{"type":"string"}}},"required":["a"]}}
+ArrPT	{"ArrPT":{"type":"object","properties":{"a":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}}},"required":["a"]}}
 BigIntForms	{"BigIntForms":{"type":"object","properties":{"f":{"type":"integer"},"s":{"type":["array","null"],"items":{"type":"integer"}},"p":{"type":["integer","null"]},"m":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["f","s","p","m"]}}
 BigN	{"BigN":{"type":"object","properties":{"n":{"type":["integer","null"]}},"required":["n"]}}
 BlankTags	{"BlankTags":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"b":{"type":"integer","format":"int64"}},"required":["a","b"],"additionalProperties":false,"description":"from the embed","title":"blank"}}
 Bytes	{"Bytes":{"type":"object","properties":{"b":{"type":["string","null"],"contentEncoding":"base64"}},"required":["b"]}}
-Bytes4	{"Bytes4":{"type":"object","properties":{"b":{"type":"array","items":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"}}},"required":["b"]}}
+Bytes4	{"Bytes4":{"type":"object","properties":{"b":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"}}},"required":["b"]}}
 Dom	{"Dom":{"type":"object","properties":{"k":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["k","x"]}}
 DomFirst	{"DomFirst":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"k":{"type":"integer","format":"int64"}},"required":["x","k"]}}
 Dur	{"Dur":{"type":"object","properties":{"d":{"type":"integer","format":"int64"}},"required":["d"]}}
-EA	{"Arr":{"type":"array","items":{"type":"integer","format":"int64"}},"EA":{"type":"object","properties":{"Arr":{"$ref":"#/components/schemas/Arr"}},"required":["Arr"]}}
+EA	{"Arr":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"integer","format":"int64"}},"EA":{"type":"object","properties":{"Arr":{"$ref":"#/components/schemas/Arr"}},"required":["Arr"]}}
 EAL	{"EAL":{}}
 EM	{"Dict":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}},"EM":{"type":"object","properties":{"Dict":{"anyOf":[{"$ref":"#/components/schemas/Dict"},{"type":"null"}]}},"required":["Dict"]}}
 EMJ	{"EMJ":{}}

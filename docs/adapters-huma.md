@@ -394,6 +394,13 @@ Contracts and gotchas:
   types huma inlines panics rather than recursing: `[]K`, which the reflector
   refuses too, and a named slice or map (`type L []K`), which the reflector
   defines and accepts. Name the recursive part with a struct.
+- **A fixed-length array has its exact length on both paths.** A `[N]T` in a
+  component comes from the reflector and one huma generates (a top-level body,
+  its elements, a parameter) from huma, both with `minItems` and `maxItems`
+  `N`. On huma's own path huma applies a `minItems`/`maxItems` field tag after
+  `Registry.Schema` without the reflector's check, so a query parameter
+  `[3]int` tagged `maxItems:"5"` is served with `maxItems: 5`, where the
+  reflector refuses the tag on a struct field.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would

@@ -1094,7 +1094,7 @@ func TestPointerElementNullability(t *testing.T) {
 	checkCompProps(t, reflectComp(t, elemShapes{}), "elemShapes", []compPropWant{
 		{"mapPtr", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
 		{"slicePtr", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
-		{"arrPtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"arrPtr", `{"type":"array","minItems":2,"maxItems":2,"items":{"type":["string","null"]}}`, true},
 		{"mapSlice", `{"type":["object","null"],"additionalProperties":{"type":["array","null"],"items":{"type":["string","null"]}}}`, true},
 		{"sliceDeep", `{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64"}}}`, true},
 		{"named", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},

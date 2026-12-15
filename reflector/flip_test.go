@@ -398,7 +398,7 @@ func TestEnumFlip(t *testing.T) {
 			`{` + colorDef + `,"efColorHolder":{"type":"object","properties":{` +
 				`"v":` + colorRef + `,"p":` + colorNull + `,"d":` + colorNull + `,` +
 				`"s":{"type":["array","null"],"items":` + colorRef + `},` +
-				`"a":{"type":"array","items":` + colorRef + `},` +
+				`"a":{"type":"array","minItems":2,"maxItems":2,"items":` + colorRef + `},` +
 				`"m":{"type":["object","null"],"additionalProperties":` + colorRef + `}},` +
 				`"required":["v","p","d","s","a","m"]}}`, false},
 		{"enumer shape", roots(reflect.TypeFor[efEnumerHolder]()),

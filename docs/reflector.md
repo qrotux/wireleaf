@@ -388,7 +388,16 @@ error (see "Errors"): that nested map value has no component to refer to.
   type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
   `[]MyByte`), and no codec of its own usable at that position, is
   `{"type":"string","contentEncoding":"base64"}`, the string `encoding/json` writes.
-  `[N]byte` stays an array of numbers.
+  `[N]byte` stays an array of numbers. An array `[N]T` has the exact length
+  `encoding/json` writes, `minItems` and `maxItems` both `N`, a pointer to it
+  and a nested array included: `[2][3]int` is
+  `{"type":"array","minItems":2,"maxItems":2,"items":{"type":"array","minItems":3,"maxItems":3,…}}`.
+  `[0]T` has `maxItems: 0` and no `minItems`, as any zero lower bound. A
+  `minItems` or `maxItems` tag on the array, the field's own or under an
+  `items.`/`additionalProperties.` prefix, must equal `N`; any other value is an
+  error (see "Errors"). The length goes with the walked shape where
+  `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms replace it, and where a Preparer
+  moves the type off `array`.
 - **Maps → object nodes** with `additionalProperties` set to the value type's
   schema at a map-value position. The key must be one `encoding/json` encodes:
   a string or integer kind, or a type with a value `MarshalText` (`AppendText`
@@ -514,7 +523,8 @@ fourth guards embedded structs:
    which the replacement would drop; or when it is an unprefixed `enum` or
    `ref` on a slice or map. The check reads the field's tags, not the schema:
    a keyword the reflector derives from the type (`format`, `minimum` and
-   `maximum` of an integer kind, `format` of `time.Time`, `contentEncoding` of
+   `maximum` of an integer kind, `minItems` and `maxItems` of an array,
+   `format` of `time.Time`, `contentEncoding` of
    `[]byte`) is replaced silently — that is what the tag is for.
 3. `reflector: <path>: component tag on a value that reflects to component "…"; the tag replaces plain values only` —
    the target already holds a `$ref`: a named struct, a named slice or map
@@ -543,6 +553,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
 | a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
+| a `minItems` or `maxItems` tag other than `N` on a Go array `[N]T`, the field's own or under an element prefix (`maxItems:"5"` on a `[3]int`, `items.minItems:"1"` on a `[][3]int`); `encoding/json` writes every element | `tag <k> <v> contradicts the fixed length <N> of <[3]int>` | drop the tag, or a tag equal to `N` |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
@@ -555,7 +566,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
 field, `<Type>.<Field>` with the Go name for an embed field), `<k>` the key as
-written (`items.pattern`), and `<int8>` the Go kind.
+written (`items.pattern`), `<int8>` the Go kind and `<[3]int>` the Go array
+type.
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
 value's JSON text, or the tag's text quoted (`"abc"`) when no type of the node
 reads it, and the articles are those of "Flipped nodes". The `Enum()`
@@ -729,6 +741,8 @@ for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
 result no longer admits `integer` (`type: string`), those keys are removed; a
 value the Preparer sets that differs from the kind's (`maximum: 100` on an
 `int8`) is its own and stays. A result that still admits `integer` keeps them.
+An array `[N]T` likewise hands over its `minItems`/`maxItems`, which are
+removed when the result no longer admits `array`.
 
 Each reach hands the Preparer its own `ReflectType` (`*T` at a pointer reach)
 and `Parent`, the enclosing schema; every other field of the argument comes

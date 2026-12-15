@@ -434,6 +434,9 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if err != nil {
 		return nil, none, err
 	}
+	if err = fixedLength(n, f.Type, f.Tag, "", path); err != nil {
+		return nil, none, err
+	}
 	// A component tag refuses every key below the field with its own error.
 	if _, tagged := f.Tag.Lookup("component"); !tagged {
 		if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
@@ -564,6 +567,9 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	)
 	if s != nil {
 		if n, c, err = w.applyTags(n, n.Types, s.tag, s.prefix, s.path); err != nil {
+			return nil, err
+		}
+		if err = fixedLength(n, et, s.tag, s.prefix, s.path); err != nil {
 			return nil, err
 		}
 		tag, pre, site = s.tag, s.prefix, s.path
