@@ -76,7 +76,8 @@ func ComponentName(t reflect.Type) string
   (nested structs still reflect to `$ref`s). Gotchas: the result goes through
   `apidoc.RawFragment`, so properties come out in **sorted-key order** and
   numbers decode as `float64` — not byte-identical to the emitter's output.
-  Both **panic** on a non-struct `T` or a reflection failure: they are meant
+  A struct with a visible `MarshalText` returns its string schema
+  (`{"type":"string"}`). Both **panic** on a non-struct `T` or a reflection failure: they are meant
   for registration and test time, never per-request. Reach for
   `ReflectComponents` when declaration order or exact numeric types matter.
 - **`ComponentName`** returns the component name of a type, after its

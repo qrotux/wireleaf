@@ -140,8 +140,9 @@ func tagName(tag string) string {
 // matter.
 //
 // Only the top-level schema of T is returned; nested struct fields reflect to
-// $refs. Panics on a non-struct T or a reflection error: Reflect runs at
-// registration/test time, never per-request.
+// $refs; a struct with a visible MarshalText returns its string schema. Panics
+// on a non-struct T or a reflection error: Reflect runs at registration/test
+// time, never per-request.
 func Reflect[T any]() apidoc.Schema {
 	return reflectOne(reflect.TypeFor[T]())
 }

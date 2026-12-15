@@ -363,6 +363,14 @@ func (txtEventNode) Serialize(doc any, _ *include.Ctx) any { return doc }
 func (txtEventNode) Enrich([]any, *include.Ctx) error      { return nil }
 func (txtEventNode) WireSample() any                       { return txtEvent{} }
 
+// txtEdgeNode is txtEventNode with one default edge to itself.
+type txtEdgeNode struct{ txtEventNode }
+
+func (n txtEdgeNode) Edges() map[string]include.Edge {
+	return map[string]include.Edge{"next": {Target: func() include.Resource { return n }}}
+}
+func (txtEdgeNode) Defaults() []string { return []string{"next"} }
+
 // A struct root with a text marshaler is the string encoding/json writes, as
 // at every other reach; apidoc's object-only operations refuse it.
 func TestStructRootTextMarshaler(t *testing.T) {
@@ -411,6 +419,20 @@ func TestStructRootTextMarshaler(t *testing.T) {
 		Schema(&reflector.Reflector{}, apidoc.NewComponents())
 	if want := "apidoc: FieldUnion[txtEvent]: txtEvent reflects to a scalar, not an object"; err == nil || err.Error() != want {
 		t.Errorf("FieldUnion:\n got  %v\n want %s", err, want)
+	}
+
+	_, _, err = apidoc.EmitComponent(&reflector.Reflector{}, txtEdgeNode{})
+	if want := `apidoc: node "txtEvent" base schema is a scalar, want an object to stitch edges into`; err == nil || err.Error() != want {
+		t.Errorf("stitch:\n got  %v\n want %s", err, want)
+	}
+
+	var got any
+	func() {
+		defer func() { got = recover() }()
+		reflector.Reflect[VT]().Set("properties.x", map[string]any{"type": "string"})
+	}()
+	if want := `apidoc: Set("properties.x"): segment "properties": node is a scalar, not an object`; got != want {
+		t.Errorf("Set:\n got  %v\n want %s", got, want)
 	}
 }
 
