@@ -110,6 +110,26 @@ func (w *walker) substituted(t reflect.Type, val reflect.Value) (reflect.Type, r
 	return as, reflect.Value{}, s, true
 }
 
+// enter marks t's As, when t is substituted, as walked inline until leave
+// runs. Met there again with no definition built between, t is refused: an
+// inline As holding its own key has no $ref to cut the recursion.
+func (w *walker) enter(t reflect.Type) (leave func(), err error) {
+	k := apidoc.DerefType(t)
+	s, ok := w.substituteOf(k)
+	if !ok {
+		return func() {}, nil
+	}
+	if w.inlining[k] {
+		return nil, fmt.Errorf("reflector: Substitutes[%s]: As %s reaches the key again without a named type; name the recursive part", substituteName(k), s.As)
+	}
+	if w.inlining == nil {
+		w.inlining = map[reflect.Type]bool{}
+	}
+	m := w.inlining
+	m[k] = true
+	return func() { delete(m, k) }, nil
+}
+
 // liftNull is v with null admitted, as a pointer the policy cannot see would
 // make it; required-ness stays v's.
 func liftNull(v apidoc.Verdict) apidoc.Verdict {

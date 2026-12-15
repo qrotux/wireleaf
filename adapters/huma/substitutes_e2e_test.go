@@ -3,8 +3,10 @@ package huma
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -405,5 +407,30 @@ func TestAuxTypesKeepsAnEmbedOptionMap(t *testing.T) {
 	got := auxTypes(reflect.TypeFor[subEmbedMembers](), stub)
 	if len(got["SubTarget"]) != 1 || len(got["subRootTwice"]) != 0 {
 		t.Fatalf("candidates = %v, want SubTarget and no subRootTwice", got)
+	}
+}
+
+// SubLoopK writes itself as a list of its own kind.
+type SubLoopK struct{ Hidden int }
+
+func (SubLoopK) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+
+// An inline As holding its own key stops the wiring with the reflector's
+// error, where huma's inline generation would otherwise recurse without end.
+func TestInlineAsReachingItsKeyPanics(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	key := reflect.TypeFor[SubLoopK]()
+	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: reflect.TypeFor[[]SubLoopK]()}}}
+	b := NewRegistry(apidoc.NewComponents(), r)
+	const want = "adapters/huma: describing huma.SubLoopK by its substitute: reflector: Substitutes[github.com/qrotux/wireleaf/adapters/huma.SubLoopK]: " +
+		"As []huma.SubLoopK reaches the key again without a named type; name the recursive part"
+	var msg string
+	func() {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		b.Schema(key, true, "")
+	}()
+	if msg != want {
+		t.Fatalf("panic:\n got  %s\n want %s", msg, want)
 	}
 }

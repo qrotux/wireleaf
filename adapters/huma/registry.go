@@ -93,6 +93,9 @@ type Registry struct {
 	// identical IR), so the cache needs no invalidation. GUARDED by mu: this is
 	// the one map written while serving.
 	converted map[string]*humav2.Schema
+	// inlining holds the substituted types being described by their As.
+	// UNGUARDED: registration-time only.
+	inlining map[reflect.Type]bool
 }
 
 var (
@@ -114,6 +117,7 @@ func NewRegistry(c *apidoc.Components, r apidoc.Reflector) humav2.Registry {
 		types:     map[string]reflect.Type{},
 		aliases:   map[reflect.Type]reflect.Type{},
 		converted: map[string]*humav2.Schema{},
+		inlining:  map[reflect.Type]bool{},
 	}
 }
 
@@ -153,6 +157,14 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	// The reflector refuses a Substitutes key as a root; the bridge describes
 	// any substituted type by its As. A bare body takes no null from Null.
 	if sub, ok := b.substituteOf(t); ok {
+		// Met again inside its own As, t is inside huma's inline generation,
+		// which has no $ref to cut the recursion; the reflector refuses it too.
+		if b.inlining[t] {
+			panic(fmt.Sprintf("adapters/huma: describing %v by its substitute: reflector: Substitutes[%s.%s]: "+
+				"As %v reaches the key again without a named type; name the recursive part", t, t.PkgPath(), t.Name(), sub.As))
+		}
+		b.inlining[t] = true
+		defer delete(b.inlining, t)
 		return b.Schema(sub.As, allowRef, hint)
 	}
 	if name, ok := b.c.NodeComponent(t); ok {

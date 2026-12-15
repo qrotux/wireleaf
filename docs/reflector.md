@@ -481,9 +481,9 @@ the enum or a Preparer runs: they own the final schema.
 `Substitutes` is checked once per `ReflectComponents` call, before the walk.
 Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
 after its pointers, named as in "Strict marshalers"; when several entries are
-refused, the error names the first by that name. The last two rows, a key
-requested as a root and a `,string` option, are not part of that check: the
-walk raises them where it meets them.
+refused, the error names the first by that name. The last three rows, a key
+requested as a root, a `,string` option and an inline `As` holding its key,
+are not part of that check: the walk raises them where it meets them.
 
 | Input | Error | Fix |
 | --- | --- | --- |
@@ -495,6 +495,7 @@ walk raises them where it meets them.
 | `T` and `*T` given with different entries | `given twice through pointers with different entries` | one entry; identical entries are accepted |
 | a key requested as a root | `a substituted type cannot be a requested root` | request the type that holds it |
 | a `,string` option `encoding/json` heeds, on a field whose type is a key | `<path>: the ,string option is decided by the key's own type; drop the option` | drop the option |
+| an `As` that reaches its own key again with no named type between (`As` `[]K`, `map[string]K`, an anonymous struct or an `InlineJSONSchema()` helper holding `K`) | `As <T> reaches the key again without a named type; name the recursive part` | give the recursive part a named type, which becomes a component and cuts the recursion with a `$ref` |
 
 The name check, the `component` tag's errors and the rejected constructs keep
 their wording.
@@ -819,7 +820,9 @@ own. A named struct `As` becomes a component under its own name, as does any
 `overrides` apply to it, and recursion goes through its definition. A helper
 type meant to stay inline declares `InlineJSONSchema()`. An unnamed `As`
 (`[]string`, `map[string]any`) is inline, and `As` `any` or `json.RawMessage`
-gives `{}`.
+gives `{}`. An inline `As` has no `$ref` to cut a recursion, so it cannot hold
+its own key unless a named type stands between (`As` `[]Node`, where `Node`
+holds `K`, is accepted).
 
 **Precedence.** For a type `K`, the first that applies describes it: its
 `Substitutes` entry; its own `JSONSchema` or `JSONSchemaBytes`; its row of the

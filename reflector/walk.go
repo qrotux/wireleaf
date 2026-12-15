@@ -80,6 +80,9 @@ type walker struct {
 	oldRefs map[reflect.Type]bool
 	// subs is Reflector.Substitutes, normalized and validated.
 	subs map[reflect.Type]Substitute
+	// inlining holds the keys whose As is being walked with no definition
+	// built since, where a reach of the key again would recurse without end.
+	inlining map[reflect.Type]bool
 }
 
 // newWalker is a pass of a call whose zero-receiver results are calls, whose
@@ -241,6 +244,11 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// At a value reach an interface holding a value is described by the
 	// value's own type, which the value is not addressable as.
 	if t.Kind() == reflect.Interface && at.val.IsValid() && !at.val.IsNil() {
+		leave, err := w.enter(at.val.Elem().Type())
+		if err != nil {
+			return nil, err
+		}
+		defer leave()
 		held, val, _, _ := w.substituted(at.val.Elem().Type(), at.val.Elem())
 		return w.node(held, path, site, reach{kind: at.kind, val: val, parent: at.parent})
 	}
@@ -249,6 +257,12 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
 	}
 	w.report(t, k, at)
+	if definable(t) && len(w.inlining) > 0 {
+		// Every way through a definable type cuts its recursion with a $ref.
+		inlining := w.inlining
+		w.inlining = nil
+		defer func() { w.inlining = inlining }()
+	}
 	if f := w.failing; f != nil && f.t == t && at.fresh {
 		// A user method of t whose result the field's tags reject here.
 		w.failing = nil
@@ -577,6 +591,11 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 			n, err = w.docTag(n, f)
 		}
 	} else {
+		var leave func()
+		if leave, err = w.enter(f.Type); err != nil {
+			return nil, err
+		}
+		defer leave()
 		// Every later reading of the field's type, the component tag's
 		// included, reads As.
 		f.Type, val, _, _ = w.substituted(f.Type, val)
@@ -726,6 +745,11 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 // option omits it, so a pointer element admits null, as does a Null entry's
 // key. step is the element's segment of the error path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
+	leave, err := w.enter(et)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	var sub Substitute
 	et, at.val, sub, _ = w.substituted(et, at.val)
 	attempt := func() (*apidoc.IRNode, conversion, error) {
@@ -1005,6 +1029,11 @@ func (w *walker) arm(v any, path string, parent *apidoc.IRNode) (*apidoc.IRNode,
 	if rv.Kind() == reflect.Pointer && rv.IsNil() {
 		rv = reflect.New(rv.Type().Elem())
 	}
+	leave, err := w.enter(rv.Type())
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
 	t, val, _, _ := w.substituted(rv.Type(), rv)
 	return w.node(t, path, nil, reach{kind: reachArm, addressable: true, val: val, parent: parent})
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -498,6 +499,62 @@ func TestSubstituteRecursionThroughAs(t *testing.T) {
 		`"subRecHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/subRecAs"}},"required":["v"]}}`
 	if got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subRecHolder]()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+type (
+	subLoopK      struct{ Hidden int }
+	subLoopHolder struct {
+		F subLoopK `json:"f"`
+	}
+	subLoopInline struct {
+		K subLoopK `json:"k"`
+	}
+	subLoopNamed struct {
+		K subLoopK `json:"k"`
+	}
+	subLoopArms string
+)
+
+func (subLoopK) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+func (subLoopInline) InlineJSONSchema()       {}
+func (subLoopArms) InlineJSONSchema()         {}
+func (subLoopArms) JSONSchemaOneOf() []any    { return []any{subLoopK{}, ""} }
+
+// TestSubstituteInlineAsReachesKey pins that an inline As holding its own key
+// is refused, since nothing cuts the recursion there, while a named type
+// between the two reaches cuts it with a $ref.
+func TestSubstituteInlineAsReachesKey(t *testing.T) {
+	// A regression recurses without end; a small stack turns it into a quick
+	// crash instead of exhausting memory.
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	key := reflect.TypeFor[subLoopK]()
+	holder := reflect.TypeFor[subLoopHolder]()
+	for _, as := range []reflect.Type{
+		reflect.TypeFor[[]subLoopK](),
+		reflect.TypeFor[map[string]subLoopK](),
+		reflect.TypeFor[struct {
+			X subLoopK `json:"x"`
+		}](),
+		reflect.TypeFor[subLoopInline](),
+		reflect.TypeFor[subLoopArms](),
+	} {
+		t.Run(as.String(), func(t *testing.T) {
+			r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: as}}}
+			_, err := r.ReflectComponents([]reflect.Type{holder}, nil)
+			want := "reflector: Substitutes[" + subPkg + "subLoopK]: As " + as.String() + " reaches the key again without a named type; name the recursive part"
+			if err == nil || err.Error() != want {
+				t.Errorf("error:\n got %v\nwant %s", err, want)
+			}
+		})
+	}
+
+	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: reflect.TypeFor[[]subLoopNamed]()}}}
+	want := `{"subLoopHolder":{"type":"object","properties":{"f":{"type":"array","items":{"$ref":"#/components/schemas/subLoopNamed"}}},"required":["f"]},` +
+		`"subLoopNamed":{"type":"object","properties":{"k":{"type":"array","items":{"$ref":"#/components/schemas/subLoopNamed"}}},"required":["k"]}}`
+	if got := walkJSON(t, r, holder); got != want {
+		t.Errorf("named boundary:\n got  %s\n want %s", got, want)
 	}
 }
 
