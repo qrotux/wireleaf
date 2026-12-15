@@ -54,7 +54,8 @@ var strictCasingOnce sync.Once
 // "additionalProperties":false; reflector.Reflector.CloseObjects turns it on)
 // is accepted by the 2020-12 validator and REJECTED by huma, which case-folds
 // "A" onto "a" and validates it against the wrong subschema. wireleaf's
-// documents are the contract, so the runtime is made to agree with them.
+// documents are the contract, so the runtime is made to agree with them, and
+// jsonFormat decodes bodies with the same byte-for-byte key matching.
 //
 // NOTE — the effect is PROCESS-GLOBAL: huma keeps the flag in a package
 // variable, not in Config, so this changes validation for every huma API in the
@@ -77,8 +78,9 @@ func enableStrictCasing() {
 //     through, and an encoder that rewrote "<" into "<" would produce a
 //     body that no longer matches the fragment it was spliced from.
 //
-// Unmarshal is huma's own (json.Unmarshal); nothing on the request side needs
-// to differ.
+// Unmarshal is unmarshalBody: json.Unmarshal folds object keys onto field
+// names, which would let a key the strict-casing validator treats as unknown
+// fill a declared field past its schema.
 var jsonFormat = humav2.Format{
 	Marshal: func(w io.Writer, v any) error {
 		var buf bytes.Buffer
@@ -95,7 +97,7 @@ var jsonFormat = humav2.Format{
 		_, err := w.Write(b)
 		return err
 	},
-	Unmarshal: json.Unmarshal,
+	Unmarshal: unmarshalBody,
 }
 
 // ConfigOpt customizes NewConfig.

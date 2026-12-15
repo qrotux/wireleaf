@@ -1,0 +1,156 @@
+package huma
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+)
+
+type decodeName struct {
+	Name string `json:"name,omitempty"`
+}
+
+type DecodeInner struct {
+	Inner string `json:"inner"`
+}
+
+type decodeNested struct {
+	List []decodeName          `json:"list"`
+	Map  map[string]decodeName `json:"map"`
+	Ptr  *decodeName           `json:"ptr"`
+	DecodeInner
+}
+
+type decodeCaseIgnore struct {
+	Ign  string `json:"ign,case:ignore"`
+	Name string `json:"name"`
+}
+
+// decodeOpaque keeps the bytes its UnmarshalJSON receives.
+type decodeOpaque struct{ raw string }
+
+func (o *decodeOpaque) UnmarshalJSON(b []byte) error {
+	o.raw = string(b)
+	return nil
+}
+
+type decodeOpaqueHolder struct {
+	Custom decodeOpaque    `json:"custom"`
+	Raw    json.RawMessage `json:"raw"`
+	Any    any             `json:"any"`
+	Name   string          `json:"name"`
+}
+
+func decodeInto[T any](t *testing.T, in string) T {
+	t.Helper()
+	var v T
+	if err := unmarshalBody([]byte(in), &v); err != nil {
+		t.Fatalf("unmarshalBody(%s): %v", in, err)
+	}
+	return v
+}
+
+func TestUnmarshalBodyIgnoresMiscasedKey(t *testing.T) {
+	if got := decodeInto[decodeName](t, `{"NAME":"toolong"}`); got.Name != "" {
+		t.Errorf(`{"NAME":"toolong"}: Name = %q, want ""`, got.Name)
+	}
+	if got := decodeInto[decodeName](t, `{"name":"ok"}`); got.Name != "ok" {
+		t.Errorf(`{"name":"ok"}: Name = %q, want "ok"`, got.Name)
+	}
+}
+
+func TestUnmarshalBodyNested(t *testing.T) {
+	got := decodeInto[decodeNested](t, `{"list":[{"NAME":"l"}],"map":{"k":{"NAME":"m"}},"ptr":{"NAME":"p"},"INNER":"i"}`)
+	want := decodeNested{List: []decodeName{{}}, Map: map[string]decodeName{"k": {}}, Ptr: &decodeName{}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mis-cased keys: got %+v, want %+v", got, want)
+	}
+
+	got = decodeInto[decodeNested](t, `{"list":[{"name":"l"}],"map":{"k":{"name":"m"}},"ptr":{"name":"p"},"inner":"i"}`)
+	want = decodeNested{
+		List:        []decodeName{{Name: "l"}},
+		Map:         map[string]decodeName{"k": {Name: "m"}},
+		Ptr:         &decodeName{Name: "p"},
+		DecodeInner: DecodeInner{Inner: "i"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("exact keys: got %+v, want %+v", got, want)
+	}
+}
+
+func TestUnmarshalBodyEscapedKey(t *testing.T) {
+	if got := decodeInto[decodeName](t, `{"name":"x"}`); got.Name != "x" {
+		t.Errorf(`escaped "name": Name = %q, want "x"`, got.Name)
+	}
+	if got := decodeInto[decodeName](t, `{"NAME":"x"}`); got.Name != "" {
+		t.Errorf(`escaped "NAME": Name = %q, want ""`, got.Name)
+	}
+}
+
+func TestUnmarshalBodyDuplicateKeys(t *testing.T) {
+	if got := decodeInto[decodeName](t, `{"name":"a","name":"b"}`); got.Name != "b" {
+		t.Errorf("duplicate exact keys: Name = %q, want the last one", got.Name)
+	}
+	// Pins that a later mis-cased duplicate does not overwrite the exact key.
+	if got := decodeInto[decodeName](t, `{"name":"a","NAME":"b"}`); got.Name != "a" {
+		t.Errorf("exact then mis-cased key: Name = %q, want %q", got.Name, "a")
+	}
+}
+
+func TestUnmarshalBodyCaseIgnoreField(t *testing.T) {
+	got := decodeInto[decodeCaseIgnore](t, `{"IGN":"y","NAME":"z"}`)
+	if want := (decodeCaseIgnore{Ign: "y"}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestUnmarshalBodyOpaqueTypes(t *testing.T) {
+	raw := `{ "NAME" : "r" }`
+	got := decodeInto[decodeOpaqueHolder](t, `{"custom":{"NAME":"c"},"raw":`+raw+`,"any":{"NAME":"a"},"NAME":"x"}`)
+	if got.Custom.raw != `{"NAME":"c"}` {
+		t.Errorf("UnmarshalJSON received %s", got.Custom.raw)
+	}
+	if string(got.Raw) != raw {
+		t.Errorf("RawMessage = %s, want %s", got.Raw, raw)
+	}
+	if want := map[string]any{"NAME": "a"}; !reflect.DeepEqual(got.Any, want) {
+		t.Errorf("any = %#v, want %#v", got.Any, want)
+	}
+	if got.Name != "" {
+		t.Errorf(`Name = %q, want ""`, got.Name)
+	}
+}
+
+func TestUnmarshalBodyErrorMatchesStdlib(t *testing.T) {
+	for _, in := range []string{
+		`{"name":`,
+		`{"name":"a"} x`,
+		`{"name":1}`,
+		`{"NAME":"x","name":1}`,
+		`[{"name":"a"}]`,
+	} {
+		var got, want decodeName
+		gotErr := unmarshalBody([]byte(in), &got)
+		wantErr := json.Unmarshal([]byte(in), &want)
+		if gotErr == nil || wantErr == nil {
+			t.Fatalf("%s: unmarshalBody error %v, json.Unmarshal error %v, want both non-nil", in, gotErr, wantErr)
+		}
+		if gotErr.Error() != wantErr.Error() {
+			t.Errorf("%s: error %q, want %q", in, gotErr, wantErr)
+		}
+	}
+}
+
+func TestUnmarshalBodyAny(t *testing.T) {
+	in := `{"name":"a","NAME":"b","n":1.50,"list":[{"Name":null}]}`
+	var got, want any
+	if err := unmarshalBody([]byte(in), &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(in), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
