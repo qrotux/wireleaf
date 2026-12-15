@@ -355,8 +355,9 @@ whole surface.
 `SchemaLinkTransformer` (which injects a `$schema` field into every body) and
 the `/schemas` route it points at are deliberately absent, because the emitted
 document is the contract a client is generated from. It installs the library
-components (`Error`, the pagination blocks) and a filing hook that makes
-`Errors(...)` document the type `huma.NewError` returns.
+components (`Error`, the pagination blocks), a filing hook that makes
+`Errors(...)` document the type `huma.NewError` returns, and one that
+documents query, path, header and cookie parameters without null.
 
 `Op` takes its base operation **by value** and detaches `Responses` and
 `Parameters`, so a shared base template cannot leak one route's errors into the
@@ -840,7 +841,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   reflector's does (a pointer, an interface, such a slice or map), at the top
   level and at every depth, as for a struct field of the same type. huma's `DefaultArrayNullable` is inert for
   them and for a substitute's `As`, whose null comes from its key; a codec or
-  `SchemaProvider` type keeps huma's answer.
+  `SchemaProvider` type keeps huma's answer. A request parameter (query, path,
+  header, cookie) of the same type admits no null at its top level:
+  `NewConfig`'s filing hook removes it, because a parameter value cannot be
+  JSON null.
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as

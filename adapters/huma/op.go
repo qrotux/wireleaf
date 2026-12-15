@@ -191,6 +191,35 @@ func fillErrorResponses(oapi *humav2.OpenAPI, op *humav2.Operation) {
 	op.Responses = responses
 }
 
+// paramsNotNull strips top-level null from every documented parameter: a value
+// in a URL, header or cookie is a string and can never be JSON null. huma
+// builds a parameter schema through the same registry call as a body field,
+// so the null encoding/json writes for a nil slice or map reaches it there.
+func paramsNotNull(_ *humav2.OpenAPI, op *humav2.Operation) {
+	for _, p := range op.Parameters {
+		if p != nil && p.Schema != nil {
+			p.Schema = notNull(p.Schema)
+		}
+	}
+}
+
+// notNull returns s without top-level null, as a copy: a SchemaProvider's
+// schema may be shared with a body, and huma validates the parameter against
+// the original pointer.
+func notNull(s *humav2.Schema) *humav2.Schema {
+	nullArm := func(a *humav2.Schema) bool { return a != nil && a.Type == "null" }
+	hasNullArm := slices.ContainsFunc(s.AnyOf, nullArm)
+	if !s.Nullable && !hasNullArm {
+		return s
+	}
+	c := *s
+	c.Nullable = false
+	if hasNullArm {
+		c.AnyOf = slices.DeleteFunc(slices.Clone(s.AnyOf), nullArm)
+	}
+	return &c
+}
+
 // IncludeParam appends the ?include= query parameter for res: an optional
 // string carrying every valid include path under the x-include-paths extension,
 // enumerated from the graph itself (a depth-first walk over includable edges

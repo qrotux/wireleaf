@@ -242,6 +242,17 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   such a schema. huma does not require a `readOnly` property in a request, and
   a value the client sends reaches the handler, which as the owning authority
   ignores or rejects it.
+- **Request parameters admit no null.** A filing hook removes top-level null
+  from the schema of every documented query, path, header and cookie
+  parameter: it clears `Nullable` and drops an `anyOf` arm of type `null`.
+  huma builds a parameter schema through the same registry call as a body
+  field, so a slice or map parameter would otherwise read `["array","null"]`,
+  yet a parameter value is a string and cannot be JSON null. The hook files a
+  copy, so a `SchemaProvider` schema shared with a body keeps its null there,
+  and huma's validation is unchanged. Only the top level changes: `items` and
+  `additionalProperties` keep their null. A config assembled by hand around
+  `NewRegistry`, or one whose `OnAddOperation` the application replaces, does
+  not get the hook.
 - **One reflector.** `New` passes the reflector from
   `WithConfig(WithReflector(r))` to both the graph emission and the bridge, and
   it is the only reflector of the document.
@@ -311,7 +322,9 @@ or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
 `anyOf[$ref, {"type":"null"}]`), so a
 top-level body and its elements read as a struct field of the same type does in
 the reflector (a codec or `SchemaProvider` type keeps huma's answer, and the
-rule reaches parameter schemas huma builds through the registry too); (7) everything else → canonical reflector,
+rule reaches parameter schemas huma builds through the registry too, whose
+top-level null `NewConfig`'s filing hook then removes, so a slice parameter
+reads `"type":"array"`); (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`

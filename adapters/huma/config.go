@@ -157,8 +157,8 @@ func resolveConfigOpts(opts []ConfigOpt) configOpts {
 // The library components (the pagination blocks and Error) are installed on the
 // component set here: derived envelopes $ref the pagination blocks, and Error
 // keeps its name reserved; WithErrorType reflects Error from the application's
-// type instead. NewConfig also installs the filing hook that fills Errors()
-// responses.
+// type instead. NewConfig also installs the filing hooks that fill Errors()
+// responses and document request parameters without null.
 func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 	enableStrictCasing()
 	o := resolveConfigOpts(opts)
@@ -182,7 +182,7 @@ func NewConfig(title, version string, opts ...ConfigOpt) humav2.Config {
 				Version: version,
 			},
 			Components:     &humav2.Components{Schemas: bridge},
-			OnAddOperation: []humav2.AddOpFunc{fillErrorResponses},
+			OnAddOperation: []humav2.AddOpFunc{fillErrorResponses, paramsNotNull},
 		},
 		OpenAPIPath: "/openapi",
 		DocsPath:    "/docs",
