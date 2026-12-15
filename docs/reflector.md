@@ -129,13 +129,15 @@ from a `required` or `nullable` tag.
 | Field shape | Verdict | Document effect |
 | --- | --- | --- |
 | plain value, no omit option | `VerdictPlain` | in `required`, no null |
-| `omitempty` / `omitzero` in the json tag, other than below | `VerdictOptional` | not in `required`, no null |
+| `omitzero`, or `omitempty` on a kind `encoding/json` can find empty, other than below | `VerdictOptional` | not in `required`, no null |
 | pointer without an omit option | `VerdictNull` | in `required`, admits null |
+| slice or map (`[]byte` included) without an omit option and without a codec method of its own | `VerdictNull` | in `required`, admits null |
 | `omitempty` / `omitzero` on a pointer to a pointer, interface, slice or map (`**T`, `*any`, `*[]T`, `*map[K]V`, `*json.RawMessage`), except a slice or map with `MarshalText` and neither `MarshalJSON` nor `MarshalJSONTo` | `VerdictOptionalNull` | not in `required`, admits null |
 
-`apidoc.NilAsNull(nil)` is the ready-made policy that also documents a slice or
-map field without an omit option as nullable, as `encoding/json` writes a nil
-one as `null` (see [`docs/apidoc.md`](apidoc.md#nullability-of-wire-fields)).
+`omitempty` on a struct (`time.Time` included) or an array of positive length
+omits nothing, so such a field takes the row for no omit option. The exact
+rules and the codec check's edges are in
+[`docs/apidoc.md`](apidoc.md#nullability-of-wire-fields).
 
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
@@ -153,8 +155,7 @@ only. An element whose Go type is a pointer admits null, because
 `encoding/json` writes `null` for a nil element: `[]*string` items are
 `{"type":["string","null"]}`, `[]*Leaf` items are
 `{"anyOf":[{"$ref":…},{"type":"null"}]}`. Nil slices and maps as elements
-(`[][]string`) stay non-null, as non-pointer slice and map fields do under
-`DefaultNullability`. Inside a schema that a type declares itself
+(`[][]string`) stay non-null. Inside a schema that a type declares itself
 (`JSONSchema()` or `JSONSchemaBytes()` on a container or a struct, value or
 pointer receiver), elements keep their declared nullability at every depth,
 while the field policy still decides a declared struct's own properties. A
@@ -186,14 +187,15 @@ pointer template of a sub-schema exposer (`JSONSchemaOneOf` returning
 cannot see. The policy is asked about the field as declared, with the key's
 own Go type, and its verdict is then lifted: `VerdictPlain` becomes
 `VerdictNull` and `VerdictOptional` becomes `VerdictOptionalNull`, while
-required-ness stays the policy's, so an `omitempty` field stays optional.
+required-ness stays the policy's, so an `omitempty` field of a kind
+`omitempty` can omit stays optional.
 Elements and map values of such a type admit null, as pointer elements do; a
 combinator arm gets no lift. A Preparer on the enclosing struct receives the
 schema without that null, and its result gets the null back. The lift lives in
 the reflector only: a custom policy and the graph's `FieldVerdicts` still see
 the key's own field. `Null` is not spelled `As: *T` because the two differ
 under `omitempty`: `encoding/json` never omits a non-pointer struct, so such a
-field still writes its `null` and is optional and nullable, while a `*T` field
+field still writes its `null` and is required and nullable, while a `*T` field
 with `omitempty` is optional only, its nil omitted.
 
 The built-in rows for database null types carry `Null`, and sqlc emits

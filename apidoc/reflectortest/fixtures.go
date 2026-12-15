@@ -31,6 +31,10 @@ type NullabilitySub struct {
 //	OptStruct     -> VerdictOptional:     NOT required, a BARE $ref
 //	OptNull       -> VerdictOptionalNull: NOT required, {"type":["string","null"]}
 //	OptNullStruct -> VerdictOptionalNull: NOT required, anyOf[$ref, {"type":"null"}]
+//	Slice         -> VerdictNull:         required, {"type":["array","null"]}
+//	Map           -> VerdictNull:         required, {"type":["object","null"]}
+//	Bytes         -> VerdictNull:         required, {"type":["string","null"]}
+//	OptTime       -> VerdictPlain:        omitempty never omits a struct, so required, never null
 //
 // The expectations are not hard-coded in the suite: checkNullability calls
 // apidoc.DefaultNullability on these very fields, so the harness and the policy
@@ -44,6 +48,10 @@ type Nullability struct {
 	OptStruct     *NullabilitySub  `json:"optStruct,omitempty"`
 	OptNull       **string         `json:"optNull,omitempty"`
 	OptNullStruct **NullabilitySub `json:"optNullStruct,omitzero"`
+	Slice         []string         `json:"slice"`
+	Map           map[string]int   `json:"map"`
+	Bytes         []byte           `json:"bytes"`
+	OptTime       time.Time        `json:"optTime,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -133,9 +141,9 @@ type Constrained struct {
 // 6. required semantics
 // ---------------------------------------------------------------------------
 
-// RequiredRules is the minimal required/optional set: absence of an omit option
-// is the ONLY thing that makes a field required, and omitzero counts exactly as
-// omitempty does.
+// RequiredRules is the minimal required/optional set: on a string, absence of
+// an omit option is the ONLY thing that makes a field required, and omitzero
+// counts exactly as omitempty does.
 type RequiredRules struct {
 	Must    string `json:"must"`
 	May     string `json:"may,omitempty"`
@@ -196,7 +204,7 @@ func FixtureTypes() []reflect.Type {
 // Embedding is checked by the embedding area, where the flattened order is part
 // of the embedding rule itself.
 var propertyOrder = map[string][]string{
-	"Nullability":      {"plain", "null", "opt", "optZero", "nullStruct", "optStruct", "optNull", "optNullStruct"},
+	"Nullability":      {"plain", "null", "opt", "optZero", "nullStruct", "optStruct", "optNull", "optNullStruct", "slice", "map", "bytes", "optTime"},
 	"NullabilitySub":   {"id"},
 	NamingOverrideName: {"shared", "a"},
 	"NamingTopB":       {"shared", "b"},

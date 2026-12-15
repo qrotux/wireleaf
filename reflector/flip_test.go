@@ -159,33 +159,33 @@ var flipErrors = map[string]string{
 // node, or which is an annotation: no error, the node flips, an ignored key
 // stays ignored and an annotation moves to the new node.
 var flipKept = map[string]string{
-	"Flip_bytes_enum_Blob":                  `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
-	"Flip_bytes_none_Blob":                  `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
-	"Flip_bytes_none_MyBytes":               `{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64"}},"required":["v"]}}`,
-	"Flip_bytes_title_Blob":                 `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","title":"T"}},"required":["v"]}}`,
-	"Flip_bytes_title_MyBytes":              `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64","title":"T"}},"required":["v"]}}`,
-	"Flip_mapvalue_aConst_BigIntMap":        `{"Flip_mapvalue_aConst_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aConst_MixedMap":         `{"Flip_mapvalue_aConst_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aConst_PTUMap":           `{"Flip_mapvalue_aConst_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
-	"Flip_mapvalue_aDefault_BigIntMap":      `{"Flip_mapvalue_aDefault_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aDefault_MixedMap":       `{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aDefault_PTUMap":         `{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
-	"Flip_mapvalue_aEnum_MixedMap":          `{"Flip_mapvalue_aEnum_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExample_BigIntMap":      `{"Flip_mapvalue_aExample_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExample_MixedMap":       `{"Flip_mapvalue_aExample_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExample_PTUMap":         `{"Flip_mapvalue_aExample_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExamples_BigIntMap":     `{"Flip_mapvalue_aExamples_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExamples_MixedMap":      `{"Flip_mapvalue_aExamples_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aExamples_PTUMap":        `{"Flip_mapvalue_aExamples_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
-	"Flip_mapvalue_aMaxProperties_MixedMap": `{"Flip_mapvalue_aMaxProperties_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aMinProperties_MixedMap": `{"Flip_mapvalue_aMinProperties_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aTitle_BigIntMap":        `{"Flip_mapvalue_aTitle_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","title":"T"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aTitle_MixedMap":         `{"Flip_mapvalue_aTitle_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string","title":"T"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aTitle_PTUMap":           `{"Flip_mapvalue_aTitle_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"],"title":"T"}}},"required":["v"]}}`,
-	"Flip_mapvalue_aaMinimum_MixedMap":      `{"Flip_mapvalue_aaMinimum_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_none_BigIntMap":          `{"Flip_mapvalue_none_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
-	"Flip_mapvalue_none_MixedMap":           `{"Flip_mapvalue_none_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
-	"Flip_mapvalue_none_PTUMap":             `{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_bytes_enum_Blob":                  `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}`,
+	"Flip_bytes_none_Blob":                  `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}`,
+	"Flip_bytes_none_MyBytes":               `{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64"}},"required":["v"]}}`,
+	"Flip_bytes_title_Blob":                 `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"title":"T"}},"required":["v"]}}`,
+	"Flip_bytes_title_MyBytes":              `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","title":"T"}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_BigIntMap":        `{"Flip_mapvalue_aConst_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_MixedMap":         `{"Flip_mapvalue_aConst_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_PTUMap":           `{"Flip_mapvalue_aConst_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_BigIntMap":      `{"Flip_mapvalue_aDefault_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_MixedMap":       `{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_PTUMap":         `{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aEnum_MixedMap":          `{"Flip_mapvalue_aEnum_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_BigIntMap":      `{"Flip_mapvalue_aExample_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_MixedMap":       `{"Flip_mapvalue_aExample_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_PTUMap":         `{"Flip_mapvalue_aExample_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_BigIntMap":     `{"Flip_mapvalue_aExamples_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_MixedMap":      `{"Flip_mapvalue_aExamples_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_PTUMap":        `{"Flip_mapvalue_aExamples_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aMaxProperties_MixedMap": `{"Flip_mapvalue_aMaxProperties_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aMinProperties_MixedMap": `{"Flip_mapvalue_aMinProperties_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_BigIntMap":        `{"Flip_mapvalue_aTitle_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_MixedMap":         `{"Flip_mapvalue_aTitle_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string","title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_PTUMap":           `{"Flip_mapvalue_aTitle_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"],"title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aaMinimum_MixedMap":      `{"Flip_mapvalue_aaMinimum_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_BigIntMap":          `{"Flip_mapvalue_none_BigIntMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_MixedMap":           `{"Flip_mapvalue_none_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_PTUMap":             `{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}}},"required":["v"]}}`,
 	"Flip_number_none_Number":               `{"Flip_number_none_Number":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"]}}`,
 	"Flip_number_title_Number":              `{"Flip_number_title_Number":{"type":"object","properties":{"v":{"type":"number","title":"T"}},"required":["v"]}}`,
 	"Flip_text_aMinimum_VT":                 `{"Flip_text_aMinimum_VT":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
@@ -267,7 +267,7 @@ func TestFlipClassTags(t *testing.T) {
 		// The baseline's: a pointer-only MarshalText leaves a map value its
 		// kind, so the node does not flip and the tag applies as before.
 		{"pointer text map value", roots(reflect.TypeFor[fcLvpMap]()),
-			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2],"format":"int64"}}},"required":["m"]}}`, false},
+			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"integer","enum":[1,2],"format":"int64"}}},"required":["m"]}}`, false},
 		{"items tag on a named collection written as text", roots(reflect.TypeFor[fcLvListItems]()),
 			"reflector: fcLvListItems.v: tag items.minimum constrains an array but the field is written as a string", true},
 		{"quoted default", roots(reflect.TypeFor[fcQuotedDefault]()),
@@ -281,7 +281,7 @@ func TestFlipClassTags(t *testing.T) {
 		{"example of the new type", roots(reflect.TypeFor[fcExampleLevel]()),
 			`{"fcExampleLevel":{"type":"object","properties":{"v":{"type":"string","examples":["x"]}},"required":["v"]}}`, false},
 		{"element enum of the new type", roots(reflect.TypeFor[fcItemsWords]()),
-			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string","enum":["low","high"]}}},"required":["v"]}}`, false},
+			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"string","enum":["low","high"]}}},"required":["v"]}}`, false},
 		// The baseline's: examples that are no JSON list stay its error.
 		{"examples that do not parse", roots(reflect.TypeFor[fcExamplesLevel]()),
 			"reflector: reflecting reflector_test.fcExamplesLevel: failed to parse examples in field V: invalid character 'x' looking for beginning of value", true},
@@ -399,9 +399,9 @@ func TestEnumFlip(t *testing.T) {
 		{"every reach", roots(reflect.TypeFor[efColorHolder]()),
 			`{` + colorDef + `,"efColorHolder":{"type":"object","properties":{` +
 				`"v":` + colorRef + `,"p":` + colorNull + `,"d":` + colorNull + `,` +
-				`"s":{"type":"array","items":` + colorRef + `},` +
+				`"s":{"type":["array","null"],"items":` + colorRef + `},` +
 				`"a":{"type":"array","items":` + colorRef + `},` +
-				`"m":{"type":"object","additionalProperties":` + colorRef + `}},` +
+				`"m":{"type":["object","null"],"additionalProperties":` + colorRef + `}},` +
 				`"required":["v","p","d","s","a","m"]}}`, false},
 		{"enumer shape", roots(reflect.TypeFor[efEnumerHolder]()),
 			`{"efEnumer":{"type":"string","enum":["red","green"]},` +
@@ -756,7 +756,7 @@ func TestEnumFlipTags(t *testing.T) {
 		// element keys into the shared definition, as for any element written
 		// as a $ref.
 		{"items default", roots(reflect.TypeFor[efItemsDefault]()),
-			`{` + colorDef + `,` + prop("efItemsDefault", "s", `{"type":"array","items":{"$ref":`+colorRef+`}}`) + `}`, false},
+			`{` + colorDef + `,` + prop("efItemsDefault", "s", `{"type":["array","null"],"items":{"$ref":`+colorRef+`}}`) + `}`, false},
 		{"items minimum", roots(reflect.TypeFor[efItemsMinimum]()),
 			"reflector: efItemsMinimum.s: tag items.minimum would constrain the shared definition efColor; put the constraint on efColor itself", true},
 		{"items enum", roots(reflect.TypeFor[efItemsEnum]()),
@@ -778,7 +778,7 @@ func TestEnumFlipTags(t *testing.T) {
 		{"inline annotations", roots(reflect.TypeFor[efInlineAnnotated]()),
 			`{` + prop("efInlineAnnotated", "v", `{`+inline+`,"description":"D","title":"T"}`) + `}`, false},
 		{"inline items", roots(reflect.TypeFor[efInlineItems]()),
-			`{` + prop("efInlineItems", "s", `{"type":"array","items":{"type":"string","enum":["green","red"],"title":"T"}}`) + `}`, false},
+			`{` + prop("efInlineItems", "s", `{"type":["array","null"],"items":{"type":"string","enum":["green","red"],"title":"T"}}`) + `}`, false},
 		{"inline items minimum", roots(reflect.TypeFor[efInlineItemsMinimum]()),
 			"reflector: efInlineItemsMinimum.s: tag items.minimum constrains an integer but the field is written as a string", true},
 		{"inline items enum of the kind", roots(reflect.TypeFor[efInlineItemsEnumOld]()),
@@ -790,9 +790,9 @@ func TestEnumFlipTags(t *testing.T) {
 		{"inline default of the kind behind two pointers", roots(reflect.TypeFor[efInlineDeepDefault]()),
 			`{` + prop("efInlineDeepDefault", "d", `{"type":["integer","null"],"format":"int64","default":1}`) + `}`, false},
 		{"items minimum behind two pointers", roots(reflect.TypeFor[efDeepItems]()),
-			`{` + prop("efDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1,"format":"int64"}}`) + `}`, false},
+			`{` + prop("efDeepItems", "s", `{"type":["array","null"],"items":{"type":["integer","null"],"minimum":1,"format":"int64"}}`) + `}`, false},
 		{"inline items minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepItems]()),
-			`{` + prop("efInlineDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1,"format":"int64"}}`) + `}`, false},
+			`{` + prop("efInlineDeepItems", "s", `{"type":["array","null"],"items":{"type":["integer","null"],"minimum":1,"format":"int64"}}`) + `}`, false},
 	}, reflect.TypeFor[efColor](), reflect.TypeFor[efInline]())
 }
 

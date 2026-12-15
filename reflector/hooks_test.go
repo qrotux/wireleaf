@@ -44,14 +44,14 @@ func TestExposerBehindPointers(t *testing.T) {
 		return `{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}`
 	}
 	want := `{"hkExposed":{"type":"object","properties":{` +
-		`"vs":{"type":"array","items":` + ref("hkVal") + `},` +
-		`"vss":{"type":"array","items":` + ref("hkVal") + `},` +
+		`"vs":{"type":["array","null"],"items":` + ref("hkVal") + `},` +
+		`"vss":{"type":["array","null"],"items":` + ref("hkVal") + `},` +
 		`"vpp":` + ref("hkVal") + `,` +
-		`"vm":{"type":"object","additionalProperties":` + ref("hkVal") + `},` +
-		`"ps":{"type":"array","items":` + ref("hkPtr") + `},` +
-		`"pss":{"type":"array","items":` + ref("hkPtr") + `},` +
+		`"vm":{"type":["object","null"],"additionalProperties":` + ref("hkVal") + `},` +
+		`"ps":{"type":["array","null"],"items":` + ref("hkPtr") + `},` +
+		`"pss":{"type":["array","null"],"items":` + ref("hkPtr") + `},` +
 		`"ppp":` + ref("hkPtr") + `,` +
-		`"pm":{"type":"object","additionalProperties":` + ref("hkPtr") + `}},` +
+		`"pm":{"type":["object","null"],"additionalProperties":` + ref("hkPtr") + `}},` +
 		`"required":["vs","vss","vpp","vm","ps","pss","ppp","pm"]},` +
 		`"hkPtr":{"type":"string","format":"ptr"},"hkVal":{"type":"string","format":"val"}}`
 	exposed, val := reflect.TypeFor[hkExposed](), reflect.TypeFor[hkVal]()

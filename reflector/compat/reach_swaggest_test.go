@@ -171,14 +171,14 @@ func TestPreparerReachArguments(t *testing.T) {
 			`{"rpTitled":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"compat.rpTitled"},` +
 				`"rpTitledHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpTitled"},` +
 				`"p":{"type":["object","null"],"properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"*compat.rpTitled"},` +
-				`"s":{"type":"array","items":{"$ref":"#/components/schemas/rpTitled"}}},"required":["v","p","s"]}}`, false},
+				`"s":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rpTitled"}}},"required":["v","p","s"]}}`, false},
 		{"reflect type, split", roots(reflect.TypeFor[rpTitledPtr](), reflect.TypeFor[rpTitledVal]()),
 			`{"rpTitled":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"compat.rpTitled"},` +
 				`"rpTitledPtr":{"type":"object","properties":{"p":{"type":["object","null"],"properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"*compat.rpTitled"}},"required":["p"]},` +
 				`"rpTitledVal":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpTitled"}},"required":["v"]}}`, false},
 		{"parent", roots(reflect.TypeFor[rpParentHolder]()),
-			`{"rpParent":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/components/schemas/rpParent"}},"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null"}]}},"required":["kids","next"]},` +
-				`"rpParentHolder":{"type":"object","properties":{"p":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/components/schemas/rpParent"}},` +
+			`{"rpParent":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rpParent"}},"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null"}]}},"required":["kids","next"]},` +
+				`"rpParentHolder":{"type":"object","properties":{"p":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rpParent"}},` +
 				`"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null"}]}},"required":["kids","next"],"description":"{\"type\":\"object\"}"}},"required":["p"]}}`, false},
 	})
 }

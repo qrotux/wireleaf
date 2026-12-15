@@ -719,7 +719,7 @@ func TestSchemaMethodReceivers(t *testing.T) {
 		// The baseline's: the nested element of a recursive template is its own
 		// reference, so its panicking method never runs.
 		{"recursive template", roots(reflect.TypeFor[rcRecHolder]()),
-			`{"rcRec":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/components/schemas/rcRec"}}},"required":["kids"],"description":"r"},` +
+			`{"rcRec":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rcRec"}}},"required":["kids"],"description":"r"},` +
 				`"rcRecArm":{"oneOf":[{"$ref":"#/components/schemas/rcRec"},{"type":"integer","format":"int64"}]},` +
 				`"rcRecHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcRecArm"}},"required":["a"]}}`, false},
 		// The baseline's: the declared null is read on a zero receiver, where it
@@ -732,7 +732,7 @@ func TestSchemaMethodReceivers(t *testing.T) {
 		{"map template", roots(reflect.TypeFor[rcMapHolder]()),
 			`{"rcMapArm":{"oneOf":[{"$ref":"#/components/schemas/rcMapTpl"},{"type":"integer","format":"int64"}]},` +
 				`"rcMapHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcMapArm"}},"required":["a"]},` +
-				`"rcMapTpl":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}},"required":["m"]}}`, false},
+				`"rcMapTpl":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}},"required":["m"]}}`, false},
 		// The baseline's for the template; it crashes on the field.
 		{"enum template", roots(reflect.TypeFor[rcLevelHolder]()),
 			`{"rcLevel":{"type":"string","enum":["a","z"]},"rcLevelArm":{"oneOf":[{"$ref":"#/components/schemas/rcLevel"},{"type":"integer","format":"int64"}]},` +
@@ -812,12 +812,12 @@ func TestPromotedMethodThroughNilEmbed(t *testing.T) {
 // own value form, each in both root orders. Literals marked as the baseline's
 // are its bytes.
 func TestInlineCycles(t *testing.T) {
-	cycNode := `{"CycNode":{"type":"object","properties":{"Kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["Kids"]},` +
-		`"InlineCycle":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["M"]}}`
-	wrap := `{"Wrap":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/WrapNode"}}},"required":["M"]},` +
+	cycNode := `{"CycNode":{"type":"object","properties":{"Kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["Kids"]},` +
+		`"InlineCycle":{"type":"object","properties":{"M":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["M"]}}`
+	wrap := `{"Wrap":{"type":"object","properties":{"M":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/WrapNode"}}},"required":["M"]},` +
 		`"WrapNode":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}`
-	icHolderWant := `{"icHolder":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]},` +
-		`"icNode":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]}}`
+	icHolderWant := `{"icHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]},` +
+		`"icNode":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]}}`
 	// A root's component is the string its pointer methods write, so a map
 	// value nested in its map-value form has nothing to refer to.
 	nested := func(path, typ, name string) string {
@@ -833,7 +833,7 @@ func TestInlineCycles(t *testing.T) {
 		// The baseline's: the cycle closes through a named definition.
 		{"wrap", roots(reflect.TypeFor[corpus.Wrap]()), wrap, false},
 		{"wrap and root", roots(reflect.TypeFor[corpus.WrapNode](), reflect.TypeFor[corpus.Wrap]()),
-			`{"Wrap":{"type":"object","properties":{"M":{"type":"object","additionalProperties":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}},"required":["M"]},` +
+			`{"Wrap":{"type":"object","properties":{"M":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"W":{"$ref":"#/components/schemas/Wrap"}},"required":["W"]}}},"required":["M"]},` +
 				`"WrapNode":{"type":"string"}}`, false},
 		{"root map value", roots(reflect.TypeFor[icNode](), reflect.TypeFor[icHolder]()), icNodeRoot, true},
 		{"pointer root map value", roots(reflect.TypeFor[*icNode](), reflect.TypeFor[icHolder]()), icNodeRoot, true},
@@ -842,7 +842,7 @@ func TestInlineCycles(t *testing.T) {
 		// encoding/json writes.
 		{"value text root", roots(reflect.TypeFor[icText](), reflect.TypeFor[icTextHolder]()),
 			`{"icText":{"type":"string"},` +
-				`"icTextHolder":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"string"}}},"required":["m"]}}`, false},
+				`"icTextHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["m"]}}`, false},
 		// The template's value form differs from the field's zero receiver:
 		// the arm is inline, and its live pointer the zero-receiver reference.
 		{"template cycle", roots(reflect.TypeFor[corpus.TemplateCycle]()),
@@ -888,7 +888,7 @@ func TestTemplateChains(t *testing.T) {
 // root orders. Every literal is the baseline's.
 func TestSelfReachedDefinitions(t *testing.T) {
 	ex := `"exArg":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"$ref":"#/components/schemas/exLit"}]},` +
-		`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":"array","items":{"$ref":"#/components/schemas/exArg"}}},"required":["op","args"]},`
+		`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":["array","null"],"items":{"$ref":"#/components/schemas/exArg"}}},"required":["op","args"]},`
 	lit := `"exLit":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}}`
 	checkReaches(t, []reachCase{
 		{"root", roots(reflect.TypeFor[exExpr]()), `{` + ex + lit, false},
@@ -923,7 +923,7 @@ func TestValueReachMatchesComponent(t *testing.T) {
 			`"ch4Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/ch4Arm"}},"required":["a"]},` +
 			`"chL":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`, false},
 		{"own template and another arm", roots(reflect.TypeFor[exExpr](), reflect.TypeFor[qExHolder2]()), `{"exArg":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"$ref":"#/components/schemas/exLit"}]},` +
-			`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":"array","items":{"$ref":"#/components/schemas/exArg"}}},` +
+			`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":["array","null"],"items":{"$ref":"#/components/schemas/exArg"}}},` +
 			`"required":["op","args"]},"exLit":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]},` +
 			`"qExArg2":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"type":"string"}]},` +
 			`"qExHolder2":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qExArg2"}},"required":["a"]}}`, false},
@@ -957,7 +957,7 @@ func TestTemplatePlacementIsOrderFree(t *testing.T) {
 		{"template in a map value", roots(reflect.TypeFor[qMVHolder]()), `{"qMV":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"qMVArm":{"oneOf":[{"$ref":"#/components/schemas/qMVWrap"},` +
 			`{"type":"integer","format":"int64"}]},"qMVArm2":{"oneOf":[{"$ref":"#/components/schemas/qMV"},{"type":"string"}]},` +
 			`"qMVHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qMVArm"}},"required":["a"]},` +
-			`"qMVWrap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/qMVArm2"}}},"required":["m"]}}`, false},
+			`"qMVWrap":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/qMVArm2"}}},"required":["m"]}}`, false},
 		{"template in an interface", roots(reflect.TypeFor[qIfHolder]()), `{"qIfArm":{"oneOf":[{"$ref":"#/components/schemas/qIfOuter"},{"type":"integer","format":"int64"}]},` +
 			`"qIfHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qIfArm"}},"required":["a"]},` +
 			`"qIfInner":{"type":"object","properties":{"b":{"type":"integer","format":"int64"}},"required":["b"]},"qIfInnerArm":{"oneOf":[{"$ref":"#/components/schemas/qIfInner"},` +
@@ -993,9 +993,9 @@ func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
 			`"required":["x","next"],"title":"1"},"qSArm":{"oneOf":[{"$ref":"#/components/schemas/qS"},{"type":"object","properties":{"x":{"type":"integer","format":"int64"},` +
 			`"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null"}]}},"required":["x","next"],"title":"2"}]},` +
 			`"qSHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qSArm"}},"required":["a"]}}`, false},
-		{"slice of itself", roots(reflect.TypeFor[qS2Holder]()), `{"qS2":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"kids":{"type":"array","items":{"$ref":"#/components/schemas/qS2"}}},` +
+		{"slice of itself", roots(reflect.TypeFor[qS2Holder]()), `{"qS2":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/qS2"}}},` +
 			`"required":["x","kids"],"title":"1"},"qS2Arm":{"oneOf":[{"$ref":"#/components/schemas/qS2"},{"type":"object","properties":{"x":{"type":"integer","format":"int64"},` +
-			`"kids":{"type":"array","items":{"$ref":"#/components/schemas/qS2"}}},"required":["x","kids"],"title":"2"}]},` +
+			`"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/qS2"}}},"required":["x","kids"],"title":"2"}]},` +
 			`"qS2Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qS2Arm"}},"required":["a"]}}`, false},
 		{"a failing template first", roots(reflect.TypeFor[qFHolder]()), `{"qF":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null"}]}},` +
 			`"required":["x","next"],"title":"1"},"qFArm":{"oneOf":[{"$ref":"#/components/schemas/qF"},{"$ref":"#/components/schemas/qF"},` +

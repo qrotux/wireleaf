@@ -689,7 +689,7 @@ func TestPointerElementRequestBodyDocServes(t *testing.T) {
 		func(context.Context, *struct{ RawBody []byte }) (*struct{}, error) { return nil, nil })
 	ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/raw-elem", reflect.TypeFor[PtrElemBody]())
 	b, _ := json.Marshal(servedProps(t, api, "PtrElemBody")["s"])
-	if want := `{"items":{"type":["string","null"]},"type":"array"}`; string(b) != want {
+	if want := `{"items":{"type":["string","null"]},"type":["array","null"]}`; string(b) != want {
 		t.Errorf("s = %s, want %s", b, want)
 	}
 }
@@ -793,9 +793,9 @@ func TestEmbeddedSliceBodyServesAndValidates(t *testing.T) {
 	registerBody[EmbSliceBody](api, "slice", "/slice")
 	registerBody[EmbMapBody](api, "map", "/map")
 	for name, want := range map[string]string{
-		"EmbSliceBody": `{"properties":{"EmbStrs":{"$ref":"#/components/schemas/EmbStrs"}},"required":["EmbStrs"],"type":"object"}`,
+		"EmbSliceBody": `{"properties":{"EmbStrs":{"anyOf":[{"$ref":"#/components/schemas/EmbStrs"},{"enum":[null],"type":"null"}]}},"required":["EmbStrs"],"type":"object"}`,
 		"EmbStrs":      `{"items":{"type":"string"},"type":"array"}`,
-		"EmbMapBody":   `{"properties":{"EmbDict":{"$ref":"#/components/schemas/EmbDict"}},"required":["EmbDict"],"type":"object"}`,
+		"EmbMapBody":   `{"properties":{"EmbDict":{"anyOf":[{"$ref":"#/components/schemas/EmbDict"},{"enum":[null],"type":"null"}]}},"required":["EmbDict"],"type":"object"}`,
 		"EmbDict":      `{"additionalProperties":{"format":"int64","type":"integer"},"type":"object"}`,
 	} {
 		if got := servedComponent(t, api, name); got != want {

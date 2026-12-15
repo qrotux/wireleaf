@@ -310,7 +310,7 @@ func (*txtPair) UnmarshalText([]byte) error    { return nil }
 
 func TestTextRules(t *testing.T) {
 	want := `{"StatusEnum":{"type":"object","properties":{"s":{"type":"integer","format":"int64"}},"required":["s"]},` +
-		`"txtCompat":{"type":"object","properties":{"in":{"$ref":"#/components/schemas/txtIn"},"inJSON":{"$ref":"#/components/schemas/txtInJSON"},"big":{"type":"integer"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":"array","items":{"type":"string"}},"pIn":{"anyOf":[{"$ref":"#/components/schemas/txtIn"},{"type":"null"}]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]},` +
+		`"txtCompat":{"type":"object","properties":{"in":{"$ref":"#/components/schemas/txtIn"},"inJSON":{"$ref":"#/components/schemas/txtInJSON"},"big":{"type":"integer"},"float":{"type":"string"},"rat":{"type":"string"},"code":{"type":"string"},"pair":{"type":"string"},"ip":{"type":"string"},"codes":{"type":["array","null"],"items":{"type":"string"}},"pIn":{"anyOf":[{"$ref":"#/components/schemas/txtIn"},{"type":"null"}]}},"required":["in","inJSON","big","float","rat","code","pair","ip","codes","pIn"]},` +
 		`"txtIn":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
 		`"txtInJSON":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`
 	acks := map[reflect.Type]bool{
@@ -551,7 +551,7 @@ func TestCodecRules(t *testing.T) {
 			`{"crBigValue":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`,
 			"math/big.Int (" + labelPointer + ")"},
 		{"big.Int map value", []reflect.Type{reflect.TypeFor[crBigMap]()},
-			`{"crBigMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"object"}}},"required":["m"]}}`,
+			`{"crBigMap":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"object"}}},"required":["m"]}}`,
 			"math/big.Int (" + labelMapValue + ")"},
 		{"text unmarshaler struct", []reflect.Type{reflect.TypeFor[crUField]()},
 			`{"crU":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
@@ -563,7 +563,7 @@ func TestCodecRules(t *testing.T) {
 		{"text unmarshaler string", []reflect.Type{reflect.TypeFor[crNameHold]()},
 			`{"crNameHold":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`, ""},
 		{"text unmarshaler byte slice", []reflect.Type{reflect.TypeFor[crBlobHold]()},
-			`{"crBlob":{"type":"string","contentEncoding":"base64"},"crBlobHold":{"type":"object","properties":{"b":{"$ref":"#/components/schemas/crBlob"}},"required":["b"]}}`, ""},
+			`{"crBlob":{"type":"string","contentEncoding":"base64"},"crBlobHold":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/crBlob"},{"type":"null"}]}},"required":["b"]}}`, ""},
 		{"value text root", []reflect.Type{reflect.TypeFor[VT]()}, `{"VT":{"type":"string"}}`, ""},
 		{"value text root and field", []reflect.Type{reflect.TypeFor[VT](), reflect.TypeFor[posField[VT]]()},
 			`{"PosFieldVT":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]},"VT":{"type":"string"}}`, ""},

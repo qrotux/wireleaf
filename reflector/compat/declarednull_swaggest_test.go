@@ -269,8 +269,8 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 	checkCompProps(t, out, "dnCodeProp", []compPropWant{{"v", dnCodeRef, true}})
 	checkCompProps(t, out, "dnCodePtrProp", []compPropWant{{"v", dnCodeNull, true}})
 	checkCompProps(t, out, "dnCodeOmitProp", []compPropWant{{"v", dnCodeRef, false}})
-	checkCompProps(t, out, "dnCodeElem", []compPropWant{{"v", `{"type":"array","items":` + dnCodeNull + `}`, true}})
-	checkCompProps(t, out, "dnCodeMap", []compPropWant{{"v", `{"type":"object","additionalProperties":` + dnCodeNull + `}`, true}})
+	checkCompProps(t, out, "dnCodeElem", []compPropWant{{"v", `{"type":["array","null"],"items":` + dnCodeNull + `}`, true}})
+	checkCompProps(t, out, "dnCodeMap", []compPropWant{{"v", `{"type":["object","null"],"additionalProperties":` + dnCodeNull + `}`, true}})
 	wantComponent(t, out, "dnArm", `{"oneOf":[`+dnCodeNull+`,{"type":"integer","format":"int64"}]}`)
 	wantComponent(t, out, "dnNot", `{"type":"object","not":`+dnCodeNull+`}`)
 	wantComponent(t, out, "dnArmNull", `{"oneOf":[`+dnCodeRef+`,{"type":"null"}]}`)
@@ -301,12 +301,12 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 		if c.itemNull {
 			item = `{"anyOf":[` + item + `,{"type":"null"}]}`
 		}
-		checkCompProps(t, out, c.elem.Name(), []compPropWant{{"v", `{"type":"array","items":` + item + `}`, true}})
+		checkCompProps(t, out, c.elem.Name(), []compPropWant{{"v", `{"type":["array","null"],"items":` + item + `}`, true}})
 	}
 
 	out = reflectComp(t, dnDualElem{})
 	wantComponent(t, out, "dnDual", dnCodeDef)
-	checkCompProps(t, out, "dnDualElem", []compPropWant{{"v", `{"type":"array","items":{"$ref":"#/components/schemas/dnDual"}}`, true}})
+	checkCompProps(t, out, "dnDualElem", []compPropWant{{"v", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/dnDual"}}`, true}})
 
 	wantComponent(t, reflectComp(t, dnRoot{}), "dnRoot", `{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}`)
 
@@ -316,7 +316,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, renamed, "dnCodeElem", []compPropWant{
-		{"v", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
+		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
 	})
 
 	// Separate calls, as the huma bridge makes them, must agree on a definition.
@@ -339,7 +339,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkCompProps(t, out, "dnSharedElem", []compPropWant{
-			{"v", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/dnShared"},{"type":"null"}]}}`, true},
+			{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/dnShared"},{"type":"null"}]}}`, true},
 		})
 	}
 }
@@ -473,7 +473,7 @@ func TestDeclaredNullStructPreparer(t *testing.T) {
 	wantComponent(t, out, "dnPrepObj", `{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}`)
 	checkCompProps(t, out, "dnPrepObjProp", []compPropWant{{"v", `{"$ref":"#/components/schemas/dnPrepObj"}`, true}})
 	checkCompProps(t, out, "dnPrepObjElem", []compPropWant{
-		{"v", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/dnPrepObj"},{"type":"null"}]}}`, true},
+		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/dnPrepObj"},{"type":"null"}]}}`, true},
 	})
 }
 

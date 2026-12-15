@@ -49,28 +49,20 @@ func TestCustomNullabilityPolicyHonored(t *testing.T) {
 	}
 }
 
-type nilAsNullHolder struct {
+type nilSliceHolder struct {
 	Tags []string       `json:"tags"`
 	Opt  []string       `json:"opt,omitempty"`
 	Meta map[string]int `json:"meta"`
 }
 
-func TestNilAsNullPolicy(t *testing.T) {
-	r := &reflector.Reflector{Nullability: apidoc.NilAsNull(nil)}
-	out, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[nilAsNullHolder]()}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkCompProps(t, out, "nilAsNullHolder", []compPropWant{
+// TestDefaultPolicyNilSliceAndMap pins that the zero Reflector documents a
+// slice or map field without an omit option as nullable, and an omitted one as
+// optional only.
+func TestDefaultPolicyNilSliceAndMap(t *testing.T) {
+	checkCompProps(t, reflectComp(t, nilSliceHolder{}), "nilSliceHolder", []compPropWant{
 		{"tags", `{"type":["array","null"],"items":{"type":"string"}}`, true},
 		{"opt", `{"type":"array","items":{"type":"string"}}`, false},
 		{"meta", `{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}`, true},
-	})
-	// The zero Reflector keeps the same fields non-null.
-	checkCompProps(t, reflectComp(t, nilAsNullHolder{}), "nilAsNullHolder", []compPropWant{
-		{"tags", `{"type":"array","items":{"type":"string"}}`, true},
-		{"opt", `{"type":"array","items":{"type":"string"}}`, false},
-		{"meta", `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`, true},
 	})
 }
 
@@ -980,7 +972,7 @@ func TestEnumOfContainerValuesStillPasses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReflectComponents: %v", err)
 	}
-	if g, want := propJSON(t, got, "enumOfArrays", "l"), `{"type":"array","enum":[[1,2],[3,4]]}`; g != want {
+	if g, want := propJSON(t, got, "enumOfArrays", "l"), `{"type":["array","null"],"enum":[[1,2],[3,4],null]}`; g != want {
 		t.Fatalf("got  %s\nwant %s", g, want)
 	}
 }
@@ -1031,10 +1023,10 @@ func TestEnumOnContainerIsAnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("elements: %v", err)
 	}
-	if g, want := propJSON(t, got, "enumOnElements", "l"), `{"type":"array","items":{"type":"string","enum":["a","b"]}}`; g != want {
+	if g, want := propJSON(t, got, "enumOnElements", "l"), `{"type":["array","null"],"items":{"type":"string","enum":["a","b"]}}`; g != want {
 		t.Fatalf("l: got  %s\nwant %s", g, want)
 	}
-	if g, want := propJSON(t, got, "enumOnElements", "m"), `{"type":"object","additionalProperties":{"type":"string","enum":["a","b"]}}`; g != want {
+	if g, want := propJSON(t, got, "enumOnElements", "m"), `{"type":["object","null"],"additionalProperties":{"type":"string","enum":["a","b"]}}`; g != want {
 		t.Fatalf("m: got  %s\nwant %s", g, want)
 	}
 }
@@ -1088,34 +1080,34 @@ type elemShapes struct {
 
 func TestPointerElementNullability(t *testing.T) {
 	checkCompProps(t, reflectComp(t, elemShapes{}), "elemShapes", []compPropWant{
-		{"mapPtr", `{"type":"object","additionalProperties":{"type":["string","null"]}}`, true},
-		{"slicePtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"mapPtr", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
+		{"slicePtr", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"arrPtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
-		{"mapSlice", `{"type":"object","additionalProperties":{"type":"array","items":{"type":["string","null"]}}}`, true},
-		{"sliceDeep", `{"type":"array","items":{"type":"array","items":{"type":["integer","null"],"format":"int64"}}}`, true},
-		{"named", `{"type":"array","items":{"type":["string","null"]}}`, true},
-		{"ptrPtr", `{"type":"object","additionalProperties":{"type":["string","null"]}}`, true},
-		{"time", `{"type":"array","items":{"type":["string","null"],"format":"date-time"}}`, true},
-		{"text", `{"type":"array","items":{"type":["string","null"]}}`, true},
-		{"enum", `{"type":"array","items":{"type":["string","null"],"enum":["x","y",null]}}`, true},
-		{"format", `{"type":"array","items":{"type":["string","null"],"format":"email","description":"d"}}`, true},
-		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`, true},
-		{"ptrSlice", `{"type":"array","items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
-		{"ptrMap", `{"type":"array","items":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}}`, true},
-		{"leaf", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
-		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
-		{"any", `{"type":"array","items":{}}`, true},
-		{"raw", `{"type":"array","items":{}}`, true},
-		{"plain", `{"type":"array","items":{"type":"string"}}`, true},
-		{"plainS", `{"type":"array","items":{"$ref":"#/components/schemas/elemLeaf"}}`, true},
-		{"nested", `{"type":"array","items":{"type":"array","items":{"type":"string"}}}`, true},
+		{"mapSlice", `{"type":["object","null"],"additionalProperties":{"type":"array","items":{"type":["string","null"]}}}`, true},
+		{"sliceDeep", `{"type":["array","null"],"items":{"type":"array","items":{"type":["integer","null"],"format":"int64"}}}`, true},
+		{"named", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
+		{"ptrPtr", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
+		{"time", `{"type":["array","null"],"items":{"type":["string","null"],"format":"date-time"}}`, true},
+		{"text", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
+		{"enum", `{"type":["array","null"],"items":{"type":["string","null"],"enum":["x","y",null]}}`, true},
+		{"format", `{"type":["array","null"],"items":{"type":["string","null"],"format":"email","description":"d"}}`, true},
+		{"anon", `{"type":["array","null"],"items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`, true},
+		{"ptrSlice", `{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
+		{"ptrMap", `{"type":["array","null"],"items":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}}`, true},
+		{"leaf", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"leafMap", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"any", `{"type":["array","null"],"items":{}}`, true},
+		{"raw", `{"type":["array","null"],"items":{}}`, true},
+		{"plain", `{"type":["array","null"],"items":{"type":"string"}}`, true},
+		{"plainS", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/elemLeaf"}}`, true},
+		{"nested", `{"type":["array","null"],"items":{"type":"array","items":{"type":"string"}}}`, true},
 	})
 }
 
 func TestPointerElementRecursiveType(t *testing.T) {
 	checkCompProps(t, reflectComp(t, elemNode{}), "elemNode", []compPropWant{
-		{"kids", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
-		{"byId", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
+		{"kids", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
+		{"byId", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
 	})
 }
 
@@ -1140,7 +1132,7 @@ func componentJSON(t *testing.T, out map[string]*apidoc.IRNode, name string) str
 func TestPointerElementNamedContainer(t *testing.T) {
 	out := reflectComp(t, elemNamedHolder{})
 	checkCompProps(t, out, "elemNamedHolder", []compPropWant{
-		{"v", `{"$ref":"#/components/schemas/elemLeafMap"}`, true},
+		{"v", `{"anyOf":[{"$ref":"#/components/schemas/elemLeafMap"},{"type":"null"}]}`, true},
 	})
 	want := `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`
 	if got := componentJSON(t, out, "elemLeafMap"); got != want {
@@ -1181,9 +1173,9 @@ func TestPointerElementKeepsDefinitionClean(t *testing.T) {
 		}
 	}
 	checkCompProps(t, out, "elemViaPtr", []compPropWant{
-		{"s", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null"}]}}`, true},
-		{"t", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null"}]}}`, true},
-		{"d", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemDict"},{"type":"null"}]}}`, true},
+		{"s", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null"}]}}`, true},
+		{"t", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null"}]}}`, true},
+		{"d", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemDict"},{"type":"null"}]}}`, true},
 	})
 
 	r := &reflector.Reflector{}
@@ -1257,8 +1249,8 @@ func TestPointerElementWithReflectorOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, closed, "elemOptions", []compPropWant{
-		{"anon", `{"type":"array","items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":false}}`, true},
-		{"leafMap", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"anon", `{"type":["array","null"],"items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":false}}`, true},
+		{"leafMap", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
 	})
 
 	_, err = (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()}, nil)
@@ -1272,6 +1264,6 @@ func TestPointerElementWithReflectorOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, renamed, "elemStrict", []compPropWant{
-		{"v", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
+		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
 	})
 }

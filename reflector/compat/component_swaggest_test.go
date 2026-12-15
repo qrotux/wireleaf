@@ -20,7 +20,7 @@ type compPointerElem struct {
 // A pointer element wraps its $ref once, whether or not its target carried a
 // null.
 func TestComponentTagPointerElement(t *testing.T) {
-	want := `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/K"},{"type":"null"}]}}`
+	want := `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/K"},{"type":"null"}]}}`
 	checkCompProps(t, reflectComp(t, compPointerElem{}), "compPointerElem", []compPropWant{
 		{"anon", want, true},
 		{"raw", want, true},

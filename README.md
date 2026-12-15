@@ -466,17 +466,20 @@ and `ResolveInputs` judges the request against the same value, so an
 **Nullability.** One policy, `apidoc.DefaultNullability`, decides each wire
 field's `required` and null for the graph compiler and the reflector alike,
 following what `encoding/json` writes: a pointer without an omit option is
-required and nullable (`VerdictNull`); `omitempty` or `omitzero` makes a field
-optional and never null (`VerdictOptional`), except on a pointer to a pointer,
-interface, slice or map (`**T`, `*any`, `*[]T`, `*map[K]V`,
-`*json.RawMessage`), whose nil pointer is omitted and nil element written as
-`null`, so it is optional and nullable (`VerdictOptionalNull`); a slice or map
-with `MarshalText` and neither `MarshalJSON` nor `MarshalJSONTo` is written as
-text, never `null`, and stays `VerdictOptional`. Any other field is required
-and never null (`VerdictPlain`). `reflector.Reflector.Nullability` swaps in a
-custom policy. `apidoc.NilAsNull(base)` is an opt-in decorator that marks a
-slice or map field without an omit option as nullable, matching the `null`
-`encoding/json` writes for a nil slice or map; the default leaves them non-null.
+required and nullable (`VerdictNull`), and so is a slice or map (`[]byte`
+included) without an omit option and without a codec method of its own,
+since a nil one is written as `null`. `omitzero`, or `omitempty` on a kind
+`encoding/json` can find empty (bool, numbers, string, pointer, interface,
+slice, map, an array of length 0), makes a field optional and never null
+(`VerdictOptional`), except on a pointer to a pointer, interface, slice or map
+(`**T`, `*any`, `*[]T`, `*map[K]V`, `*json.RawMessage`), whose nil pointer is
+omitted and nil element written as `null`, so it is optional and nullable
+(`VerdictOptionalNull`); a slice or map with `MarshalText` and neither
+`MarshalJSON` nor `MarshalJSONTo` is written as text, never `null`, and stays
+`VerdictOptional`. `omitempty` on a struct (`time.Time` included) or an array
+of positive length omits nothing, so such a field follows the rules without an
+omit option. Any other field is required and never null (`VerdictPlain`).
+`reflector.Reflector.Nullability` swaps in a custom policy.
 See [`docs/reflector.md`](docs/reflector.md#nullability).
 
 **Substitutes.** A type that writes its own JSON is reflected from its Go

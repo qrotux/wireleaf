@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 type nullFixture struct {
@@ -245,6 +246,128 @@ func TestNullabilityPointerToNilableMatchesEncodingJSON(t *testing.T) {
 		nullable := c.verdict == VerdictNull || c.verdict == VerdictOptionalNull
 		if (string(got) == "null") != nullable && !c.superset {
 			t.Errorf("%s: encoding/json wrote %s but the verdict is %v", c.field, got, c.verdict)
+		}
+	}
+}
+
+type wireJSONSlice []string
+
+func (wireJSONSlice) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+
+type wirePtrJSONSlice []string
+
+func (*wirePtrJSONSlice) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+
+type wireTextMap map[string]int
+
+func (wireTextMap) MarshalText() ([]byte, error) { return []byte("m"), nil }
+
+type wirePtrTextMap map[string]int
+
+func (*wirePtrTextMap) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+type wireFixture struct {
+	Slice       []string          `json:"slice"`
+	Map         map[string]int    `json:"map"`
+	Bytes       []byte            `json:"bytes"`
+	SliceE      []string          `json:"sliceE,omitempty"`
+	TimeE       time.Time         `json:"timeE,omitempty"`
+	StructE     struct{ N int }   `json:"structE,omitempty"`
+	ArrayE      [2]int            `json:"arrayE,omitempty"`
+	EmptyArrayE [0]int            `json:"emptyArrayE,omitempty"`
+	TimeZ       time.Time         `json:"timeZ,omitzero"`
+	StructEZ    struct{ N int }   `json:"structEZ,omitempty,omitzero"`
+	JSON        wireJSONSlice     `json:"json"`
+	PtrJSON     wirePtrJSONSlice  `json:"ptrJSON"`
+	Text        wireTextMap       `json:"text"`
+	PtrText     wirePtrTextMap    `json:"ptrText"`
+	Raw         json.RawMessage   `json:"raw"`
+	Ptr         *nullFixture      `json:"ptr"`
+	PtrSliceE   *[]string         `json:"ptrSliceE,omitempty"`
+	IntE        int               `json:"intE,omitempty"`
+	StringE     string            `json:"stringE,omitempty"`
+	AnyE        any               `json:"anyE,omitempty"`
+	MapE        map[string]string `json:"mapE,omitempty"`
+}
+
+// Pins DefaultNullability to the bytes encoding/json writes for a zero value:
+// omitempty omits only the kinds its legacy emptiness covers, and a nil slice
+// or map without a codec method is written as null.
+func TestDefaultNullabilityWire(t *testing.T) {
+	want := map[string]Verdict{
+		"Slice": VerdictNull, "Map": VerdictNull, "Bytes": VerdictNull,
+		"SliceE": VerdictOptional, "TimeE": VerdictPlain, "StructE": VerdictPlain,
+		"ArrayE": VerdictPlain, "EmptyArrayE": VerdictOptional, "TimeZ": VerdictOptional,
+		"StructEZ": VerdictOptional,
+		"JSON":     VerdictPlain, "PtrJSON": VerdictPlain, "Text": VerdictPlain, "PtrText": VerdictPlain,
+		"Raw": VerdictPlain, "Ptr": VerdictNull, "PtrSliceE": VerdictOptionalNull,
+		"IntE": VerdictOptional, "StringE": VerdictOptional, "AnyE": VerdictOptional, "MapE": VerdictOptional,
+	}
+	ty := reflect.TypeFor[wireFixture]()
+	if len(want) != ty.NumField() {
+		t.Fatalf("%d cases for %d fields", len(want), ty.NumField())
+	}
+	// A pointer keeps the fields addressable, so pointer-receiver codec methods run.
+	b, err := json.Marshal(&wireFixture{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]json.RawMessage
+	if err := json.Unmarshal(b, &written); err != nil {
+		t.Fatal(err)
+	}
+	for i := range ty.NumField() {
+		f := ty.Field(i)
+		if got := DefaultNullability(f); got != want[f.Name] {
+			t.Errorf("%s: got %v want %v", f.Name, got, want[f.Name])
+		}
+		// Raw is opaque: its MarshalJSON writes null for nil, which the policy
+		// leaves to the schema {} rather than a verdict.
+		if f.Name == "Raw" {
+			continue
+		}
+		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		raw, present := written[key]
+		seen := VerdictPlain
+		switch {
+		case !present:
+			seen = VerdictOptional
+		case string(raw) == "null":
+			seen = VerdictNull
+		}
+		v := want[f.Name]
+		if v == VerdictOptionalNull {
+			v = VerdictOptional
+		}
+		if v != seen {
+			t.Errorf("%s: verdict %v, but encoding/json wrote %s", f.Name, want[f.Name], b)
+		}
+	}
+}
+
+type wireAppenderSlice []string
+
+func (t wireAppenderSlice) AppendText(b []byte) ([]byte, error) {
+	return append(b, strings.Join(t, ",")...), nil
+}
+
+type wireJSONToMap map[string]int
+
+func (wireJSONToMap) MarshalJSONTo() {}
+
+// Kept out of the oracle: a nil Appender marshals as null under the v1 encoder,
+// and JSONTo's MarshalJSONTo signature matches no encoder, yet both stay Plain
+// because the policy counts any codec method that may decide the nil.
+type wireCodecFixture struct {
+	Appender wireAppenderSlice `json:"appender"`
+	JSONTo   wireJSONToMap     `json:"jsonTo"`
+}
+
+func TestDefaultNullabilityCodecMethods(t *testing.T) {
+	ty := reflect.TypeFor[wireCodecFixture]()
+	for i := range ty.NumField() {
+		if got := DefaultNullability(ty.Field(i)); got != VerdictPlain {
+			t.Errorf("%s: got %v want %v", ty.Field(i).Name, got, VerdictPlain)
 		}
 	}
 }

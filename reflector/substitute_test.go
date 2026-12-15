@@ -502,9 +502,6 @@ type (
 	subAsHolderK struct {
 		V subK `json:"v"`
 	}
-	subAsStringsTwin struct {
-		V []string `json:"v"`
-	}
 	subAsAnyTwin struct {
 		V any `json:"v"`
 	}
@@ -533,7 +530,6 @@ func TestSubstituteAsFollowsNormalRules(t *testing.T) {
 		overrides map[reflect.Type]string
 	}{
 		{"InlineJSONSchema", reflect.TypeFor[subInlineAs](), reflect.TypeFor[subAsInlineTwin](), nil},
-		{"unnamed slice", reflect.TypeFor[[]string](), reflect.TypeFor[subAsStringsTwin](), nil},
 		{"any", reflect.TypeFor[any](), reflect.TypeFor[subAsAnyTwin](), nil},
 		{"json.RawMessage", reflect.TypeFor[json.RawMessage](), reflect.TypeFor[subAsRawTwin](), nil},
 		{"override", reflect.TypeFor[subWireRenamed](), reflect.TypeFor[subAsRenamedTwin](),
@@ -543,6 +539,13 @@ func TestSubstituteAsFollowsNormalRules(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			checkTwin(t, map[reflect.Type]reflector.Substitute{key: {As: c.as}}, c.overrides, holder, c.twin)
 		})
+	}
+
+	// The verdict is the struct key's, so an unnamed slice As is not nullable
+	// as a []string field would be.
+	strs := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: reflect.TypeFor[[]string]()}}}
+	if got, want := walkJSON(t, strs, holder), `{"subAsHolderK":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"}}},"required":["v"]}}`; got != want {
+		t.Errorf("unnamed slice:\n got  %s\n want %s", got, want)
 	}
 
 	out, err := (&reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: reflect.TypeFor[subWireRenamed]()}}}).
@@ -750,7 +753,7 @@ type (
 	}
 	subNullFieldsTwin struct {
 		P  string  `json:"p"`
-		O  string  `json:"o,omitempty"`
+		O  string  `json:"o"` // omitempty never omits the struct subTagK
 		N  *string `json:"n"`
 		ON *string `json:"on,omitempty"`
 	}
@@ -772,12 +775,13 @@ func subNullTagK() map[reflect.Type]reflector.Substitute {
 
 // TestSubstituteNullLift pins that Null lifts the default policy's verdict
 // as a pointer the policy cannot see would, leaving required-ness the
-// policy's: an omitempty field stays optional and is never doubly null.
+// policy's: omitempty omits no struct, so "o" is required, an omitted pointer
+// is optional, and neither is doubly null.
 func TestSubstituteNullLift(t *testing.T) {
 	got := walkJSON(t, &reflector.Reflector{Substitutes: subNullTagK()}, reflect.TypeFor[subNullFields]())
 	want := `{"subNullFields":{"type":"object","properties":{` +
 		`"p":{"type":["string","null"]},"o":{"type":["string","null"]},` +
-		`"n":{"type":["string","null"]},"on":{"type":["string","null"]}},"required":["p","n"]}}`
+		`"n":{"type":["string","null"]},"on":{"type":["string","null"]}},"required":["p","o","n"]}}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -826,10 +830,10 @@ func TestSubstituteNullElements(t *testing.T) {
 	got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subNullElems]())
 	want := `{"subAs":{"type":"object","properties":{"s":{"type":"string"}},"required":["s"]},` +
 		`"subNullElems":{"type":"object","properties":{` +
-		`"s":{"type":"array","items":{"type":["string","null"]}},` +
-		`"sp":{"type":"array","items":{"type":["string","null"]}},` +
-		`"m":{"type":"object","additionalProperties":{"type":["string","null"]}},` +
-		`"r":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/subAs"},{"type":"null"}]}}},` +
+		`"s":{"type":["array","null"],"items":{"type":["string","null"]}},` +
+		`"sp":{"type":["array","null"],"items":{"type":["string","null"]}},` +
+		`"m":{"type":["object","null"],"additionalProperties":{"type":["string","null"]}},` +
+		`"r":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/subAs"},{"type":"null"}]}}},` +
 		`"required":["s","sp","m","r"]}}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -852,7 +856,7 @@ func TestSubstituteSentinels(t *testing.T) {
 		{reflector.DateStringType, `{"type":"string","format":"date"}`},
 	} {
 		subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subKey](): {As: c.as}}
-		want := `{"subSentinelHolder":{"type":"object","properties":{"u":` + c.want + `,"d":{"type":"array","items":` + c.want + `}},"required":["u","d"]}}`
+		want := `{"subSentinelHolder":{"type":"object","properties":{"u":` + c.want + `,"d":{"type":["array","null"],"items":` + c.want + `}},"required":["u","d"]}}`
 		if got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subSentinelHolder]()); got != want {
 			t.Errorf("As %v:\ngot  %s\nwant %s", c.as, got, want)
 		}

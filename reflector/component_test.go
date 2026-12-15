@@ -112,7 +112,7 @@ func TestComponentTagNullable(t *testing.T) {
 func TestComponentTagSliceElement(t *testing.T) {
 	out := reflectComp(t, compSlice{})
 	checkCompProps(t, out, "compSlice", []compPropWant{
-		{"l", `{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/TagKind"}}`, true},
+		{"l", `{"type":["array","null"],"minItems":1,"items":{"$ref":"#/components/schemas/TagKind"}}`, true},
 		{"pl", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/TagKind"}}`, true},
 	})
 	// A fixed-size array reflects to the same items shape as a slice; the
@@ -128,14 +128,14 @@ func TestComponentTagSliceElement(t *testing.T) {
 
 func TestComponentTagElementNullability(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compElemNull{}), "compElemNull", []compPropWant{
-		{"lp", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null"}]}}`, true},
+		{"lp", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null"}]}}`, true},
 	})
 }
 
 func TestComponentTagMapValue(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compMap{}), "compMap", []compPropWant{
-		{"m", `{"type":"object","additionalProperties":{"$ref":"#/components/schemas/V"}}`, true},
-		{"mp", `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/V"},{"type":"null"}]}}`, true},
+		{"m", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/V"}}`, true},
+		{"mp", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/V"},{"type":"null"}]}}`, true},
 	})
 }
 
@@ -160,9 +160,9 @@ func TestComponentTagPromotedField(t *testing.T) {
 // one), so the tag replaces the element, not the container.
 func TestComponentTagTypelessElements(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compTypeless{}), "compTypeless", []compPropWant{
-		{"r", `{"type":"array","items":{"$ref":"#/components/schemas/Raw"}}`, true},
-		{"a", `{"type":"array","items":{"$ref":"#/components/schemas/Raw"}}`, true},
-		{"m", `{"type":"object","additionalProperties":{"$ref":"#/components/schemas/Raw"}}`, true},
+		{"r", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}}`, true},
+		{"a", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}}`, true},
+		{"m", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}}`, true},
 	})
 }
 

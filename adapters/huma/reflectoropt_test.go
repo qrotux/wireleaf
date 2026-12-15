@@ -90,34 +90,30 @@ func TestWithReflectorNilIsTheDefault(t *testing.T) {
 	}
 }
 
-type NilAsNullBody struct {
+type NilSliceBody struct {
 	Name string   `json:"name"`
 	Tags []string `json:"tags"`
 }
 
-type nilAsNullIn struct{ Body NilAsNullBody }
+type nilSliceIn struct{ Body NilSliceBody }
 
-func nilAsNullBodySchema(t *testing.T, opts ...ConfigOpt) map[string]any {
-	t.Helper()
-	cfg := NewConfig("t", "1", opts...)
+// TestDefaultReflectorNilSliceIsNull pins that the bridge documents a slice
+// field without an omit option as required and nullable, as encoding/json
+// writes a nil one.
+func TestDefaultReflectorNilSliceIsNull(t *testing.T) {
+	cfg := NewConfig("t", "1")
 	_, api := humatest.New(t, cfg)
 	humav2.Register(api, humav2.Operation{
 		OperationID: "put-tags", Method: http.MethodPut, Path: "/tags",
-	}, func(context.Context, *nilAsNullIn) (*struct{}, error) { return nil, nil })
-	frag, ok := BridgeOf(cfg.OpenAPI).Components().Get("NilAsNullBody")
+	}, func(context.Context, *nilSliceIn) (*struct{}, error) { return nil, nil })
+	frag, ok := BridgeOf(cfg.OpenAPI).Components().Get("NilSliceBody")
 	if !ok {
-		t.Fatal("NilAsNullBody component missing")
+		t.Fatal("NilSliceBody component missing")
 	}
-	return frag.Map()
-}
-
-func TestWithReflectorNilAsNull(t *testing.T) {
-	got := nilAsNullBodySchema(t, WithReflector(&reflector.Reflector{Nullability: apidoc.NilAsNull(nil)}))
-	def := nilAsNullBodySchema(t)
-
+	got := frag.Map()
 	props, ok := got["properties"].(map[string]any)
 	if !ok {
-		t.Fatalf("NilAsNullBody has no properties: %v", got)
+		t.Fatalf("NilSliceBody has no properties: %v", got)
 	}
 	tags, err := json.Marshal(props["tags"])
 	if err != nil {
@@ -126,8 +122,8 @@ func TestWithReflectorNilAsNull(t *testing.T) {
 	if want := `{"items":{"type":"string"},"type":["array","null"]}`; string(tags) != want {
 		t.Errorf("tags = %s, want %s", tags, want)
 	}
-	if !reflect.DeepEqual(got["required"], def["required"]) {
-		t.Errorf("required = %v, want the default reflector's %v", got["required"], def["required"])
+	if want := []any{"name", "tags"}; !reflect.DeepEqual(got["required"], want) {
+		t.Errorf("required = %v, want %v", got["required"], want)
 	}
 }
 

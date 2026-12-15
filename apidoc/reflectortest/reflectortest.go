@@ -19,11 +19,15 @@
 //     widens to {"type":["T","null"]}, a struct reference becomes
 //     anyOf[$ref,{"type":"null"}] — never a $ref carrying a null type of its
 //     own, never a "nullable" keyword.
+//   - A slice or map field without an omit option is PRESENT and may be NULL
+//     ({"type":["array","null"]}, {"type":["object","null"]}, a []byte
+//     {"type":["string","null"]}), as encoding/json writes a nil one.
 //   - omitempty means ABSENT, not null: the field drops out of required and its
 //     schema stays un-widened, except where apidoc.DefaultNullability says
 //     VerdictOptionalNull (omitempty on a pointer to a pointer, interface,
 //     slice or map), which is absent or null: it drops out of required and
-//     admits null in the same forms.
+//     admits null in the same forms. omitempty on a struct such as time.Time
+//     omits nothing, so the field is required.
 //   - Component names default to the Go type name; an entry in overrides forces
 //     the name for THAT type only. An auxiliary reached from two tops is
 //     emitted once.
@@ -54,6 +58,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qrotux/wireleaf/apidoc"
 )
@@ -220,11 +225,16 @@ func checkNullability(got map[string]*apidoc.IRNode) []string {
 		if p.Required != wantRequired {
 			v = append(v, fmt.Sprintf("nullability: property %q is required=%v, but apidoc.DefaultNullability says %s (want required=%v)", name, p.Required, verdictName(verdict), wantRequired))
 		}
-		isStruct := apidoc.DerefType(f.Type) != nil && apidoc.DerefType(f.Type).Kind() == reflect.Struct
+		base := nullabilityBase(f.Type)
+		isStruct := base.kind == apidoc.KindRef
 		nullable := verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull
 		shape := "a non-omitempty pointer"
 		if verdict == apidoc.VerdictOptionalNull {
 			shape = "an omitempty pointer-to-pointer"
+		}
+		what := shape + " scalar"
+		if k := f.Type.Kind(); k == reflect.Slice || k == reflect.Map {
+			what = "a " + base.goKind + " without an omit option"
 		}
 		switch {
 		case nullable && isStruct:
@@ -232,15 +242,15 @@ func checkNullability(got map[string]*apidoc.IRNode) []string {
 				v = append(v, fmt.Sprintf("nullability: property %q is %s-to-struct, so it must be the canonical anyOf[$ref NullabilitySub, {\"type\":\"null\"}]; got %s", name, shape, describe(p.Schema)))
 			}
 		case nullable:
-			if p.Schema.Kind != apidoc.KindScalar || !typesEqual(p.Schema.Types, "string", "null") {
-				v = append(v, fmt.Sprintf("nullability: property %q is %s scalar, so it must be a scalar with Types [\"string\",\"null\"]; got %s", name, shape, describe(p.Schema)))
+			if p.Schema.Kind != base.kind || !typesEqual(p.Schema.Types, base.typ, "null") {
+				v = append(v, fmt.Sprintf("nullability: property %q is %s, so it must be %s with Types [%q,\"null\"]; got %s", name, what, base.noun, base.typ, describe(p.Schema)))
 			}
 		default:
 			if admitsNull(p.Schema) {
 				v = append(v, fmt.Sprintf("nullability: property %q is %s, so it must NOT admit null; got %s", name, verdictName(verdict), describe(p.Schema)))
 			}
-			if !isStruct && (p.Schema.Kind != apidoc.KindScalar || !typesEqual(p.Schema.Types, "string")) {
-				v = append(v, fmt.Sprintf("nullability: property %q is %s, so it must be a scalar with Types [\"string\"] exactly; got %s", name, verdictName(verdict), describe(p.Schema)))
+			if !isStruct && (p.Schema.Kind != base.kind || !typesEqual(p.Schema.Types, base.typ)) {
+				v = append(v, fmt.Sprintf("nullability: property %q is %s, so it must be %s with Types [%q] exactly; got %s", name, verdictName(verdict), base.noun, base.typ, describe(p.Schema)))
 			}
 			if isStruct && p.Schema.Kind != apidoc.KindRef {
 				v = append(v, fmt.Sprintf("nullability: property %q is an omitempty pointer-to-struct, so it must be a BARE $ref to NullabilitySub; got %s", name, describe(p.Schema)))
@@ -290,7 +300,7 @@ func checkBytesParity(got map[string]*apidoc.IRNode) []string {
 			if !present {
 				v = append(v, fmt.Sprintf("bytes-parity: field %q: policy says Null (present) but encoding/json omitted it", name))
 			} else if string(raw) != "null" {
-				v = append(v, fmt.Sprintf("bytes-parity: field %q: zero pointer must marshal to null, got %s", name, raw))
+				v = append(v, fmt.Sprintf("bytes-parity: field %q: a zero pointer, slice or map must marshal to null, got %s", name, raw))
 			}
 		default: // VerdictPlain
 			if !present {
@@ -311,6 +321,32 @@ func checkBytesParity(got map[string]*apidoc.IRNode) []string {
 		}
 	}
 	return v
+}
+
+// nullabilityKind is the schema a Nullability field takes before any null:
+// time.Time and []byte are strings, a struct is a reference.
+type nullabilityKind struct {
+	kind   apidoc.Kind
+	typ    string // the JSON type; empty for a reference
+	noun   string
+	goKind string
+}
+
+func nullabilityBase(t reflect.Type) nullabilityKind {
+	t = apidoc.DerefType(t)
+	switch {
+	case t == reflect.TypeFor[time.Time]():
+		return nullabilityKind{apidoc.KindScalar, "string", "a scalar", "time"}
+	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8:
+		return nullabilityKind{apidoc.KindScalar, "string", "a scalar", "[]byte"}
+	case t.Kind() == reflect.Slice:
+		return nullabilityKind{apidoc.KindArray, "array", "an array", "slice"}
+	case t.Kind() == reflect.Map:
+		return nullabilityKind{apidoc.KindObject, "object", "an object", "map"}
+	case t.Kind() == reflect.Struct:
+		return nullabilityKind{kind: apidoc.KindRef, goKind: "struct"}
+	}
+	return nullabilityKind{apidoc.KindScalar, "string", "a scalar", "string"}
 }
 
 func verdictName(v apidoc.Verdict) string {

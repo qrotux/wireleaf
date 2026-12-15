@@ -8,6 +8,7 @@ import (
 
 	"github.com/swaggest/jsonschema-go"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -179,7 +180,19 @@ func TestSubstitutePreparerReadBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.twinRoot}, nil)
+			// The substituted field takes the struct key's verdict, so the
+			// twin's slice or map field is asked about as the key.
+			var keyType reflect.Type
+			for k := range c.subs {
+				keyType = k
+			}
+			asKey := func(f reflect.StructField) apidoc.Verdict {
+				if f.Name == "E" {
+					f.Type = keyType
+				}
+				return apidoc.DefaultNullability(f)
+			}
+			want, err := (&reflector.Reflector{Nullability: asKey}).ReflectComponents([]reflect.Type{c.twinRoot}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -246,10 +259,10 @@ func TestSubstituteNullPreparer(t *testing.T) {
 	}
 	want := `{"subNullWalked":{"type":"object","properties":{` +
 		`"p":{"type":["string","null"]},"o":{"type":["string","null"]},` +
-		`"l":{"type":"array","items":{"type":["string","null"]}},` +
-		`"m":{"type":"object","additionalProperties":{"type":["string","null"]}},` +
-		`"r":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/subSwAs"},{"type":"null"}]}}},` +
-		`"required":["p","l","m","r"]},` +
+		`"l":{"type":["array","null"],"items":{"type":["string","null"]}},` +
+		`"m":{"type":["object","null"],"additionalProperties":{"type":["string","null"]}},` +
+		`"r":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/subSwAs"},{"type":"null"}]}}},` +
+		`"required":["p","o","l","m","r"]},` +
 		`"subSwAs":{"type":"object","properties":{"s":{"type":"string"}},"required":["s"]}}`
 	if walked := walkJSON(t, r, reflect.TypeFor[subNullWalked]()); walked != want {
 		t.Errorf("walked:\n got  %s\n want %s", walked, want)

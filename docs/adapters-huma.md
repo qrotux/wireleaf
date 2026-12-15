@@ -157,10 +157,6 @@ wfhuma.ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/notes/raw", reflect
 huma answers an extra request key with 422. The runnable version is
 `TestGraphlessServiceOnServeMux`.
 
-`wfhuma.WithReflector(&reflector.Reflector{Nullability: apidoc.NilAsNull(nil)})`
-documents nil slices and maps as `null`; `apidoc.NilAsNull(optionalByTag)`
-layers it over a custom policy.
-
 A reflector with a `SubstituteOf` method, as `*reflector.Reflector` has, carries
 its substitutes (its `Substitutes` entries and its built-in table) into the
 bridge. A body that is itself a substituted type is documented and validated as

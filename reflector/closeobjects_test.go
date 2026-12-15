@@ -28,7 +28,7 @@ type CloseTop struct {
 
 var closedComponents = map[string]string{
 	"CloseLeaf": `{"type":"object","properties":{"label":{"type":"string"}},"required":["label"],"additionalProperties":false}`,
-	"CloseTop":  `{"type":"object","properties":{"leaf":{"$ref":"#/components/schemas/CloseLeaf"},"maybe":{"anyOf":[{"$ref":"#/components/schemas/CloseLeaf"},{"type":"null"}]},"list":{"type":"array","items":{"$ref":"#/components/schemas/CloseLeaf"}},"byKey":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/CloseLeaf"}},"free":{"type":"object","additionalProperties":{}},"empty":{"type":"object","additionalProperties":false},"inline":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"],"additionalProperties":false}},"required":["leaf","maybe","list","byKey","free","empty","inline"],"additionalProperties":false}`,
+	"CloseTop":  `{"type":"object","properties":{"leaf":{"$ref":"#/components/schemas/CloseLeaf"},"maybe":{"anyOf":[{"$ref":"#/components/schemas/CloseLeaf"},{"type":"null"}]},"list":{"type":["array","null"],"items":{"$ref":"#/components/schemas/CloseLeaf"}},"byKey":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/CloseLeaf"}},"free":{"type":["object","null"],"additionalProperties":{}},"empty":{"type":"object","additionalProperties":false},"inline":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"],"additionalProperties":false}},"required":["leaf","maybe","list","byKey","free","empty","inline"],"additionalProperties":false}`,
 }
 
 func reflectCloseTop(t *testing.T, r *reflector.Reflector) map[string]*apidoc.IRNode {

@@ -1,6 +1,8 @@
 package apidoc
 
 import (
+	"encoding"
+	"encoding/json"
 	"reflect"
 	"strings"
 )
@@ -8,13 +10,7 @@ import (
 // Verdict classifies a wire-struct field's nullability under the ONE policy
 // shared by graph.Compile's shape derivation and the reflector's struct walk.
 // Bytes agree with the document because this is, by construction, the rule
-// encoding/json already applies — with one
-// documented approximation: the omitempty => Optional arm assumes an omittable
-// kind (bool, numbers, string, pointer, interface, slice, map, array). On a
-// non-omittable kind (e.g. a struct such as time.Time) encoding/json emits the
-// field regardless, so "optional" in the document is a superset of the actual
-// always-present bytes: every real response still validates, but the document
-// permits an absence the encoder never produces.
+// encoding/json already applies.
 //
 // Precondition: callers must filter out fields tagged `json:"-"` and
 // unexported fields BEFORE calling the policy. It answers "given a field that
@@ -23,32 +19,33 @@ type Verdict int
 
 const (
 	VerdictPlain        Verdict = iota // always present, never null
-	VerdictOptional                    // omitempty: may be absent, never null
-	VerdictNull                        // pointer w/o omitempty: present, may be null
-	VerdictOptionalNull                // omitempty pointer to a pointer, interface, slice or map: may be absent, may be null
+	VerdictOptional                    // omitted when empty or zero: may be absent, never null
+	VerdictNull                        // pointer, slice or map without an omit option: present, may be null
+	VerdictOptionalNull                // omitted pointer to a pointer, interface, slice or map: may be absent, may be null
 )
 
 // NullabilityPolicy decides a field's verdict; the type exists so tests can
 // substitute DefaultNullability.
 type NullabilityPolicy func(f reflect.StructField) Verdict
 
-// DefaultNullability is the policy: a pointer without omitempty/omitzero
-// => Null; omitempty or omitzero on a pointer to a pointer, interface, slice
-// or map => OptionalNull (a nil pointer is omitted, a nil element written as
-// null), except a slice or map whose pointer has MarshalText and neither
-// MarshalJSON nor MarshalJSONTo; any other omitempty or omitzero => Optional
-// (absent, never null); else Plain.
+// DefaultNullability is the policy: omitzero, or omitempty on a kind
+// encoding/json can find empty, => Optional, or OptionalNull on a pointer to a
+// pointer, interface, slice or map (a nil pointer is omitted, a nil element
+// written as null) except a slice or map whose pointer has MarshalText and
+// neither MarshalJSON nor MarshalJSONTo; otherwise a pointer, or a slice or map
+// without a codec method of its own, => Null; else Plain.
 func DefaultNullability(f reflect.StructField) Verdict {
-	tag := f.Tag.Get("json")
-	omit := false
-	if idx := strings.Index(tag, ","); idx >= 0 {
-		for _, opt := range strings.Split(tag[idx+1:], ",") {
-			if opt == "omitempty" || opt == "omitzero" {
-				omit = true
-			}
+	_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+	omitEmpty, omitZero := false, false
+	for _, opt := range strings.Split(opts, ",") {
+		switch opt {
+		case "omitempty":
+			omitEmpty = true
+		case "omitzero":
+			omitZero = true
 		}
 	}
-	if omit {
+	if omitZero || omitEmpty && emptiable(f.Type) {
 		if f.Type.Kind() == reflect.Pointer {
 			switch f.Type.Elem().Kind() {
 			case reflect.Pointer, reflect.Interface:
@@ -66,8 +63,50 @@ func DefaultNullability(f reflect.StructField) Verdict {
 		}
 		return VerdictOptional
 	}
-	if f.Type.Kind() == reflect.Pointer {
+	switch f.Type.Kind() {
+	case reflect.Pointer:
 		return VerdictNull
+	case reflect.Slice, reflect.Map:
+		if !writesOwnNil(f.Type) {
+			return VerdictNull
+		}
 	}
 	return VerdictPlain
+}
+
+// emptiable reports whether omitempty can omit a value of t: encoding/json's
+// legacy emptiness never holds for a struct or an array of positive length, so
+// omitempty on those is a no-op.
+func emptiable(t reflect.Type) bool {
+	switch t.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		return true
+	case reflect.Array:
+		return t.Len() == 0
+	}
+	return false
+}
+
+var (
+	jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
+	textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
+	textAppenderType  = reflect.TypeFor[encoding.TextAppender]()
+)
+
+// writesOwnNil reports whether a codec method may decide how a nil value is
+// written. Pointer receivers and the methods only one encoder honours count too,
+// so the answer errs towards a non-null verdict.
+func writesOwnNil(t reflect.Type) bool {
+	for _, c := range []reflect.Type{t, reflect.PointerTo(t)} {
+		if c.Implements(jsonMarshalerType) || c.Implements(textMarshalerType) || c.Implements(textAppenderType) {
+			return true
+		}
+		if _, ok := c.MethodByName("MarshalJSONTo"); ok {
+			return true
+		}
+	}
+	return false
 }

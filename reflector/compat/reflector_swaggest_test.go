@@ -154,11 +154,11 @@ type elemDeclared struct {
 func TestDeclaredElementNullIsCanonical(t *testing.T) {
 	out := reflectComp(t, elemDeclared{})
 	checkCompProps(t, out, "elemDeclared", []compPropWant{
-		{"inline", `{"type":"array","items":{"type":["string","null"]}}`, true},
-		{"ptrDecl", `{"type":"array","items":{"type":["string","null"]}}`, true},
-		{"ptrExp", `{"type":"array","items":{"type":["string","null"]}}`, true},
+		{"inline", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
+		{"ptrDecl", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
+		{"ptrExp", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"prop", `{"type":"string"}`, true},
-		{"codes", `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/elemCode"},{"type":"null"}]}}`, true},
+		{"codes", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemCode"},{"type":"null"}]}}`, true},
 	})
 	for name, want := range map[string]string{
 		"elemCode":      `{"type":"string","enum":["a","b"]}`,
@@ -168,7 +168,7 @@ func TestDeclaredElementNullIsCanonical(t *testing.T) {
 		"elemPtrRecv":   `{"type":"array","items":{"type":"string"}}`,
 		"elemRawVal":    `{"type":"array","items":{"type":"string"}}`,
 		"elemRawPtr":    `{"type":"array","items":{"type":"string"}}`,
-		"elemExpStruct": `{"type":"object","properties":{"l":{"type":"array","items":{"type":"string"}}},"required":["l"]}`,
+		"elemExpStruct": `{"type":"object","properties":{"l":{"type":["array","null"],"items":{"type":"string"}}},"required":["l"]}`,
 	} {
 		if got := componentJSON(t, out, name); got != want {
 			t.Errorf("%s:\n got  %s\n want %s", name, got, want)

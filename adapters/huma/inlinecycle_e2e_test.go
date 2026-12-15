@@ -42,8 +42,8 @@ type inlTreeBody struct {
 }
 
 const (
-	inlTreeComponent    = `{"properties":{"children":{"items":{"$ref":"#/components/schemas/InlTree"},"type":"array"},"name":{"type":"string"}},"required":["name","children"],"type":"object"}`
-	inlPairComponent    = `{"properties":{"arms":{"items":{"$ref":"#/components/schemas/InlPairArm"},"type":"array"}},"required":["arms"],"type":"object"}`
+	inlTreeComponent    = `{"properties":{"children":{"items":{"$ref":"#/components/schemas/InlTree"},"type":["array","null"]},"name":{"type":"string"}},"required":["name","children"],"type":"object"}`
+	inlPairComponent    = `{"properties":{"arms":{"items":{"$ref":"#/components/schemas/InlPairArm"},"type":["array","null"]}},"required":["arms"],"type":"object"}`
 	inlPairArmComponent = `{"properties":{"back":{"anyOf":[{"$ref":"#/components/schemas/InlPair"},{"enum":[null],"type":"null"}]},"n":{"format":"int64","type":"integer"}},"required":["back","n"],"type":"object"}`
 )
 

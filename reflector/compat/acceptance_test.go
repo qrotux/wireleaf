@@ -77,14 +77,14 @@ func TestExposerBehindPointers(t *testing.T) {
 		return `{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}`
 	}
 	want := `{"XE":{"type":"string","format":"xe"},"XEP":{"type":"string","format":"xep"},"acExposed":{"type":"object","properties":{` +
-		`"vs":{"type":"array","items":` + ref("XE") + `},` +
-		`"vss":{"type":"array","items":` + ref("XE") + `},` +
+		`"vs":{"type":["array","null"],"items":` + ref("XE") + `},` +
+		`"vss":{"type":["array","null"],"items":` + ref("XE") + `},` +
 		`"vpp":` + ref("XE") + `,` +
-		`"vm":{"type":"object","additionalProperties":` + ref("XE") + `},` +
-		`"ps":{"type":"array","items":` + ref("XEP") + `},` +
-		`"pss":{"type":"array","items":` + ref("XEP") + `},` +
+		`"vm":{"type":["object","null"],"additionalProperties":` + ref("XE") + `},` +
+		`"ps":{"type":["array","null"],"items":` + ref("XEP") + `},` +
+		`"pss":{"type":["array","null"],"items":` + ref("XEP") + `},` +
 		`"ppp":` + ref("XEP") + `,` +
-		`"pm":{"type":"object","additionalProperties":` + ref("XEP") + `}},` +
+		`"pm":{"type":["object","null"],"additionalProperties":` + ref("XEP") + `}},` +
 		`"required":["vs","vss","vpp","vm","ps","pss","ppp","pm"]}}`
 	roots := types(reflect.TypeFor[acExposed](), reflect.TypeFor[XE]())
 	checkAcceptance(t, &reflector.Reflector{}, []acCase{
@@ -263,7 +263,7 @@ func TestFlipClassTags(t *testing.T) {
 		{"failing behind two pointers", types(reflect.TypeFor[acObjPrepDeep]()), `{"acObjPrepDeep":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"]}}`, false},
 		{"failing at a root", types(reflect.TypeFor[acObjPrep]()), `reflector: reflecting compat.acObjPrep: not an object`, true},
 		{"failing at a field", types(reflect.TypeFor[acObjPrepField]()), `reflector: reflecting compat.acObjPrepField: not an object`, true},
-		{"format on a map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":"object","additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
+		{"format on a map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":["object","null"],"additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
 		{"panicking behind two pointers", types(reflect.TypeFor[acPFDeep]()), `{"acPFDeep":{"type":"object","properties":{"a":{"type":["string","null"]},"b":{"type":"string"}},"required":["a","b"]}}`, false},
 		{"panicking field beside a template", types(reflect.TypeFor[acPFMixed]()), `{"acPFArm":{"oneOf":[{"type":"string","description":"a"},{"type":"integer","format":"int64"}]},"acPFMixed":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acPFArm"},"f":{"type":"string","description":"a"}},"required":["a","f"]}}`, false},
 	})
@@ -323,7 +323,7 @@ func (acCycEqArm) JSONSchemaOneOf() []any {
 func TestInlineCycles(t *testing.T) {
 	fmtNode := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
 	checkAcceptance(t, fmtNode, []acCase{
-		{"map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":"object","additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
+		{"map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":["object","null"],"additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
 		{"self-referential template", types(reflect.TypeFor[acCycHolder]()), `{"acCyc":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"]},"acCycArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"],"title":"live"}]},"acCycHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycArm"},"n":{"$ref":"#/components/schemas/acCyc"}},"required":["a","n"]}}`, false},
 		{"self-referential template, same form", types(reflect.TypeFor[acCycEqHolder]()), `{"acCycEq":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCycEq"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"],"title":"cyc"},"acCycEqArm":{"oneOf":[{"$ref":"#/components/schemas/acCycEq"}]},"acCycEqHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycEqArm"},"n":{"$ref":"#/components/schemas/acCycEq"}},"required":["a","n"]}}`, false},
 	})
@@ -338,7 +338,7 @@ func TestInlineCycles(t *testing.T) {
 			// object inline, and the map value inside it the reference.
 			{"another form", roots(reflect.TypeFor[icFmtHolder]()),
 				`{"icFmt":{"type":"string","format":"fmt"},"icFmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/icFmt"},` +
-					`"m":{"type":"object","additionalProperties":{"type":"object","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icFmt"}}},"required":["kids"]}}},"required":["f","m"]}}`, false},
+					`"m":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/icFmt"}}},"required":["kids"]}}},"required":["f","m"]}}`, false},
 		}, reflect.TypeFor[icFmt]())
 	})
 }

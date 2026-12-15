@@ -85,10 +85,10 @@ func TestInlineSelfReachIsComponent(t *testing.T) {
 		want  string
 	}{
 		{"slice", []reflect.Type{reflect.TypeFor[inlNodeHolder](), reflect.TypeFor[inlNode]()},
-			`{"inlNode":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/components/schemas/inlNode"}}},"required":["name","children"]},` +
+			`{"inlNode":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlNode"}}},"required":["name","children"]},` +
 				holderJSON("inlNodeHolder", "inlNode") + `}`},
 		{"map value", []reflect.Type{reflect.TypeFor[inlMapHolder](), reflect.TypeFor[inlMap]()},
-			`{"inlMap":{"type":"object","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/inlMap"}}},"required":["kids"]},` +
+			`{"inlMap":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/inlMap"}}},"required":["kids"]},` +
 				holderJSON("inlMapHolder", "inlMap") + `}`},
 		{"pointer", []reflect.Type{reflect.TypeFor[inlPtrHolder](), reflect.TypeFor[inlPtr]()},
 			`{"inlPtr":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/inlPtr"},{"type":"null"}]}},"required":["next"]},` +
@@ -174,16 +174,16 @@ func TestInlineCycleIsComponents(t *testing.T) {
 		want  string
 	}{
 		{"mutual", []reflect.Type{reflect.TypeFor[inlAH](), reflect.TypeFor[inlBH]()},
-			`{"inlA":{"type":"object","properties":{"bs":{"type":"array","items":{"$ref":"#/components/schemas/inlB"}},"c":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["bs","c"]},` +
+			`{"inlA":{"type":"object","properties":{"bs":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlB"}},"c":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["bs","c"]},` +
 				holderJSON("inlAH", "inlA") + `,` +
 				`"inlB":{"type":"object","properties":{"a":{"anyOf":[{"$ref":"#/components/schemas/inlA"},{"type":"null"}]}},"required":["a"]},` +
 				holderJSON("inlBH", "inlB") + `}`},
 		{"three", []reflect.Type{reflect.TypeFor[inlXH](), reflect.TypeFor[inlYH](), reflect.TypeFor[inlZH]()},
-			`{"inlX":{"type":"object","properties":{"y":{"type":"array","items":{"$ref":"#/components/schemas/inlY"}}},"required":["y"]},` +
+			`{"inlX":{"type":"object","properties":{"y":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlY"}}},"required":["y"]},` +
 				holderJSON("inlXH", "inlX") + `,` +
-				`"inlY":{"type":"object","properties":{"z":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/inlZ"}}},"required":["z"]},` +
+				`"inlY":{"type":"object","properties":{"z":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/inlZ"}}},"required":["z"]},` +
 				holderJSON("inlYH", "inlY") + `,` +
-				`"inlZ":{"type":"object","properties":{"x":{"anyOf":[{"$ref":"#/components/schemas/inlX"},{"type":"null"}]},"y":{"type":"array","items":{"$ref":"#/components/schemas/inlY"}}},"required":["x","y"]},` +
+				`"inlZ":{"type":"object","properties":{"x":{"anyOf":[{"$ref":"#/components/schemas/inlX"},{"type":"null"}]},"y":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlY"}}},"required":["x","y"]},` +
 				holderJSON("inlZH", "inlZ") + `}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -241,13 +241,13 @@ func TestInlineWithoutCycleStaysInline(t *testing.T) {
 		want string
 	}{
 		{reflect.TypeFor[inlWrapHolder](),
-			`{"inlTree":{"type":"object","properties":{"kids":{"type":"array","items":{"$ref":"#/components/schemas/inlTree"}}},"required":["kids"]},` +
+			`{"inlTree":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlTree"}}},"required":["kids"]},` +
 				`"inlWrapHolder":{"type":"object","properties":{"v":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/inlTree"}},"required":["t"]},` +
-				`"w":{"type":"array","items":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/inlTree"}},"required":["t"]}}},"required":["v","w"]}}`},
+				`"w":{"type":["array","null"],"items":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/inlTree"}},"required":["t"]}}},"required":["v","w"]}}`},
 		{reflect.TypeFor[inlLeafHolder](),
 			`{"inlLeafHolder":{"type":"object","properties":{"a":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]},` +
-				`"b":{"type":"array","items":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
-				`"c":{"type":"object","additionalProperties":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
+				`"b":{"type":["array","null"],"items":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
+				`"c":{"type":["object","null"],"additionalProperties":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
 				`"d":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["a","b","c","d"]}}`},
 		{reflect.TypeFor[inlHeldHolder](),
 			`{"inlHeldArms":{"oneOf":[{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}},"required":["v"]}]},` +
@@ -287,7 +287,7 @@ func TestInlineCycleComponentName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := string(raw); got != `{"Tree":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":"array","items":{"$ref":"#/components/schemas/Tree"}}},"required":["name","children"]},`+
+	if got := string(raw); got != `{"Tree":{"type":"object","properties":{"name":{"type":"string"},"children":{"type":["array","null"],"items":{"$ref":"#/components/schemas/Tree"}}},"required":["name","children"]},`+
 		holderJSON("inlNodeHolder", "Tree")+`}` {
 		t.Errorf("override:\n got %s", got)
 	}
@@ -361,11 +361,11 @@ func TestInlineCycleCutsSubstitute(t *testing.T) {
 		want   string
 	}{
 		{reflect.TypeFor[inlSubSelfFirst](), reflect.TypeFor[inlSubSelfHolder](),
-			`{"inlSubSelfFirst":{"type":"object","properties":{"self":{"type":"array","items":` + ref("inlSubSelfFirst") + `},"k":` + ref("inlSubSelfFirst") + `},"required":["self","k"]},` +
+			`{"inlSubSelfFirst":{"type":"object","properties":{"self":{"type":["array","null"],"items":` + ref("inlSubSelfFirst") + `},"k":` + ref("inlSubSelfFirst") + `},"required":["self","k"]},` +
 				`"inlSubSelfHolder":{"type":"object","properties":{"x":` + ref("inlSubSelfFirst") + `},"required":["x"]},` +
 				`"subLoopHolder":{"type":"object","properties":{"f":` + ref("inlSubSelfFirst") + `},"required":["f"]}}`},
 		{reflect.TypeFor[inlSubKeyFirst](), reflect.TypeFor[inlSubKeyHolder](),
-			`{"inlSubKeyFirst":{"type":"object","properties":{"k":` + ref("inlSubKeyFirst") + `,"self":{"type":"array","items":` + ref("inlSubKeyFirst") + `}},"required":["k","self"]},` +
+			`{"inlSubKeyFirst":{"type":"object","properties":{"k":` + ref("inlSubKeyFirst") + `,"self":{"type":["array","null"],"items":` + ref("inlSubKeyFirst") + `}},"required":["k","self"]},` +
 				`"inlSubKeyHolder":{"type":"object","properties":{"x":` + ref("inlSubKeyFirst") + `},"required":["x"]},` +
 				`"subLoopHolder":{"type":"object","properties":{"f":` + ref("inlSubKeyFirst") + `},"required":["f"]}}`},
 	} {
@@ -466,7 +466,7 @@ func TestInlineCompleteCycle(t *testing.T) {
 			if len(req) > 0 {
 				want.WriteString(",")
 			}
-			fmt.Fprintf(&want, `"f%d":{"type":"array","items":{"$ref":"#/components/schemas/inlK%d"}}`, j, j)
+			fmt.Fprintf(&want, `"f%d":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlK%d"}}`, j, j)
 			req = append(req, fmt.Sprintf(`"f%d"`, j))
 		}
 		fmt.Fprintf(&want, `},"required":[%s]},`, strings.Join(req, ","))

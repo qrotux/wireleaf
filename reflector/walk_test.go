@@ -195,12 +195,12 @@ func TestGenericComponentNames(t *testing.T) {
 	}
 
 	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
-		`"GPageGLeaf":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}}`
+		`"GPageGLeaf":{"type":"object","properties":{"items":{"type":["array","null"],"items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[GPage[GLeaf]]()); got != want {
 		t.Errorf("GPage[GLeaf]:\n got  %s\n want %s", got, want)
 	}
 	// Reflect finds the top component under its sanitised name.
-	if got, err := json.Marshal(reflector.Reflect[GPage[GLeaf]]().IR()); err != nil || string(got) != `{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}` {
+	if got, err := json.Marshal(reflector.Reflect[GPage[GLeaf]]().IR()); err != nil || string(got) != `{"type":"object","properties":{"items":{"type":["array","null"],"items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}` {
 		t.Errorf("Reflect[GPage[GLeaf]]: %s (%v)", got, err)
 	}
 
@@ -275,7 +275,7 @@ func TestComponentNameAlphabet(t *testing.T) {
 }
 
 func TestGenericRecursiveName(t *testing.T) {
-	want := `{"GTreeInt":{"type":"object","properties":{"v":{"type":"integer","format":"int64"},"kids":{"type":"array","items":{"$ref":"#/components/schemas/GTreeInt"}}},"required":["v","kids"]}}`
+	want := `{"GTreeInt":{"type":"object","properties":{"v":{"type":"integer","format":"int64"},"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/GTreeInt"}}},"required":["v","kids"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[GTree[int]]()); got != want {
 		t.Errorf("GTree[int]:\n got  %s\n want %s", got, want)
 	}
@@ -459,15 +459,15 @@ func TestNamedErrors(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[neStringKey](), `{"neStringKey":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}},"required":["v"]}}`},
+		{reflect.TypeFor[neStringKey](), `{"neStringKey":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}},"required":["v"]}}`},
 		{reflect.TypeFor[neFixed](), `{"neFixed":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		// The constraint moves onto the shared definition's own reach, or off the
 		// element.
-		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neTags","minItems":1}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
-		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
+		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/neTags","minItems":1},{"type":"null"}]}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
+		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":["array","null"],"minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		// An items tag on a map has no element to reach, as on the baseline.
-		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
-		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
+		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
+		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
 		// Without the string option the constraint stays; without the
 		// constraint the string option stays.
 		{reflect.TypeFor[neStringMinFixed](), `{"neStringMinFixed":{"type":"object","properties":{"n":{"type":"integer","minimum":1,"format":"int64"}},"required":["n"]}}`},
@@ -731,10 +731,10 @@ func TestEmbedOption(t *testing.T) {
 	// both implementations.
 	want = `{"embIgnored":{"type":"object","properties":{` +
 		`"in":{"$ref":"#/components/schemas/embIn"},` +
-		`"-":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}},` +
-		`"L":{"type":"array","items":{"type":"integer","format":"int64"}},` +
-		`"MI":{"type":"object","additionalProperties":{"type":"string"}},` +
-		`"MK":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}},` +
+		`"-":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}},` +
+		`"L":{"type":["array","null"],"items":{"type":"integer","format":"int64"}},` +
+		`"MI":{"type":["object","null"],"additionalProperties":{"type":"string"}},` +
+		`"MK":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}},` +
 		`"P":{"anyOf":[{"$ref":"#/components/schemas/embIn"},{"type":"null"}]},` +
 		`"A":{}},"required":["in","-","L","MI","MK","P","A"]},` +
 		`"embIn":{"type":"object","properties":{"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["y","z"]}}`
@@ -746,7 +746,7 @@ func TestEmbedOption(t *testing.T) {
 	// encoding/json only, and legacy cannot ask it, so there it stays a field.
 	want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64"}}}`
 	if !jsonshape.V2() {
-		want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"M":{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}},"required":["x","M"]}}`
+		want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"M":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}},"required":["x","M"]}}`
 	}
 	if got := walkJSON(t, nil, reflect.TypeFor[embJunk]()); got != want {
 		t.Errorf("embJunk:\n got  %s\n want %s", got, want)
@@ -774,10 +774,10 @@ func TestRecursiveDefinitions(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[wRecA](), `{"wRecA":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/wRecB"},{"type":"null"}]}},"required":["b"]},"wRecB":{"type":"object","properties":{"a":{"type":"array","items":{"$ref":"#/components/schemas/wRecA"}}},"required":["a"]}}`},
-		{reflect.TypeFor[wRecMap](), `{"wRecMap":{"type":"object","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/wRecMap"}}},"required":["kids"]}}`},
-		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"$ref":"#/components/schemas/wRecList"}},"wRecListHold":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/wRecList"}},"required":["l"]}}`},
-		{reflect.TypeFor[corpus.Node](), `{"Node":{"type":"object","properties":{"kids":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null"}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}`},
+		{reflect.TypeFor[wRecA](), `{"wRecA":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/wRecB"},{"type":"null"}]}},"required":["b"]},"wRecB":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"$ref":"#/components/schemas/wRecA"}}},"required":["a"]}}`},
+		{reflect.TypeFor[wRecMap](), `{"wRecMap":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/wRecMap"}}},"required":["kids"]}}`},
+		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"$ref":"#/components/schemas/wRecList"}},"wRecListHold":{"type":"object","properties":{"l":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null"}]}},"required":["l"]}}`},
+		{reflect.TypeFor[corpus.Node](), `{"Node":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null"}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
@@ -819,7 +819,7 @@ func TestEmptyStructs(t *testing.T) {
 		want string
 	}{
 		{reflect.TypeFor[wEmpty](), `{"wEmpty":{"type":"object"}}`},
-		{reflect.TypeFor[wEmptyHolder](), `{"wEmpty":{"type":"object"},"wEmptyHolder":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/wEmpty"},"a":{"type":"object"},"l":{"type":"array","items":{"$ref":"#/components/schemas/wEmpty"}},"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/wEmpty"}},"p":{"type":["object","null"]},"al":{"type":"array","items":{"type":"object"}}},"required":["e","a","l","m","p","al"]}}`},
+		{reflect.TypeFor[wEmptyHolder](), `{"wEmpty":{"type":"object"},"wEmptyHolder":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/wEmpty"},"a":{"type":"object"},"l":{"type":["array","null"],"items":{"$ref":"#/components/schemas/wEmpty"}},"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/wEmpty"}},"p":{"type":["object","null"]},"al":{"type":["array","null"],"items":{"type":"object"}}},"required":["e","a","l","m","p","al"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
@@ -874,7 +874,7 @@ type (
 
 func TestByteSlicesAreContentEncodedBase64(t *testing.T) {
 	got := walkJSON(t, nil, reflect.TypeFor[wBytesHold]())
-	want := `{"wBlob":{"type":"string","contentEncoding":"base64"},"wBytesHold":{"type":"object","properties":{"raw":{"type":"string","contentEncoding":"base64"},"blob":{"$ref":"#/components/schemas/wBlob"}},"required":["raw","blob"]}}`
+	want := `{"wBlob":{"type":"string","contentEncoding":"base64"},"wBytesHold":{"type":"object","properties":{"raw":{"type":["string","null"],"contentEncoding":"base64"},"blob":{"anyOf":[{"$ref":"#/components/schemas/wBlob"},{"type":"null"}]}},"required":["raw","blob"]}}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -929,8 +929,8 @@ func TestIntegerKindsCarryFormatAndBounds(t *testing.T) {
 		`"u32":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"},` +
 		`"u64":{"type":"integer","minimum":0,"format":"uint64"},` +
 		`"p":{"type":["integer","null"],"minimum":-128,"maximum":127,"format":"int8"},` +
-		`"s":{"type":"array","items":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}},` +
-		`"m":{"type":"object","additionalProperties":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"}},` +
+		`"s":{"type":["array","null"],"items":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}},` +
+		`"m":{"type":["object","null"],"additionalProperties":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"}},` +
 		`"tagged":{"type":"integer","minimum":1,"maximum":10,"format":"x"},` +
 		`"id":{"type":"integer","format":"int64"},` +
 		`"level":{"type":["integer","null"],"minimum":0,"maximum":255,"format":"uint8"},` +

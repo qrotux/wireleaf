@@ -78,6 +78,8 @@ type embEK struct {
 const (
 	refEmbStrs = `{"$ref":"#/components/schemas/EmbStrs"}`
 	defEmbStrs = `{"type":"array","items":{"type":"string"}}`
+	// nullEmbStrs is an embedded EmbStrs without an omit option: a nil one is written as null.
+	nullEmbStrs = `{"anyOf":[` + refEmbStrs + `,{"type":"null"}]}`
 )
 
 // Every key encoding/json writes must be a declared property, and every
@@ -117,24 +119,24 @@ func TestEmbeddedSliceOrMapIsAProperty(t *testing.T) {
 		want  string
 		aux   map[string]string
 	}{
-		{"embES", embES{strs}, `{"type":"object","properties":{"EmbStrs":` + refEmbStrs + `},"required":["EmbStrs"]}`, map[string]string{"EmbStrs": defEmbStrs}},
-		{"embEP", embEP{EmbPtrs{&s, nil}}, `{"type":"object","properties":{"EmbPtrs":{"$ref":"#/components/schemas/EmbPtrs"}},"required":["EmbPtrs"]}`, map[string]string{"EmbPtrs": `{"type":"array","items":{"type":["string","null"]}}`}},
-		{"embEM", embEM{dict}, `{"type":"object","properties":{"EmbDict":{"$ref":"#/components/schemas/EmbDict"}},"required":["EmbDict"]}`, map[string]string{"EmbDict": `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`}},
+		{"embES", embES{strs}, `{"type":"object","properties":{"EmbStrs":` + nullEmbStrs + `},"required":["EmbStrs"]}`, map[string]string{"EmbStrs": defEmbStrs}},
+		{"embEP", embEP{EmbPtrs{&s, nil}}, `{"type":"object","properties":{"EmbPtrs":{"anyOf":[{"$ref":"#/components/schemas/EmbPtrs"},{"type":"null"}]}},"required":["EmbPtrs"]}`, map[string]string{"EmbPtrs": `{"type":"array","items":{"type":["string","null"]}}`}},
+		{"embEM", embEM{dict}, `{"type":"object","properties":{"EmbDict":{"anyOf":[{"$ref":"#/components/schemas/EmbDict"},{"type":"null"}]}},"required":["EmbDict"]}`, map[string]string{"EmbDict": `{"type":"object","additionalProperties":{"type":"integer","format":"int64"}}`}},
 		{"embESu", embESu{low}, `{"type":"object"}`, nil},
 		{"embEMu", embEMu{embDict{"k": 1}}, `{"type":"object"}`, nil},
 		{"embESp", embESp{&strs}, `{"type":"object","properties":{"EmbStrs":{"anyOf":[` + refEmbStrs + `,{"type":"null"}]}},"required":["EmbStrs"]}`, map[string]string{"EmbStrs": defEmbStrs}},
 		{"embEMp", embEMp{&dict}, `{"type":"object","properties":{"EmbDict":{"anyOf":[{"$ref":"#/components/schemas/EmbDict"},{"type":"null"}]}},"required":["EmbDict"]}`, nil},
 		{"embESup", embESup{&low}, `{"type":"object"}`, nil},
-		{"embESt", embESt{strs}, `{"type":"object","properties":{"tags":` + refEmbStrs + `},"required":["tags"]}`, nil},
+		{"embESt", embESt{strs}, `{"type":"object","properties":{"tags":` + nullEmbStrs + `},"required":["tags"]}`, nil},
 		{"embESo", embESo{strs}, `{"type":"object","properties":{"tags":` + refEmbStrs + `}}`, nil},
-		{"embESx", embESx{strs, 1}, `{"type":"object","properties":{"EmbStrs":` + refEmbStrs + `,"a":{"type":"integer","format":"int64"}},"required":["EmbStrs","a"]}`, nil},
-		{"embEMx", embEMx{dict, 1}, `{"type":"object","properties":{"EmbDict":{"$ref":"#/components/schemas/EmbDict"},"a":{"type":"integer","format":"int64"}},"required":["EmbDict","a"]}`, nil},
+		{"embESx", embESx{strs, 1}, `{"type":"object","properties":{"EmbStrs":` + nullEmbStrs + `,"a":{"type":"integer","format":"int64"}},"required":["EmbStrs","a"]}`, nil},
+		{"embEMx", embEMx{dict, 1}, `{"type":"object","properties":{"EmbDict":{"anyOf":[{"$ref":"#/components/schemas/EmbDict"},{"type":"null"}]},"a":{"type":"integer","format":"int64"}},"required":["EmbDict","a"]}`, nil},
 		{"embESdash", embESdash{strs, 1}, `{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}`, nil},
-		{"embNested", embNested{embInner{strs}, 1}, `{"type":"object","properties":{"EmbStrs":` + refEmbStrs + `,"b":{"type":"integer","format":"int64"}},"required":["EmbStrs","b"]}`, nil},
+		{"embNested", embNested{embInner{strs}, 1}, `{"type":"object","properties":{"EmbStrs":` + nullEmbStrs + `,"b":{"type":"integer","format":"int64"}},"required":["EmbStrs","b"]}`, nil},
 		{"embEA", embEA{EmbArr{1, 2}}, `{"type":"object","properties":{"EmbArr":{"$ref":"#/components/schemas/EmbArr"}},"required":["EmbArr"]}`, map[string]string{"EmbArr": `{"type":"array","items":{"type":"integer","format":"int64"}}`}},
 		{"embESu2", embESu2{low}, `{"type":"object"}`, nil},
-		{"embSib", embSib{strs, &embCursor{1}}, `{"type":"object","properties":{"EmbStrs":` + refEmbStrs + `,"next":{"anyOf":[{"$ref":"#/components/schemas/embCursor"},{"type":"null"}]}},"required":["EmbStrs","next"]}`, map[string]string{"embCursor": `{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}`}},
-		{"embHolder", embHolder{embES{strs}, []embES{{strs}}}, `{"type":"object","properties":{"w":{"$ref":"#/components/schemas/embES"},"wl":{"type":"array","items":{"$ref":"#/components/schemas/embES"}}},"required":["w","wl"]}`, map[string]string{"embES": `{"type":"object","properties":{"EmbStrs":` + refEmbStrs + `},"required":["EmbStrs"]}`}},
+		{"embSib", embSib{strs, &embCursor{1}}, `{"type":"object","properties":{"EmbStrs":` + nullEmbStrs + `,"next":{"anyOf":[{"$ref":"#/components/schemas/embCursor"},{"type":"null"}]}},"required":["EmbStrs","next"]}`, map[string]string{"embCursor": `{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}`}},
+		{"embHolder", embHolder{embES{strs}, []embES{{strs}}}, `{"type":"object","properties":{"w":{"$ref":"#/components/schemas/embES"},"wl":{"type":["array","null"],"items":{"$ref":"#/components/schemas/embES"}}},"required":["w","wl"]}`, map[string]string{"embES": `{"type":"object","properties":{"EmbStrs":` + nullEmbStrs + `},"required":["EmbStrs"]}`}},
 		{"embECol", embECol{strs, 1}, `{"type":"object","properties":{"EmbStrs":{"type":"integer","format":"int64"}},"required":["EmbStrs"]}`, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
