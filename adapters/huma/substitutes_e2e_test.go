@@ -416,23 +416,40 @@ type SubLoopK struct{ Hidden int }
 
 func (SubLoopK) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
 
-// An inline As holding its own key stops the wiring with the reflector's
-// error, where huma's inline generation would otherwise recurse without end.
+// SubLoopList is a named list of SubLoopK, which the reflector defines.
+type SubLoopList []SubLoopK
+
+type subLoopHolder struct {
+	V SubLoopK `json:"v"`
+}
+
+// An As reaching its key again through types huma inlines stops the wiring,
+// where huma's inline generation would otherwise recurse without end: an
+// unnamed list, and a named one the reflector cuts with a $ref and accepts.
 func TestInlineAsReachingItsKeyPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
 	key := reflect.TypeFor[SubLoopK]()
-	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: reflect.TypeFor[[]SubLoopK]()}}}
-	b := NewRegistry(apidoc.NewComponents(), r)
-	const want = "adapters/huma: describing huma.SubLoopK by its substitute: reflector: Substitutes[github.com/qrotux/wireleaf/adapters/huma.SubLoopK]: " +
-		"As []huma.SubLoopK reaches the key again without a named type; name the recursive part"
-	var msg string
-	func() {
-		defer func() { msg = fmt.Sprint(recover()) }()
-		b.Schema(key, true, "")
-	}()
-	if msg != want {
-		t.Fatalf("panic:\n got  %s\n want %s", msg, want)
+	for _, as := range []reflect.Type{reflect.TypeFor[[]SubLoopK](), reflect.TypeFor[SubLoopList]()} {
+		t.Run(as.String(), func(t *testing.T) {
+			r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: as}}}
+			if as.Name() != "" {
+				if _, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[subLoopHolder]()}, nil); err != nil {
+					t.Fatalf("the reflector refuses %v: %v", as, err)
+				}
+			}
+			b := NewRegistry(apidoc.NewComponents(), r)
+			want := "adapters/huma: describing huma.SubLoopK by its substitute: " +
+				"As " + as.String() + " reaches the key again through types huma inlines; name the recursive part with a struct"
+			var msg string
+			func() {
+				defer func() { msg = fmt.Sprint(recover()) }()
+				b.Schema(key, true, "")
+			}()
+			if msg != want {
+				t.Fatalf("panic:\n got  %s\n want %s", msg, want)
+			}
+		})
 	}
 }
 

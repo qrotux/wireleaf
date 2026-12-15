@@ -170,10 +170,11 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 			panic(fmt.Sprintf("adapters/huma: describing %v by its substitute: %v", t, err))
 		}
 		// Met again inside its own As, t is inside huma's inline generation,
-		// which has no $ref to cut the recursion; the reflector refuses it too.
+		// which has no $ref to cut the recursion. huma inlines a named slice or
+		// map the reflector defines, so here only a struct component cuts it.
 		if b.inlining[t] {
-			panic(fmt.Sprintf("adapters/huma: describing %v by its substitute: reflector: Substitutes[%s.%s]: "+
-				"As %v reaches the key again without a named type; name the recursive part", t, t.PkgPath(), t.Name(), sub.As))
+			panic(fmt.Sprintf("adapters/huma: describing %v by its substitute: "+
+				"As %v reaches the key again through types huma inlines; name the recursive part with a struct", t, sub.As))
 		}
 		b.inlining[t] = true
 		defer delete(b.inlining, t)
