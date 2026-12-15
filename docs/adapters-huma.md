@@ -284,7 +284,10 @@ reflected object ([`docs/reflector.md` → Closed objects](reflector.md#closed-o
 huma's own `required:"true"` and `nullable:"true"` tags on a body type are
 reflection errors: required-ness follows the `json` tag's omit options and
 null the Go type, both through the `Nullability` policy
-([`docs/reflector.md` → Nullability](reflector.md#nullability)).
+([`docs/reflector.md` → Nullability](reflector.md#nullability)). Instead of
+`required`, use an omit option (`omitempty`, `omitzero`) on the fields that
+may be absent; instead of `nullable`, a pointer or a custom `Nullability`
+policy.
 
 ## The Registry bridge (registry.go)
 

@@ -329,6 +329,12 @@ type (
 	teInt64JSON struct {
 		V int64 `json:"v" enum:"[99999999999999999999]"`
 	}
+	teInt64Wide struct {
+		V int64 `json:"v" enum:"99999999999999999999"`
+	}
+	teInt8Wide struct {
+		V int8 `json:"v" enum:"1,300"`
+	}
 )
 
 // TestEnumByNodeType pins that an enum tag is read by the JSON type the field
@@ -391,5 +397,10 @@ func TestEnumByNodeType(t *testing.T) {
 			prop("teBigIntJSON", `{"type":["integer","null"],"enum":[99999999999999999999,null]}`), false},
 		{"wide JSON integer on int64", roots(reflect.TypeFor[teInt64JSON]()),
 			"reflector: teInt64JSON.v: tag enum value 99999999999999999999 is out of range for int64", true},
+		// A sized signed kind keeps its range on the comma list too.
+		{"wide integer on int64", roots(reflect.TypeFor[teInt64Wide]()),
+			"reflector: teInt64Wide.v: tag enum value 99999999999999999999 is out of range for int64", true},
+		{"out of int8", roots(reflect.TypeFor[teInt8Wide]()),
+			"reflector: teInt8Wide.v: tag enum value 300 is out of range for int8", true},
 	})
 }
