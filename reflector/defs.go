@@ -109,12 +109,14 @@ func (w *walker) definable(t reflect.Type) bool {
 	return definable(t) || w.promoted[t]
 }
 
-// inline marks t as built inline until leave runs, nil where the census cuts
-// the reach: only t met again in its layer at the same inlineKey closes a cycle,
-// while t's other form, a substituted key, whose refusal then reports the
-// cycle, or an interface's value ends it, and t is walked on there. A reach
-// with a live value, or one met while a retry skips t's methods, is never cut
-// as already walked, its children depending on more than the key.
+// inline marks t as built inline until leave runs: t met again while it is
+// built, at the same inlineKey, closes a cycle of inline types, while its other
+// form, a substituted key's walk or an interface's value ends the cycle there
+// and t is walked on. The census cuts, with a nil leave, a reach that closes a
+// cycle and one of t met again in its layer while its strongly connected group
+// is open or once it closed on a cycle, except a reach with a live value or one
+// met while a retry skips t's methods, whose children depend on more than the
+// key.
 func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}
 	for i, r := range w.inlined {

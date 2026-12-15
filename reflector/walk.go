@@ -111,9 +111,9 @@ type inlineLayer struct {
 	stack []*inlineVisit
 }
 
-// inlineKey is an inline type with the parts of its reach that decide what its
-// build walks, a write method on its pointer being visible only where it is
-// addressable; a Preparer's arguments and the field's tags change the node only.
+// inlineKey is an inline type with the parts of its reach its build reads:
+// addressable decides whether a write method on its pointer is visible, and
+// assumed, handed to an array's elements, changes only what the walk reports.
 type inlineKey struct {
 	t                    reflect.Type
 	addressable, assumed bool
