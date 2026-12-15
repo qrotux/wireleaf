@@ -79,6 +79,10 @@ var addedCases = []Case{
 	{Name: "TgChan", Group: "tag", T: reflect.TypeFor[TgChan](), Never: []string{`[]`}},
 	{Name: "BadTag", Group: "tag", T: reflect.TypeFor[BadTag](), Never: []string{`{"it's":1}`}},
 	{Name: "BlankTags", Group: "tag", T: reflect.TypeFor[BlankTags](), Samples: []any{BlankTags{A: 1, BlankBase: BlankBase{B: 2}}}, Never: []string{`[]`, `{"a":"x","b":2}`, `{"a":1,"b":2,"x":1}`}},
+	{Name: "NestedElemTag", Group: "tag", T: reflect.TypeFor[NestedElemTag](), Samples: []any{NestedElemTag{L: []pqLeaf{{T: []string{"abc"}}}, M: map[string]pqMapLeaf{"k": {N: map[string]int{"x": 1}}}}}, Never: []string{`[]`, `{"l":[{"t":[1]}],"m":{}}`, `{"l":[],"m":{"k":{"n":{"x":"a"}}}}`}},
+	{Name: "AnonElemAnno", Group: "tag", T: reflect.TypeFor[AnonElemAnno](), Samples: []any{AnonElemAnno{V: []struct {
+		A int `json:"a"`
+	}{{A: 1}}}}, Never: []string{`[]`, `{"v":[{"a":"x"}]}`}},
 
 	{Name: "GenericHolder", Group: "named", T: reflect.TypeFor[GenericHolder](), Samples: []any{GenericHolder{Page[Leaf]{[]Leaf{{1}}}}}, Never: []string{`[]`, `{"p":{"items":[{"a":"x"}]}}`}},
 	{Name: "IfaceFields", Group: "named", T: reflect.TypeFor[IfaceFields](), Samples: []any{IfaceFields{}, IfaceFields{CodecList{"a"}, strings.NewReader("x"), 1}}, Never: []string{`[]`, `{"m":null,"r":null}`}},
@@ -568,6 +572,27 @@ type BlankTags struct {
 	_ struct{} `title:"blank"`
 	A int      `json:"a"`
 	BlankBase
+}
+
+// NestedElemTag reaches pqLeaf and pqMapLeaf first as elements, where the
+// reference engine drops the prefixed tags of their own fields.
+type NestedElemTag struct {
+	L []pqLeaf             `json:"l"`
+	M map[string]pqMapLeaf `json:"m"`
+}
+type pqLeaf struct {
+	T []string `json:"t" items.maxLength:"3"`
+}
+type pqMapLeaf struct {
+	N map[string]int `json:"n" additionalProperties.minimum:"1"`
+}
+
+// AnonElemAnno annotates an anonymous struct element, which the reference
+// engine drops.
+type AnonElemAnno struct {
+	V []struct {
+		A int `json:"a"`
+	} `json:"v" items.description:"d"`
 }
 
 type Page[T any] struct {

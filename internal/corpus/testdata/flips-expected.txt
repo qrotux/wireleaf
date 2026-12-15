@@ -1,4 +1,9 @@
 # Shapes whose reflection differs from the reference engine's: <shape>\t<configuration or *>\t<classes>.
+AnonElemAnno	close	anonymous-element-annotation
+AnonElemAnno	default	anonymous-element-annotation
+AnonElemAnno	nullpolicy	anonymous-element-annotation
+AnonElemAnno	order	anonymous-element-annotation
+AnonElemAnno	strict	anonymous-element-annotation
 BigIntForms	close	map-value-pointer-only
 BigIntForms	default	map-value-pointer-only
 BigIntForms	nullpolicy	map-value-pointer-only
@@ -164,6 +169,11 @@ MixedMapValue	nullpolicy	map-value-mixed-receiver
 MixedMapValue	order	map-value-mixed-receiver
 MixedMapValue	strict	strict-report
 NamedBytes	*	byte-slice-base64
+NestedElemTag	close	nested-element-field-tags
+NestedElemTag	default	nested-element-field-tags
+NestedElemTag	nullpolicy	nested-element-field-tags
+NestedElemTag	order	nested-element-field-tags
+NestedElemTag	strict	nested-element-field-tags
 Num	*	json-number
 NumField	*	json-number
 PTElem	close	text-marshaler-string

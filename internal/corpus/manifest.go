@@ -41,6 +41,8 @@ var FlipSlugs = []string{
 	"map-value-cycle",
 	"value-reach-differs",
 	"templates-disagree",
+	"nested-element-field-tags",
+	"anonymous-element-annotation",
 }
 
 // ErrorSlugs are the accepted new failures, the slugs of newly-failing-expected.

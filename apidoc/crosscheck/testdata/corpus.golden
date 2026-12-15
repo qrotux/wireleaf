@@ -1,6 +1,7 @@
 APInt	{"APInt":{"type":"object","properties":{"v":{"type":"array","items":{"type":["integer","null"]}}},"required":["v"]}}
 AliasU	{"AliasU":{"type":"object","properties":{"CodecKind":{"type":"string"},"a":{"type":"integer"}},"required":["CodecKind","a"]}}
 Anon	{"Anon":{"type":"object","properties":{"v":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}},"required":["v"]}}
+AnonElemAnno	{"AnonElemAnno":{"type":"object","properties":{"v":{"type":"array","items":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}},"required":["v"]}}
 Any	{"Any":{"type":"object","properties":{"v":{}},"required":["v"]}}
 AppendOnly	{"AppendOnly":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Appender"}},"required":["v"]},"Appender":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}
 BigIntForms	{"BigIntForms":{"type":"object","properties":{"f":{"type":"string"},"s":{"type":"array","items":{"type":"string"}},"p":{"type":["string","null"]},"m":{"type":"object","additionalProperties":{"type":"string"}}},"required":["f","s","p","m"]}}
@@ -52,6 +53,7 @@ MoneyEmb	{"MoneyEmb":{}}
 Named	{"Dict":{"type":"object","additionalProperties":{"type":"integer"}},"Leaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"Named":{"type":"object","properties":{"s":{"type":"string"},"t":{"$ref":"#/components/schemas/Tags"},"d":{"$ref":"#/components/schemas/Dict"},"l":{"$ref":"#/components/schemas/Leaf"},"e":{"type":"array","items":{"$ref":"#/components/schemas/Leaf"}},"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/Leaf"}},"p":{"anyOf":[{"$ref":"#/components/schemas/Leaf"},{"type":"null"}]}},"required":["s","t","d","l","e","m","p"]},"Tags":{"type":"array","items":{"type":"string"}}}
 NamedBytes	{"Blob":{"type":"array","items":{"type":"integer","minimum":0}},"NamedBytes":{"type":"object","properties":{"b":{"type":"array","items":{"type":"integer","minimum":0}},"l":{"$ref":"#/components/schemas/Blob"}},"required":["b","l"]}}
 NestA	{"NestA":{}}
+NestedElemTag	{"NestedElemTag":{"type":"object","properties":{"l":{"type":"array","items":{"$ref":"#/components/schemas/pqLeaf"}},"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/pqMapLeaf"}}},"required":["l","m"]},"pqLeaf":{"type":"object","properties":{"t":{"type":"array","items":{"type":"string"}}},"required":["t"]},"pqMapLeaf":{"type":"object","properties":{"n":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["n"]}}
 NilMap	{"NilMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["v"]}}
 NilSlice	{"NilSlice":{"type":"object","properties":{"v":{"type":"array","items":{"type":"string"}}},"required":["v"]}}
 Node	{"Node":{"type":"object","properties":{"kids":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null"}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}

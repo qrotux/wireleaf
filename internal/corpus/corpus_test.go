@@ -137,7 +137,7 @@ func TestFind(t *testing.T) {
 func TestAddedShapesPresent(t *testing.T) {
 	for _, name := range []string{
 		"Tg", "TgChan", "IfaceMethods", "InlineCycle", "Wrap", "VTField", "VTRoot", "IfaceFields",
-		"RefDesc", "RefDescRoot", "BlankTags", "InlineEnum", "BadTag", "AppendOnly",
+		"RefDesc", "RefDescRoot", "BlankTags", "NestedElemTag", "AnonElemAnno", "InlineEnum", "BadTag", "AppendOnly",
 		"PTField", "PTElem", "PTMapValue", "PTRoot", "MixedField", "MixedMapValue",
 		"StringEnum", "PtrPort", "StatusEnum", "PTUField", "TemplateCycle",
 		"EnumOldLevel", "EnumOldBlob", "EnumOldMixedMap", "UnmarshalTextOnly", "GenericHolder",
