@@ -712,8 +712,8 @@ A **generic instantiation** is named by `ComponentName`'s rule, because its
 component-name alphabet: a pointer `*` becomes the piece `Ptr` and a slice
 `[]` the piece `List` (huma's `DefaultSchemaNamer` writes `List` too), every
 package qualifier is dropped, the rest is split at every character that is not
-a letter, a digit or `_`, and the pieces are joined with their first letters
-upper-cased. `Page[main.Leaf]` is `PageLeaf`, `Page[*main.Leaf]` is
+a letter, a digit or `_`, and the pieces are joined with an ASCII first
+letter upper-cased. `Page[main.Leaf]` is `PageLeaf`, `Page[*main.Leaf]` is
 `PagePtrLeaf`, `Page[[]main.Leaf]` is `PageListLeaf`, `Page[[]*main.Leaf]` is
 `PageListPtrLeaf`, `Opt[*string]` is `OptPtrString`,
 `Pair[string,map[string]*sub.Leaf]` is `PairStringMapStringPtrLeaf`,
@@ -728,7 +728,9 @@ component-key pattern `^[a-zA-Z0-9._-]+$`; a name outside it is refused, never
 transliterated, because a guessed spelling can collide and the name ends up in
 every `$ref`'s JSON Pointer. A non-generic name is the Go name as is, so
 `type Ünit` claims `Ünit`, and a letter outside ASCII inside a generic name
-stays too (`Page[pkg.Ünit]` is `PageÜnit`, not `PageNit`). The error names the
+stays as written too (`Page[pkg.Ünit]` is `PageÜnit`, not `PageNit`;
+`Page[pkg.ünit]` is `Pageünit`, and `Page[pkg.ıd]` is `Pageıd`, not the
+`PageId` Unicode upper-casing would give). The error names the
 claiming type and wraps `apidoc.ErrInvalidComponentName`:
 `reflector: type <T>: apidoc: invalid component name "…": want ^[a-zA-Z0-9._-]+$; name it through ReflectComponents' overrides`.
 The names are checked in sorted order, before the collision check, so the

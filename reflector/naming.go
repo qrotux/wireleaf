@@ -30,8 +30,9 @@ func ComponentName(t reflect.Type) string {
 // sanitiseGenericName folds a generic instantiation's reflect name into the
 // component-name alphabet: a pointer becomes Ptr and a slice List, every
 // package qualifier goes, then each run of letters, digits and _ becomes one
-// piece with its first letter upper-cased. A letter or digit outside ASCII
-// stays, so checkNames refuses the name instead of two types sharing it.
+// piece with an ASCII first letter upper-cased. A letter or digit outside
+// ASCII stays as written, so checkNames refuses the name instead of two types
+// sharing it: unicode.ToUpper folds ı onto I and ſ onto S.
 func sanitiseGenericName(name string) string {
 	// Without the tokens Page[Leaf], Page[*Leaf] and Page[[]Leaf] share one
 	// name. Only a slice writes "[]": a type-argument list or an array length
@@ -50,9 +51,11 @@ func sanitiseGenericName(name string) string {
 		for _, piece := range strings.FieldsFunc(tok, func(r rune) bool {
 			return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		}) {
-			r, n := utf8.DecodeRuneInString(piece)
-			b.WriteRune(unicode.ToUpper(r))
-			b.WriteString(piece[n:])
+			if r := piece[0]; 'a' <= r && r <= 'z' {
+				b.WriteByte(r - 'a' + 'A')
+				piece = piece[1:]
+			}
+			b.WriteString(piece)
 		}
 	}
 	return b.String()

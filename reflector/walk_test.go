@@ -156,10 +156,13 @@ func TestGenericComponentNames(t *testing.T) {
 		{"Page[[2]example.com/gen/v2/sub.Leaf]", "Page2Leaf"},
 		{"Page[[2]*example.com/gen/v2/sub.Leaf]", "Page2PtrLeaf"},
 		{"Page[[][2]example.com/gen/v2/sub.Leaf]", "PageList2Leaf"},
-		// A letter outside ASCII stays, so the name is refused rather than
-		// collapsed onto Page[sub.Nit]'s.
+		// A letter outside ASCII stays as written, so the name is refused
+		// rather than collapsed onto Page[sub.Nit]'s or, upper-cased,
+		// onto Page[sub.Id]'s (unicode.ToUpper maps ı to I and ſ to S).
 		{"Page[example.com/gen/v2/sub.Ünit]", "PageÜnit"},
-		{"Page[example.com/gen/v2/sub.ünit]", "PageÜnit"},
+		{"Page[example.com/gen/v2/sub.ünit]", "Pageünit"},
+		{"Page[example.com/gen/v2/sub.ıd]", "Pageıd"},
+		{"Page[example.com/gen/v2/sub.ſtr]", "Pageſtr"},
 		{"Page[example.com/gen/v2/sub.Nit]", "PageNit"},
 		{"Page[[2]example.com/gen/v2/sub.Leaf٣]", "Page2Leaf٣"},
 	} {
