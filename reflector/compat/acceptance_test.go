@@ -250,6 +250,10 @@ type (
 
 func (acPFArm) JSONSchemaOneOf() []any { return []any{PF{P: &DepInner{X: "a"}}, 0} }
 
+// fmtNested is FmtHolder's error: the nested map values inside m would refer
+// to FmtNode's component, the string its field f is written as.
+const fmtNested = "reflector: FmtHolder.m.additionalProperties: compat.FmtNode has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and holds itself there again; its component is its addressable form, at a root or field, so the nested value has no component to refer to; reach it only inside map values, or through a pointer there, such as map[K]*FmtNode"
+
 // TestFlipClassTags pins a Preparer on a type whose node flips: its result is
 // read as written, so properties added to the string fail the read by the
 // struct's fields where the node flips, and are kept where it does not; one
@@ -263,7 +267,7 @@ func TestFlipClassTags(t *testing.T) {
 		{"failing behind two pointers", types(reflect.TypeFor[acObjPrepDeep]()), `{"acObjPrepDeep":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"]}}`, false},
 		{"failing at a root", types(reflect.TypeFor[acObjPrep]()), `reflector: reflecting compat.acObjPrep: not an object`, true},
 		{"failing at a field", types(reflect.TypeFor[acObjPrepField]()), `reflector: reflecting compat.acObjPrepField: not an object`, true},
-		{"format on a map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":["object","null"],"additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
+		{"format on a map-value cycle", types(reflect.TypeFor[FmtHolder]()), fmtNested, true},
 		{"panicking behind two pointers", types(reflect.TypeFor[acPFDeep]()), `{"acPFDeep":{"type":"object","properties":{"a":{"type":["string","null"]},"b":{"type":"string"}},"required":["a","b"]}}`, false},
 		{"panicking field beside a template", types(reflect.TypeFor[acPFMixed]()), `{"acPFArm":{"oneOf":[{"type":"string","description":"a"},{"type":"integer","format":"int64"}]},"acPFMixed":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acPFArm"},"f":{"type":"string","description":"a"}},"required":["a","f"]}}`, false},
 	})
@@ -323,22 +327,20 @@ func (acCycEqArm) JSONSchemaOneOf() []any {
 func TestInlineCycles(t *testing.T) {
 	fmtNode := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
 	checkAcceptance(t, fmtNode, []acCase{
-		{"map-value cycle", types(reflect.TypeFor[FmtHolder]()), `{"FmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/FmtNode"},"m":{"type":["object","null"],"additionalProperties":{"type":"object","format":"node","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/FmtNode"}}},"required":["kids"]}}},"required":["f","m"]},"FmtNode":{"type":"string","format":"node"}}`, false},
+		{"map-value cycle", types(reflect.TypeFor[FmtHolder]()), fmtNested, true},
 		{"self-referential template", types(reflect.TypeFor[acCycHolder]()), `{"acCyc":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"]},"acCycArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"],"title":"live"}]},"acCycHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycArm"},"n":{"$ref":"#/components/schemas/acCyc"}},"required":["a","n"]}}`, false},
 		{"self-referential template, same form", types(reflect.TypeFor[acCycEqHolder]()), `{"acCycEq":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCycEq"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"],"title":"cyc"},"acCycEqArm":{"oneOf":[{"$ref":"#/components/schemas/acCycEq"}]},"acCycEqHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycEqArm"},"n":{"$ref":"#/components/schemas/acCycEq"}},"required":["a","n"]}}`, false},
 	})
-	// FmtNode's pointer-only MarshalText leaves the map value written as its
-	// fields, which the marshaler check reports.
+	// The walk refuses the shape before the marshaler check runs.
 	checkAcceptance(t, &reflector.Reflector{}, []acCase{
-		{"map-value cycle, unacknowledged", types(reflect.TypeFor[FmtHolder]()), `reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: github.com/qrotux/wireleaf/reflector/compat.FmtNode (pointer-receiver codec: written as its fields when marshalled through a value)`, true},
+		{"map-value cycle, unacknowledged", types(reflect.TypeFor[FmtHolder]()), fmtNested, true},
 	})
 	t.Run("another form", func(t *testing.T) {
 		checkReaches(t, []reachCase{
-			// The field defines the string form; the holder's map value is the
-			// object inline, and the map value inside it the reference.
+			// The field defines the string form, so the map values nested in
+			// the holder's map value have no component of their own form.
 			{"another form", roots(reflect.TypeFor[icFmtHolder]()),
-				`{"icFmt":{"type":"string","format":"fmt"},"icFmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/icFmt"},` +
-					`"m":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/icFmt"}}},"required":["kids"]}}},"required":["f","m"]}}`, false},
+				"reflector: icFmtHolder.m.additionalProperties: compat.icFmt has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and holds itself there again; its component is its addressable form, at a root or field, so the nested value has no component to refer to; reach it only inside map values, or through a pointer there, such as map[K]*icFmt", true},
 		}, reflect.TypeFor[icFmt]())
 	})
 }
