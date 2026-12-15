@@ -29,8 +29,9 @@ func ComponentName(t reflect.Type) string {
 
 // sanitiseGenericName folds a generic instantiation's reflect name into the
 // component-name alphabet: a pointer becomes Ptr and a slice List, every
-// package qualifier goes, then each run of [A-Za-z0-9_] becomes one piece with
-// its first letter upper-cased.
+// package qualifier goes, then each run of letters, digits and _ becomes one
+// piece with its first letter upper-cased. A letter or digit outside ASCII
+// stays, so checkNames refuses the name instead of two types sharing it.
 func sanitiseGenericName(name string) string {
 	// Without the tokens Page[Leaf], Page[*Leaf] and Page[[]Leaf] share one
 	// name. Only a slice writes "[]": a type-argument list or an array length
@@ -47,9 +48,11 @@ func sanitiseGenericName(name string) string {
 			}
 		}
 		for _, piece := range strings.FieldsFunc(tok, func(r rune) bool {
-			return r != '_' && (r < '0' || '9' < r) && (r < 'a' || 'z' < r) && (r < 'A' || 'Z' < r)
+			return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		}) {
-			b.WriteString(strings.ToUpper(piece[:1]) + piece[1:])
+			r, n := utf8.DecodeRuneInString(piece)
+			b.WriteRune(unicode.ToUpper(r))
+			b.WriteString(piece[n:])
 		}
 	}
 	return b.String()
@@ -63,9 +66,10 @@ func (w *walker) name(t reflect.Type) string {
 	return ComponentName(t)
 }
 
-// checkNames refuses two different types claiming one component name, since
-// one component would silently stand for two shapes. Every emitted definition
-// claims its name, and so does every reached type with an override.
+// checkNames refuses a claimed name outside the OpenAPI component-key
+// alphabet, and two different types claiming one name, since one component
+// would silently stand for two shapes. Every emitted definition claims its
+// name, and so does every reached type with an override.
 func (w *walker) checkNames() error {
 	claims := map[string][]reflect.Type{}
 	claim := func(name string, t reflect.Type) {
@@ -83,14 +87,20 @@ func (w *walker) checkNames() error {
 			claim(n, t)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(claims)) {
-		ts := claims[name]
-		if len(ts) < 2 {
-			continue
+	names := slices.Sorted(maps.Keys(claims))
+	key := func(t reflect.Type) string { return t.PkgPath() + "." + t.Name() }
+	for _, name := range names {
+		slices.SortFunc(claims[name], func(a, b reflect.Type) int { return strings.Compare(key(a), key(b)) })
+	}
+	for _, name := range names {
+		if err := apidoc.ValidateComponentName(name); err != nil {
+			return fmt.Errorf("reflector: type %v: %w; name it through ReflectComponents' overrides", claims[name][0], err)
 		}
-		key := func(t reflect.Type) string { return t.PkgPath() + "." + t.Name() }
-		slices.SortFunc(ts, func(a, b reflect.Type) int { return strings.Compare(key(a), key(b)) })
-		return fmt.Errorf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", name, ts[0], ts[1])
+	}
+	for _, name := range names {
+		if ts := claims[name]; len(ts) > 1 {
+			return fmt.Errorf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", name, ts[0], ts[1])
+		}
 	}
 	return nil
 }

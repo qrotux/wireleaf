@@ -187,7 +187,7 @@ func TestWalkerComponentTag(t *testing.T) {
 		{reflect.TypeFor[compFlatEmbed](), "reflector: compFlatEmbed.compEmbedBase: component tag on an embedded struct that is flattened; tag its fields instead"},
 		{conflict, "reflector: reflecting " + conflict.String() + ": reflector: f: component tag cannot combine with enum, format, pattern: the $ref replaces the value they constrain"},
 		{onComponent, "reflector: reflecting " + onComponent.String() + `: reflector: f: component tag on a value that reflects to component "Inner"; the tag replaces plain values only`},
-		{badName, "reflector: reflecting " + badName.String() + `: reflector: f: component tag "a b" is not a component name (want ^[A-Za-z0-9._-]+$)`},
+		{badName, "reflector: reflecting " + badName.String() + `: reflector: f: component tag: apidoc: invalid component name "a b": want ^[a-zA-Z0-9._-]+$`},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {

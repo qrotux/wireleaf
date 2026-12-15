@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/internal/corpus"
 	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
@@ -154,6 +156,12 @@ func TestGenericComponentNames(t *testing.T) {
 		{"Page[[2]example.com/gen/v2/sub.Leaf]", "Page2Leaf"},
 		{"Page[[2]*example.com/gen/v2/sub.Leaf]", "Page2PtrLeaf"},
 		{"Page[[][2]example.com/gen/v2/sub.Leaf]", "PageList2Leaf"},
+		// A letter outside ASCII stays, so the name is refused rather than
+		// collapsed onto Page[sub.Nit]'s.
+		{"Page[example.com/gen/v2/sub.Ünit]", "PageÜnit"},
+		{"Page[example.com/gen/v2/sub.ünit]", "PageÜnit"},
+		{"Page[example.com/gen/v2/sub.Nit]", "PageNit"},
+		{"Page[[2]example.com/gen/v2/sub.Leaf٣]", "Page2Leaf٣"},
 	} {
 		if got := reflector.SanitiseGenericName(c.in); got != c.want {
 			t.Errorf("SanitiseGenericName(%q) = %q, want %q", c.in, got, c.want)
@@ -173,7 +181,7 @@ func TestGenericComponentNames(t *testing.T) {
 		{reflect.TypeFor[GPage[[2]GLeaf]](), "GPage2GLeaf"},
 		{reflect.TypeFor[GLeaf](), "GLeaf"},
 		{reflect.TypeFor[Ünit](), "Ünit"},
-		{reflect.TypeFor[GPage[Ünit]](), "GPageNit"},
+		{reflect.TypeFor[GPage[Ünit]](), "GPageÜnit"},
 		{reflect.TypeFor[struct{ A int }](), ""},
 		{reflect.TypeFor[[]GLeaf](), ""},
 	} {
@@ -190,10 +198,6 @@ func TestGenericComponentNames(t *testing.T) {
 	// Reflect finds the top component under its sanitised name.
 	if got, err := json.Marshal(reflector.Reflect[GPage[GLeaf]]().IR()); err != nil || string(got) != `{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}` {
 		t.Errorf("Reflect[GPage[GLeaf]]: %s (%v)", got, err)
-	}
-	want = `{"Ünit":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`
-	if got := walkJSON(t, nil, reflect.TypeFor[Ünit]()); got != want {
-		t.Errorf("Ünit:\n got  %s\n want %s", got, want)
 	}
 
 	for _, c := range []struct {
@@ -224,6 +228,45 @@ func TestGenericComponentNames(t *testing.T) {
 	wantErr := fmt.Sprintf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", "GPageLeaf", a, b)
 	if err == nil || err.Error() != wantErr {
 		t.Errorf("gPages: error %v, want %s", err, wantErr)
+	}
+}
+
+type unitHolder struct {
+	U Ünit `json:"u"`
+}
+
+// A name outside the OpenAPI component-key alphabet, generated or overridden,
+// is refused with the type that claims it, before any component is checked.
+func TestComponentNameAlphabet(t *testing.T) {
+	unit := reflect.TypeFor[Ünit]()
+	refusal := func(typ reflect.Type, name string) string {
+		return fmt.Sprintf(`reflector: type %v: apidoc: invalid component name %q: want ^[a-zA-Z0-9._-]+$; name it through ReflectComponents' overrides`, typ, name)
+	}
+	for _, c := range []struct {
+		roots     []reflect.Type
+		overrides map[reflect.Type]string
+		want      string
+	}{
+		{[]reflect.Type{unit}, nil, refusal(unit, "Ünit")},
+		{[]reflect.Type{reflect.TypeFor[GPage[Ünit]]()}, nil, refusal(reflect.TypeFor[GPage[Ünit]](), "GPageÜnit")},
+		{[]reflect.Type{reflect.TypeFor[GLeaf]()}, map[reflect.Type]string{reflect.TypeFor[GLeaf](): "a b/c"}, refusal(reflect.TypeFor[GLeaf](), "a b/c")},
+		// A valid override on the holder does not cover the type it reaches.
+		{[]reflect.Type{reflect.TypeFor[unitHolder]()}, map[reflect.Type]string{reflect.TypeFor[unitHolder](): "Holder"}, refusal(unit, "Ünit")},
+	} {
+		out, err := (&reflector.Reflector{}).ReflectComponents(c.roots, c.overrides)
+		if err == nil || err.Error() != c.want || !errors.Is(err, apidoc.ErrInvalidComponentName) || out != nil {
+			t.Errorf("%v %v: %d components, error\n got  %v\n want %s wrapping apidoc.ErrInvalidComponentName", c.roots, c.overrides, len(out), err, c.want)
+		}
+	}
+
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[unitHolder]()}, map[reflect.Type]string{unit: "Unit"})
+	if err != nil {
+		t.Fatalf("unitHolder with Ünit as Unit: %v", err)
+	}
+	got, err := json.Marshal(out)
+	if want := `{"Unit":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]},` +
+		`"unitHolder":{"type":"object","properties":{"u":{"$ref":"#/components/schemas/Unit"}},"required":["u"]}}`; err != nil || string(got) != want {
+		t.Errorf("unitHolder with Ünit as Unit:\n got  %s (%v)\n want %s", got, err, want)
 	}
 }
 

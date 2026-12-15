@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -420,9 +421,9 @@ func TestComponentTagInvalidName(t *testing.T) {
 		}{}, "a b"},
 	} {
 		ht := reflect.TypeOf(c.holder)
-		want := "reflector: f: component tag " + strconv.Quote(c.name) + " is not a component name (want ^[A-Za-z0-9._-]+$)"
-		if err := reflectErr(t, ht); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%v:\n got  %v\n want %s", ht, err, want)
+		want := "reflector: f: component tag: apidoc: invalid component name " + strconv.Quote(c.name) + ": want ^[a-zA-Z0-9._-]+$"
+		if err := reflectErr(t, ht); err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, apidoc.ErrInvalidComponentName) {
+			t.Errorf("%v:\n got  %v\n want %s wrapping apidoc.ErrInvalidComponentName", ht, err, want)
 		}
 	}
 }

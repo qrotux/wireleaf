@@ -82,8 +82,10 @@ func ComponentName(t reflect.Type) string
   `ReflectComponents` when declaration order or exact numeric types matter.
 - **`ComponentName`** returns the component name of a type, after its
   pointers, when no `overrides` entry applies (see "Naming and collisions"),
-  and `""` for an unnamed type. Code that keys components by Go type, such as
-  the huma bridge, uses it to find the name a type is emitted under.
+  and `""` for an unnamed type. It does not check the name: `type Ünit` gives
+  `Ünit`, which `ReflectComponents` refuses. Code that keys components by Go
+  type, such as the huma bridge, uses it to find the name a type is emitted
+  under.
 - **`SubstituteOf`** returns the substitute that describes `t` after its
   pointers: its `Substitutes` entry, else its row of the built-in table unless
   `t` declares its own schema (see "Substitutes"). It does not validate
@@ -426,9 +428,11 @@ wrapper.
 **Errors.** The first three are checked on a tagged field, in this order; the
 fourth guards embedded structs:
 
-1. `reflector: <path>: component tag "…" is not a component name (want ^[A-Za-z0-9._-]+$)` —
+1. `reflector: <path>: component tag: apidoc: invalid component name "…": want ^[a-zA-Z0-9._-]+$` —
    an empty value or a character outside the OpenAPI component-key alphabet
-   (a full `#/components/schemas/X` pointer, say).
+   (a full `#/components/schemas/X` pointer, say); the check is
+   `apidoc.ValidateComponentName` and the error wraps
+   `apidoc.ErrInvalidComponentName`.
 2. `reflector: <path>: component tag cannot combine with <tags>: the $ref replaces the value they constrain` —
    every conflicting tag of the field, sorted. A tag conflicts when it sets a
    structural or validation keyword on the target (`iD`, `schema`, `ref`,
@@ -691,8 +695,8 @@ A **generic instantiation** is named by `ComponentName`'s rule, because its
 `reflect` name (`Page[example.com/app/sub.Leaf]`) lies outside the
 component-name alphabet: a pointer `*` becomes the piece `Ptr` and a slice
 `[]` the piece `List` (huma's `DefaultSchemaNamer` writes `List` too), every
-package qualifier is dropped, the rest is split at every character outside
-`[A-Za-z0-9_]`, and the pieces are joined with their first letters
+package qualifier is dropped, the rest is split at every character that is not
+a letter, a digit or `_`, and the pieces are joined with their first letters
 upper-cased. `Page[main.Leaf]` is `PageLeaf`, `Page[*main.Leaf]` is
 `PagePtrLeaf`, `Page[[]main.Leaf]` is `PageListLeaf`, `Page[[]*main.Leaf]` is
 `PageListPtrLeaf`, `Opt[*string]` is `OptPtrString`,
@@ -701,8 +705,19 @@ upper-cased. `Page[main.Leaf]` is `PageLeaf`, `Page[*main.Leaf]` is
 `Page[[2]main.Leaf]` is `Page2Leaf`. Dropping the qualifier makes
 `Page[a.Leaf]` and `Page[b.Leaf]` reached in one call collide, and so do
 `Page[Leaf]` and a plain `type PageLeaf`; give each one after the first an
-`overrides` entry. A non-generic name is kept as is, even
-outside the alphabet (`type Ünit` is `Ünit`).
+`overrides` entry.
+
+Every claimed name, generated or from `overrides`, must match the OpenAPI
+component-key pattern `^[a-zA-Z0-9._-]+$`; a name outside it is refused, never
+transliterated, because a guessed spelling can collide and the name ends up in
+every `$ref`'s JSON Pointer. A non-generic name is the Go name as is, so
+`type Ünit` claims `Ünit`, and a letter outside ASCII inside a generic name
+stays too (`Page[pkg.Ünit]` is `PageÜnit`, not `PageNit`). The error names the
+claiming type and wraps `apidoc.ErrInvalidComponentName`:
+`reflector: type <T>: apidoc: invalid component name "…": want ^[a-zA-Z0-9._-]+$; name it through ReflectComponents' overrides`.
+The names are checked in sorted order, before the collision check, so the
+first error is the same in every run. An `overrides` entry with a legal name
+(`Ünit` as `Unit`) is the fix.
 
 An **anonymous struct** has no type name, so it yields no definition: it is
 inlined where it appears, and as a root type it is simply absent from the

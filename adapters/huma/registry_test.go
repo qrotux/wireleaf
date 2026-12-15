@@ -365,6 +365,27 @@ func TestTrivialSchemaBodyPanicNamesTheCause(t *testing.T) {
 	}
 }
 
+// Ünit's name lies outside the OpenAPI component-key alphabet.
+type Ünit struct {
+	N int `json:"n"`
+}
+
+// A body type whose name the component set cannot take panics at registration
+// instead of emitting a key that breaks every $ref to it.
+func TestBodyNameOutsideAlphabetPanics(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	var msg string
+	func() {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		getBody[Ünit](api, "/unit")
+	}()
+	for _, want := range []string{"reflector: type huma.Ünit: ", "invalid component name"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("panic = %q, want it to contain %q", msg, want)
+		}
+	}
+}
+
 type Addr struct {
 	Street string `json:"street"`
 	City   string `json:"city"`

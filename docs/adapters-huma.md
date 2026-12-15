@@ -340,6 +340,12 @@ Contracts and gotchas:
   are always bound: an application struct named `ErrorModel` or `ErrorDetail`
   panics too, and the panic may name huma's type as the reaching side; rename
   the application's type.
+- **A component name outside the OpenAPI key alphabet panics.** A body that
+  reaches a struct whose name lies outside `^[a-zA-Z0-9._-]+$` (`type Ünit`, or
+  a generic instantiation over it) panics at wiring with the reflector's
+  `invalid component name` error naming the type, instead of emitting a key
+  that breaks every `$ref` to it; rename the type, or `Add` a component under
+  a legal name and bind it with `RegisterType`.
 - **A substituted body is answered as its `As`.** A table type whose `As` is
   the reflector's uuid or date string (`pgtype.UUID`, a `NullUUID`,
   `pgtype.Date`), as a top-level body or the element of a slice or map body,
@@ -734,7 +740,7 @@ does not, which is one more reason it is the shipped path.
 ## Build-time panics vs request-time behavior
 
 Panics (at wiring/startup time, except a component conversion error, below): nil `Components`/`Reflector`, reflection or
-registration failure (a component name two types claim included), anonymous body structs and named types whose declared schema is a `$ref`, a reached struct named like a component the set binds to another type, node wrappers reaching the
+registration failure (a component name two types claim, or one outside the OpenAPI key alphabet, included), anonymous body structs and named types whose declared schema is a `$ref`, a reached struct named like a component the set binds to another type, node wrappers reaching the
 reflector, unregistered `Node[W]`, `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
 clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as a

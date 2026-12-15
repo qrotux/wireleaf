@@ -269,7 +269,7 @@ func TestStrictMarshalersComponentDepthGuard(t *testing.T) {
 			G string `json:"g" component:"a b"`
 		} `json:"f" component:"X"`
 	}{})
-	if err := strictErr(t, r, midWalk); err == nil || !strings.Contains(err.Error(), `component tag "a b" is not a component name`) {
+	if err := strictErr(t, r, midWalk); err == nil || !strings.Contains(err.Error(), `component tag: apidoc: invalid component name "a b"`) {
 		t.Errorf("error mid-walk: got %v, want the invalid-name error", err)
 	}
 	if err := strictErr(t, r, reflect.TypeFor[marAfterTag]()); err == nil || err.Error() != wantValue {

@@ -5,15 +5,11 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
 )
-
-// componentName is the OpenAPI 3.1 alphabet of a components.schemas key.
-var componentName = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // componentConflictKeys are the structural and validation keywords a tag can
 // set: under a `component` tag they would constrain a value the $ref replaces.
@@ -187,8 +183,8 @@ func checkFlattenedComponentTags(st reflect.Type, path string) error {
 // tag dialect's messages.
 func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, propPath string) (*apidoc.IRNode, error) {
 	name := f.Tag.Get("component")
-	if !componentName.MatchString(name) {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag %q is not a component name (want ^[A-Za-z0-9._-]+$)", propPath, name))
+	if err := apidoc.ValidateComponentName(name); err != nil {
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag: %w", propPath, err))
 	}
 	// Only a slice, an array or a map field targets its items or values: a
 	// struct's embed-option map is not the field's own, so the whole struct
