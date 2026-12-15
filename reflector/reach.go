@@ -15,10 +15,6 @@ import (
 	"github.com/qrotux/wireleaf/jsonshape"
 )
 
-// A type's definition depends on the set of its reaches in a call, never on
-// their order, so a call walks its roots twice: a census that records every
-// reach, then a pass that places each reach by what the census recorded.
-
 // methodFailure is a user schema method that failed at a reach: it panicked,
 // returned an error, or its result was rejected.
 type methodFailure struct {
@@ -124,7 +120,10 @@ func promotedFrom(st reflect.Type, name string) reflect.Type {
 	return nil
 }
 
-// facts are what the census meets. None depends on placement: the census
+// facts are what the census meets. A type's definition depends on the set of
+// its reaches in a call, never on their order, so a call walks its roots
+// twice: a census that records every reach, then a pass that places each
+// reach by what the census recorded. No fact depends on placement: the census
 // keys a value-reach form by its own schema with every value reach inside it
 // written as a reference, and builds every definition outside any form.
 type facts struct {
@@ -185,7 +184,6 @@ type edge struct {
 type formRec struct {
 	t, ctx     reflect.Type
 	key, full  string
-	val        reflect.Value
 	at         reach
 	path       string
 	forming    map[reflect.Type]int
@@ -878,7 +876,7 @@ func (w *walker) censusReach(t reflect.Type, path string, at reach, ref *apidoc.
 	if outer != nil {
 		*outer = append(*outer, full)
 	}
-	w.facts.recs = append(w.facts.recs, formRec{t: t, ctx: w.ctx, key: string(key), full: full, val: at.val, at: at, path: path,
+	w.facts.recs = append(w.facts.recs, formRec{t: t, ctx: w.ctx, key: string(key), full: full, at: at, path: path,
 		forming: forming, mapForming: mapForming})
 	// A trivially inlined form is written in place, as a reference to it
 	// would be.

@@ -59,7 +59,7 @@ func TestExposerBehindPointers(t *testing.T) {
 		if got := walkJSON(t, nil, roots...); got != want {
 			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
 		}
-		if err := walkStrictErr(t, &reflector.Reflector{StrictMarshalers: true}, roots...); err != nil {
+		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, roots...); err != nil {
 			t.Errorf("%v with StrictMarshalers: %v", roots, err)
 		}
 	}

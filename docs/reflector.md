@@ -19,11 +19,10 @@ with its dominance rules, and the codec methods it calls at each position (see
 "Positions and rules"). Schemas a type declares itself keep working through
 swaggest/jsonschema-go's interfaces (`JSONSchema`, `PrepareJSONSchema`, `Enum`,
 …), recognised by method set; nothing in the module imports jsonschema-go, and
-its `go.mod` does not require it. The
-package's governing rule is **typed ingress**: a standard JSON Schema keyword
-the IR does not model is an *error naming the keyword*, never a silent drop.
-The single deliberate exception is the typeless schema (see "Opaque
-fallback").
+its `go.mod` does not require it. The package's governing rule is **typed
+ingress**: a standard JSON Schema keyword the IR does not model is an *error
+naming the keyword*, never a silent drop. The single deliberate exception is
+the typeless schema (see "Opaque fallback").
 
 ## Entry points
 
@@ -58,8 +57,9 @@ func ComponentName(t reflect.Type) string
   path. It renders every requested type into a named component, *plus* every
   auxiliary component reachable from it (nested structs, through slices, maps
   and pointers), deduped by name. The result depends on the set of types, never
-  on their order. Only struct types (possibly behind pointers) are accepted at
-  the top level; anything else is an error.
+  on their order, except that when several roots fail, the error returned is
+  the first in that order. Only struct types (possibly behind pointers) are
+  accepted at the top level; anything else is an error.
 - **`Reflect[T]` / `ReflectType`** are one-type conveniences that run the same
   pipeline and return the *top-level* schema of `T` as an `apidoc.Schema`
   (nested structs still reflect to `$ref`s). Gotchas: the result goes through
@@ -483,6 +483,13 @@ A Preparer receives `T`'s own schema with references as
 `#/definitions/<component name>`; its result is read back by `T`'s fields, so a
 property it adds that matches no field is dropped and `required` stays the
 policy's.
+
+Each reach hands the Preparer its own `ReflectType` (`*T` at a pointer reach)
+and `Parent`, the enclosing schema; every other field of the argument comes
+from decoding the schema's JSON. `T`'s component comes from `ReflectType` `T`
+and `Parent` nil, and a reach whose result differs is inline. A Preparer that
+fails on those arguments takes the component from the reaches where it works
+(see "Receivers").
 
 **Receivers.** A method is called on a fresh zero value at every reach except
 inside a template a sub-schema exposer returns, where it gets the live value.

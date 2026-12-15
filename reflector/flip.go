@@ -12,12 +12,6 @@ import (
 	"github.com/qrotux/wireleaf/apidoc"
 )
 
-// A node flips when the walker gives it another JSON type than swaggest's
-// rules give it, which read the type's kind or fields where encoding/json
-// writes what a codec method produces. A tag, an Enum value or a Preparer
-// result aimed at the old type is refused there, so that it never lands
-// silently on a node of another type.
-
 // baselineType is the JSON type swaggest's rules give the non-pointer type t
 // at every reach, or "" where they give no single type the walker could
 // differ from: a declared schema, an interface, an opaque codec struct.
@@ -114,9 +108,13 @@ func (w *walker) nodeType(n *apidoc.IRNode, t reflect.Type) string {
 }
 
 // flipped reports the old and new JSON types of t's node n at a reach where
-// its write methods are visible or not. A node that does not carry the type
-// the codec rules give it, such as a reference to a struct root kept as an
-// object, does not flip.
+// its write methods are visible or not. A node flips when swaggest's rules,
+// which read t's kind or fields, give another JSON type than what
+// encoding/json writes through a codec method; a tag, an Enum value or a
+// Preparer result aimed at the old type is refused there, so that it never
+// lands silently on a node of another type. A node that does not carry the
+// type the codec rules give it, such as a reference to a struct root kept as
+// an object, does not flip.
 func (w *walker) flipped(t reflect.Type, n *apidoc.IRNode, visible bool) (old, cur string, ok bool) {
 	old, cur = baselineType(t), walkerType(t, visible)
 	if old == "" || cur == "" || old == cur || w.nodeType(n, t) != cur {
