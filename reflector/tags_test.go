@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/swaggest/jsonschema-go"
-
+	"github.com/qrotux/wireleaf/internal/corpus"
 	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -116,22 +114,11 @@ func TestTagDialectErrors(t *testing.T) {
 }
 
 // TestTagDialectCoversEngineTags pins the dialect's scalar keys to
-// swaggest's: every scalar field of jsonschema.Schema, named by lower-casing
-// its first letter, in field order, which orders the joined parse errors.
+// corpus.DialectKeys, which reflector/compat pins to swaggest's Schema; the
+// order orders the joined parse errors.
 func TestTagDialectCoversEngineTags(t *testing.T) {
-	scalar := map[reflect.Type]bool{}
-	for _, v := range []any{"", new(string), int64(0), new(int64), float64(0), new(float64), false, new(bool)} {
-		scalar[reflect.TypeOf(v)] = true
-	}
-	var want []string
-	st := reflect.TypeFor[jsonschema.Schema]()
-	for i := range st.NumField() {
-		if f := st.Field(i); scalar[f.Type] {
-			want = append(want, strings.ToLower(f.Name[:1])+f.Name[1:])
-		}
-	}
-	if got := reflector.DialectKeys(); !slices.Equal(got, want) {
-		t.Errorf("dialect keys:\n got  %v\n want %v", got, want)
+	if got := reflector.DialectKeys(); !slices.Equal(got, corpus.DialectKeys) {
+		t.Errorf("dialect keys:\n got  %v\n want %v", got, corpus.DialectKeys)
 	}
 }
 

@@ -1,4 +1,4 @@
-package reflector_test
+package compat
 
 import (
 	"encoding/json"
@@ -116,7 +116,7 @@ func (pfFormat) PrepareJSONSchema(s *jsonschema.Schema) error {
 // bytes are the baseline's: a property no field writes is not read back.
 func TestPreparerOnFlippedNode(t *testing.T) {
 	_, err := reflectWith(t, nil, reflect.TypeFor[pfFlipField]())
-	want := "reflector: pfFlip: reflector_test.pfFlip.PrepareJSONSchema targets an object but the type is written as a string"
+	want := "reflector: pfFlip: compat.pfFlip.PrepareJSONSchema targets an object but the type is written as a string"
 	if err == nil || err.Error() != want {
 		t.Errorf("field: error %v, want %s", err, want)
 	}

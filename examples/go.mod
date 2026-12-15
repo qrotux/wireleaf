@@ -9,11 +9,7 @@ require (
 	github.com/qrotux/wireleaf/reflector v0.6.0
 )
 
-require (
-	github.com/qrotux/wireleaf/jsonshape v0.0.0-00010101000000-000000000000 // indirect
-	github.com/swaggest/jsonschema-go v0.3.79 // indirect
-	github.com/swaggest/refl v1.4.0 // indirect
-)
+require github.com/qrotux/wireleaf/jsonshape v0.0.0-00010101000000-000000000000 // indirect
 
 // Examples always build against the sibling checkouts; the require versions
 // above are never fetched.

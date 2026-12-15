@@ -64,6 +64,15 @@ var ErrorSlugs = []string{
 // Configs are the differential's configurations; "*" in a manifest stands for all of them.
 var Configs = []string{"default", "strict", "close", "nullpolicy", "order"}
 
+// DialectKeys are swaggest/jsonschema-go v0.3.79's scalar Schema keys in field order, the tag dialect the reflector reads.
+var DialectKeys = []string{
+	"iD", "schema", "ref", "comment", "title", "description",
+	"readOnly", "writeOnly", "deprecated",
+	"multipleOf", "maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum",
+	"maxLength", "minLength", "pattern", "maxItems", "minItems", "uniqueItems",
+	"maxProperties", "minProperties", "format", "contentMediaType", "contentEncoding",
+}
+
 // Manifest parses the embedded manifest name, "flips-expected" or
 // "newly-failing-expected": one `<shape>\t<config|*>\t<slug>[,<slug>…]` per
 // line, `#` lines and blank lines skipped.

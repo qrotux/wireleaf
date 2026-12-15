@@ -18,7 +18,8 @@ The reflector walks each type the way `encoding/json` writes it, through
 with its dominance rules, and the codec methods it calls at each position (see
 "Positions and rules"). Schemas a type declares itself keep working through
 swaggest/jsonschema-go's interfaces (`JSONSchema`, `PrepareJSONSchema`, `Enum`,
-…), recognised by method set; no production file imports jsonschema-go. The
+…), recognised by method set; nothing in the module imports jsonschema-go, and
+its `go.mod` does not require it. The
 package's governing rule is **typed ingress**: a standard JSON Schema keyword
 the IR does not model is an *error naming the keyword*, never a silent drop.
 The single deliberate exception is the typeless schema (see "Opaque

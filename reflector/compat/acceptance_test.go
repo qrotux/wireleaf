@@ -327,6 +327,15 @@ func TestInlineCycles(t *testing.T) {
 		{"self-referential template", types(reflect.TypeFor[acCycHolder]()), `{"acCyc":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"]},"acCycArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCyc"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"],"title":"live"}]},"acCycHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycArm"},"n":{"$ref":"#/components/schemas/acCyc"}},"required":["a","n"]}}`, false},
 		{"self-referential template, same form", types(reflect.TypeFor[acCycEqHolder]()), `{"acCycEq":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/acCycEq"},{"type":"null"}]},"v":{"type":"integer"}},"required":["next","v"],"title":"cyc"},"acCycEqArm":{"oneOf":[{"$ref":"#/components/schemas/acCycEq"}]},"acCycEqHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/acCycEqArm"},"n":{"$ref":"#/components/schemas/acCycEq"}},"required":["a","n"]}}`, false},
 	})
+	t.Run("another form", func(t *testing.T) {
+		checkReaches(t, []reachCase{
+			// The field defines the string form; the holder's map value is the
+			// object inline, and the map value inside it the reference.
+			{"another form", roots(reflect.TypeFor[icFmtHolder]()),
+				`{"icFmt":{"type":"string","format":"fmt"},"icFmtHolder":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/icFmt"},` +
+					`"m":{"type":"object","additionalProperties":{"type":"object","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/icFmt"}}},"required":["kids"]}}},"required":["f","m"]}}`, false},
+		})
+	})
 }
 
 type acNamedStruct struct {

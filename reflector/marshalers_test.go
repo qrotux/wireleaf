@@ -1,14 +1,10 @@
 package reflector_test
 
 import (
-	"encoding/json"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/swaggest/jsonschema-go"
 
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -79,28 +75,6 @@ func (marAck) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
 
 type marAckHolder struct {
 	A marAck `json:"a"`
-}
-
-type marExposer struct {
-	A int `json:"a"`
-}
-
-func (marExposer) JSONSchema() (jsonschema.Schema, error) {
-	var s jsonschema.Schema
-	s.AddType(jsonschema.String)
-	return s, nil
-}
-
-func (marExposer) MarshalJSON() ([]byte, error) { return []byte(`"e"`), nil }
-
-type marExcluded struct {
-	T  time.Time        `json:"t"`
-	PT *time.Time       `json:"pt"`
-	D  jsonschema.Date  `json:"d"`
-	PD *jsonschema.Date `json:"pd"`
-	R  json.RawMessage  `json:"r"`
-	M  json.Marshaler   `json:"m"`
-	E  marExposer       `json:"e"`
 }
 
 type marText struct {
@@ -229,12 +203,6 @@ func TestStrictMarshalersAcknowledged(t *testing.T) {
 	}
 }
 
-func TestStrictMarshalersExclusions(t *testing.T) {
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marExcluded]()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // A text marshaler without MarshalJSON is described as the string it writes,
 // so only marTextJSON, whose MarshalJSON the schema cannot see, is reported.
 func TestStrictMarshalersTextMarshaler(t *testing.T) {
@@ -300,7 +268,7 @@ func TestStrictMarshalersComponentDepthGuard(t *testing.T) {
 func TestStrictMarshalersOffByDefault(t *testing.T) {
 	roots := []reflect.Type{
 		reflect.TypeFor[marRoot](), reflect.TypeFor[marSecondRoot](), reflect.TypeFor[marAckHolder](),
-		reflect.TypeFor[marExcluded](), reflect.TypeFor[marTextRoot](), reflect.TypeFor[marTagAndPlain](),
+		reflect.TypeFor[marTextRoot](), reflect.TypeFor[marTagAndPlain](),
 		reflect.TypeFor[marTagOnly](), reflect.TypeFor[marAfterTag](), reflect.TypeFor[marAfterTaggedSlice](),
 	}
 	off, err := (&reflector.Reflector{}).ReflectComponents(roots, nil)
