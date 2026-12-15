@@ -233,3 +233,67 @@ func TestTagMatrixShape(t *testing.T) {
 		}
 	}
 }
+
+// TestManifestFormat pins what both manifests' readers rely on: each
+// (shape, config) is listed once across the two files, so routing a
+// difference to one file is unambiguous. Shapes are not checked here, since
+// some live outside this package.
+func TestManifestFormat(t *testing.T) {
+	files := map[string][]string{
+		"flips-expected":         FlipSlugs,
+		"newly-failing-expected": ErrorSlugs,
+	}
+	seen := map[[2]string]string{}
+	for name, slugs := range files {
+		lines, err := Manifest(name)
+		if err != nil {
+			t.Fatalf("Manifest(%q): %v", name, err)
+		}
+		if len(lines) == 0 {
+			t.Errorf("%s: no lines", name)
+		}
+		for i, l := range lines {
+			if l.Config != "*" && !slices.Contains(Configs, l.Config) {
+				t.Errorf("%s: %s: unknown configuration %q", name, l.Shape, l.Config)
+			}
+			for j, s := range l.Slugs {
+				if !slices.Contains(slugs, s) {
+					t.Errorf("%s: %s %s: slug %q is not one of this file's slugs", name, l.Shape, l.Config, s)
+				}
+				if slices.Contains(l.Slugs[:j], s) {
+					t.Errorf("%s: %s %s: slug %q repeated", name, l.Shape, l.Config, s)
+				}
+			}
+			if i > 0 {
+				p := lines[i-1]
+				if c := strings.Compare(p.Shape, l.Shape); c > 0 || c == 0 && p.Config >= l.Config {
+					t.Errorf("%s: %s %s is not after %s %s", name, l.Shape, l.Config, p.Shape, p.Config)
+				}
+			}
+			configs := []string{l.Config}
+			if l.Config == "*" {
+				configs = Configs
+			}
+			for _, c := range configs {
+				k := [2]string{l.Shape, c}
+				if prev, ok := seen[k]; ok {
+					t.Errorf("%s: %s %s is already listed in %s", name, l.Shape, c, prev)
+				}
+				seen[k] = name
+			}
+		}
+	}
+	for _, s := range FlipSlugs {
+		if strings.HasPrefix(s, "err-") {
+			t.Errorf("flip slug %q has the error prefix", s)
+		}
+	}
+	for _, s := range ErrorSlugs {
+		if !strings.HasPrefix(s, "err-") {
+			t.Errorf("error slug %q lacks the err- prefix", s)
+		}
+	}
+	if _, err := Manifest("no-such-manifest"); err == nil {
+		t.Error("Manifest of an unknown name gave no error")
+	}
+}

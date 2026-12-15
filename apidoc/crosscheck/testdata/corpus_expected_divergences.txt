@@ -5,12 +5,11 @@ Bytes	a nil byte slice writes null, which the default nullability policy does no
 DomFirst	a field declared before the embed it shadows is described with the shadowed field's type.
 EAL	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 EMJ	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-EmbPtr	a nil embedded pointer drops its promoted fields from the wire, while the schema keeps them required; a documented boundary.
+EmbPtr	a nil embedded pointer drops its promoted fields from the wire, while the schema keeps them required; a known boundary.
 EnumOldBlob	a named byte slice writes a base64 string, while the schema keeps an array of integers with its enum.
 EnumOldLevel	a value MarshalText writes a string, while the schema keeps the integer kind and its integer enum.
 EnumOldMixedMap	a map value whose type has a pointer MarshalJSON and a value MarshalText writes the text string, while the schema keeps the integer kind.
 GenericHolder	the generic component name keeps the type argument's import path, whose slashes break the reference to it.
-InlineCycle	a nil map writes null, which the default nullability policy does not admit; a documented boundary.
 InlineEnum	nil slices and maps write null, which the default nullability policy does not admit; a documented boundary.
 Lv	a value MarshalText writes a string, while the schema keeps the integer kind.
 MOEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
@@ -41,10 +40,9 @@ TemplateCycle	the declared oneOf requires fields the arm never writes, so the de
 Tg	a tagged unexported embed writes its property, while the schema leaves it out and so accepts any value there.
 UEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 UnmarshalTextOnly	a struct with only a pointer UnmarshalText writes its fields, while the schema describes a string; kept for compatibility.
-Unsigned	the schema sets no upper bound for a uint8, so it accepts values encoding/json never writes; a documented boundary.
+Unsigned	the schema sets no upper bound for a uint8, so it accepts values encoding/json never writes; a known boundary.
 VTField	a value MarshalText writes a string, while the schema references the object component.
 VTRoot	a root with a value MarshalText writes a string, while its component stays the object other schemas build on; kept for compatibility.
-Wrap	a nil map writes null, which the default nullability policy does not admit; a documented boundary.
 hk-All2	a declared allOf behind a double pointer is lost, and the schema describes the Go fields instead.
 hk-Any2	a declared anyOf behind a double pointer is lost, and the schema describes the Go fields instead.
 hk-O2	a declared oneOf behind a double pointer is lost, and the schema describes the Go fields instead.

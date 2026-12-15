@@ -49,8 +49,8 @@ var addedCases = []Case{
 	{Name: "RefDesc", Group: "hook", T: reflect.TypeFor[RefDescHolder](), Samples: []any{RefDescHolder{RefDesc{1}, Leaf{2}}}, Never: []string{`[]`, `{"r":{"a":"x"},"l":{"a":2}}`}},
 	{Name: "RefDescRoot", Group: "hook", T: reflect.TypeFor[RefDesc](), Samples: []any{RefDesc{1}}, Never: []string{`[]`, `{"a":"x"}`}, Roots: []reflect.Type{reflect.TypeFor[RefDesc](), reflect.TypeFor[Leaf]()}},
 
-	{Name: "InlineCycle", Group: "cycle", T: reflect.TypeFor[InlineCycle](), Samples: []any{InlineCycle{map[string]CycNode{"a": {map[string]CycNode{"b": {}}}}}}, Never: []string{`[]`, `{"M":{"a":"node"}}`}},
-	{Name: "Wrap", Group: "cycle", T: reflect.TypeFor[Wrap](), Samples: []any{Wrap{map[string]WrapNode{"a": {}}}}, Never: []string{`[]`, `{"M":{"a":"node"}}`}, Roots: []reflect.Type{reflect.TypeFor[WrapNode](), reflect.TypeFor[Wrap]()}},
+	{Name: "InlineCycle", Group: "cycle", T: reflect.TypeFor[InlineCycle](), Samples: []any{InlineCycle{map[string]CycNode{"a": {map[string]CycNode{"b": {Kids: map[string]CycNode{}}}}}}}, Never: []string{`[]`, `{"M":{"a":"node"}}`}},
+	{Name: "Wrap", Group: "cycle", T: reflect.TypeFor[Wrap](), Samples: []any{Wrap{map[string]WrapNode{"a": {W: Wrap{M: map[string]WrapNode{}}}}}}, Never: []string{`[]`, `{"M":{"a":"node"}}`}, Roots: []reflect.Type{reflect.TypeFor[WrapNode](), reflect.TypeFor[Wrap]()}},
 	{Name: "TemplateCycle", Group: "cycle", T: reflect.TypeFor[TemplateCycle](), Samples: []any{TemplateCycle{}, TemplateCycle{N: TCNode{V: 1, Next: &TCNode{}}}}, Never: []string{`[]`, `{"a":{},"n":{"next":1,"v":null}}`}},
 
 	{Name: "VTField", Group: "text", T: reflect.TypeFor[VTField](), Samples: []any{VTField{}}, Never: []string{`[]`, `{"v":{"N":0}}`}},
