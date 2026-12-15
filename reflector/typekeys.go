@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -86,10 +87,12 @@ func typed(key string) bool {
 }
 
 // checkValue refuses the value v of the value tag key that has none of the
-// node's JSON types, or, on an integer node of a sized integer kind t, lies
-// outside the kind's range. The value is not validated further: JSON Schema
-// only recommends that a default validate.
-func checkValue(types []string, t reflect.Type, key string, v any, path string) error {
+// node's JSON types, or, on an integer node of a sized integer kind t or a
+// number node of a float32, lies outside the kind's range. A float32's range
+// error names v by text when set, the tag as written, since v's JSON
+// rewrites an exponent. The value is not validated further: JSON Schema only
+// recommends that a default validate.
+func checkValue(types []string, t reflect.Type, key string, v any, text, path string) error {
 	types = checkedTypes(types)
 	if types == nil {
 		return nil
@@ -106,10 +109,21 @@ func checkValue(types []string, t reflect.Type, key string, v any, path string) 
 	if !fits {
 		return notOfType(path, key, string(b), types)
 	}
-	if !slices.Contains(types, "integer") || len(b) == 0 || b[0] == 'n' || !outOfRange(t, string(b)) {
+	if len(b) == 0 || b[0] == 'n' {
 		return nil
 	}
-	return rangeErr(path, key, string(b), t.Kind().String())
+	if slices.Contains(types, "integer") && outOfRange(t, string(b)) {
+		return rangeErr(path, key, string(b), t.Kind().String())
+	}
+	if slices.Contains(types, "number") && t != nil && t.Kind() == reflect.Float32 {
+		if _, err := strconv.ParseFloat(string(b), 32); errors.Is(err, strconv.ErrRange) {
+			if text == "" {
+				text = string(b)
+			}
+			return rangeErr(path, key, text, t.Kind().String())
+		}
+	}
+	return nil
 }
 
 // outOfRange reports that the JSON number text s lies outside the range of t's
@@ -141,7 +155,8 @@ func outOfRange(t reflect.Type, s string) bool {
 
 // checkList checks each value of vals, the JSON array raw decoded, against
 // types and t's range by its literal text, which a float64 would round. An
-// integer node takes each integer it is handed exactly.
+// integer node takes each integer it is handed exactly, one beyond 64 bits as
+// its literal.
 func checkList(raw string, vals []any, types []string, t reflect.Type, key, path string) error {
 	var lits []any
 	d := json.NewDecoder(strings.NewReader(raw))
@@ -151,7 +166,7 @@ func checkList(raw string, vals []any, types []string, t reflect.Type, key, path
 	}
 	integer := slices.Contains(types, "integer")
 	for i, lit := range lits {
-		if err := checkValue(types, t, key, lit, path); err != nil {
+		if err := checkValue(types, t, key, lit, "", path); err != nil {
 			return err
 		}
 		num, ok := lit.(json.Number)
@@ -162,6 +177,8 @@ func checkList(raw string, vals []any, types []string, t reflect.Type, key, path
 			vals[i] = v
 		} else if v, err := strconv.ParseUint(string(num), 10, 64); err == nil {
 			vals[i] = v
+		} else if _, ok := new(big.Int).SetString(string(num), 10); ok {
+			vals[i] = num
 		}
 	}
 	return nil

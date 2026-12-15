@@ -479,8 +479,8 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neReferFalse](), `{"neReferFalse":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`},
 		{reflect.TypeFor[neReferTagged](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]},"neReferTagged":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
 		{reflect.TypeFor[neReferField](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]},"neReferField":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
-		// Without the constraint on the old type, and with an Enum of the
-		// strings the type writes.
+		// Without an integer constraint on a type written as a string, and
+		// with an Enum of the strings the type writes.
 		{reflect.TypeFor[neFlipTagFixed](), `{"neFlipTagFixed":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
 		{reflect.TypeFor[neEnumOldFixed](), `{"neEnumOldFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neLevelWords"}},"required":["v"]},"neLevelWords":{"type":"string","enum":["low","high"]}}`},
 	} {

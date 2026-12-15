@@ -420,7 +420,7 @@ error (see "Errors"): that nested map value has no component to refer to.
   fields: `minimum`/`maximum`, `minLength`/`maxLength`/`pattern`, `format`,
   `title`/`description`, `enum:"a,b"` (an enum tag yields a `KindEnum` node;
   an enum without a type is an error; a named slice or map whose `Enum()`
-  values are of another JSON type is a reflection error — put the values on
+  values are of another JSON type is a reflection error; put the values on
   the elements with `items.enum` / `additionalProperties.enum`; an
   `Enum()`/`NamedEnum()` value a scalar's node does not admit is a reflection
   error too, unless rule 8 types the node by those values), plus `const`,
@@ -428,24 +428,26 @@ error (see "Errors"): that nested map value has no component to refer to.
   counts, `uniqueItems`, `contentEncoding`/`contentMediaType`. Each tag is
   judged by the JSON type its node is written as: a constraint keyword of
   another type, a `default`, `const`, `example`, `examples` or `enum` value of
-  another type or a text no type of the node reads, or an integer value
-  outside the Go kind's range is an error (see "Flipped nodes" for the table
-  of keywords and types). An `enum` tag that is a JSON array is taken as
-  written, its values checked so; otherwise each part of its comma list,
-  untrimmed (`enum:"1, 2"` on an `int` refuses `" 2"`), is parsed by the
-  node's JSON type: a string as written, an integer by
-  `strconv.ParseInt`/`ParseUint` in the range of the Go kind (64-bit signed
-  where the kind is written as another type), a number by `strconv.ParseFloat`
-  at the kind's size, a boolean by `strconv.ParseBool`. An array or object
-  node takes only the JSON array form (`enum:"[[1,2]]"` on `[]int`); its error
-  on a comma list points to `items.enum` / `additionalProperties.enum`. A
-  pointer adds null to the values, so `*int` with `enum:"1,2"` is
-  `{"type":["integer","null"],"enum":[1,2,null]}`, and `Level`, written as a
-  string, gives `["1","2"]`. An `enum` tag on a field or element written as a
-  `$ref`, by its type or by a `ref` tag, is an error: the definition's own
-  values stand. `x-…` keys go into IR Extensions (any `$ref` inside an
-  extension value is rewritten into document coordinates so
-  the dangling-ref check sees it); a non-`x-` unmatched key is an error.
+  another type or a text no type of the node reads (`NaN` and `Inf` among
+  them), or an integer value outside the Go kind's range or a number beyond a
+  `float32` is an error (see "Flipped nodes" for the table of keywords and
+  types). An `enum` tag that is a JSON array is taken as written, its values
+  checked so; otherwise each part of its comma list, untrimmed (`enum:"1, 2"`
+  on an `int` refuses `" 2"`), is parsed by the node's JSON type: a string as
+  written, an integer by `strconv.ParseInt`/`ParseUint` in the range of the Go
+  kind (any integer where the Go type has no integer kind, such as `big.Int`,
+  one beyond 64 bits kept exactly, as in the JSON array form), a number by
+  `strconv.ParseFloat` at the kind's size, a boolean by `strconv.ParseBool`.
+  An array or object node takes only the JSON array form (`enum:"[[1,2]]"` on
+  `[]int`); its error on a comma list points to `items.enum` /
+  `additionalProperties.enum`. A pointer adds null to the values, so `*int`
+  with `enum:"1,2"` is
+  `{"type":["integer","null"],"enum":[1,2,null],"format":"int64"}`, and
+  `Level`, written as a string, gives `["1","2"]`. An `enum` tag on a field or
+  element written as a `$ref`, by its type or by a `ref` tag, is an error: the
+  definition's own values stand. `x-…` keys go into IR Extensions (any `$ref`
+  inside an extension value is rewritten into document coordinates so the
+  dangling-ref check sees it); a non-`x-` unmatched key is an error.
   `doc:"…"` is accepted as an alias of `description:"…"` (huma's dialect), so
   wire types, bodies and input structs share one tag; both present with
   different text is a reflection error.
@@ -540,8 +542,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
-| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
-| an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or an `enum` number beyond a `float32` | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
+| an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
@@ -655,8 +657,9 @@ gives `"default":"1"` and with `enum:"1,2"` gives `"enum":["1","2"]`.
 - a value of another type: `reflector: <path>: tag <k> value <v> is not
   <an integer>, the JSON type the field is written as`, `<v>` the value's
   JSON text, or the tag's text quoted when no type of the node reads it;
-- an integer value outside the kind's range: `reflector: <path>: tag <k>
-  value <v> is out of range for <int8>`.
+- an integer value outside the kind's range, or a number beyond a
+  `float32`: `reflector: <path>: tag <k> value <v> is out of range for
+  <int8>`.
 
 The article is that of the node's first type besides null. An
 `Enum()`/`NamedEnum()` value is judged by the node the type is written as

@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"math/big"
 	"reflect"
 	"testing"
 
@@ -118,6 +119,15 @@ type (
 	tkPtrIntMaxLength struct {
 		V *int `json:"v" maxLength:"3"`
 	}
+	tkFloatNaN struct {
+		V float64 `json:"v" default:"NaN"`
+	}
+	tkFloatInf struct {
+		V float64 `json:"v" example:"Inf"`
+	}
+	tkFloat32Default struct {
+		V float32 `json:"v" default:"1e39"`
+	}
 	// tkStrInt is written as a string or an integer.
 	tkStrInt        int
 	tkStrIntMinimum struct {
@@ -204,6 +214,13 @@ func TestTypeKeys(t *testing.T) {
 			`reflector: tkIntDefaultWord.v: tag default value "abc" is not an integer` + tail, true},
 		{"const that is no integer", roots(reflect.TypeFor[tkIntConstWord]()),
 			`reflector: tkIntConstWord.v: tag const value "x" is not an integer` + tail, true},
+		// JSON writes no NaN or Inf, and a float32 holds no 1e39.
+		{"NaN default", roots(reflect.TypeFor[tkFloatNaN]()),
+			`reflector: tkFloatNaN.v: tag default value "NaN" is not a number` + tail, true},
+		{"Inf example", roots(reflect.TypeFor[tkFloatInf]()),
+			`reflector: tkFloatInf.v: tag example value "Inf" is not a number` + tail, true},
+		{"default out of float32", roots(reflect.TypeFor[tkFloat32Default]()),
+			"reflector: tkFloat32Default.v: tag default value 1e39 is out of range for float32", true},
 		// The article names the first type besides null.
 		{"maxLength on a pointer to an integer", roots(reflect.TypeFor[tkPtrIntMaxLength]()),
 			"reflector: tkPtrIntMaxLength.v: tag maxLength does not apply to an integer" + tail, true},
@@ -303,6 +320,15 @@ type (
 	teJSONWrongType struct {
 		V int `json:"v" enum:"[1,\"a\"]"`
 	}
+	teBigInt struct {
+		V *big.Int `json:"v" enum:"99999999999999999999"`
+	}
+	teBigIntJSON struct {
+		V *big.Int `json:"v" enum:"[99999999999999999999]"`
+	}
+	teInt64JSON struct {
+		V int64 `json:"v" enum:"[99999999999999999999]"`
+	}
 )
 
 // TestEnumByNodeType pins that an enum tag is read by the JSON type the field
@@ -357,5 +383,13 @@ func TestEnumByNodeType(t *testing.T) {
 			"reflector: teRefTagString.v: tag enum cannot constrain a $ref to X; put the constraint on X itself", true},
 		{"JSON array value of another type", roots(reflect.TypeFor[teJSONWrongType]()),
 			`reflector: teJSONWrongType.v: tag enum value "a" is not an integer` + tail, true},
+		// big.Int has no integer kind to bound it: a wide literal is kept
+		// exactly, from a comma list and a JSON array alike.
+		{"wide integer on big.Int", roots(reflect.TypeFor[teBigInt]()),
+			prop("teBigInt", `{"type":["integer","null"],"enum":[99999999999999999999,null]}`), false},
+		{"wide JSON integer on big.Int", roots(reflect.TypeFor[teBigIntJSON]()),
+			prop("teBigIntJSON", `{"type":["integer","null"],"enum":[99999999999999999999,null]}`), false},
+		{"wide JSON integer on int64", roots(reflect.TypeFor[teInt64JSON]()),
+			"reflector: teInt64JSON.v: tag enum value 99999999999999999999 is out of range for int64", true},
 	})
 }

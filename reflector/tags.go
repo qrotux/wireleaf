@@ -223,7 +223,9 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.Struc
 	}
 	has := func(t string) bool { return slices.Contains(types, t) }
 	if has("number") {
-		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+		// NaN and ±Inf, which JSON cannot write, are left to another type or
+		// refused as a text no type reads, as enumPart refuses them.
+		if v, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			return v, true, nil
 		}
 	}
@@ -335,6 +337,11 @@ func enumPart(s string, types []string, t reflect.Type) (v any, ok bool, kind st
 				if i, err = strconv.ParseInt(s, 10, bits); err == nil {
 					return i, true, ""
 				}
+				// A type with no integer kind, such as big.Int, has no range:
+				// a literal beyond int64 is kept exactly, as inlineValue keeps it.
+				if b, ok := new(big.Int).SetString(s, 10); ok && errors.Is(err, strconv.ErrRange) && (t == nil || kindType(t) != typ) {
+					return json.Number(b.String()), true, ""
+				}
 			}
 			if errors.Is(err, strconv.ErrRange) {
 				kind = k.String()
@@ -406,7 +413,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 		return nil, none, err
 	}
 	if ok {
-		if err = checkValue(types, t, "default", v, path); err != nil {
+		if err = checkValue(types, t, "default", v, f.Tag.Get("default"), path); err != nil {
 			return nil, none, err
 		}
 		if n, err = setKeywords(n, map[string]any{"default": v}); err != nil {
@@ -416,7 +423,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if v, ok, err = w.inlineValue(n, types, f.Tag, "const", "", path); err != nil {
 		return nil, none, err
 	} else if ok {
-		if err = checkValue(types, t, "const", v, path); err != nil {
+		if err = checkValue(types, t, "const", v, f.Tag.Get("const"), path); err != nil {
 			return nil, none, err
 		}
 		if n, err = setKeywords(n, map[string]any{"const": v}); err != nil {
@@ -510,7 +517,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 		return nil, err
 	}
 	if ok {
-		if err = checkValue(types, t, "example", v, path); err != nil {
+		if err = checkValue(types, t, "example", v, tag.Get("example"), path); err != nil {
 			return nil, err
 		}
 		if n, err = setKeywords(n, map[string]any{"examples": []any{encode(v)}}); err != nil {
@@ -659,7 +666,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 			return nil, none, err
 		}
 		if ok {
-			if err = checkValue(kind.Types, t, key, v, path); err != nil {
+			if err = checkValue(kind.Types, t, key, v, f.Tag.Get(key), path); err != nil {
 				return nil, none, err
 			}
 			if n, err = setKeywords(n, map[string]any{key: quoted(v)}); err != nil {
