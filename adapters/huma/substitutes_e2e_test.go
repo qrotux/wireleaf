@@ -499,3 +499,23 @@ func TestInvalidSubstitutePanicsWithItsError(t *testing.T) {
 		t.Fatalf("panic:\n got  %s\n want %s", msg, want)
 	}
 }
+
+type subEmbedFieldMembers struct {
+	M SubMembers `json:",embed"`
+}
+
+// A named field under the embed option is written in place too, so it keeps
+// its own type as in the reflector.
+func TestAuxTypesKeepsAnEmbedOptionField(t *testing.T) {
+	if !jsonshape.V2() {
+		t.Skip("the embed option needs the v2-backed encoding/json")
+	}
+	stub := stubSubstituter{
+		reflect.TypeFor[SubMembers](): {As: reflect.TypeFor[subRootTwice]()},
+		reflect.TypeFor[SubKeys]():    {As: reflect.TypeFor[SubTarget]()},
+	}
+	got := auxTypes(reflect.TypeFor[subEmbedFieldMembers](), stub)
+	if len(got["SubTarget"]) != 1 || len(got["subRootTwice"]) != 0 {
+		t.Fatalf("candidates = %v, want SubTarget and no subRootTwice", got)
+	}
+}
