@@ -474,6 +474,14 @@ type (
 	seArrayHolder struct {
 		V seArray `json:"v"`
 	}
+	// seTextStruct's pointer UnmarshalText makes it a string node, beside a
+	// MarshalJSON its integer Enum values do not retype.
+	seTextStruct struct {
+		A int `json:"a"`
+	}
+	seTextStructHolder struct {
+		V seTextStruct `json:"v"`
+	}
 	// seLive's Enum reads its receiver: a zero one lists strings, a live one
 	// integers.
 	seLive    int
@@ -500,16 +508,19 @@ func (sePlain) Enum() []any { return []any{"red", "green"} }
 func (seNamed) NamedEnum() ([]any, []string) {
 	return []any{1, "red"}, []string{"One", "Red"}
 }
-func (*sePtrColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
-func (sePtrColor) Enum() []any                   { return []any{"red", "green"} }
-func (seMixed) MarshalJSON() ([]byte, error)     { return []byte(`"a"`), nil }
-func (seMixed) Enum() []any                      { return []any{"a", nil, 1} }
-func (seMixedNum) MarshalJSON() ([]byte, error)  { return []byte(`1`), nil }
-func (seMixedNum) Enum() []any                   { return []any{1, true, 0.5, "x"} }
-func (seObject) Enum() []any                     { return []any{map[string]any{}} }
-func (seArray) MarshalJSON() ([]byte, error)     { return []byte(`[1]`), nil }
-func (seArray) Enum() []any                      { return []any{[]any{1}} }
-func (seLive) MarshalJSON() ([]byte, error)      { return []byte(`"red"`), nil }
+func (*sePtrColor) MarshalJSON() ([]byte, error)  { return []byte(`"red"`), nil }
+func (sePtrColor) Enum() []any                    { return []any{"red", "green"} }
+func (seMixed) MarshalJSON() ([]byte, error)      { return []byte(`"a"`), nil }
+func (seMixed) Enum() []any                       { return []any{"a", nil, 1} }
+func (seMixedNum) MarshalJSON() ([]byte, error)   { return []byte(`1`), nil }
+func (seMixedNum) Enum() []any                    { return []any{1, true, 0.5, "x"} }
+func (seObject) Enum() []any                      { return []any{map[string]any{}} }
+func (seArray) MarshalJSON() ([]byte, error)      { return []byte(`[1]`), nil }
+func (seArray) Enum() []any                       { return []any{[]any{1}} }
+func (seTextStruct) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+func (*seTextStruct) UnmarshalText([]byte) error  { return nil }
+func (seTextStruct) Enum() []any                  { return []any{1, 2} }
+func (seLive) MarshalJSON() ([]byte, error)       { return []byte(`"red"`), nil }
 func (l seLive) Enum() []any {
 	if l != 0 {
 		return []any{1, 2}
@@ -558,6 +569,9 @@ func TestEnumFlipScalarEnum(t *testing.T) {
 			"reflector: seObject: reflector_test.seObject.Enum value {} is not an integer" + tail, true},
 		{"array value beside a marshaler", roots(reflect.TypeFor[seArrayHolder]()),
 			"reflector: seArray: reflector_test.seArray.Enum value [1] is not an integer" + tail, true},
+		// A struct written as a string is a scalar node too.
+		{"struct written as a string", roots(reflect.TypeFor[seTextStructHolder]()),
+			"reflector: seTextStruct: reflector_test.seTextStruct.Enum value 1 is not a string" + tail, true},
 		// The node's type is read on a zero receiver; the live values the
 		// flipped node does not admit fail as for other flips.
 		{"live values beside a flip", roots(reflect.TypeFor[seLiveHolder]()),

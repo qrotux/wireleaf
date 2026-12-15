@@ -421,9 +421,11 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
-value's JSON text, and the articles are those of "Flipped nodes". Beside a
-visible `MarshalJSON` the second error, which counts scalar values only, comes
-first, and an object or array value is named before a scalar the kind refuses.
+value's JSON text, and the articles are those of "Flipped nodes". The first
+error applies to any node written as a scalar, a struct written as a string
+included. Beside a visible `MarshalJSON` the second error, which counts
+scalar values only, comes first, and an object or array value is named before
+a scalar the kind refuses.
 Neither error is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms replace
 the enum or a Preparer runs: they own the final schema.
 
