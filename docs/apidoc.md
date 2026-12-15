@@ -83,9 +83,12 @@ holding named IR fragments plus the type indexes the huma bridge needs.
 `Verdict` / `NullabilityPolicy` / `DefaultNullability(f reflect.StructField) Verdict`
 is the one field-nullability policy shared by `graph.Compile` and the
 reflector: pointer without `omitempty`/`omitzero` → `VerdictNull` (present, may
-be null); `omitempty`/`omitzero` on a pointer to a pointer (`**T`) →
-`VerdictOptionalNull` (may be absent, may be null: a nil outer pointer is
-omitted, a nil inner one written as `null`); any other `omitempty`/`omitzero` →
+be null); `omitempty`/`omitzero` on a pointer to a pointer, interface, slice
+or map (`**T`, `*any`, `*[]T`, `*map[K]V`, `*json.RawMessage`) →
+`VerdictOptionalNull` (may be absent, may be null: a nil pointer is omitted, a
+nil element written as `null`), unless the pointer implements
+`encoding.TextMarshaler` and not `json.Marshaler` on a slice or map, whose
+text is never `null`; any other `omitempty`/`omitzero` →
 `VerdictOptional` (may be absent, never null); else `VerdictPlain`. Callers
 must filter `json:"-"` and unexported fields first. Known approximation: `omitempty` on a non-omittable kind (e.g.
 `time.Time`) is documented as optional though the encoder always emits it.

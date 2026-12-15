@@ -467,10 +467,13 @@ and `ResolveInputs` judges the request against the same value, so an
 field's `required` and null for the graph compiler and the reflector alike,
 following what `encoding/json` writes: a pointer without an omit option is
 required and nullable (`VerdictNull`); `omitempty` or `omitzero` makes a field
-optional and never null (`VerdictOptional`), except on a `**T`, whose nil
-outer pointer is omitted and nil inner pointer written as `null`, so it is
-optional and nullable (`VerdictOptionalNull`); any other field is required and
-never null (`VerdictPlain`). `reflector.Reflector.Nullability` swaps in a custom
+optional and never null (`VerdictOptional`), except on a pointer to a pointer,
+interface, slice or map (`**T`, `*any`, `*[]T`, `*map[K]V`,
+`*json.RawMessage`), whose nil pointer is omitted and nil element written as
+`null`, so it is optional and nullable (`VerdictOptionalNull`); a slice or map
+that marshals as text and not as JSON is never `null` and stays
+`VerdictOptional`. Any other field is required and never null
+(`VerdictPlain`). `reflector.Reflector.Nullability` swaps in a custom
 policy. `apidoc.NilAsNull(base)` is an opt-in decorator that marks a slice or
 map field without an omit option as nullable, matching the `null`
 `encoding/json` writes for a nil slice or map; the default leaves them non-null.

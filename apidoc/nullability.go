@@ -25,7 +25,7 @@ const (
 	VerdictPlain        Verdict = iota // always present, never null
 	VerdictOptional                    // omitempty: may be absent, never null
 	VerdictNull                        // pointer w/o omitempty: present, may be null
-	VerdictOptionalNull                // omitempty **T: may be absent, may be null
+	VerdictOptionalNull                // omitempty pointer to a pointer, interface, slice or map: may be absent, may be null
 )
 
 // NullabilityPolicy decides a field's verdict; the type exists so tests can
@@ -33,9 +33,10 @@ const (
 type NullabilityPolicy func(f reflect.StructField) Verdict
 
 // DefaultNullability is the policy: a pointer without omitempty/omitzero
-// => Null; omitempty or omitzero on a pointer to a pointer => OptionalNull
-// (a nil outer pointer is omitted, a nil inner one written as null); any other
-// omitempty or omitzero => Optional (absent, never null); else Plain.
+// => Null; omitempty or omitzero on a pointer to a pointer, interface, slice
+// or map => OptionalNull (a nil pointer is omitted, a nil element written as
+// null), except a slice or map whose pointer marshals as text and not as JSON;
+// any other omitempty or omitzero => Optional (absent, never null); else Plain.
 func DefaultNullability(f reflect.StructField) Verdict {
 	tag := f.Tag.Get("json")
 	omit := false
@@ -47,8 +48,17 @@ func DefaultNullability(f reflect.StructField) Verdict {
 		}
 	}
 	if omit {
-		if f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.Pointer {
-			return VerdictOptionalNull
+		if f.Type.Kind() == reflect.Pointer {
+			switch f.Type.Elem().Kind() {
+			case reflect.Pointer, reflect.Interface:
+				return VerdictOptionalNull
+			case reflect.Slice, reflect.Map:
+				// encoding/json writes MarshalText's string for a nil slice or
+				// map, never null, unless MarshalJSON takes precedence.
+				if !f.Type.Implements(textMarshalerType) || f.Type.Implements(jsonMarshalerType) {
+					return VerdictOptionalNull
+				}
+			}
 		}
 		return VerdictOptional
 	}

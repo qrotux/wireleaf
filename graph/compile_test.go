@@ -662,8 +662,9 @@ func TestCompileDerivesShapeFromWireTags(t *testing.T) {
 }
 
 type triStateWire struct {
-	ID   string   `json:"id"`
-	Note **string `json:"note,omitempty"`
+	ID   string    `json:"id"`
+	Note **string  `json:"note,omitempty"`
+	Tags *[]string `json:"tags,omitzero"`
 }
 
 func TestCompileVerdictsOmittedDoublePointerOptionalNull(t *testing.T) {
@@ -678,7 +679,7 @@ func TestCompileVerdictsOmittedDoublePointerOptionalNull(t *testing.T) {
 	got := g.Resource("TriState").(interface {
 		FieldVerdicts() map[string]apidoc.Verdict
 	}).FieldVerdicts()
-	want := map[string]apidoc.Verdict{"id": apidoc.VerdictPlain, "note": apidoc.VerdictOptionalNull}
+	want := map[string]apidoc.Verdict{"id": apidoc.VerdictPlain, "note": apidoc.VerdictOptionalNull, "tags": apidoc.VerdictOptionalNull}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FieldVerdicts() = %v, want %v", got, want)
 	}

@@ -105,9 +105,9 @@ from a `required` or `nullable` tag.
 | Field shape | Verdict | Document effect |
 | --- | --- | --- |
 | plain value, no omit option | `VerdictPlain` | in `required`, no null |
-| `omitempty` / `omitzero` in the json tag, other than on a `**T` | `VerdictOptional` | not in `required`, no null |
+| `omitempty` / `omitzero` in the json tag, other than below | `VerdictOptional` | not in `required`, no null |
 | pointer without an omit option | `VerdictNull` | in `required`, admits null |
-| `omitempty` / `omitzero` on a `**T` | `VerdictOptionalNull` | not in `required`, admits null |
+| `omitempty` / `omitzero` on a pointer to a pointer, interface, slice or map (`**T`, `*any`, `*[]T`, `*map[K]V`, `*json.RawMessage`), except a slice or map that marshals as text and not as JSON | `VerdictOptionalNull` | not in `required`, admits null |
 
 `apidoc.NilAsNull(nil)` is the ready-made policy that also documents a slice or
 map field without an omit option as nullable, as `encoding/json` writes a nil

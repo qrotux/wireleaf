@@ -3,6 +3,7 @@ package apidoc
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -103,5 +104,137 @@ func TestNullabilityDoublePointerMatchesEncodingJSON(t *testing.T) {
 	}
 	if got, want := string(b), `{"optPP":null,"zeroPP":null,"nullPP":null,"structPP":null}`; got != want {
 		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+// textSlice writes MarshalText's string through a value receiver, so a
+// non-nil pointer to its nil value is never null.
+type textSlice []int
+
+func (textSlice) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+// ptrTextSlice is textSlice with a pointer receiver: the field's *E still
+// implements encoding.TextMarshaler.
+type ptrTextSlice []int
+
+func (*ptrTextSlice) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+// jsonTextMap implements both interfaces; MarshalJSON wins in encoding/json.
+type jsonTextMap map[string]int
+
+func (jsonTextMap) MarshalJSON() ([]byte, error) { return []byte(`"j"`), nil }
+func (jsonTextMap) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+type ptrNilableFixture struct {
+	SliceE  *[]int           `json:"sliceE,omitempty"`
+	SliceZ  *[]int           `json:"sliceZ,omitzero"`
+	SliceN  *[]int           `json:"sliceN"`
+	MapE    *map[string]int  `json:"mapE,omitempty"`
+	MapZ    *map[string]int  `json:"mapZ,omitzero"`
+	MapN    *map[string]int  `json:"mapN"`
+	AnyE    *any             `json:"anyE,omitempty"`
+	AnyZ    *any             `json:"anyZ,omitzero"`
+	AnyN    *any             `json:"anyN"`
+	RawE    *json.RawMessage `json:"rawE,omitempty"`
+	RawZ    *json.RawMessage `json:"rawZ,omitzero"`
+	RawN    *json.RawMessage `json:"rawN"`
+	BytesE  *[]byte          `json:"bytesE,omitempty"`
+	BytesZ  *[]byte          `json:"bytesZ,omitzero"`
+	BytesN  *[]byte          `json:"bytesN"`
+	ErrE    *error           `json:"errE,omitempty"`
+	IntE    *int             `json:"intE,omitempty"`
+	StructE *nullFixture     `json:"structE,omitempty"`
+	TextE   *textSlice       `json:"textE,omitempty"`
+	PtrText *ptrTextSlice    `json:"ptrText,omitempty"`
+	JSONMap *jsonTextMap     `json:"jsonMap,omitzero"`
+}
+
+// ptrNilableCases holds each field's verdict and the bytes encoding/json writes
+// for a non-nil pointer to the element's zero value.
+var ptrNilableCases = []struct {
+	field   string
+	verdict Verdict
+	written string
+	// superset marks a nullable verdict for a field that is never written null.
+	superset bool
+}{
+	{"SliceE", VerdictOptionalNull, `null`, false},
+	{"SliceZ", VerdictOptionalNull, `null`, false},
+	{"SliceN", VerdictNull, `null`, false},
+	{"MapE", VerdictOptionalNull, `null`, false},
+	{"MapZ", VerdictOptionalNull, `null`, false},
+	{"MapN", VerdictNull, `null`, false},
+	{"AnyE", VerdictOptionalNull, `null`, false},
+	{"AnyZ", VerdictOptionalNull, `null`, false},
+	{"AnyN", VerdictNull, `null`, false},
+	{"RawE", VerdictOptionalNull, `null`, false},
+	{"RawZ", VerdictOptionalNull, `null`, false},
+	{"RawN", VerdictNull, `null`, false},
+	{"BytesE", VerdictOptionalNull, `null`, false},
+	{"BytesZ", VerdictOptionalNull, `null`, false},
+	{"BytesN", VerdictNull, `null`, false},
+	{"ErrE", VerdictOptionalNull, `null`, false},
+	{"IntE", VerdictOptional, `0`, false},
+	{"StructE", VerdictOptional, `{"plain":"","null":null}`, false},
+	{"TextE", VerdictOptional, `"t"`, false},
+	{"PtrText", VerdictOptional, `"p"`, false},
+	// A json.Marshaler may write null, so the policy documents it nullable; this
+	// one never does, which the document permits as a superset.
+	{"JSONMap", VerdictOptionalNull, `"j"`, true},
+}
+
+func TestNullabilityPointerToNilable(t *testing.T) {
+	ty := reflect.TypeOf(ptrNilableFixture{})
+	for _, c := range ptrNilableCases {
+		f, ok := ty.FieldByName(c.field)
+		if !ok {
+			t.Fatalf("no field %s", c.field)
+		}
+		if got := DefaultNullability(f); got != c.verdict {
+			t.Errorf("%s: got %v want %v", c.field, got, c.verdict)
+		}
+	}
+}
+
+// Pins that an omitted pointer to a slice, map or interface is absent when the
+// pointer is nil and null when it points at a nil value, unless the element
+// marshals as text.
+func TestNullabilityPointerToNilableMatchesEncodingJSON(t *testing.T) {
+	b, err := json.Marshal(ptrNilableFixture{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(b), `{"sliceN":null,"mapN":null,"anyN":null,"rawN":null,"bytesN":null}`; got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+
+	var v ptrNilableFixture
+	rv := reflect.ValueOf(&v).Elem()
+	for i := range rv.NumField() {
+		rv.Field(i).Set(reflect.New(rv.Type().Field(i).Type.Elem()))
+	}
+	if b, err = json.Marshal(v); err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]json.RawMessage
+	if err := json.Unmarshal(b, &written); err != nil {
+		t.Fatal(err)
+	}
+	ty := rv.Type()
+	for _, c := range ptrNilableCases {
+		f, _ := ty.FieldByName(c.field)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		got, ok := written[name]
+		if !ok {
+			t.Errorf("%s: absent for a non-nil pointer", c.field)
+			continue
+		}
+		if string(got) != c.written {
+			t.Errorf("%s: encoding/json wrote %s, want %s", c.field, got, c.written)
+		}
+		nullable := c.verdict == VerdictNull || c.verdict == VerdictOptionalNull
+		if (string(got) == "null") != nullable && !c.superset {
+			t.Errorf("%s: encoding/json wrote %s but the verdict is %v", c.field, got, c.verdict)
+		}
 	}
 }

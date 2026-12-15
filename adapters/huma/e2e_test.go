@@ -161,16 +161,17 @@ func TestBridgeNullableRefIsEnforced(t *testing.T) {
 }
 
 type E2ETriState struct {
-	Due **int    `json:"due,omitempty"`
-	Aux **E2EAux `json:"aux,omitzero"`
+	Due  **int     `json:"due,omitempty"`
+	Aux  **E2EAux  `json:"aux,omitzero"`
+	Tags *[]string `json:"tags,omitempty"`
 }
 
 type e2eTriStateInput struct {
 	Body E2ETriState
 }
 
-// An omitempty or omitzero **T body field is served optional and nullable, and
-// huma enforces it that way.
+// An omitempty or omitzero **T or pointer-to-slice body field is served
+// optional and nullable, and huma enforces it that way.
 func TestBridgeOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
 	api, _, bridge, _ := newE2EAPI(t)
 	humav2.Register(api, humav2.Operation{
@@ -194,14 +195,20 @@ func TestBridgeOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
 	if aux := s.Properties["aux"]; aux == nil || len(aux.AnyOf) != 2 || aux.AnyOf[0].Ref != apidoc.RefPrefix+"E2EAux" || aux.AnyOf[1].Type != "null" {
 		t.Fatalf("aux = %#v, want anyOf[$ref E2EAux, null]", aux)
 	}
+	if tags := s.Properties["tags"]; tags == nil || tags.Type != "array" || !tags.Nullable || tags.Items == nil || tags.Items.Type != "string" {
+		t.Fatalf("tags = %#v, want a nullable array of strings", tags)
+	}
 
-	for _, body := range []map[string]any{{}, {"due": nil, "aux": nil}, {"due": 1, "aux": map[string]any{"label": "l"}}} {
+	for _, body := range []map[string]any{{}, {"due": nil, "aux": nil, "tags": nil}, {"due": 1, "aux": map[string]any{"label": "l"}, "tags": []string{"t"}}} {
 		if r := api.Put("/tristate", body); r.Code != http.StatusNoContent {
 			t.Fatalf("%v = %d: %s", body, r.Code, r.Body.String())
 		}
 	}
 	if r := api.Put("/tristate", map[string]any{"due": "x"}); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("string due = %d (must be 422): %s", r.Code, r.Body.String())
+	}
+	if r := api.Put("/tristate", map[string]any{"tags": "x"}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("string tags = %d (must be 422): %s", r.Code, r.Body.String())
 	}
 }
 

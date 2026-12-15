@@ -800,6 +800,53 @@ func TestOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
 	}
 }
 
+type omitNilablePtrHolder struct {
+	L *[]int           `json:"l,omitempty"`
+	M *map[string]int  `json:"m,omitzero"`
+	A *any             `json:"a,omitempty"`
+	R *json.RawMessage `json:"r,omitzero"`
+}
+
+// TestOmittedPointerToNilableIsOptionalAndNullable pins an omitempty or
+// omitzero pointer to a slice, map, interface or json.RawMessage as optional
+// and nullable, against the bytes encoding/json writes for it. The typeless
+// schema of an interface or json.RawMessage admits null as it is.
+func TestOmittedPointerToNilableIsOptionalAndNullable(t *testing.T) {
+	comps, err := (&reflector.Reflector{}).ReflectComponents(
+		[]reflect.Type{reflect.TypeOf(omitNilablePtrHolder{})}, nil)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	top := comps["omitNilablePtrHolder"]
+	if top == nil {
+		t.Fatalf("no component for the holder: %v", comps)
+	}
+	b, err := top.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"object","properties":{"l":{"type":["array","null"],"items":{"type":"integer"}},"m":{"type":["object","null"],"additionalProperties":{"type":"integer"}},"a":{},"r":{}}}`
+	if string(b) != want {
+		t.Fatalf("got  %s\nwant %s", b, want)
+	}
+
+	for _, tc := range []struct {
+		value omitNilablePtrHolder
+		want  string
+	}{
+		{omitNilablePtrHolder{}, `{}`},
+		{omitNilablePtrHolder{L: new([]int), M: new(map[string]int), A: new(any), R: new(json.RawMessage)}, `{"l":null,"m":null,"a":null,"r":null}`},
+	} {
+		raw, err := json.Marshal(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != tc.want {
+			t.Fatalf("encoding/json wrote %s, want %s", raw, tc.want)
+		}
+	}
+}
+
 // omitDoublePtrDeclared declares its own schema: the policy still decides its
 // properties' null and required-ness.
 type omitDoublePtrDeclared struct {
@@ -813,6 +860,19 @@ func (omitDoublePtrDeclared) JSONSchemaBytes() ([]byte, error) {
 func TestDeclaredOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
 	wantComponent(t, reflectComp(t, omitDoublePtrDeclared{}), "omitDoublePtrDeclared",
 		`{"type":"object","properties":{"p":{"type":["integer","null"]}}}`)
+}
+
+type omitNilablePtrDeclared struct {
+	L *[]int `json:"l,omitempty"`
+}
+
+func (omitNilablePtrDeclared) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"object","properties":{"l":{"type":"array","items":{"type":"integer"}}}}`), nil
+}
+
+func TestDeclaredOmittedPointerToNilableIsOptionalAndNullable(t *testing.T) {
+	wantComponent(t, reflectComp(t, omitNilablePtrDeclared{}), "omitNilablePtrDeclared",
+		`{"type":"object","properties":{"l":{"type":["array","null"],"items":{"type":"integer"}}}}`)
 }
 
 type docTagHolder struct {

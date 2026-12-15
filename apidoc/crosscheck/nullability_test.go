@@ -17,11 +17,12 @@ type NoteWire struct {
 	ID     string       `json:"id"`
 	Due    **int        `json:"due,omitempty"`
 	Author **AuthorWire `json:"author,omitzero"`
+	Tags   *[]string    `json:"tags,omitempty"`
 }
 
 // TestGraphOmittedDoublePointerOptionalAndNullable pins the document a graph
-// node emits for an omitempty or omitzero **T field against an independent
-// validator: the field may be absent and may be null.
+// node emits for an omitempty or omitzero **T or pointer-to-slice field
+// against an independent validator: the field may be absent and may be null.
 func TestGraphOmittedDoublePointerOptionalAndNullable(t *testing.T) {
 	b := graph.NewBuilder()
 	graph.Node[noteRow, NoteWire](b, "Note").
@@ -39,7 +40,7 @@ func TestGraphOmittedDoublePointerOptionalAndNullable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"object","properties":{"id":{"type":"string"},"due":{"type":["integer","null"]},"author":{"anyOf":[{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"]},{"type":"null"}]}},"required":["id"]}`
+	want := `{"type":"object","properties":{"id":{"type":"string"},"due":{"type":["integer","null"]},"author":{"anyOf":[{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"]},{"type":"null"}]},"tags":{"type":["array","null"],"items":{"type":"string"}}},"required":["id"]}`
 	if string(b2) != want {
 		t.Fatalf("Note:\n got  %s\n want %s", b2, want)
 	}
@@ -48,12 +49,12 @@ func TestGraphOmittedDoublePointerOptionalAndNullable(t *testing.T) {
 	if err != nil {
 		t.Fatalf("crosscheck.Compile: %v", err)
 	}
-	due, author := 3, &AuthorWire{ID: "a", Name: "x"}
+	due, author, tags := 3, &AuthorWire{ID: "a", Name: "x"}, []string{"t"}
 	pDue := &due
 	for _, w := range []NoteWire{
 		{ID: "n"},
-		{ID: "n", Due: new(*int), Author: new(*AuthorWire)},
-		{ID: "n", Due: &pDue, Author: &author},
+		{ID: "n", Due: new(*int), Author: new(*AuthorWire), Tags: new([]string)},
+		{ID: "n", Due: &pDue, Author: &author, Tags: &tags},
 	} {
 		sample, err := json.Marshal(w)
 		if err != nil {
