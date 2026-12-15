@@ -65,6 +65,14 @@ type Mixed struct{ N int }
 func (*Mixed) MarshalJSON() ([]byte, error) { return []byte(`"mj"`), nil }
 func (Mixed) MarshalText() ([]byte, error)  { return []byte("mt"), nil }
 
+// prBytes is a named byte slice with a pointer-receiver MarshalJSON.
+type prBytes []byte
+
+func (*prBytes) MarshalJSON() ([]byte, error) { return []byte(`"pr"`), nil }
+
+// ptPair is a named array of PT.
+type ptPair [2]PT
+
 // The holders put T at one position each.
 type (
 	posField[T any] struct {
@@ -209,6 +217,50 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+
+	// An array element follows its container: through a field it is assumed
+	// addressable, as the field is. A map value is never addressable, so a
+	// pointer-only codec on a byte slice there leaves base64.
+	for _, c := range []struct {
+		root      reflect.Type
+		pos       string
+		node      string
+		component string
+		report    string
+	}{
+		{reflect.TypeFor[posField[[2]PT]](), "field", `{"type":"array","items":{"type":"string"}}`, "PT", marTestPkg + "PT (" + labelPointer + ")"},
+		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":"string","format":"base64"}`, "prBytes", ""},
+	} {
+		out, err := reflectWith(t, nil, c.root)
+		if err != nil {
+			t.Fatalf("%v: %v", c.root, err)
+		}
+		if node, _ := posNode(t, out, c.root, c.pos, ""); node != c.node {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, node, c.node)
+		}
+		if _, ok := out[c.component]; ok {
+			t.Errorf("%v: %s has a component", c.root, c.component)
+		}
+		err = walkStrictErr(t, &reflector.Reflector{StrictMarshalers: true}, c.root)
+		if c.report == "" && err != nil {
+			t.Errorf("%v strict: %v, want no report", c.root, err)
+		}
+		if c.report != "" && (err == nil || err.Error() != marWant(c.report)) {
+			t.Errorf("%v strict:\n got  %v\n want %s", c.root, err, marWant(c.report))
+		}
+	}
+
+	// A named array is one definition, but its elements are reported at the
+	// reach that uses it.
+	wantPair := marWant(marTestPkg + "PT (" + labelPointer + ")")
+	if err := walkStrictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[posField[ptPair]]()); err == nil || err.Error() != wantPair {
+		t.Errorf("ptPair field:\n got  %v\n want %s", err, wantPair)
+	}
+	for _, root := range []reflect.Type{reflect.TypeFor[posPtr[ptPair]](), reflect.TypeFor[posElem[ptPair]]()} {
+		if err := walkStrictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err != nil {
+			t.Errorf("%v: %v, want no report", root, err)
 		}
 	}
 

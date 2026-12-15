@@ -81,7 +81,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	// whether they count is decided by its liveness.
 	ctx, untracked := w.ctx, w.untracked
 	w.ctx, w.untracked = t, 0
-	n, err := w.build(t, w.name(t), nil, true, w.roots[t])
+	n, err := w.build(t, w.name(t), nil, reach{addressable: true}, w.roots[t])
 	w.ctx, w.untracked = ctx, untracked
 	d.building = false
 	if err != nil {

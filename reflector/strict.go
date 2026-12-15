@@ -45,7 +45,7 @@ func strictReach(t reflect.Type, k int, at reach) strictLabel {
 		return labelMarshaler
 	case at.kind == reachRoot && textRoot(t):
 		return labelText
-	case k == 0 && (at.kind == reachRoot || at.kind == reachField) &&
+	case k == 0 && at.assumed &&
 		(full.MarshalJSON == jsonshape.PointerMethod || full.MarshalText == jsonshape.PointerMethod):
 		return labelPointerCodec
 	case k == 0 && at.kind == reachMapValue && lost &&
@@ -74,6 +74,16 @@ func (w *walker) report(t reflect.Type, k int, at reach) {
 	}
 	if prev, ok := byType[t]; !ok || l < prev {
 		byType[t] = l
+	}
+}
+
+// reportArrayElems reports the elements of the array type t, reached at k = 0
+// through a field or root, at that assumed position: its definition, shared
+// by every reach, reports them as plainly addressable.
+func (w *walker) reportArrayElems(t reflect.Type) {
+	for t.Kind() == reflect.Array && t.Elem().Kind() != reflect.Pointer {
+		t = t.Elem()
+		w.report(t, 0, reach{kind: reachElem, addressable: true, assumed: true})
 	}
 }
 

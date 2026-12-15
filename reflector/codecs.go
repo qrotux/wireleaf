@@ -23,10 +23,14 @@ const (
 // encoding/json can call a pointer method on the value there without a
 // pointer: assumed for roots and fields, which json.Marshal reaches through a
 // pointer only when the caller passes one; always for a slice element; as its
-// container for an array element; never for a map value.
+// container for an array element; never for a map value. assumed marks the
+// assumption: a root or field at k = 0, or an array element reached through
+// one, which encoding/json writes through a pointer method only when the
+// caller passes a pointer.
 type reach struct {
 	kind        reachKind
 	addressable bool
+	assumed     bool
 }
 
 // visibleCodec is t's codec with the pointer-receiver write methods

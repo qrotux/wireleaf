@@ -66,10 +66,10 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
 		}
 		w.root = st
-		w.report(st, pointers(t), reach{kind: reachRoot, addressable: true})
+		w.report(st, pointers(t), reach{kind: reachRoot, addressable: true, assumed: true})
 		if !definable(st) {
 			// An unnamed root has no component; it is walked for its errors.
-			if _, err := w.build(st, st.String(), nil, true, true); err != nil {
+			if _, err := w.build(st, st.String(), nil, reach{kind: reachRoot, addressable: true, assumed: true}, true); err != nil {
 				return nil, err
 			}
 			continue
@@ -128,13 +128,17 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	k := pointers(t)
 	t = apidoc.DerefType(t)
-	visible := k > 0 || at.addressable
+	// A pointer makes every method callable and leaves nothing assumed.
+	if k > 0 {
+		at.addressable, at.assumed = true, false
+	}
+	visible := at.addressable
 	if swaggestStruct(t) {
 		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
 	}
 	w.report(t, k, at)
 	if !definable(t) {
-		return w.build(t, path, site, visible, false)
+		return w.build(t, path, site, at, false)
 	}
 	w.reached[t] = true
 	d, err := w.define(t)
@@ -144,10 +148,10 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// A text-writing root's definition is the object while every other reach
 	// writes the string, also one met while that object is being built.
 	if d.building && w.roots[t] && textRoot(t) && textString(t, visible, false) {
-		return w.build(t, path, site, visible, false)
+		return w.build(t, path, site, at, false)
 	}
 	if !d.building && w.formDiffers(t, visible) {
-		own, err := w.build(t, path, nil, visible, false)
+		own, err := w.build(t, path, nil, at, false)
 		if err != nil {
 			return nil, err
 		}
@@ -155,10 +159,13 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 			if site == nil {
 				return own, nil
 			}
-			return w.build(t, path, site, visible, false)
+			return w.build(t, path, site, at, false)
 		}
 	}
 	w.use(t)
+	if at.assumed {
+		w.reportArrayElems(t)
+	}
 	if d.building || !d.inline {
 		if err := w.sharedTags(t, site); err != nil {
 			return nil, err
@@ -194,10 +201,9 @@ func fixedSchema(t reflect.Type) *apidoc.IRNode {
 
 // build is the schema of the non-pointer type t: the schema it declares, a
 // well-known type's fixed schema, else what its codec methods write or its
-// kind, with its one-level schema methods applied. visible reports that
-// encoding/json can call t's pointer methods here; asRoot that t is a
-// requested root's definition.
-func (w *walker) build(t reflect.Type, path string, site *tagSite, visible, asRoot bool) (*apidoc.IRNode, error) {
+// kind, with its one-level schema methods applied. at is the position after
+// its pointers; asRoot reports that t is a requested root's definition.
+func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asRoot bool) (*apidoc.IRNode, error) {
 	switch {
 	case t.Kind() == reflect.Interface:
 	case declares(t):
@@ -211,7 +217,7 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, visible, asRo
 	if opaqueCodecStruct(t) {
 		return emptyOpaque(), nil
 	}
-	n, err := w.shape(t, path, site, visible, asRoot)
+	n, err := w.shape(t, path, site, at, asRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -219,20 +225,20 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, visible, asRo
 }
 
 // shape is what t's codec methods write, else its kind.
-func (w *walker) shape(t reflect.Type, path string, site *tagSite, visible, asRoot bool) (*apidoc.IRNode, error) {
-	if textString(t, visible, asRoot) {
+func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach, asRoot bool) (*apidoc.IRNode, error) {
+	if textString(t, at.addressable, asRoot) {
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, nil
 	}
 	switch t.Kind() {
 	case reflect.Struct:
 		return w.object(t, path)
 	case reflect.Slice:
-		if base64Slice(t) {
+		if base64Slice(t, at.addressable) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
 		}
-		return w.array(t, path, site, true)
+		return w.array(t, path, site, reach{kind: reachElem, addressable: true})
 	case reflect.Array:
-		return w.array(t, path, site, visible)
+		return w.array(t, path, site, reach{kind: reachElem, addressable: at.addressable, assumed: at.assumed})
 	case reflect.Map:
 		if !encodableKey(t.Key()) {
 			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
@@ -282,12 +288,13 @@ func wellKnownUUID(t reflect.Type) bool {
 
 // base64Slice reports a byte slice other than []byte itself that
 // encoding/json writes as a base64 string: a uint8 element with no write
-// method on it or its pointer, in a slice type that has none either.
-func base64Slice(t reflect.Type) bool {
+// method on it or its pointer, in a slice type with none it can call here.
+func base64Slice(t reflect.Type, visible bool) bool {
 	if t.Elem().Kind() != reflect.Uint8 {
 		return false
 	}
-	e, s := jsonshape.CodecOf(t.Elem()), jsonshape.CodecOf(t)
+	e := jsonshape.CodecOf(t.Elem())
+	s, _ := visibleCodec(t, visible)
 	return e.MarshalJSON == jsonshape.NoMethod && e.MarshalText == jsonshape.NoMethod &&
 		s.MarshalJSON == jsonshape.NoMethod && s.MarshalText == jsonshape.NoMethod
 }
@@ -376,7 +383,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 			w.untracked++
 		}
 		w.trail = append(w.trail, f.Name)
-		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path}, reach{kind: reachField, addressable: true})
+		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path}, reach{kind: reachField, addressable: true, assumed: true})
 		w.trail = w.trail[:len(w.trail)-1]
 		if tagged {
 			w.untracked--
@@ -418,9 +425,9 @@ func (w *walker) embedded(ft reflect.Type, path string, site *tagSite) (*apidoc.
 	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}", reach{kind: reachMapValue})
 }
 
-// array is a slice or array node; addressable is whether its elements are.
-func (w *walker) array(t reflect.Type, path string, site *tagSite, addressable bool) (*apidoc.IRNode, error) {
-	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]", reach{kind: reachElem, addressable: addressable})
+// array is a slice or array node whose elements are at elem.
+func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (*apidoc.IRNode, error) {
+	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]", elem)
 	if err != nil {
 		return nil, err
 	}
