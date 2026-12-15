@@ -151,15 +151,26 @@ per field.
 
 **Elements.** No field verdict reaches an array item or an
 `additionalProperties` value, and a custom `NullabilityPolicy` governs fields
-only. An element whose Go type is a pointer admits null, because
-`encoding/json` writes `null` for a nil element: `[]*string` items are
+only. An element admits null wherever `encoding/json` writes `null` for a nil
+one: its Go type is a pointer, an interface, or a slice or map (`[]byte`
+included) without a codec method of its own, the same test that makes a field
+`VerdictNull` under `apidoc.DefaultNullability`. `[]*string` items are
 `{"type":["string","null"]}`, `[]*Leaf` items are
-`{"anyOf":[{"$ref":…},{"type":"null"}]}`. Nil slices and maps as elements
-(`[][]string`) stay non-null. Inside a schema that a type declares itself
-(`JSONSchema()` or `JSONSchemaBytes()` on a container or a struct, value or
-pointer receiver), elements keep their declared nullability at every depth,
-while the field policy still decides a declared struct's own properties. A
-`component`-tagged pointer element becomes `anyOf[$ref, {"type":"null"}]`. An
+`{"anyOf":[{"$ref":…},{"type":"null"}]}`, `[][]string` items are
+`{"type":["array","null"],…}` and `map[string][]byte` values are
+`{"type":["string","null"],"format":"base64"}`. An `any` element is `{}`,
+which admits null already, unless a live value describes it; a named
+interface's reference is wrapped. A named slice or map with `MarshalJSON`,
+`MarshalText`, `AppendText` or `MarshalJSONTo`, on a value or pointer
+receiver, stays non-null, as a field of it does. A substituted element is
+tested on its key, not its `As`, as a field's verdict is. Inside a schema that
+a type declares itself (`JSONSchema()` or `JSONSchemaBytes()` on a container
+or a struct, value or pointer receiver), elements keep their declared
+nullability at every depth, while the field policy still decides a declared
+struct's own properties; the declaring type met as an element follows the
+element rule itself, so `[]Decl` items admit null when `Decl` is a slice. A
+`component`-tagged element that admits null becomes
+`anyOf[$ref, {"type":"null"}]`. An
 element's own declared null stands, written null-last. When a type whose own
 schema (Exposer, RawExposer or Preparer) declares null next to another type in
 `type` becomes a component definition — a non-trivial schema, such as one with
@@ -442,9 +453,10 @@ included), `deprecated`, `readOnly`, `writeOnly`, `default` and `examples` move
 onto the `$ref` (`items.description` onto an element's `$ref`). On a property,
 `required` and null stay the policy's verdict, and a nullable reference carries
 its annotations on the `anyOf` wrapper (see "Nullability"). No verdict reaches
-an element or a map value: a pointer element (`[]*string`), or one whose schema
-declares null, becomes `anyOf[$ref, {"type":"null"}]`, annotations on the
-wrapper.
+an element or a map value: one that admits null by the element rule (a
+pointer `[]*string`, or a nil-able `[][]string`; see "Nullability"), or one
+whose schema declares null, becomes `anyOf[$ref, {"type":"null"}]`, annotations
+on the wrapper.
 
 **Errors.** The first three are checked on a tagged field, in this order; the
 fourth guards embedded structs:

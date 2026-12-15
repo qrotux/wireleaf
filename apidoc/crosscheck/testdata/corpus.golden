@@ -91,7 +91,7 @@ SE	{"SE":{}}
 SPLeaf	{"Leaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"SPLeaf":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Leaf"},{"type":"null"}]}}},"required":["v"]}}
 SPPStr	{"SPPStr":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"]}}},"required":["v"]}}
 SPStr	{"SPStr":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"]}}},"required":["v"]}}
-SSPInt	{"SSPInt":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"array","items":{"type":["integer","null"],"format":"int64"}}}},"required":["v"]}}
+SSPInt	{"SSPInt":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64"}}}},"required":["v"]}}
 StatusEnum	{"StatusEnum":{"type":"object","properties":{"s":{"type":"integer","format":"int64"}},"required":["s"]}}
 StringEnum	{"StringEnum":{"type":"object","properties":{"e":{"type":"string","enum":["1","2"]}},"required":["e"]}}
 Stringly	{"Stringly":{"type":"object","properties":{"n":{"type":"string"},"b":{"type":"string"},"f":{"type":"string"},"p":{"type":["string","null"]}},"required":["n","b","f","p"]}}

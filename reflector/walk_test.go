@@ -776,7 +776,7 @@ func TestRecursiveDefinitions(t *testing.T) {
 	}{
 		{reflect.TypeFor[wRecA](), `{"wRecA":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/wRecB"},{"type":"null"}]}},"required":["b"]},"wRecB":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"$ref":"#/components/schemas/wRecA"}}},"required":["a"]}}`},
 		{reflect.TypeFor[wRecMap](), `{"wRecMap":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/wRecMap"}}},"required":["kids"]}}`},
-		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"$ref":"#/components/schemas/wRecList"}},"wRecListHold":{"type":"object","properties":{"l":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null"}]}},"required":["l"]}}`},
+		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null"}]}},"wRecListHold":{"type":"object","properties":{"l":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null"}]}},"required":["l"]}}`},
 		{reflect.TypeFor[corpus.Node](), `{"Node":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null"}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {

@@ -18,9 +18,10 @@ type (
 	// pbPrep's Preparer writes into each property's description what it sees
 	// there: whether it is a bare reference, and its type.
 	pbPrep struct {
-		L  *pbLeaf   `json:"l"`
-		S  *string   `json:"s"`
-		LS []*pbLeaf `json:"ls"`
+		L  *pbLeaf    `json:"l"`
+		S  *string    `json:"s"`
+		LS []*pbLeaf  `json:"ls"`
+		SS [][]string `json:"ss"`
 	}
 )
 
@@ -43,13 +44,14 @@ func (pbPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 // TestPreparerSeesUnnulledSchema pins what a Preparer is handed: the type's
 // own schema before any null a reach adds, its properties' from the policy
-// and its pointer elements' alike.
+// and its nil-able elements' alike.
 func TestPreparerSeesUnnulledSchema(t *testing.T) {
 	want := `{"pbLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"pbPrep":{"type":"object","properties":{` +
 		`"l":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}],"description":"ref=true type=null"},` +
 		`"s":{"type":["string","null"],"description":"ref=false type=\"string\""},` +
-		`"ls":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}]},"description":"ref=false type=\"array\" items ref=true type=null"}},` +
-		`"required":["l","s","ls"]}}`
+		`"ls":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}]},"description":"ref=false type=\"array\" items ref=true type=null"},` +
+		`"ss":{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":"string"}},"description":"ref=false type=\"array\" items ref=false type=\"array\""}},` +
+		`"required":["l","s","ls","ss"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[pbPrep]()); got != want {
 		t.Errorf("pbPrep:\n got  %s\n want %s", got, want)
 	}

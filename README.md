@@ -524,7 +524,9 @@ Four tools cover what plain reflection cannot say:
 - **The `component:"Name"` struct tag** (reflector) replaces a field's plain
   value with a `$ref` to a named component — the element of a slice, the value
   of a map. Annotations (`doc`, `title`, …) stay on the `$ref`; nullability and
-  `required` stay the policy's verdict, and a pointer element admits null; a
+  `required` stay the policy's verdict, and an element admits null where
+  `encoding/json` may write one (a pointer, an interface, or a slice or map
+  without a codec method of its own); a
   constraint tag next to it is an error. See
   [`docs/reflector.md`](docs/reflector.md).
 - **`apidoc.FieldUnionOf[T](discriminator, arms...)`** documents a sum type

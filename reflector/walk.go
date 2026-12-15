@@ -837,9 +837,9 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 }
 
 // element is a slice, array or map element, with the field's tags under
-// site's prefix. encoding/json writes null for a nil pointer element and no
-// option omits it, so a pointer element admits null, as does a Null entry's
-// key. step is the element's segment of the error path.
+// site's prefix. No option omits an element, so it admits null wherever
+// encoding/json may write one: see nilElement, and a Null entry's key. step is
+// the element's segment of the error path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
 	leave, err := w.enter(et)
 	if err != nil {
@@ -849,6 +849,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		return emptyOpaque(), nil
 	}
 	defer leave()
+	null := nilElement(et)
 	var sub Substitute
 	et, at.val, sub, _ = w.substituted(et, at.val)
 	attempt := func() (*apidoc.IRNode, conversion, error) {
@@ -885,10 +886,18 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		return n, nil
 	}
 	n = w.refNull(n, et)
-	if et.Kind() == reflect.Pointer || sub.Null {
+	if null || sub.Null {
 		n = apidoc.Nullable(n)
 	}
 	return n, nil
+}
+
+// nilElement reports an element type encoding/json may write as null: an
+// interface, or what the default policy calls VerdictNull on a field, read on
+// the type as declared since a substitute's As does not change what its key
+// writes.
+func nilElement(t reflect.Type) bool {
+	return t.Kind() == reflect.Interface || apidoc.DefaultNullability(reflect.StructField{Type: t}) == apidoc.VerdictNull
 }
 
 // legacyEmbed refuses a field that the v2-backed encoding/json writes in

@@ -732,7 +732,7 @@ func TestSchemaMethodReceivers(t *testing.T) {
 		{"map template", roots(reflect.TypeFor[rcMapHolder]()),
 			`{"rcMapArm":{"oneOf":[{"$ref":"#/components/schemas/rcMapTpl"},{"type":"integer","format":"int64"}]},` +
 				`"rcMapHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcMapArm"}},"required":["a"]},` +
-				`"rcMapTpl":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}},"required":["m"]}}`, false},
+				`"rcMapTpl":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":["integer","null"],"format":"int64"}}},"required":["m"]}}`, false},
 		// The baseline's for the template; it crashes on the field.
 		{"enum template", roots(reflect.TypeFor[rcLevelHolder]()),
 			`{"rcLevel":{"type":"string","enum":["a","z"]},"rcLevelArm":{"oneOf":[{"$ref":"#/components/schemas/rcLevel"},{"type":"integer","format":"int64"}]},` +

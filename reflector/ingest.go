@@ -385,8 +385,8 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 }
 
 // elementNull widens an element of the container type ct as the walk does: a
-// reference to a definition that admits null, a pointer element and a Null
-// entry's key. Inside a declared schema the declaration owns its elements.
+// reference to a definition that admits null, a nilElement and a Null entry's
+// key. Inside a declared schema the declaration owns its elements.
 func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *apidoc.IRNode {
 	if in.declared {
 		return n
@@ -397,7 +397,7 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 	}
 	switch ct.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
-		if s, _ := w.substituteOf(ct.Elem()); ct.Elem().Kind() == reflect.Pointer || s.Null {
+		if s, _ := w.substituteOf(ct.Elem()); nilElement(ct.Elem()) || s.Null {
 			return apidoc.Nullable(n)
 		}
 	}

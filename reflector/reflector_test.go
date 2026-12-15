@@ -1083,8 +1083,8 @@ func TestPointerElementNullability(t *testing.T) {
 		{"mapPtr", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
 		{"slicePtr", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"arrPtr", `{"type":"array","items":{"type":["string","null"]}}`, true},
-		{"mapSlice", `{"type":["object","null"],"additionalProperties":{"type":"array","items":{"type":["string","null"]}}}`, true},
-		{"sliceDeep", `{"type":["array","null"],"items":{"type":"array","items":{"type":["integer","null"],"format":"int64"}}}`, true},
+		{"mapSlice", `{"type":["object","null"],"additionalProperties":{"type":["array","null"],"items":{"type":["string","null"]}}}`, true},
+		{"sliceDeep", `{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64"}}}`, true},
 		{"named", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"ptrPtr", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
 		{"time", `{"type":["array","null"],"items":{"type":["string","null"],"format":"date-time"}}`, true},
@@ -1100,7 +1100,7 @@ func TestPointerElementNullability(t *testing.T) {
 		{"raw", `{"type":["array","null"],"items":{}}`, true},
 		{"plain", `{"type":["array","null"],"items":{"type":"string"}}`, true},
 		{"plainS", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/elemLeaf"}}`, true},
-		{"nested", `{"type":["array","null"],"items":{"type":"array","items":{"type":"string"}}}`, true},
+		{"nested", `{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
 	})
 }
 
