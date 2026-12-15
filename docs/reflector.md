@@ -353,7 +353,9 @@ error (see "Errors"): that nested map value has no component to refer to.
   `maximum`, `format`) replaces the derived value. A named integer type
   (`type ID int64`, `type Level uint8`) stays inline: its kind's `format` and
   bounds count as annotations, while the same keywords in a declared schema
-  make the type a definition.
+  make the type a definition. An integer type with an `Enum()` method keeps
+  them next to its `enum`: `type Col uint16` listing `1` and `2` is the
+  definition `{"type":"integer","enum":[1,2],"minimum":0,"maximum":65535,"format":"uint16"}`.
 - **Slices and arrays → array nodes** with an `items` schema for the element
   type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
   `[]MyByte`), and no codec of its own usable at that position, is
@@ -611,7 +613,7 @@ its types; nothing imports it:
 | Exposer | `JSONSchema() (jsonschema.Schema, error)` | the declared schema |
 | RawExposer | `JSONSchemaBytes() ([]byte, error)` | the declared schema |
 | Preparer | `PrepareJSONSchema(*jsonschema.Schema) error` | edits the walked schema |
-| Enum, NamedEnum | `Enum() []any`, `NamedEnum() ([]any, []string)` | `enum`, plus `x-enum-names` |
+| Enum, NamedEnum | `Enum() []any`, `NamedEnum() ([]any, []string)` | `enum`, plus `x-enum-names`; an integer kind keeps its `format` and bounds |
 | Described, Titled | `Description() string`, `Title() string` | annotations |
 | sub-schema exposers | `JSONSchemaOneOf() []any` and the AnyOf/AllOf/Not forms | arms built from the template values |
 | If/Then/Else exposers | the methods exist | refused: outside the IR |
