@@ -170,7 +170,7 @@ included) without a codec method of its own, the same test that makes a field
 `{"type":["string","null"]}`, `[]*Leaf` items are
 `{"anyOf":[{"$ref":…},{"type":"null"}]}`, `[][]string` items are
 `{"type":["array","null"],…}` and `map[string][]byte` values are
-`{"type":["string","null"],"format":"base64"}`. An `any` element is `{}`,
+`{"type":["string","null"],"contentEncoding":"base64"}`. An `any` element is `{}`,
 which admits null already, unless a live value describes it; a named
 interface's reference is wrapped. A named slice or map with `MarshalJSON`,
 `MarshalText`, `AppendText` or `MarshalJSONTo` stays non-null, as a field of
