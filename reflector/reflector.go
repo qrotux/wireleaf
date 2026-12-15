@@ -48,13 +48,13 @@ type Reflector struct {
 	// whether it admits null. nil means apidoc.DefaultNullability.
 	Nullability apidoc.NullabilityPolicy
 
-	// StrictMarshalers makes ReflectComponents fail on every reachable type that
-	// writes its own JSON but is reflected from its Go fields, unless Marshalers
-	// acknowledges it.
+	// StrictMarshalers makes ReflectComponents fail on every reachable type
+	// whose schema may not match the bytes it writes or reads through its codec
+	// methods, unless Marshalers acknowledges it.
 	StrictMarshalers bool
 
-	// Marshalers acknowledges types whose MarshalJSON output the caller has
-	// described; keys are normalized through apidoc.DerefType.
+	// Marshalers acknowledges types StrictMarshalers reports, whatever the
+	// report's label; keys are normalized through apidoc.DerefType.
 	Marshalers map[reflect.Type]bool
 
 	// CloseObjects sets additionalProperties to false on every object schema
@@ -75,7 +75,7 @@ func (r *Reflector) policy() apidoc.NullabilityPolicy {
 // ReflectComponents renders every requested type into a named IR component,
 // alongside the auxiliary components they reach (nested structs, through slices
 // and maps too), deduped by name. An entry in overrides forces the component
-// name of THAT type only; every other type is named after its Go type.
+// name of THAT type only; every other type is named by ComponentName.
 //
 // An ANONYMOUS struct has no Go type name, so it yields NO definition: it is
 // INLINED wherever it appears, and a root anonymous type is simply absent from

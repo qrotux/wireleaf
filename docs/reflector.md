@@ -32,13 +32,13 @@ type Reflector struct {
     // and whether it admits null. nil means apidoc.DefaultNullability.
     Nullability apidoc.NullabilityPolicy
 
-    // StrictMarshalers makes ReflectComponents fail on every reachable type that
-    // writes its own JSON but is reflected from its Go fields, unless Marshalers
-    // acknowledges it.
+    // StrictMarshalers makes ReflectComponents fail on every reachable type
+    // whose schema may not match the bytes it writes or reads through its codec
+    // methods, unless Marshalers acknowledges it.
     StrictMarshalers bool
 
-    // Marshalers acknowledges types whose MarshalJSON output the caller has
-    // described; keys are normalized through apidoc.DerefType.
+    // Marshalers acknowledges types StrictMarshalers reports, whatever the
+    // report's label; keys are normalized through apidoc.DerefType.
     Marshalers map[reflect.Type]bool
 
     // CloseObjects sets additionalProperties to false on every object schema
@@ -204,9 +204,12 @@ rule decides:
 9. **The kind walk:** a struct is an object, a slice or array an array, a map
    an object with `additionalProperties`, a scalar its JSON type.
 
-After rules 5 to 9, the one-level schema methods apply at any pointer depth, in
-this order: `Enum`/`NamedEnum`, `Description`, `Title`, the
-oneOf/anyOf/allOf/not exposers, then the Preparer.
+After rules 5 to 9, the one-level schema methods apply at any pointer depth.
+They are called in this order, and the first that fails is the one reported:
+the oneOf/anyOf/allOf/not exposers (an If/Then/Else exposer is refused there),
+`Enum`/`NamedEnum`, `Description`, `Title`, then the Preparer last. Arms
+replace the walked shape and an enum beside them; the Preparer sees the
+result.
 
 A map value whose schema differs from `T`'s definition because rule 5 hides a
 write method there is inlined with that schema, never `$ref T`: `PT` (a struct
@@ -404,10 +407,10 @@ the reflector describes what `encoding/json` writes:
 
 | Class | Old node | New node |
 | --- | --- | --- |
-| F1: a text marshaler without unmarshaler (rule 7) | the kind, or an object | a string |
-| F2: `json.Number` | a string | a number |
-| F3: a non-exact byte slice | an array | a base64 string |
-| F4: a pointer-receiver codec type as a map value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
+| a text marshaler without an unmarshaler (rule 7) | the kind, or an object | a string |
+| `json.Number` | a string | a number |
+| a named byte slice (a non-exact byte slice) | an array | a base64 string |
+| a pointer-receiver codec at a map value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
 
 A tag, an `Enum()` value or a Preparer aimed at the old node would land on a
 node of another type, so it is an error. A tag targets the field's own node or
@@ -416,20 +419,20 @@ the element its `items.`/`additionalProperties.` prefix names; it is
 
 | Class | Mismatched keys |
 | --- | --- |
-| F1, old node an integer, number or boolean | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `enum`, `const`, `default`, `example`, `examples` |
-| F1, old node an object | `minProperties`, `maxProperties`, `enum`, `const`, `default`, `example`, `examples`, any `additionalProperties.*` constraint key |
-| F1, old node an array or map | the F3 or F1-object list |
-| F2 | `minLength`, `maxLength`, `pattern`, `format`, `enum`, `const`, `default`, `example`, `examples` |
-| F3 | `minItems`, `maxItems`, `uniqueItems`, `enum`, `const`, `default`, `example`, `examples`, any `items.*` constraint key |
-| F4 | the list of the old node's type, by the rows above |
+| a text marshaler, old node an integer, number or boolean | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`, `enum`, `const`, `default`, `example`, `examples` |
+| a text marshaler, old node an object | `minProperties`, `maxProperties`, `enum`, `const`, `default`, `example`, `examples`, any `additionalProperties.*` constraint key |
+| a text marshaler, old node an array or map | the byte-slice list, or the text-marshaler object list |
+| `json.Number` | `minLength`, `maxLength`, `pattern`, `format`, `enum`, `const`, `default`, `example`, `examples` |
+| a named byte slice | `minItems`, `maxItems`, `uniqueItems`, `enum`, `const`, `default`, `example`, `examples`, any `items.*` constraint key |
+| a pointer-receiver codec at a map value | the list of the old node's type, by the rows above |
 
 The value keys (`enum`, `const`, `default`, `example`, `examples`) are judged
 by value: a value the new node admits is kept on it (`Level` with
 `enum:"low,high"` gives `{"type":"string","enum":["low","high"]}`), a value of
 the old type is the error. A key the old node ignores stays ignored, and an
 annotation (`title`, `description`, `doc`, `deprecated`, `readOnly`,
-`writeOnly`, `x-` keys) moves to the new node. An F1 type of string kind does
-not flip.
+`writeOnly`, `x-` keys) moves to the new node. A text marshaler of string
+kind does not flip.
 
 - a mismatched tag: `reflector: <path>: tag <k> constrains a <old> but the
   field is written as a <new>`; drop the tag, or constrain what the field
