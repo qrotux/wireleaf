@@ -351,14 +351,14 @@ func fixedSchema(t reflect.Type) *apidoc.IRNode {
 		return emptyOpaque()
 	case t == timeType:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date-time"}
-	case isDate(t):
+	case isDate(t) || t == dateStringType:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date"}
 	case t == byteSliceType:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}
 	case t == numberType:
 		// encoding/json writes a json.Number as a bare number literal.
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}
-	case wellKnownUUID(t):
+	case wellKnownUUID(t) || t == uuidStringType:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "uuid",
 			Examples: []any{"248df4b7-aa70-47b8-a036-33ac447e668d"}}
 	}

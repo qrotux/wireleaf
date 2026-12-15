@@ -5,6 +5,8 @@ var (
 	ComponentMetaKeys     = componentMetaKeys
 	CloseObjectsPass      = closeObjects
 	SanitiseGenericName   = sanitiseGenericName
+	UUIDStringType        = uuidStringType
+	DateStringType        = dateStringType
 )
 
 // DialectKeys lists the scalar keys of the walker's tag dialect, in order.

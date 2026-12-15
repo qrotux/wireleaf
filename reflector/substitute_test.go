@@ -703,3 +703,26 @@ func TestSubstituteNullElements(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+type subSentinelHolder struct {
+	U subKey   `json:"u"`
+	D []subKey `json:"d"`
+}
+
+// TestSubstituteSentinels pins the As types of the built-in uuid and date
+// rows: the fixed uuid and date schemas, inline, claiming no component.
+func TestSubstituteSentinels(t *testing.T) {
+	for _, c := range []struct {
+		as   reflect.Type
+		want string
+	}{
+		{reflector.UUIDStringType, `{"type":"string","format":"uuid","examples":["248df4b7-aa70-47b8-a036-33ac447e668d"]}`},
+		{reflector.DateStringType, `{"type":"string","format":"date"}`},
+	} {
+		subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subKey](): {As: c.as}}
+		want := `{"subSentinelHolder":{"type":"object","properties":{"u":` + c.want + `,"d":{"type":"array","items":` + c.want + `}},"required":["u","d"]}}`
+		if got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subSentinelHolder]()); got != want {
+			t.Errorf("As %v:\ngot  %s\nwant %s", c.as, got, want)
+		}
+	}
+}

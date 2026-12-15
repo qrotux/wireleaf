@@ -82,7 +82,8 @@ func isDate(t reflect.Type) bool { return t.PkgPath() == swaggestPkg && t.Name()
 // The others are inlined at every reach. A kind encoding/json cannot write is
 // never one, so its error names the reach.
 func definable(t reflect.Type) bool {
-	if t.Name() == "" || t.PkgPath() == "" || t == timeType || t == rawMessageType || isDate(t) {
+	if t.Name() == "" || t.PkgPath() == "" || t == timeType || t == rawMessageType || isDate(t) ||
+		t == uuidStringType || t == dateStringType {
 		return false
 	}
 	switch t.Kind() {
