@@ -115,7 +115,14 @@ func TestWithReflectorNilAsNull(t *testing.T) {
 	got := nilAsNullBodySchema(t, WithReflector(&reflector.Reflector{Nullability: apidoc.NilAsNull(nil)}))
 	def := nilAsNullBodySchema(t)
 
-	tags, _ := json.Marshal(got["properties"].(map[string]any)["tags"])
+	props, ok := got["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("NilAsNullBody has no properties: %v", got)
+	}
+	tags, err := json.Marshal(props["tags"])
+	if err != nil {
+		t.Fatal(err)
+	}
 	if want := `{"items":{"type":"string"},"type":["array","null"]}`; string(tags) != want {
 		t.Errorf("tags = %s, want %s", tags, want)
 	}
