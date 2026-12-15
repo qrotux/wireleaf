@@ -44,9 +44,22 @@ type Reflector struct {
     // CloseObjects sets additionalProperties to false on every object schema
     // ReflectComponents returns that does not set it.
     CloseObjects bool
+
+    // Substitutes describes each key type's wire form by another Go type;
+    // keys are normalized through apidoc.DerefType.
+    Substitutes map[reflect.Type]Substitute
+}
+
+// Substitute describes a type's wire form by another Go type.
+type Substitute struct {
+    // As is the type whose schema describes the wire form.
+    As reflect.Type
+    // Null reports that the type writes null by itself.
+    Null bool
 }
 
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error)
+func (r *Reflector) SubstituteOf(t reflect.Type) (Substitute, bool)
 
 func Reflect[T any]() apidoc.Schema
 func ReflectType(t reflect.Type) apidoc.Schema
@@ -59,7 +72,8 @@ func ComponentName(t reflect.Type) string
   and pointers), deduped by name. The result depends on the set of types, never
   on their order, except that when several roots fail, the error returned is
   the first in that order. Only struct types (possibly behind pointers) are
-  accepted at the top level; anything else is an error.
+  accepted at the top level; anything else is an error, and so is a
+  `Substitutes` key.
 - **`Reflect[T]` / `ReflectType`** are one-type conveniences that run the same
   pipeline and return the *top-level* schema of `T` as an `apidoc.Schema`
   (nested structs still reflect to `$ref`s). Gotchas: the result goes through
@@ -72,12 +86,17 @@ func ComponentName(t reflect.Type) string
   pointers, when no `overrides` entry applies (see "Naming and collisions"),
   and `""` for an unnamed type. Code that keys components by Go type, such as
   the huma bridge, uses it to find the name a type is emitted under.
+- **`SubstituteOf`** returns the substitute that describes `t` after its
+  pointers: its `Substitutes` entry, else its row of the built-in table unless
+  `t` declares its own schema (see "Substitutes"). It does not validate
+  `Substitutes`, and a nil receiver has the built-in table only. The huma bridge
+  calls it to follow the reflector's substitutes.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
 calls. A declared schema is only read: an Exposer that returns a shared
 `jsonschema.Schema` value finds it unchanged after any call.
 `StrictMarshalers` and `Marshalers` are described under "Strict marshalers",
-`CloseObjects` under "Closed objects".
+`Substitutes` under "Substitutes", `CloseObjects` under "Closed objects".
 
 ### Registering with apidoc / graph
 
@@ -157,6 +176,27 @@ cannot run on one (it panics or fails there) gets no reference-level null. A
 pointer template of a sub-schema exposer (`JSONSchemaOneOf` returning
 `new(string)`) gets no null, because a template is not a wire element.
 
+**Substitutes with `Null`.** A type whose substitute has `Null: true` (see
+"Substitutes") writes `null` by itself, so it counts as a pointer the policy
+cannot see. The policy is asked about the field as declared, with the key's
+own Go type, and its verdict is then lifted: `VerdictPlain` becomes
+`VerdictNull` and `VerdictOptional` becomes `VerdictOptionalNull`, while
+required-ness stays the policy's, so an `omitempty` field stays optional.
+Elements and map values of such a type admit null, as pointer elements do; a
+combinator arm gets no lift. A Preparer on the enclosing struct receives the
+schema without that null, and its result gets the null back. The lift lives in
+the reflector only: a custom policy and the graph's `FieldVerdicts` still see
+the key's own field. `Null` is not spelled `As: *T` because the two differ
+under `omitempty`: `encoding/json` never omits a non-pointer struct, so such a
+field still writes its `null` and is optional and nullable, while a `*T` field
+with `omitempty` is optional only, its nil omitted.
+
+The built-in rows for database null types carry `Null`, and sqlc emits
+`pgtype.Timestamptz`, `pgtype.UUID`, `pgtype.Numeric` and `pgtype.Date` for
+`NOT NULL` columns too, so such a field reads `T|null` by default. To drop the
+null, give the type a `Substitutes` entry without `Null` (it wins over the
+row), or narrow the field with a `Set` delta.
+
 ## Positions and rules
 
 A type is described as `encoding/json` writes it **at the position it is met**.
@@ -175,6 +215,11 @@ decides which write methods are visible:
 A struct field is addressable only when `json.Marshal` receives a pointer; the
 reflector assumes it does, for fields and roots alike, and `StrictMarshalers`
 reports the types where that assumption matters (see "Strict marshalers").
+
+A type with a substitute is replaced by its `As` at every position but a root,
+before these rules, and `As` goes through them in its place: a `Substitutes`
+entry always, a row of the built-in table only when `T` declares no schema of
+its own (see "Substitutes").
 
 For a type `T` at a position, with its pointers stripped, the first matching
 rule decides:
@@ -299,6 +344,10 @@ with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
   tops.
 - **`time.Time` → `{"type":"string","format":"date-time"}`**, inline — never a
   component of its own.
+- **Substituted types → their `As`.** A type with a `Substitutes` entry, or a
+  library type the built-in table lists (`pgtype.Text`, `uuid.NullUUID`,
+  `null.String`, …), is described by its substitute's `As` Go type, at every
+  reach but a root; see "Substitutes".
 - **`interface{}` / `json.RawMessage`** are typeless → Opaque (below).
 - **`chan`, `func`, `complex`, `unsafe.Pointer`, `uintptr`** are an error:
   `reflector: <path>: type <T> is not supported by encoding/json`.
@@ -428,6 +477,22 @@ scalar values only, comes first, and an object or array value is named before
 a scalar the kind refuses.
 Neither error is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms replace
 the enum or a Preparer runs: they own the final schema.
+
+`Substitutes` is checked once per `ReflectComponents` call, before the walk.
+Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
+after its pointers, named as in "Strict marshalers"; when several entries are
+refused, the error names the first by that name.
+
+| Input | Error | Fix |
+| --- | --- | --- |
+| a key that is unnamed (`[]string`) or an interface | `the key must be a named, non-interface type` | key a named, non-interface type |
+| a nil `As` | `As is nil` | set `As` |
+| `As` equal to the key | `As is the key itself` | drop the entry |
+| a pointer `As` | `As <T> is a pointer; describe a null with Null` | `As` the pointed-to type, with `Null: true` if the type writes `null` |
+| an `As` that is itself a `Substitutes` key or a built-in table type | `As <T> is itself substituted; chains are not supported` | `As` the final type |
+| `T` and `*T` given with different entries | `given twice through pointers with different entries` | one entry; identical entries are accepted |
+| a key requested as a root | `a substituted type cannot be a requested root` | request the type that holds it |
+| a `,string` option `encoding/json` heeds, on a field whose type is a key | `<path>: the ,string option is decided by the key's own type; drop the option` | drop the option |
 
 The name check, the `component` tag's errors and the rejected constructs keep
 their wording.
@@ -700,12 +765,123 @@ reported or is never reached is not an error.
   "Flipped nodes") is reported as `json.Marshaler`;
 - a type reached only under a `component` tag: its schema is replaced by the
   `$ref`. The same type reached elsewhere is reported;
+- a type with a substitute, wherever it is replaced by its `As` (see
+  "Substitutes"): a `Marshalers` entry for it has no effect there, and its
+  `As` is reported like any other type when it writes its own JSON;
 - map keys: a JSON object key is always a string.
 
 The default is off: with `StrictMarshalers` false `Marshalers` is not read and
 the output is unchanged. `Reflect[T]`, `ReflectType` and, by default, the bridge
 `NewConfig` builds use a zero `Reflector`, so they never run the check;
 `WithReflector` replaces the bridge's.
+
+## Substitutes
+
+A type that writes its own JSON through a codec is reflected from its Go fields
+or kind by default, which describes bytes it never writes. A substitute
+describes such a type `K` by another Go type, `As`, whose schema is the wire
+form; `Null` says that `K` writes `null` by itself. `Reflector.Substitutes`
+holds the application's entries, and a built-in table (below) covers common
+library types.
+
+```go
+refl := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+    // NOT NULL columns: an entry without Null wins over the built-in row.
+    reflect.TypeFor[pgtype.Timestamptz]():        {As: reflect.TypeFor[time.Time]()},
+    reflect.TypeFor[Money]():                     {As: reflect.TypeFor[string](), Null: true},
+    // A generic type takes one entry per instantiation.
+    reflect.TypeFor[datatypes.JSONType[Meta]](): {As: reflect.TypeFor[Meta]()},
+}}
+```
+
+Keys are normalized through `apidoc.DerefType`, so `T` and `*T` name one key.
+A key is a named, non-interface type (`time.Time` and `uuid.UUID` are
+accepted); a generic type takes one entry per instantiation. The entries are
+checked once per call, before the walk; the refusals are listed under
+"Errors".
+
+**Reach.** A field, a slice or array element, a map value, a combinator arm or
+the value an interface holds in a sub-schema template, of type `K` under any
+number of pointers, is walked as `As` under the same pointers. `K` itself is
+never built: it claims no component name, its declared schema and its
+one-level schema methods (`Enum`, `Description`, the sub-schema exposers, the
+Preparer) never run, and `StrictMarshalers` does not report it. Tags on a `K`
+field are read by `As`'s Go kind (`enum`, `default`, `maxLength` work on a
+string `As`), and so is a `component` tag. A Preparer on the enclosing struct
+has its result read back by `As` where `K` stands. What `Null: true` adds is
+described under "Nullability".
+
+**`As` follows the normal rules.** `As` is described as at any reach of its
+own. A named struct `As` becomes a component under its own name, as does any
+`As` that would be one as a field (a named scalar with `Enum()`, say):
+`overrides` apply to it, and recursion goes through its definition. A helper
+type meant to stay inline declares `InlineJSONSchema()`. An unnamed `As`
+(`[]string`, `map[string]any`) is inline, and `As` `any` or `json.RawMessage`
+gives `{}`.
+
+**Precedence.** For a type `K`, the first that applies describes it: its
+`Substitutes` entry; its own `JSONSchema` or `JSONSchemaBytes`; its row of the
+built-in table; the rules of "Positions and rules". An entry thus overrides a
+row, and a library type that gains a declared schema leaves its row.
+
+**Substitution happens once.** `As` is never substituted again. An entry whose
+`As` is itself a key or a table type is refused, since chains are not
+supported, and an entry for a type does not reach a table row whose `As` it
+is: `Substitutes[time.Time]` leaves a `pgtype.Timestamptz` field a
+`date-time`.
+
+**Where `K` is not replaced.**
+
+- A root. A `Substitutes` key requested as a root is an error; a table type
+  requested as a root is walked by its Go fields, as without the table.
+- An embedded struct. `encoding/json` writes its fields in place, or the whole
+  parent through its promoted `MarshalJSON`, and the reflector describes the
+  embed as it does without substitutes. An embedded slice, map or scalar type,
+  which `encoding/json` writes as a property named after its type, is a field
+  like any other and is substituted.
+
+**The `,string` option.** `jsonshape` decides it by `K`'s own type, which `As`
+may not share. On a field whose type is a `Substitutes` key, an option
+`encoding/json` heeds is an error; one it ignores (`K` has its own codec) has
+no effect, and the field is substituted as usual. Every table type has its own
+codec, so on them the option never has an effect.
+
+**Not covered.** An entry always names an `As` Go type: there are no
+raw-schema entries and no `Null`-only entries. Types outside the table, such as
+pgx v4's `github.com/jackc/pgtype`, `pgtype.Point` or guregu/null's `zero`
+types, are described as without it; give them an entry.
+
+### The built-in table
+
+Rows match by import path and type name, so a release under the same import
+path matches its row. The reflector imports none of these packages. The
+version listed is the one `reflector/compat` tests against: for every row, what
+`encoding/json` writes, valid and null, at a field, as slice elements and as
+map values, is validated against the reflected schema with formats asserted.
+
+| Package (version tested) | Type | `As` | `Null` |
+| --- | --- | --- | --- |
+| `github.com/jackc/pgx/v5/pgtype` (v5.13.0) | `Text` | `string` | yes |
+| | `Bool` | `bool` | yes |
+| | `Int2`, `Int4`, `Int8` | `int16`, `int32`, `int64` | yes |
+| | `Uint32` | `uint32` | yes |
+| | `Float4`, `Float8`, `Numeric` | `float64` | yes |
+| | `Timestamptz` | `time.Time` | yes |
+| | `Timestamp` | `string`: it writes no zone, so its text is not an RFC 3339 date-time | yes |
+| | `Date` | `{"type":"string","format":"date"}` | yes |
+| | `UUID` | `{"type":"string","format":"uuid","examples":[…]}` | yes |
+| `github.com/google/uuid` (v1.6.0), `github.com/gofrs/uuid` (v4.4.0), `github.com/gofrs/uuid/v5` (v5.5.1) | `NullUUID` | `{"type":"string","format":"uuid","examples":[…]}` | yes |
+| `github.com/shopspring/decimal` (v1.6.0) | `NullDecimal` | `string` | yes |
+| `gorm.io/gorm` (v1.31.2) | `DeletedAt` | `time.Time` | yes |
+| `gorm.io/datatypes` (v1.2.7) | `JSON` | `any` | no |
+| | `Date` | `time.Time`: it writes a full RFC 3339 date-time, not a date | no |
+| | `Time`, `URL` | `string` | no |
+| `github.com/guregu/null/v6` (v6.0.0), `github.com/guregu/null/v5` (v5.0.0) | `String`, `Int` (and its alias `Int64`), `Int16`, `Int32`, `Byte`, `Float`, `Bool`, `Time` | `string`, `int64`, `int16`, `int32`, `uint8`, `float64`, `bool`, `time.Time` | yes |
+| `gopkg.in/guregu/null.v4` (v4.0.0), `github.com/guregu/null` (v4.0.0+incompatible) | `String`, `Int`, `Float`, `Bool`, `Time` | `string`, `int64`, `float64`, `bool`, `time.Time` | yes |
+
+The uuid and date schemas are the ones rule 3 gives `uuid.UUID` and swaggest's
+`Date`, but inline at every reach: they claim no component. Values some rows
+write outside their schema are listed under "Known boundaries".
 
 ## Closed objects
 
@@ -769,6 +945,16 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 - **Compatibility strings.** Rule 6 keeps `big.Int`, `big.Float`, `decimal.Decimal`
   and text pairs as `{"type":"string"}`, as swaggest describes them, although
   `big.Int` writes a JSON number.
+- **Values outside a built-in row.** A few values the table's types write
+  fail the schema of their row: `pgtype.Numeric` writes `"NaN"`, `"Infinity"`
+  and `"-Infinity"` as strings, not numbers; `pgtype.Timestamptz` and
+  `pgtype.Date` write `"infinity"` and `"-infinity"`, which fail the
+  `date-time` and `date` formats; and with `decimal.MarshalJSONWithoutQuotes`
+  set, `NullDecimal` writes a number instead of a string. `reflector/compat`
+  pins each as an expected failure. `pgtype.Timestamp`'s infinities are not
+  among them: its `As` is a plain string. Where such values occur, a
+  `Substitutes` entry with a wider `As` (`any` gives `{}`) or a `Set` delta on
+  the field describes them.
 
 ## Conformance
 
