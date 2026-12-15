@@ -330,7 +330,7 @@ func TestInlineCycles(t *testing.T) {
 	// FmtNode's pointer-only MarshalText leaves the map value written as its
 	// fields, which the marshaler check reports.
 	checkAcceptance(t, &reflector.Reflector{}, []acCase{
-		{"map-value cycle, strict", types(reflect.TypeFor[FmtHolder]()), `reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: github.com/qrotux/wireleaf/reflector/compat.FmtNode (pointer-receiver codec: written as its fields when marshalled through a value)`, true},
+		{"map-value cycle, unacknowledged", types(reflect.TypeFor[FmtHolder]()), `reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: github.com/qrotux/wireleaf/reflector/compat.FmtNode (pointer-receiver codec: written as its fields when marshalled through a value)`, true},
 	})
 	t.Run("another form", func(t *testing.T) {
 		checkReaches(t, []reachCase{

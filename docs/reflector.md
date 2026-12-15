@@ -245,8 +245,8 @@ rule decides:
    `Set` refuse with their non-object errors. `UnmarshalText` plays no part: a
    type with `UnmarshalText` and no write method is walked from its kind or
    fields (rule 9), as `encoding/json` writes it, and the marshaler check
-   reports it with label 4 unless it writes a JSON string itself (see "Strict
-   marshalers"). A non-struct type with `MarshalJSON`,
+   reports it with label 4 unless it writes a JSON string itself (see "Marshaler
+   check"). A non-struct type with `MarshalJSON`,
    `MarshalText` and `UnmarshalText` (the `type Status int` enum pattern)
    follows rule 8.
 7. **`math/big.Int`** with a visible `MarshalJSON` is `{"type":"integer"}`, the

@@ -316,7 +316,9 @@ Contracts and gotchas:
   type writing its own JSON (a visible `MarshalJSON`, or another codec its
   schema may not match) panics at registration with
   `adapters/huma: reflecting <T> into component "<name>": reflector: unacknowledged marshalers: …`.
-  Describe the type's bytes and acknowledge it with
+  The same check makes `New` panic with `adapters/huma: emitting graph components: …`
+  for a node wire type that writes its own JSON, and `NewConfig` panic for such
+  a `WithErrorType` type. Describe the type's bytes and acknowledge it with
   `WithReflector(&reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[T](): true}})`,
   or describe it in `Substitutes` (see
   [reflector.md → Marshaler check](reflector.md#marshaler-check)).
