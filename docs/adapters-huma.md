@@ -336,7 +336,10 @@ position is nullable and a
 fixed-length array is nullable only through a pointer (`*[2]int8`), whatever `huma.DefaultArrayNullable` says, and an
 element admits `null` by the reflector's element rule (a pointer, an interface,
 or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
-`anyOf[$ref, {"type":"null"}]`), so a
+`anyOf[$ref, {"type":"null"}]`); the elements of an array held as a map's
+value, at every depth, are not addressable, so a slice or map with
+pointer-receiver codec methods only admits `null` there too
+(`map[string][2]T` items), as `encoding/json` writes a nil one; so a
 top-level body and its elements read as a struct field of the same type does in
 the reflector (a `SchemaProvider` type keeps huma's answer, and the
 rule reaches parameter schemas huma builds through the registry too, whose
@@ -501,6 +504,15 @@ Contracts and gotchas:
   There `Loose int8` tagged `maximum:"1000"` is documented with
   `maximum: 1000`, and `default:"300"` on an `int8` documents `44`, the value
   huma converts it to, and answers every request that omits it with a 422.
+- **An unnamed map body documents its values by their component.** huma
+  inlines a body of an unnamed map type (`map[string]T`) and asks the bridge
+  for `T`, which answers `T`'s component `$ref`, the form `T` has where it is
+  addressable. When `T` has a pointer-receiver write method, on itself or on a
+  value it holds by value, `encoding/json` writes the map's values from their
+  fields instead, so the document and the validation describe another form
+  than the wire. Name the body type, a struct holding the map, whose map value
+  the reflector describes as `encoding/json` writes it, or use `map[K]*T`,
+  whose values are addressable.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would

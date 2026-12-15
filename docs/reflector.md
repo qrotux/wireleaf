@@ -174,9 +174,9 @@ included) without a codec method of its own, the same test that makes a field
 which admits null already, unless a live value describes it; a named
 interface's reference is wrapped. A named slice or map with `MarshalJSON`,
 `MarshalText`, `AppendText` or `MarshalJSONTo` stays non-null, as a field of
-it does, except where the element is not addressable: a map value, or an
-array inside one, is written by its value methods only, so a slice or map
-with pointer-receiver methods alone admits null there
+it does, except where the element is not addressable: a map value, or an array
+element reached from one by value, is written by its value methods only, so
+a slice or map with pointer-receiver methods alone admits null there
 (`map[string]Tags{"a": nil}` writes `{"a":null}`). A substituted element is
 tested on its key, not its `As`, as a field's verdict is. Inside a schema that
 a type declares itself (`JSONSchema()` or `JSONSchemaBytes()` on a container
@@ -240,14 +240,19 @@ decides which write methods are visible:
 | Position | Addressable | Null |
 | --- | --- | --- |
 | root, combinator arm, `not` template | assumed yes | none, or as declared |
-| struct field | assumed yes | the policy's verdict |
+| struct field | as its struct: assumed yes, no inside a map value | the policy's verdict |
 | slice element | yes | the element rule |
 | array element | as its container | the element rule |
 | map value | no | the element rule |
 
 A struct field is addressable only when `json.Marshal` receives a pointer; the
 reflector assumes it does, for fields and roots alike, and the marshaler check
-reports the types where that assumption matters (see "Marshaler check").
+reports the types where that assumption matters (see "Marshaler check"). A
+map value is not addressable, and neither is anything reached from it by
+value: its struct fields, the fields promoted through a value embed, and
+array elements, at any depth. A pointer makes what it points to addressable
+again (a pointer field or element, an embedded pointer, `map[K]*T`), and a
+slice element is always addressable.
 
 A type with a substitute is replaced by its `As` at every position but a root,
 before these rules, and `As` goes through them in its place: a `Substitutes`
@@ -271,9 +276,9 @@ rule decides:
 4. **A struct whose codec comes from an embedded non-struct type** → `{}` (see
    "What Go maps to what").
 5. **A write method the position hides** (a pointer-receiver `MarshalJSON` or
-   `MarshalText` at a map value, or in an array held there) is ignored; with
-   no write method left, `T` is walked from its kind or fields, as
-   `encoding/json` writes it.
+   `MarshalText` at a map value, or in an array or struct field held there by
+   value) is ignored; with no write method left, `T` is walked from its kind
+   or fields, as `encoding/json` writes it.
 6. **A text marshaler** (`big.Float`, `net.IP`: a visible `MarshalText`, no
    visible `MarshalJSON`) is `{"type":"string"}`, the string it writes, at
    every position, a **struct requested as a root** included. Such a root is
@@ -287,9 +292,9 @@ rule decides:
    follows rule 8.
 7. **`math/big.Int`** with a visible `MarshalJSON` is `{"type":"integer"}`, the
    number it writes, with no `format`, since it is unbounded. Where rule 5
-   hides its methods (a map value) it is the object of its fields,
-   `{"type":"object"}`. `decimal.Decimal` is a string by its built-in row (see
-   "Substitutes").
+   hides its methods (a map value, or a field held in one by value) it is the
+   object of its fields, `{"type":"object"}`. `decimal.Decimal` is a string by
+   its built-in row (see "Substitutes").
 8. **A JSON marshaler** (a visible `MarshalJSON`) is described from its kind or
    fields, and the marshaler check reports it. A scalar one whose
    `Enum()`/`NamedEnum()` values include one its kind's JSON type does not
@@ -308,11 +313,17 @@ replace the walked shape and an enum beside them, an integer kind's `format`
 and bounds included; the Preparer sees the result.
 
 A map value whose schema differs from `T`'s definition because rule 5 hides a
-write method there is inlined with that schema, never `$ref T`: `PT` (a struct
-with a pointer `MarshalText`) is an inline object as a map value, and a type
-with a pointer `MarshalJSON` and a value `MarshalText` an inline string. A
-requested root whose inline form holds itself as a map value again is an
-error (see "Errors"): that nested map value has no component to refer to.
+write method there, on `T` or on a value `T` holds by value, is inlined with
+that schema, never `$ref T`: `PT` (a struct with a pointer `MarshalText`) is an
+inline object as a map value, a type with a pointer `MarshalJSON` and a value
+`MarshalText` an inline string, and `struct{ P PT }` as a map value an inline
+object whose `P` is the object of `PT`'s fields. A type met only where it is
+not addressable, whose form there holds itself again inside a map value, has
+that form as its definition, and every such reach refers to it. A type that
+also has an addressable reach (a root, a field, a slice element, a pointer)
+has its addressable form as its definition; if its map-value form holds itself
+again inside a map value, that is an error (see "Errors"): the nested map
+value has no component to refer to.
 
 ## What Go maps to what
 
@@ -638,7 +649,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
-| a requested root with a pointer-receiver write method that holds itself as a map value, through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), where rule 5 hides the method | `<pkg.Type> is requested as a root, where its pointer methods write it, and holds itself as a map value, where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*<Type>` | do not request the type as a root, or hold it as `map[K]*T`, where its method is visible |
+| a type reached where it is addressable (a root, a field, a slice element, a pointer) whose form inside a map value, where rule 5 hides a pointer-receiver write method on it or on a value it holds by value, holds itself there again: through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), an array or a struct field held by value (`type Q struct{ P PT; M map[string]Q }`, `PT` with a pointer `MarshalText`), or a slice of maps | `<pkg.Type> has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and holds itself there again; its component is the form it has where it is addressable, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*<Type>` | hold the type as `map[K]*T`, where its method is visible, or reach it nowhere it is addressable |
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
@@ -693,7 +704,7 @@ suggest, and the reflector describes what `encoding/json` writes:
 | a struct whose pointer has `UnmarshalText`, with no visible `MarshalText` (rule 6) | a string | an object |
 | `json.Number` | a string | a number |
 | a named byte slice (a non-exact byte slice) | an array | a base64 string |
-| a pointer-receiver codec at a map value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
+| a pointer-receiver codec at a map value, or held in one by value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
 | a scalar JSON marshaler typed by its `Enum()` values (rule 8) | the kind's type | the values' type |
 
 A tag is judged by the JSON type its node is written as, on these nodes as on
@@ -1009,15 +1020,18 @@ combinator arm or `not` template) yields at most one label:
 2. `pointer-receiver codec: written as its fields when marshalled through a value`:
    a field or root reached by value, or an array element through one, whose
    `MarshalJSON` or `MarshalText` has a pointer receiver (a `big.Int` field, a
-   struct root with a pointer `MarshalText`). The schema assumes
-   `json.Marshal` gets a pointer; through a value `encoding/json` writes the
-   fields instead.
+   struct root with a pointer `MarshalText`), outside a map value and a value
+   an interface holds. The schema assumes `json.Marshal` gets a pointer;
+   through a value `encoding/json` writes the fields instead.
 3. `pointer-receiver codec in a map value: written as its fields, read by its method`:
-   a map value whose write methods have pointer receivers, so it is written from
-   its fields, which the schema describes, while it has `UnmarshalJSON` or
-   `UnmarshalText`, so a body matching the document is read by the method and
-   may be rejected. Fix: acknowledge it, use `map[K]*T`, or give the methods
-   value receivers.
+   a map value, or a value reached from one by value (a struct field, a field
+   promoted through a value embed, an array element), whose write methods have
+   pointer receivers, so it is written from its fields, which the schema
+   describes, while it has `UnmarshalJSON` or `UnmarshalText`, so a body
+   matching the document is read by the method and may be rejected. Not given
+   inside a value an interface holds, which decoding never reads through the
+   method. Fix: acknowledge it, use `map[K]*T`, or give the methods value
+   receivers.
 4. `text unmarshaler: written as its kind or fields, read only from a JSON string`:
    a type with `UnmarshalText` and none of `MarshalJSON`, `MarshalText` and
    `UnmarshalJSON`, other than a string kind or a byte slice written as

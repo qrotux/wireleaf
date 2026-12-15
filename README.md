@@ -795,13 +795,14 @@ Known, deliberate limits — read these before porting an existing huma service.
   `encoding/json` writes at each position: a `json.Number` is a number, a
   named byte slice a base64 string, a text marshaler a string at every
   position, a requested root included, a `big.Int` an integer, a
-  pointer-receiver codec as a map value is written from its fields, and a
-  scalar with `MarshalJSON` whose `Enum()` values include one its kind does
-  not admit is the one JSON type they share. A tag is judged by that JSON
-  type: a constraint keyword of another type, or a `default`, `const`,
-  `example` or `enum` value of another type, is a reflection error, and so is
-  an `Enum()` value of another type or outside the Go kind's range. An
-  `enum` comma list is parsed by that type, and an `enum` tag on a field written as a `$ref` is an error. See
+  pointer-receiver codec as a map value, or held in one by value, is written
+  from its fields, and a scalar with `MarshalJSON` whose `Enum()` values
+  include one its kind does not admit is the one JSON type they share. A tag
+  is judged by that JSON type: a constraint keyword of another type, or a
+  `default`, `const`, `example` or `enum` value of another type, is a
+  reflection error, and so is an `Enum()` value of another type or outside
+  the Go kind's range. An `enum` comma list is parsed by that type, and an
+  `enum` tag on a field written as a `$ref` is an error. See
   [`docs/reflector.md` → Flipped nodes](docs/reflector.md#flipped-nodes).
 - **Strict casing is process-global.** `NewConfig` sets
   `huma.ValidateStrictCasing = true` once, so property names are matched
@@ -887,6 +888,14 @@ Known, deliberate limits — read these before porting an existing huma service.
   `Content-Type` of its own, while the document describes the base64 JSON
   string `encoding/json` would write. A named byte slice type is encoded as
   that string; see `docs/adapters-huma.md`.
+- **An unnamed map body documents its values by their component.** A body of
+  an unnamed map type (`map[string]T`) whose value type `T` has a
+  pointer-receiver write method, on itself or on a value it holds by value,
+  documents its values as `$ref T`, the form `T` has where it is addressable,
+  while `encoding/json` writes them from their fields. Name the body type, a
+  struct holding the map, whose map value is described as `encoding/json`
+  writes it, or use `map[K]*T`; see
+  [`docs/adapters-huma.md` → The Registry bridge](docs/adapters-huma.md#the-registry-bridge-registrygo).
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as

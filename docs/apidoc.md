@@ -238,8 +238,8 @@ name; `overrides` forces the component name for the given types; `IRNode.Ref`
 carries the bare name, never `RefPrefix`. The canonical reflector also emits an element of a slice,
 array or map in the `Nullable` form when it is a pointer, an interface, or a
 slice or map that `DefaultNullability` makes `VerdictNull` as a field, or
-that has codec methods on its pointer only at a map value, which is not
-addressable (`[]*string` items `{"type":["string","null"]}`, `[]*Leaf` items
+that has codec methods on its pointer only at a map value or an array element
+reached from one by value, which are not addressable (`[]*string` items `{"type":["string","null"]}`, `[]*Leaf` items
 `anyOf[$ref, {"type":"null"}]`, `[][]string` items `{"type":["array","null"],…}`);
 `reflectortest` does not check this. Returning IR rather than maps is what
 preserves property order and opaque bytes end to end. `apidoc.Nullable` exists
