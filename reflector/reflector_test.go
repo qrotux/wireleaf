@@ -48,6 +48,31 @@ func TestCustomNullabilityPolicyHonored(t *testing.T) {
 	}
 }
 
+type nilAsNullHolder struct {
+	Tags []string       `json:"tags"`
+	Opt  []string       `json:"opt,omitempty"`
+	Meta map[string]int `json:"meta"`
+}
+
+func TestNilAsNullPolicy(t *testing.T) {
+	r := &reflector.Reflector{Nullability: apidoc.NilAsNull(nil)}
+	out, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[nilAsNullHolder]()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, out, "nilAsNullHolder", []compPropWant{
+		{"tags", `{"type":["array","null"],"items":{"type":"string"}}`, true},
+		{"opt", `{"type":"array","items":{"type":"string"}}`, false},
+		{"meta", `{"type":["object","null"],"additionalProperties":{"type":"integer"}}`, true},
+	})
+	// The zero Reflector keeps the same fields non-null.
+	checkCompProps(t, reflectComp(t, nilAsNullHolder{}), "nilAsNullHolder", []compPropWant{
+		{"tags", `{"type":"array","items":{"type":"string"}}`, true},
+		{"opt", `{"type":"array","items":{"type":"string"}}`, false},
+		{"meta", `{"type":"object","additionalProperties":{"type":"integer"}}`, true},
+	})
+}
+
 func admitsNull(n *apidoc.IRNode) bool {
 	if n == nil {
 		return false
