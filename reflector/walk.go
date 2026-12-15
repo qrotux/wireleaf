@@ -108,8 +108,17 @@ type inlineReach struct {
 // one size of inlining and held, the reaches a cycle of inline types can join.
 type inlineLayer struct {
 	next  int
-	seen  map[reflect.Type]*inlineVisit
+	seen  map[inlineKey]*inlineVisit
 	stack []*inlineVisit
+}
+
+// inlineKey is an inline type with the parts of its reach its build reads to
+// choose what it walks: a write method on its pointer is visible only where it
+// is addressable, and an array hands assumed to its elements. A Preparer's
+// arguments and the field's tags change the node, not the types walked.
+type inlineKey struct {
+	t                    reflect.Type
+	addressable, assumed bool
 }
 
 // inlineVisit is a type's Tarjan visit in a layer. open is set while it is on
@@ -320,7 +329,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		defer func() { w.inlining, w.inlined = inlining, inlined }()
 	}
 	if !def && candidate(t) {
-		leave, err := w.inline(t)
+		leave, err := w.inline(t, at)
 		if err != nil {
 			return nil, err
 		}

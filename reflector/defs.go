@@ -115,9 +115,11 @@ func (w *walker) definable(t reflect.Type) bool {
 // is nil, the reach being cut. A cycle through a substituted key is walked on,
 // so that the key's refusal reports it, and so is one through an interface's
 // value, which ends with the value. The census also cuts a type met again in
-// its layer while its strongly connected group is open or once the group
-// closed on a cycle, so a type on a cycle is expanded once per layer.
-func (w *walker) inline(t reflect.Type) (leave func(), err error) {
+// its layer, at the same inlineKey, while its strongly connected group is open
+// or once the group closed on a cycle, so a type on a cycle is expanded once
+// per layer and key. A reach with a live value or a pending failure of t is
+// never cut that way, its children depending on more than the key.
+func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	for i, r := range w.inlined {
 		if r.t != t || len(w.inlining) > r.keys || w.held > r.held {
 			continue
@@ -145,9 +147,11 @@ func (w *walker) inline(t reflect.Type) (leave func(), err error) {
 	if n := len(w.inlined); n > 0 && w.inlined[n-1].keys == len(w.inlining) && w.inlined[n-1].held == w.held {
 		layer = w.inlined[n-1].layer
 	} else {
-		layer = &inlineLayer{seen: map[reflect.Type]*inlineVisit{}}
+		layer = &inlineLayer{seen: map[inlineKey]*inlineVisit{}}
 	}
-	if v := layer.seen[t]; v != nil {
+	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}
+	stored := !at.val.IsValid() && (w.failing == nil || w.failing.t != t || !at.fresh)
+	if v := layer.seen[key]; stored && v != nil {
 		if v.open {
 			top := w.inlined[len(w.inlined)-1].v
 			top.low = min(top.low, v.index)
@@ -160,7 +164,9 @@ func (w *walker) inline(t reflect.Type) (leave func(), err error) {
 	}
 	v := &inlineVisit{t: t, index: layer.next, low: layer.next, open: true}
 	layer.next++
-	layer.seen[t] = v
+	if stored {
+		layer.seen[key] = v
+	}
 	layer.stack = append(layer.stack, v)
 	w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held, layer: layer, v: v})
 	n := len(w.inlined)
