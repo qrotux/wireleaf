@@ -1020,11 +1020,13 @@ func strictExpected(roots []reflect.Type) []string {
 		mtVis := m.mtV || m.mtP && !hidden
 		noneLeft := (m.mjV || m.mjP || m.mtV || m.mtP) && !mjVis && !mtVis
 		keptRoot := k == 0 && pos == posRoot && t.Kind() == reflect.Struct && mtVis && !mjVis && !m.ut
-		// A type its Enum values retype gets no label where its MarshalJSON is
-		// visible to the reflector: a value method, or a pointer one behind a pointer.
-		enumTyped := (m.mjV || m.mjP && k > 0) && enumType(t) != ""
+		// A type its Enum values retype where its MarshalJSON is visible gets no
+		// label, except a pointer method's at a field or root reached by value.
+		enumTyped := mjVis && enumType(t) != ""
 		label := 0
 		switch {
+		case enumTyped && k == 0 && (pos == posRoot || pos == posField) && m.mjP:
+			label = 2
 		case enumTyped:
 		case mjVis:
 			label = 1
