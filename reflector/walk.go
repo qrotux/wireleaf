@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math/bits"
 	"reflect"
 	"slices"
 	"strconv"
@@ -535,30 +534,8 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 // A 64-bit kind gets no bound but an unsigned 0: its maximum is not exact as a
 // float64.
 func integerSchema(k reflect.Kind) *apidoc.IRNode {
-	var size int
-	signed := true
-	switch k {
-	case reflect.Int:
-		size = bits.UintSize
-	case reflect.Int8:
-		size = 8
-	case reflect.Int16:
-		size = 16
-	case reflect.Int32:
-		size = 32
-	case reflect.Int64:
-		size = 64
-	case reflect.Uint:
-		size, signed = bits.UintSize, false
-	case reflect.Uint8:
-		size, signed = 8, false
-	case reflect.Uint16:
-		size, signed = 16, false
-	case reflect.Uint32:
-		size, signed = 32, false
-	case reflect.Uint64:
-		size, signed = 64, false
-	default:
+	size, signed := kindSize(k)
+	if size == 0 {
 		return nil
 	}
 	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}, Format: "int" + strconv.Itoa(size)}

@@ -105,8 +105,9 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 }
 
 // applyTags writes the dialect's scalar keywords found under prefix onto n,
-// whose JSON types are types and Go type t, nil where no Go value kind
-// applies, except those settled at conversion, which it returns.
+// except those settled at conversion, which it returns. The keywords are
+// judged by types, n's JSON types, and by t, the Go type whose integer kind
+// bounds them, nil where none applies.
 func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, prefix, path string) (*apidoc.IRNode, conversion, error) {
 	kw := map[string]any{}
 	var (
