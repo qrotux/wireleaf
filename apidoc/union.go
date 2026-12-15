@@ -93,15 +93,14 @@ func variantSchema(r Reflector, c *Components, t reflect.Type) (Schema, error) {
 }
 
 // reflectInline reflects struct d as a standalone object: every binding c holds
-// goes in as a name override, d itself under a placeholder name, and every
-// auxiliary the reflector emits is registered into c unless c already binds its name.
-// label prefixes every error it returns.
+// goes in as a name override, d itself under its Go name (see topName), and
+// every auxiliary the reflector emits is registered into c unless c already
+// binds its name. label prefixes every error it returns.
 func reflectInline(r Reflector, c *Components, d reflect.Type, label string) (*IRNode, error) {
-	// The placeholder picks the top fragment out of the result regardless of
-	// the implementation's default naming, and outranks a binding c may hold
-	// for d itself. d's Go name cannot serve: a generic instantiation or a
-	// non-ASCII identifier is refused by ValidateComponentName.
-	name := c.inlineTopName()
+	// Overriding d's name picks the top fragment out of the result regardless
+	// of the implementation's default naming. The name reaches the document
+	// through every reference a recursive d makes to itself.
+	name, placeholder := c.topName(d)
 	overrides := c.TypeNames()
 	overrides[d] = name
 	out, err := r.ReflectComponents([]reflect.Type{d}, overrides)
@@ -111,6 +110,13 @@ func reflectInline(r Reflector, c *Components, d reflect.Type, label string) (*I
 	top, ok := out[name]
 	if !ok || top == nil {
 		return nil, fmt.Errorf("apidoc: %s: reflector emitted no top component", label)
+	}
+	if placeholder {
+		for _, n := range out {
+			if slices.Contains(refsOf(n), name) {
+				return nil, fmt.Errorf("apidoc: %s: %v refers to itself and its Go name is not a valid component name; bind it with Components.RegisterType first", label, d)
+			}
+		}
 	}
 	for _, aux := range slices.Sorted(maps.Keys(out)) {
 		if aux == name {
@@ -126,9 +132,22 @@ func reflectInline(r Reflector, c *Components, d reflect.Type, label string) (*I
 	return top, nil
 }
 
+// topName names reflectInline's top fragment: d's Go name when it is a valid
+// component name, else the name c binds d to, else a placeholder that must not
+// reach the document (placeholder reports the last case).
+func (c *Components) topName(d reflect.Type) (name string, placeholder bool) {
+	if ValidateComponentName(d.Name()) == nil {
+		return d.Name(), false
+	}
+	if name, ok := c.TypeName(d); ok {
+		return name, false
+	}
+	return c.inlineTopName(), true
+}
+
 // inlineTopName returns a component name for reflectInline's top fragment that
 // no Go type can be named after (generated names hold no '.') and that c does
-// not use. It never reaches the document: the fragment is inlined.
+// not use.
 func (c *Components) inlineTopName() string {
 	name := "apidoc.inline"
 	for i := 2; c.nameInUse(name); i++ {

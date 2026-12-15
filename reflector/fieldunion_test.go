@@ -322,3 +322,71 @@ func TestFieldUnionUnderCloseObjectsWithRequiredArmField(t *testing.T) {
 		t.Fatalf("err = %v\nwant %q", err, want)
 	}
 }
+
+type RecEvent struct {
+	Type     string     `json:"type"`
+	Item     *UnionItem `json:"item,omitempty"`
+	Note     *UnionItem `json:"note,omitempty"`
+	Children []RecEvent `json:"children"`
+}
+
+type RecGenEvent[T any] struct {
+	Type     string           `json:"type"`
+	Item     *T               `json:"item,omitempty"`
+	Note     *T               `json:"note,omitempty"`
+	Children []RecGenEvent[T] `json:"children"`
+}
+
+func childrenItems(t *testing.T, s apidoc.Schema) string {
+	t.Helper()
+	b, err := armProp(t, s.IR().OneOf[0], "children").Items.MarshalJSON()
+	if err != nil {
+		t.Fatalf("MarshalJSON: %v", err)
+	}
+	return string(b)
+}
+
+// A recursive T refers to itself under its Go name, the name the README flow
+// then binds to the union.
+func TestFieldUnionRecursiveSelfRef(t *testing.T) {
+	c := apidoc.NewComponents()
+	s, err := apidoc.FieldUnionOf[RecEvent]("type", apidoc.Arm("item", "item"), apidoc.Arm("note", "note")).
+		Schema(&reflector.Reflector{}, c)
+	if err != nil {
+		t.Fatalf("Schema: %v", err)
+	}
+	if got, want := childrenItems(t, s), `{"$ref":"#/components/schemas/RecEvent"}`; got != want {
+		t.Fatalf("children.items = %s, want %s", got, want)
+	}
+	c.Add("RecEvent", s)
+	c.RegisterType(reflect.TypeFor[RecEvent](), "RecEvent")
+	if err := c.Verify(); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+}
+
+// A recursive T whose Go name is not a component name refers to itself under
+// its binding, and without one Schema refuses it.
+func TestFieldUnionRecursiveGeneric(t *testing.T) {
+	union := apidoc.FieldUnionOf[RecGenEvent[UnionItem]]("type", apidoc.Arm("item", "item"), apidoc.Arm("note", "note"))
+
+	_, err := union.Schema(&reflector.Reflector{}, apidoc.NewComponents())
+	const want = "apidoc: FieldUnion[RecGenEvent[github.com/qrotux/wireleaf/reflector_test.UnionItem]]: reflector_test.RecGenEvent[github.com/qrotux/wireleaf/reflector_test.UnionItem] refers to itself and its Go name is not a valid component name; bind it with Components.RegisterType first"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %q", err, want)
+	}
+
+	c := apidoc.NewComponents()
+	c.RegisterType(reflect.TypeFor[RecGenEvent[UnionItem]](), "Event")
+	s, err := union.Schema(&reflector.Reflector{}, c)
+	if err != nil {
+		t.Fatalf("Schema: %v", err)
+	}
+	if got, want := childrenItems(t, s), `{"$ref":"#/components/schemas/Event"}`; got != want {
+		t.Fatalf("children.items = %s, want %s", got, want)
+	}
+	c.Add("Event", s)
+	if err := c.Verify(); err != nil {
+		t.Fatalf("Verify: %v", err)
+	}
+}

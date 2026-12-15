@@ -427,10 +427,15 @@ whose type `c` binds is a `$ref` to that component; otherwise the arm is
 reflected inline with every binding of `c` as a name override, so a nested
 struct `c` binds (a graph node's wire type) is `$ref`'d under its bound name,
 and every other auxiliary is registered into `c` (no owner type) so no `$ref`
-is left dangling. The variant itself goes to the reflector under the
-placeholder override `apidoc.inline` (suffixed `-2`, `-3`, … while `c` uses
-the name), never its Go name: the arm is inlined, so a generic or non-ASCII
-variant type needs no valid component name.
+is left dangling. The variant itself goes to the reflector under its Go name,
+the name a recursive variant refers to itself by. A Go name outside the
+component-name alphabet (a generic instantiation, a non-ASCII identifier) is
+replaced by the name `c` binds the type to, else by the placeholder
+`apidoc.inline` (suffixed `-2`, `-3`, … while `c` uses the name). The
+placeholder never reaches the document: when the reflected output refers to
+it, `Schema` fails with `<T> refers to itself and its Go name is not a valid
+component name; bind it with Components.RegisterType first`. `FieldUnion`
+names its `T` the same way.
 
 ## Field unions
 
@@ -459,8 +464,10 @@ value (typically a typed constant) and stores it as a plain `string`. Two arms
 may fill the same field.
 `T` is reflected the way a `Union` variant is: every binding of `c` is a name
 override, and every auxiliary component the reflector emits is registered into
-`c` unless `c` already binds its name. `T` itself never becomes a component,
-and `Schema` ignores a binding `c` holds for `T`.
+`c` unless `c` already binds its name. `T` itself never becomes a component:
+`Schema` reflects `T` even when `c` binds it, and uses the binding only to name
+the references a recursive `T` makes to itself when its Go name is not a valid
+component name.
 
 Each arm is an object over `T`'s properties, in `T`'s order:
 
@@ -523,6 +530,7 @@ then returns the first error in this order, every one but the first under the
 
 - `apidoc: FieldUnion.Schema: nil Components` (before the declaration check);
 - the reflector's error, or a conflicting registration of an auxiliary into `c`;
+- `<T> refers to itself and its Go name is not a valid component name; bind it with Components.RegisterType first`;
 - `<T> reflects to a <kind>, not an object`;
 - `<T>'s own keyword(s) <list> cannot be distributed over the arms`;
 - `discriminator "…" is not a property of <T> (have …)`;
@@ -541,6 +549,11 @@ s, err := apidoc.FieldUnionOf[Event]("type", …).Schema(refl, c)
 c.Add("Event", s)
 c.RegisterType(reflect.TypeFor[Event](), "Event")
 ```
+
+A recursive `T` (`Children []Event`) refers to itself under its Go name, so
+the binding above resolves those references too. A `T` whose Go name is not a
+valid component name (`Event[Item]`) refers to itself under its binding: call
+`RegisterType` before `Schema`.
 
 From then on every reflection that runs through `c`'s bindings refers to the
 union and never registers the flat form: `Union.Schema`, `FieldUnion.Schema`,

@@ -77,8 +77,8 @@ func (u FieldUnion) check() error {
 
 // Schema reflects T once and composes one object per arm into a oneOf.
 //
-// It never binds T and ignores a binding c already holds for T: bind T to the
-// union's component with RegisterType so that references to T reach the union.
+// It never binds T and reflects T even when c binds it: bind T to the union's
+// component with RegisterType so that references to T reach the union.
 // When T sets additionalProperties to false and encoding/json may leave out
 // every arm field, every arm is closed too. Nodes are shared between the arms,
 // so treat the result as immutable.
