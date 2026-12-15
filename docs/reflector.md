@@ -347,7 +347,11 @@ error (see "Errors"): that nested map value has no component to refer to.
   makes the parent's `additionalProperties` the map value's schema or `{}`.
   `CloseObjects` leaves that `additionalProperties` as it is, and a
   `component` tag on the map replaces it with the `$ref`, as it replaces a map
-  property's values. The legacy
+  property's values. A map's `additionalProperties.` tags constrain its
+  values; a dialect keyword or a value key (`enum`, `default`, `const`,
+  `example`, `examples`, `doc`) that names no node is an error: one without a
+  prefix (the field has no node of its own), one under `items.`, and on a
+  `json.RawMessage` one under `additionalProperties.` (see "Errors"). The legacy
   `encoding/json` (Go 1.26, or `GOEXPERIMENT=nojsonv2`) ignores the option and
   nests the field under its Go name, so there a field that v2 would write in
   place is an error: `reflector: <path>: option ,embed is not supported by
@@ -562,8 +566,11 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
-| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
+| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; `default:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | a `minItems` or `maxItems` tag other than `N` on a Go array `[N]T`, the field's own or under an element prefix (`maxItems:"5"` on a `[3]int` or on a field of `type Arr [3]int`, `items.minItems:"1"` on a `[][3]int`); `encoding/json` writes every element | `tag <k> <v> contradicts the fixed length <N> of <[3]int>` | drop the tag, or a tag equal to `N` |
+| a `default`, `const` or `example` that reads as JSON `null` on a typed field whose verdict admits null (`*int` with `default:"null"`) | `tag <k> value null is not supported: a null default, const or example cannot be written; drop the tag` | drop the tag |
+| on an `,embed` field (Go 1.27), a dialect keyword or `enum`, `default`, `const`, `example`, `examples` or `doc` that names no node: without a prefix (`minProperties`, `description`), under `items.`, or on a `json.RawMessage` under `additionalProperties.` | `tag <k> reaches no schema: encoding/json writes an ,embed field's members in place of the field` | a map's values take `additionalProperties.<k>`; otherwise drop the tag |
+| on a blank `_` field, `default`, `const`, `enum`, `doc` or any key under `items.` or `additionalProperties.` | `tag <k> is not read on a blank _ field, which sets the object's own keywords` | drop the tag, or put it on the field it constrains |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, judged on the `float64` the document writes (`maximum:"1000"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `maximum:"9223372036854775807"` on an `int64`, `2^63` as a `float64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
@@ -665,8 +672,11 @@ through an `,embed` field, a slice or array has no `additionalProperties`; one
 with a schema method or a codec, which may write it otherwise, is not judged.
 Two places skip the prefix rule. A `component`-tagged field reports the key
 with the `component` tag's error, which refuses every key below the field. A
-blank `_` field's prefixed keys are not judged: an `,embed` field met after it
-may still give the object its `additionalProperties`.
+blank `_` field's prefixed keys are refused whatever the object holds: it
+sets the object's own keywords only, so `default`, `const`, `enum`, `doc` and
+any key under `items.` or `additionalProperties.` are an error there, while
+`description`, `title`, the other scalar keywords, `additionalProperties`,
+`example` and `examples` apply to the object.
 
 A `default`, `const`, `example`, `examples` or `enum` value is read by the
 node's JSON type and must be of it; on an integer node of a sized Go integer
@@ -674,7 +684,12 @@ kind it must also lie in the kind's range, judged on the tag's text, not on a
 float64 rounding of it. Nothing else judges it: `minimum`, `pattern` and enum
 membership do not, as JSON Schema only recommends that a default validate. A
 string node takes the tag's text as written, so `Level` with `default:"1"`
-gives `"default":"1"` and with `enum:"1,2"` gives `"enum":["1","2"]`.
+gives `"default":"1"` and with `enum:"1,2"` gives `"enum":["1","2"]`. A
+`default`, `const` or `example` that reads as JSON `null` on any other typed
+node is an error: of another type on a field whose verdict admits no null
+(`int`, or `*int` under a policy returning `VerdictPlain`), and unsupported on
+one that admits it (`*int`), since the IR reads a null default or const as
+absent. A node with no type (`any`) is not judged.
 
 - a keyword of another type: `reflector: <path>: tag <k> does not apply to
   <an integer>, the JSON type the field is written as`; drop the tag, or

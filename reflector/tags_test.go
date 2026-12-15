@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/internal/corpus"
 	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
@@ -275,5 +276,139 @@ func TestWalkerComponentTag(t *testing.T) {
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
 		}
+	}
+}
+
+type (
+	dtIntDefault struct {
+		V int `json:"v" default:"null"`
+	}
+	dtIntConst struct {
+		V int `json:"v" const:"null"`
+	}
+	dtIntExample struct {
+		V int `json:"v" example:"null"`
+	}
+	dtIntOmitDefault struct {
+		V int `json:"v,omitempty" default:"null"`
+	}
+	dtPtrDefault struct {
+		V *int `json:"v" default:"null"`
+	}
+	dtPtrConst struct {
+		V *int `json:"v" const:"null"`
+	}
+	dtStringDefault struct {
+		V string `json:"v" default:"null"`
+	}
+	dtStringOption struct {
+		V int `json:"v,string" default:"null"`
+	}
+	dtEmbedMinProperties struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed" minProperties:"1"`
+	}
+	dtEmbedDescription struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed" description:"x"`
+	}
+	dtEmbedItems struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed" items.maximum:"1"`
+	}
+	dtEmbedEnum struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed" enum:"1,2"`
+	}
+	dtEmbedValue struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed" additionalProperties.maximum:"5"`
+	}
+	dtEmbedRaw struct {
+		X int             `json:"x"`
+		R json.RawMessage `json:",embed" additionalProperties.maxLength:"1"`
+	}
+	dtBlankDefault struct {
+		_ struct{} `default:"{}"`
+		A int      `json:"a"`
+	}
+	dtBlankConst struct {
+		_ struct{} `const:"{}"`
+		A int      `json:"a"`
+	}
+	dtBlankEnum struct {
+		_ struct{} `enum:"a"`
+		A int      `json:"a"`
+	}
+	dtBlankDoc struct {
+		_ struct{} `doc:"x"`
+		A int      `json:"a"`
+	}
+	dtBlankItems struct {
+		_ struct{} `items.maxLength:"1"`
+		A int      `json:"a"`
+	}
+	dtBlankValue struct {
+		_ struct{} `additionalProperties.minimum:"1"`
+		A int      `json:"a"`
+	}
+	dtBlankKept struct {
+		_ struct{} `description:"x" additionalProperties:"false"`
+		A int      `json:"a"`
+	}
+)
+
+// TestDroppedTagsRefused pins the refusal of a tag the document could not
+// carry: a null default, const or example, a key on an ,embed field that
+// reaches no schema, and a key a blank _ field does not read.
+func TestDroppedTagsRefused(t *testing.T) {
+	const (
+		notInteger  = ": tag %s value null is not an integer, the JSON type the field is written as"
+		unsupported = ": tag %s value null is not supported: a null default, const or example cannot be written; drop the tag"
+		embed       = ": tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field"
+		blank       = ": tag %s is not read on a blank _ field, which sets the object's own keywords"
+	)
+	refused := func(root reflect.Type, path, text, key string) reachCase {
+		return reachCase{root.Name() + " " + key, roots(root), "reflector: " + path + fmt.Sprintf(text, key), true}
+	}
+	cases := []reachCase{
+		refused(reflect.TypeFor[dtIntDefault](), "dtIntDefault.v", notInteger, "default"),
+		refused(reflect.TypeFor[dtIntConst](), "dtIntConst.v", notInteger, "const"),
+		refused(reflect.TypeFor[dtIntExample](), "dtIntExample.v", notInteger, "example"),
+		refused(reflect.TypeFor[dtIntOmitDefault](), "dtIntOmitDefault.v", notInteger, "default"),
+		refused(reflect.TypeFor[dtPtrDefault](), "dtPtrDefault.v", unsupported, "default"),
+		refused(reflect.TypeFor[dtPtrConst](), "dtPtrConst.v", unsupported, "const"),
+		refused(reflect.TypeFor[dtStringOption](), "dtStringOption.v", notInteger, "default"),
+		// A string node reads the text as a string.
+		{"string default", roots(reflect.TypeFor[dtStringDefault]()),
+			`{"dtStringDefault":{"type":"object","properties":{"v":{"type":"string","default":"null"}},"required":["v"]}}`, false},
+		refused(reflect.TypeFor[dtBlankDefault](), "dtBlankDefault._", blank, "default"),
+		refused(reflect.TypeFor[dtBlankConst](), "dtBlankConst._", blank, "const"),
+		refused(reflect.TypeFor[dtBlankEnum](), "dtBlankEnum._", blank, "enum"),
+		refused(reflect.TypeFor[dtBlankDoc](), "dtBlankDoc._", blank, "doc"),
+		refused(reflect.TypeFor[dtBlankItems](), "dtBlankItems._", blank, "items.maxLength"),
+		refused(reflect.TypeFor[dtBlankValue](), "dtBlankValue._", blank, "additionalProperties.minimum"),
+		{"blank kept", roots(reflect.TypeFor[dtBlankKept]()),
+			`{"dtBlankKept":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"additionalProperties":false,"description":"x"}}`, false},
+	}
+	if jsonshape.V2() {
+		cases = append(cases,
+			refused(reflect.TypeFor[dtEmbedMinProperties](), "dtEmbedMinProperties.M", embed, "minProperties"),
+			refused(reflect.TypeFor[dtEmbedDescription](), "dtEmbedDescription.M", embed, "description"),
+			refused(reflect.TypeFor[dtEmbedItems](), "dtEmbedItems.M", embed, "items.maximum"),
+			refused(reflect.TypeFor[dtEmbedEnum](), "dtEmbedEnum.M", embed, "enum"),
+			refused(reflect.TypeFor[dtEmbedRaw](), "dtEmbedRaw.R", embed, "additionalProperties.maxLength"),
+			// A prefixed key reaches the map's values.
+			reachCase{"embed value", roots(reflect.TypeFor[dtEmbedValue]()),
+				`{"dtEmbedValue":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","maximum":5,"format":"int64"}}}`, false},
+		)
+	}
+	checkReaches(t, cases)
+
+	// A policy that admits no null on a pointer makes the null of another type.
+	plain := &reflector.Reflector{Nullability: func(reflect.StructField) apidoc.Verdict { return apidoc.VerdictPlain }}
+	want := "reflector: dtPtrDefault.v" + fmt.Sprintf(notInteger, "default")
+	if _, err := reflectWith(t, plain, reflect.TypeFor[dtPtrDefault]()); err == nil || err.Error() != want {
+		t.Errorf("dtPtrDefault under VerdictPlain:\n got  %v\n want %s", err, want)
 	}
 }

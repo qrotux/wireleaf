@@ -636,10 +636,6 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 			n.AdditionalProperties = ap
 			continue
 		}
-		child, err := w.property(f, sf, path+"."+f.Name, liveField(val, f.Index), n)
-		if err != nil {
-			return nil, err
-		}
 		// The policy sees the key; a Null entry lifts its verdict.
 		verdict := w.policy(sf)
 		if s, _ := w.substituteOf(sf.Type); s.Null {
@@ -648,11 +644,16 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 		if throughEmbeddedPointer(t, f.Index) {
 			verdict = liftOptional(verdict)
 		}
+		nullable := verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull
+		child, err := w.property(f, sf, path+"."+f.Name, liveField(val, f.Index), n, nullable)
+		if err != nil {
+			return nil, err
+		}
 		child = stripNull(child)
 		// A Preparer's input carries no required list, since a required tag is
 		// refused; the policy's comes after it.
 		required := !w.bare && verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
-		if !w.bare && (verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull) {
+		if !w.bare && nullable {
 			child = apidoc.Nullable(child)
 		}
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: required})
@@ -686,9 +687,10 @@ func liftOptional(v apidoc.Verdict) apidoc.Verdict {
 }
 
 // property is the node of the field f, whose declaration is sf, with its tags
-// applied in the dialect's order. val is the field's live value, if any, and
-// parent the object being built.
-func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
+// applied in the dialect's order. val is the field's live value, if any,
+// parent the object being built, and nullable whether the field's verdict
+// admits null.
+func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode, nullable bool) (*apidoc.IRNode, error) {
 	if err := unreadKey(f.Tag, path); err != nil {
 		return nil, err
 	}
@@ -703,7 +705,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		if k := apidoc.DerefType(f.Type); w.subs[k].As != nil {
 			return nil, fmt.Errorf("reflector: Substitutes[%s]: %s: the ,string option is decided by the key's own type; drop the option", substituteName(k), path)
 		}
-		if n, c, err = w.stringOption(sf, path); err == nil {
+		if n, c, err = w.stringOption(sf, path, nullable); err == nil {
 			n, err = w.docTag(n, f)
 		}
 	} else {
@@ -723,7 +725,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		if tagged {
 			w.untracked++
 		}
-		n, c, err = w.fieldNode(f, sf, path, val, parent)
+		n, c, err = w.fieldNode(f, sf, path, val, parent, nullable)
 		if tagged {
 			w.untracked--
 		}
@@ -744,7 +746,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 // own tags and its doc applied: its type's node at the field's reach, then
 // the tags in the dialect's order. A hook result the tags reject at a new
 // reach is left out there.
-func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, conversion, error) {
+func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode, nullable bool) (*apidoc.IRNode, conversion, error) {
 	hidden := sf.Anonymous && !sf.IsExported()
 	attempt := func() (*apidoc.IRNode, conversion, bool, error) {
 		var none conversion
@@ -761,7 +763,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		if err != nil {
 			return nil, none, true, err
 		}
-		n, c, err := w.fieldTags(n, sf, path, val)
+		n, c, err := w.fieldTags(n, sf, path, val, nullable)
 		if err == nil {
 			n, err = w.docTag(n, f)
 		}
@@ -810,6 +812,9 @@ func (w *walker) docTag(n *apidoc.IRNode, f jsonshape.Field) (*apidoc.IRNode, er
 // name, so its Go name stands in on the error path.
 func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
 	if err := unreadKey(f.Tag, path+"."+sf.Name); err != nil {
+		return nil, err
+	}
+	if err := embedKey(f.Tag, apidoc.DerefType(f.Type) == rawMessageType, path+"."+sf.Name); err != nil {
 		return nil, err
 	}
 	_, tagged := f.Tag.Lookup("component")

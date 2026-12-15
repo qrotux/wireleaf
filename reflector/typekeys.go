@@ -423,3 +423,53 @@ func unreadKey(tag reflect.StructTag, path string) error {
 	}
 	return nil
 }
+
+// valueKeys are the tag keys besides the dialect's scalar keywords that the
+// walk reads onto a node.
+var valueKeys = []string{"enum", "default", "const", "example", "examples", "doc"}
+
+// embedKey refuses a key of the ,embed field at path that names no node: the
+// field has none of its own and no items, and a json.RawMessage, raw, has no
+// walked value under additionalProperties.
+func embedKey(tag reflect.StructTag, raw bool, path string) error {
+	for _, k := range tagKeys(tag) {
+		switch {
+		case strings.HasPrefix(k, "items."):
+		case strings.HasPrefix(k, "additionalProperties."):
+			if !raw {
+				continue
+			}
+		case strings.Contains(k, "."):
+			continue
+		}
+		if schemaKey(k[strings.LastIndexByte(k, '.')+1:]) {
+			return fmt.Errorf("reflector: %s: tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field", path, k)
+		}
+	}
+	return nil
+}
+
+// schemaKey reports a dialect scalar keyword or a value key.
+func schemaKey(k string) bool {
+	if slices.Contains(valueKeys, k) {
+		return true
+	}
+	for _, d := range dialectKeys {
+		if d.key == k {
+			return true
+		}
+	}
+	return false
+}
+
+// blankKey refuses a key of the blank _ field at path that the object it
+// configures does not read: a value key of its own, or any key of an element.
+func blankKey(tag reflect.StructTag, path string) error {
+	for _, k := range tagKeys(tag) {
+		if slices.Contains([]string{"default", "const", "enum", "doc"}, k) ||
+			strings.HasPrefix(k, "items.") || strings.HasPrefix(k, "additionalProperties.") {
+			return fmt.Errorf("reflector: %s: tag %s is not read on a blank _ field, which sets the object's own keywords", path, k)
+		}
+	}
+	return nil
+}

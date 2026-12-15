@@ -222,8 +222,10 @@ func (w *walker) typeHint(n *apidoc.IRNode, t reflect.Type) []string {
 // checkInlineValue does: by the first JSON type of n that parses it, else as
 // JSON, else as a bracketed list of strings for an array of strings. A text
 // that none of n's types reads is refused at path; on a node with no type it
-// is the dialect's error, under field's path when field is set.
-func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.StructTag, key, field, path string) (any, bool, error) {
+// is the dialect's error, under field's path when field is set. A JSON null on
+// a typed node is refused too, as a value of another type unless nullable,
+// the field's verdict, admits null.
+func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.StructTag, key, field, path string, nullable bool) (any, bool, error) {
 	raw, ok := tag.Lookup(key)
 	if !ok {
 		return nil, false, nil
@@ -263,8 +265,20 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.Struc
 	}
 	var v any
 	err := json.Unmarshal([]byte(raw), &v)
+	if err == nil && v == nil {
+		checked := checkedTypes(types)
+		switch {
+		case checked == nil:
+			return nil, false, nil
+		case !nullable:
+			return nil, false, notOfType(path, key, "null", checked)
+		}
+		// The IR reads a nil default or const as absent, so a null cannot be
+		// written.
+		return nil, false, fmt.Errorf("reflector: %s: tag %s value null is not supported: a null default, const or example cannot be written; drop the tag", path, key)
+	}
 	if err == nil {
-		return v, v != nil, nil
+		return v, true, nil
 	}
 	if strings.HasPrefix(raw, "[") && strings.HasSuffix(raw, "]") &&
 		n.Kind == apidoc.KindArray && n.Items != nil && n.Items.Kind != apidoc.KindRef && slices.Contains(n.Items.Types, "string") {
@@ -411,11 +425,11 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 // fieldTags applies a field's own tags to its property node n in the
 // dialect's order: default, const, the scalar keywords, example and examples.
 // The enum and ref keywords are returned for the conversion.
-func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value) (*apidoc.IRNode, conversion, error) {
+func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value, nullable bool) (*apidoc.IRNode, conversion, error) {
 	types := w.typeHint(n, f.Type)
 	t := apidoc.DerefType(f.Type)
 	var none conversion
-	v, ok, err := w.inlineValue(n, types, f.Tag, "default", f.Name, path)
+	v, ok, err := w.inlineValue(n, types, f.Tag, "default", f.Name, path, nullable)
 	if err != nil {
 		return nil, none, err
 	}
@@ -427,7 +441,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
-	if v, ok, err = w.inlineValue(n, types, f.Tag, "const", "", path); err != nil {
+	if v, ok, err = w.inlineValue(n, types, f.Tag, "const", "", path, nullable); err != nil {
 		return nil, none, err
 	} else if ok {
 		if err = checkValue(types, t, "const", v, f.Tag.Get("const"), path); err != nil {
@@ -450,7 +464,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
-	if n, err = w.examples(n, types, t, f.Tag, f.Name, path, nil); err != nil {
+	if n, err = w.examples(n, types, t, f.Tag, f.Name, path, nullable, nil); err != nil {
 		return nil, none, err
 	}
 	// An inline node takes its type's own enum again, which a declared schema
@@ -518,11 +532,11 @@ func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string,
 // examples applies the example tag, which replaces the examples, then the
 // examples tag, a JSON array appended to them, each value checked against
 // types and t's range. encode, when set, rewrites each value.
-func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, field, path string, encode func(any) any) (*apidoc.IRNode, error) {
+func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, field, path string, nullable bool, encode func(any) any) (*apidoc.IRNode, error) {
 	if encode == nil {
 		encode = func(v any) any { return v }
 	}
-	v, ok, err := w.inlineValue(n, types, tag, "example", field, path)
+	v, ok, err := w.inlineValue(n, types, tag, "example", field, path, nullable)
 	if err != nil {
 		return nil, err
 	}
@@ -653,7 +667,7 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 // its type's own enum read by the node of its kind, then quoted as
 // encoding/json writes them. The type is not walked: the string form is not
 // its definition.
-func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNode, conversion, error) {
+func (w *walker) stringOption(f reflect.StructField, path string, nullable bool) (*apidoc.IRNode, conversion, error) {
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
 		if slices.Contains(stringOptionRefused, k) {
@@ -674,7 +688,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 		if key == "default" {
 			field = f.Name
 		}
-		v, ok, err := w.inlineValue(kind, kind.Types, f.Tag, key, field, path)
+		v, ok, err := w.inlineValue(kind, kind.Types, f.Tag, key, field, path, nullable)
 		if err != nil {
 			return nil, none, err
 		}
@@ -694,7 +708,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 	if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
 		return nil, none, err
 	}
-	if n, err = w.examples(n, kind.Types, t, f.Tag, f.Name, path, quoted); err != nil {
+	if n, err = w.examples(n, kind.Types, t, f.Tag, f.Name, path, nullable, quoted); err != nil {
 		return nil, none, err
 	}
 	if c.ref != "" {
@@ -786,6 +800,9 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 			if err := unreadKey(f.Tag, path+"."+f.Name); err != nil {
 				return err
 			}
+			if err := blankKey(f.Tag, path+"."+f.Name); err != nil {
+				return err
+			}
 			var (
 				c   conversion
 				err error
@@ -806,7 +823,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 				}
 				n.AdditionalProperties = v
 			}
-			if n, err = w.examples(n, n.Types, st, f.Tag, f.Name, path+"."+f.Name, nil); err != nil {
+			if n, err = w.examples(n, n.Types, st, f.Tag, f.Name, path+"."+f.Name, false, nil); err != nil {
 				return err
 			}
 		}
