@@ -1,0 +1,206 @@
+package reflector_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/qrotux/wireleaf/reflector"
+)
+
+// adP writes text through a pointer only: encoding/json writes "p" where it is
+// addressable and its fields elsewhere.
+type adP struct{ X int }
+
+func (*adP) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+// adPU is adP with a pointer-receiver UnmarshalText.
+type adPU struct{ X int }
+
+func (*adPU) MarshalText() ([]byte, error) { return []byte("pu"), nil }
+func (*adPU) UnmarshalText([]byte) error   { return nil }
+
+// adMixed writes "mj" through a pointer and "mt" through a value.
+type adMixed struct{ X int }
+
+func (*adMixed) MarshalJSON() ([]byte, error) { return []byte(`"mj"`), nil }
+func (adMixed) MarshalText() ([]byte, error)  { return []byte("mt"), nil }
+
+type (
+	adInP     struct{ P adP }
+	adOuter   struct{ In adInP }
+	adEmbV    struct{ adInP }
+	adEmbPtr  struct{ *adInP }
+	adInMixed struct{ V adMixed }
+	adInPU    struct{ P adPU }
+)
+
+// adHolder puts adP behind every kind of reach that starts at a map value.
+type adHolder struct {
+	Direct   map[string]adInP              `json:"direct"`
+	Arr      map[string][2]adInP           `json:"arr"`
+	Deep     map[string]adOuter            `json:"deep"`
+	EmbV     map[string]adEmbV             `json:"embV"`
+	EmbPtr   map[string]adEmbPtr           `json:"embPtr"`
+	PtrField map[string]struct{ P *adP }   `json:"ptrField"`
+	Slice    map[string]struct{ S []adP }  `json:"slice"`
+	Mixed    map[string]adInMixed          `json:"mixed"`
+	ArrField map[string]struct{ A [1]adP } `json:"arrField"`
+}
+
+// adPUHolder holds adPU inside a map value, by a struct field and by an
+// array element.
+type adPUHolder struct {
+	S map[string]adInPU   `json:"s"`
+	A map[string][1]adPU  `json:"a"`
+	F map[string]adOuterU `json:"f"`
+}
+
+type adOuterU struct{ In adInPU }
+
+const (
+	adObjX   = `{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]}`
+	adInPObj = `{"type":"object","properties":{"P":` + adObjX + `},"required":["P"]}`
+)
+
+// TestNonAddressableFields pins that a value reached by value from a map
+// value, through struct fields, promoted fields of a value embed and array
+// elements, is not addressable, so a pointer-receiver write method is not
+// called there; a pointer, an embedded pointer or a slice makes it addressable
+// again. The component of a map value's own type keeps its addressable form.
+func TestNonAddressableFields(t *testing.T) {
+	limitStack(t)
+	out, err := reflectWith(t, &reflector.Reflector{}, reflect.TypeFor[adHolder]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, out, "adHolder", []compPropWant{
+		{"direct", `{"type":["object","null"],"additionalProperties":` + adInPObj + `}`, true},
+		{"arr", `{"type":["object","null"],"additionalProperties":{"type":"array","minItems":2,"maxItems":2,"items":` + adInPObj + `}}`, true},
+		{"deep", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"In":` + adInPObj + `},"required":["In"]}}`, true},
+		{"embV", `{"type":["object","null"],"additionalProperties":` + adInPObj + `}`, true},
+		{"embPtr", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adEmbPtr"}}`, true},
+		{"ptrField", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"P":{"type":["string","null"]}},"required":["P"]}}`, true},
+		{"slice", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"S":{"type":["array","null"],"items":{"type":"string"}}},"required":["S"]}}`, true},
+		{"mixed", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"V":{"type":"string"}},"required":["V"]}}`, true},
+		{"arrField", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"A":{"type":"array","minItems":1,"maxItems":1,"items":` + adObjX + `}},"required":["A"]}}`, true},
+	})
+	wantComponent(t, out, "adEmbPtr", `{"type":"object","properties":{"P":{"type":"string"}}}`)
+	for _, name := range []string{"adInP", "adOuter", "adEmbV", "adP", "adInMixed", "adMixed"} {
+		if _, ok := out[name]; ok {
+			t.Errorf("%s has a component: %s", name, jsonOf(t, out[name]))
+		}
+	}
+}
+
+// TestNonAddressableFieldLabels pins the marshaler check at the same reaches:
+// a pointer codec inside a map value is written from its fields, which the
+// schema describes, so it is reported only for its unmarshal method, as a
+// map value is. A map-value form that is its type's component reports what
+// it holds, not what the type's addressable form would.
+func TestNonAddressableFieldLabels(t *testing.T) {
+	limitStack(t)
+	for _, root := range []reflect.Type{reflect.TypeFor[adHolder](), reflect.TypeFor[adQHolder](), reflect.TypeFor[adN2Holder]()} {
+		if err := strictErr(t, &reflector.Reflector{}, root); err != nil {
+			t.Errorf("%v: %v, want no report", root, err)
+		}
+	}
+	want := marWant(marTestPkg + "adPU (" + labelMapValue + ")")
+	for _, root := range []reflect.Type{reflect.TypeFor[adPUHolder](), reflect.TypeFor[adQUHolder]()} {
+		if err := strictErr(t, &reflector.Reflector{}, root); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", root, err, want)
+		}
+	}
+	// A field of a type reached at a root or field keeps the assumption.
+	wantField := marWant(marTestPkg + "adPU (" + labelPointer + ")")
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[adPUHolder](), reflect.TypeFor[adInPU]()); err == nil || err.Error() != wantField {
+		t.Errorf("with adInPU as a root:\n got  %v\n want %s", err, wantField)
+	}
+}
+
+type (
+	// adN2 closes its cycle through an array in a map value.
+	adN2 struct {
+		K map[string][1]adN2 `json:"k"`
+	}
+	adN2Holder struct {
+		M map[string]adN2 `json:"m"`
+	}
+	// adQ has no write method; its field P has one through a pointer only.
+	adQ struct {
+		P adP            `json:"p"`
+		M map[string]adQ `json:"m"`
+	}
+	adQHolder struct {
+		M map[string]adQ `json:"m"`
+	}
+	adQField struct {
+		Q adQ `json:"q"`
+	}
+	adQU struct {
+		P adPU            `json:"p"`
+		M map[string]adQU `json:"m"`
+	}
+	adQUHolder struct {
+		M map[string]adQU `json:"m"`
+	}
+)
+
+func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
+
+// TestNonAddressableCycles pins types whose map-value form holds itself again
+// through an array or a struct field: that form is the component when the
+// type has no other reach, and an error when it has a root or field reach,
+// whose form is another.
+func TestNonAddressableCycles(t *testing.T) {
+	limitStack(t)
+	checkReaches(t, []reachCase{
+		{"array cycle", roots(reflect.TypeFor[adN2Holder]()),
+			`{"adN2":{"type":"object","properties":{"k":{"type":["object","null"],"additionalProperties":{"type":"array","minItems":1,"maxItems":1,"items":{"$ref":"#/components/schemas/adN2"}}}},"required":["k"]},` +
+				`"adN2Holder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adN2"}}},"required":["m"]}}`, false},
+		{"array cycle and root", roots(reflect.TypeFor[adN2Holder](), reflect.TypeFor[adN2]()),
+			nestedMapFormWant("adN2Holder.m.additionalProperties", "reflector_test.adN2", "adN2"), true},
+		{"field cycle", roots(reflect.TypeFor[adQHolder]()),
+			`{"adQ":{"type":"object","properties":{"p":` + adObjX + `,"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adQ"}}},"required":["p","m"]},` +
+				`"adQHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adQ"}}},"required":["m"]}}`, false},
+		{"field cycle root", roots(reflect.TypeFor[adQ]()),
+			nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ"), true},
+		{"field cycle and root", roots(reflect.TypeFor[adQHolder](), reflect.TypeFor[adQ]()),
+			nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ"), true},
+		{"field cycle and field", roots(reflect.TypeFor[adQField]()),
+			nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ"), true},
+	}, reflect.TypeFor[adP]())
+}
+
+// adTS writes text through a pointer only; a nil one that is not addressable
+// is written as null.
+type adTS []int
+
+func (*adTS) MarshalText() ([]byte, error) { return []byte("ts"), nil }
+
+type (
+	adTSIn struct {
+		A [1]adTS `json:"a" component:"TS"`
+	}
+	adTSHolder struct {
+		M map[string]adTSIn `json:"m"`
+		F adTSIn            `json:"f"`
+	}
+)
+
+// TestNonAddressableComponentElements pins a `component`-tagged array field
+// whose elements are written as null when nil where they are not
+// addressable: inside a map value, but not inside a field.
+func TestNonAddressableComponentElements(t *testing.T) {
+	limitStack(t)
+	out, err := reflectWith(t, &reflector.Reflector{}, reflect.TypeFor[adTSHolder]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, out, "adTSHolder", []compPropWant{
+		{"m", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"a":{"type":"array","minItems":1,"maxItems":1,"items":{"anyOf":[{"$ref":"#/components/schemas/TS"},{"type":"null"}]}}},"required":["a"]}}`, true},
+		{"f", `{"$ref":"#/components/schemas/adTSIn"}`, true},
+	})
+	checkCompProps(t, out, "adTSIn", []compPropWant{
+		{"a", `{"type":"array","minItems":1,"maxItems":1,"items":{"$ref":"#/components/schemas/TS"}}`, true},
+	})
+}

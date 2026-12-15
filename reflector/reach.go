@@ -503,50 +503,58 @@ func liveMapValue(v reflect.Value) reflect.Value {
 	return bestVal
 }
 
-// mapRecursive reports that a path from t's own fields reaches a map value of
-// type t itself, following fields, elements and map values through pointers
-// and named types. t's map-value form then contains itself.
+// mapRecursive reports that t, written as its kind or fields where it is not
+// addressable, reaches t again where it is not addressable: through a map
+// value, then value fields and array elements, following pointers, slices and
+// named types on the way. t's map-value form then contains itself.
 func (w *walker) mapRecursive(t reflect.Type) bool {
 	if v, ok := w.mapRec[t]; ok {
 		return v
 	}
-	seen := map[reflect.Type]bool{}
-	var walk func(u reflect.Type) bool
-	walk = func(u reflect.Type) bool {
-		u = apidoc.DerefType(u)
-		if seen[u] {
+	type state struct {
+		t           reflect.Type
+		addressable bool
+	}
+	seen := map[state]bool{}
+	var walk func(u reflect.Type, addressable bool) bool
+	walk = func(u reflect.Type, addressable bool) bool {
+		if u.Kind() == reflect.Pointer {
+			u, addressable = apidoc.DerefType(u), true
+		}
+		if u == t && !addressable {
+			return true
+		}
+		if seen[state{u, addressable}] {
 			return false
 		}
-		seen[u] = true
-		switch u.Kind() {
-		case reflect.Struct:
-			for _, f := range jsonshape.Fields(u) {
-				if walk(f.Type) {
-					return true
-				}
-			}
-		case reflect.Slice, reflect.Array:
-			return walk(u.Elem())
-		case reflect.Map:
-			return u.Elem() == t || walk(u.Elem())
-		}
-		return false
+		seen[state{u, addressable}] = true
+		return w.recursesFrom(u, addressable, walk)
 	}
-	var found bool
-	switch t.Kind() {
-	case reflect.Struct:
-		seen[t] = true
-		for _, f := range jsonshape.Fields(t) {
-			if found = walk(f.Type); found {
-				break
-			}
-		}
-	case reflect.Slice, reflect.Array, reflect.Map:
-		seen[t] = true
-		found = t.Kind() == reflect.Map && t.Elem() == t || walk(t.Elem())
-	}
+	seen[state{t, false}] = true
+	found := w.recursesFrom(t, false, walk)
 	w.mapRec[t] = found
 	return found
+}
+
+// recursesFrom applies walk to what encoding/json writes inside u, each with
+// its own addressability: a struct's fields, an array's or slice's elements,
+// a map's values.
+func (w *walker) recursesFrom(u reflect.Type, addressable bool, walk func(reflect.Type, bool) bool) bool {
+	switch u.Kind() {
+	case reflect.Struct:
+		for _, f := range jsonshape.Fields(u) {
+			if walk(f.Type, addressable || throughEmbeddedPointer(u, f.Index)) {
+				return true
+			}
+		}
+	case reflect.Array:
+		return walk(u.Elem(), addressable)
+	case reflect.Slice:
+		return walk(u.Elem(), true)
+	case reflect.Map:
+		return walk(u.Elem(), false)
+	}
+	return false
 }
 
 // asFailure returns err as t's own method failure, or nil.
@@ -634,6 +642,9 @@ func (w *walker) formOf(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 	d.building = true
 	n, err := w.valueForm(t, r)
 	d.building = false
+	if err == nil {
+		err = d.mapFormErr(t, n)
+	}
 	return n, err
 }
 
@@ -970,7 +981,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		}
 		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
 	}
-	if d.building || w.mapForming[t] > 0 {
+	if w.mapForming[t] > 0 || d.building && !other {
 		if other {
 			d.mapCut = true
 			return w.usualRef(t, d, at, site)
@@ -991,6 +1002,13 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		return nil, err
 	}
 	switch {
+	case d.building:
+		// The reach takes the reference of t's definition in progress, which
+		// define holds to this form once built.
+		if d.mapForm == nil {
+			d.mapForm, d.mapFormPath = own, path
+		}
+		return w.usualRef(t, d, at, site)
 	case other && sameSchema(own, d.node):
 		return w.usualRef(t, d, at, site)
 	case other && nested && w.roots[t]:
@@ -1008,11 +1026,24 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	return ref()
 }
 
-// nestedMapFormError refuses a map value of the root t whose form, written
-// from t's fields, holds t again as a map value.
+// nestedMapFormError refuses a map value of t whose form, written where t is
+// not addressable, holds t again there while t's component is another form.
 func nestedMapFormError(t reflect.Type, path string) error {
-	return fmt.Errorf("reflector: %s: %s is requested as a root, where its pointer methods write it, and holds itself as a map value, where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*%s",
+	return fmt.Errorf("reflector: %s: %s has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
+		"and holds itself there again; its component is the form a root or field gets, so the nested value has no component to refer to; "+
+		"reach it only inside map values, or through a pointer there, such as map[K]*%s",
 		path, t, t.Name())
+}
+
+// mapFormErr refuses n, t's definition just built, when a map value of t met
+// inside it took its reference while t's map-value form is another.
+func (d *definition) mapFormErr(t reflect.Type, n *apidoc.IRNode) error {
+	own, path := d.mapForm, d.mapFormPath
+	d.mapForm, d.mapFormPath = nil, ""
+	if own == nil || sameSchema(own, n) {
+		return nil
+	}
+	return nestedMapFormError(t, path)
 }
 
 // ownForm is t's form built at the reach at, for a reach whose form may

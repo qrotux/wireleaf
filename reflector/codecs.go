@@ -21,12 +21,13 @@ const (
 
 // reach is a position a type is met at. addressable reports whether
 // encoding/json can call a pointer method on the value there without a
-// pointer: assumed for roots and fields, which json.Marshal reaches through a
-// pointer only when the caller passes one; always for a slice element; as its
-// container for an array element; never for a map value. assumed marks the
-// assumption: a root or field at k = 0, or an array element reached through
-// one, which encoding/json writes through a pointer method only when the
-// caller passes a pointer.
+// pointer: assumed for roots, which json.Marshal reaches through a pointer
+// only when the caller passes one; always for a slice element and behind a
+// pointer, an embedded one included; never for a map value; as its container
+// for a field or array element. assumed marks the assumption: a root, or a
+// field or array element addressable by way of one, which encoding/json
+// writes through a pointer method only when the caller passes a pointer. A
+// definition is shared by every reach, so its fields are assumed too.
 type reach struct {
 	kind        reachKind
 	addressable bool
@@ -120,14 +121,45 @@ func embedsJSONCodec(st reflect.Type, seen map[reflect.Type]bool) bool {
 
 // formDiffers reports a reach of t whose schema may differ from t's
 // definition, which is built where every method is visible. An array passes
-// its visibility on to its elements.
+// its visibility on to its elements, and a struct with no write method left
+// to the fields it holds by value.
 func (w *walker) formDiffers(t reflect.Type, visible bool) bool {
 	if visible {
 		return false
 	}
+	if v, ok := w.diffs[t]; ok {
+		return v
+	}
+	v := w.hiddenDiffers(t, map[reflect.Type]bool{})
+	w.diffs[t] = v
+	return v
+}
+
+// hiddenDiffers is formDiffers at a reach that is not addressable; seen holds
+// the structs on the way, whose fields are already being asked.
+func (w *walker) hiddenDiffers(t reflect.Type, seen map[reflect.Type]bool) bool {
 	c := jsonshape.CodecOf(t)
 	if c.MarshalJSON == jsonshape.PointerMethod || c.MarshalText == jsonshape.PointerMethod {
 		return true
 	}
-	return t.Kind() == reflect.Array && t.Elem().Kind() != reflect.Pointer && w.formDiffers(t.Elem(), false)
+	switch t.Kind() {
+	case reflect.Array:
+		et, _, _, _ := w.substituted(t.Elem(), reflect.Value{})
+		return et.Kind() != reflect.Pointer && w.hiddenDiffers(et, seen)
+	case reflect.Struct:
+		// A value write method writes the struct whatever its fields, and
+		// build describes the types below without reading their fields.
+		if c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod || seen[t] ||
+			declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
+			return false
+		}
+		seen[t] = true
+		for _, f := range jsonshape.Fields(t) {
+			ft, _, _, _ := w.substituted(f.Type, reflect.Value{})
+			if ft.Kind() != reflect.Pointer && !throughEmbeddedPointer(t, f.Index) && w.hiddenDiffers(ft, seen) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -886,12 +886,8 @@ func TestInlineCycles(t *testing.T) {
 		`"icNode":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/icNode"}}},"required":["m"]}}`
 	// A root's component is the string its pointer methods write, so a map
 	// value nested in its map-value form has nothing to refer to.
-	nested := func(path, typ, name string) string {
-		return "reflector: " + path + ": " + typ + " is requested as a root, where its pointer methods write it, and holds itself as a map value, " +
-			"where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*" + name
-	}
-	cycNodeRoot := nested("InlineCycle.M.additionalProperties", "corpus.CycNode", "CycNode")
-	icNodeRoot := nested("icHolder.m.additionalProperties", "reflector_test.icNode", "icNode")
+	cycNodeRoot := nestedMapFormWant("InlineCycle.M.additionalProperties", "corpus.CycNode", "CycNode")
+	icNodeRoot := nestedMapFormWant("icHolder.m.additionalProperties", "reflector_test.icNode", "icNode")
 	checkReaches(t, []reachCase{
 		// The baseline's: the node's only definition is its map-value form.
 		{"map value", roots(reflect.TypeFor[corpus.InlineCycle]()), cycNode, false},
@@ -916,6 +912,14 @@ func TestInlineCycles(t *testing.T) {
 				`"TCNode":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{}},"required":["next","v"]},` +
 				`"TemplateCycle":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/TCArm"},"n":{"$ref":"#/components/schemas/TCNode"}},"required":["a","n"]}}`, false},
 	}, reflect.TypeFor[corpus.WrapNode]())
+}
+
+// nestedMapFormWant is the error for a map value of typ at path whose form
+// holds typ again while typ's component is another form.
+func nestedMapFormWant(path, typ, name string) string {
+	return "reflector: " + path + ": " + typ + " has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, " +
+		"and holds itself there again; its component is the form a root or field gets, so the nested value has no component to refer to; " +
+		"reach it only inside map values, or through a pointer there, such as map[K]*" + name
 }
 
 // TestMistypedRequiredIsRefused pins a declared required list with a

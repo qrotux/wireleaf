@@ -64,6 +64,8 @@ type walker struct {
 	// pre holds a Preparer type's input at its definition's reach.
 	pre    map[reflect.Type][]byte
 	mapRec map[reflect.Type]bool
+	// diffs caches formDiffers at a reach that is not addressable.
+	diffs map[reflect.Type]bool
 	// failed is the first method failure of the pass that the facts may
 	// excuse, reported when the walk ends.
 	failed error
@@ -153,6 +155,7 @@ func (w *walker) reset() {
 	w.skip = map[reflect.Type]map[string]bool{}
 	w.pre = map[reflect.Type][]byte{}
 	w.mapRec = map[reflect.Type]bool{}
+	w.diffs = map[reflect.Type]bool{}
 	w.cycles = map[reflect.Type]bool{}
 }
 
@@ -371,9 +374,11 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	if d.fail != nil && !d.building {
 		return w.failedReach(t, path, site, at, d, d.fail)
 	}
-	// A map value whose write methods all need a pointer is written as its
-	// kind or fields, which may hold the same map value again.
-	if _, lost := visibleCodec(t, false); lost && at.kind == reachMapValue && k == 0 && w.mapRecursive(t) {
+	// A value that is not addressable, with no write method left, is written
+	// as its kind or fields in a form of its own, which may hold the same
+	// value again.
+	if c, _ := visibleCodec(t, false); !at.addressable && k == 0 && c.MarshalJSON == jsonshape.NoMethod &&
+		c.MarshalText == jsonshape.NoMethod && w.formDiffers(t, false) && w.mapRecursive(t) {
 		return w.mapFormReach(t, path, site, at, d)
 	}
 	if !d.building && w.formDiffers(t, visible) {
@@ -494,7 +499,7 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 	}
 	switch t.Kind() {
 	case reflect.Struct:
-		return w.object(t, path, at.val)
+		return w.object(t, path, at)
 	case reflect.Slice:
 		if base64Slice(t, at.addressable) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, ContentEncoding: "base64"}, nil
@@ -603,9 +608,11 @@ func encodableKey(k reflect.Type) bool {
 	return c.MarshalText == jsonshape.ValueMethod || c.AppendText == jsonshape.ValueMethod && jsonshape.V2()
 }
 
-// object is a struct's object node, its properties the fields encoding/json
-// writes, in its order, each with its field's tags applied.
-func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc.IRNode, error) {
+// object is a struct's object node at the reach at, its properties the
+// fields encoding/json writes, in its order, each with its field's tags
+// applied.
+func (w *walker) object(t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+	val := at.val
 	if err := portableNames(t, path); err != nil {
 		return nil, err
 	}
@@ -636,6 +643,12 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 			n.AdditionalProperties = ap
 			continue
 		}
+		// A field is as addressable as its struct, unless an embedded pointer
+		// leads to it.
+		fat := reach{kind: reachField, addressable: at.addressable, assumed: at.addressable, val: liveField(val, f.Index), parent: n}
+		if throughEmbeddedPointer(t, f.Index) {
+			fat.addressable, fat.assumed = true, false
+		}
 		// The policy sees the key; a Null entry lifts its verdict.
 		verdict := w.policy(sf)
 		if s, _ := w.substituteOf(sf.Type); s.Null {
@@ -645,7 +658,7 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 			verdict = liftOptional(verdict)
 		}
 		nullable := verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull
-		child, err := w.property(f, sf, path+"."+f.Name, liveField(val, f.Index), n, nullable)
+		child, err := w.property(f, sf, path+"."+f.Name, fat, nullable)
 		if err != nil {
 			return nil, err
 		}
@@ -686,11 +699,10 @@ func liftOptional(v apidoc.Verdict) apidoc.Verdict {
 	return v
 }
 
-// property is the node of the field f, whose declaration is sf, with its tags
-// applied in the dialect's order. val is the field's live value, if any,
-// parent the object being built, and nullable whether the field's verdict
-// admits null.
-func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode, nullable bool) (*apidoc.IRNode, error) {
+// property is the node of the field f, whose declaration is sf, at the reach
+// at, with its tags applied in the dialect's order; nullable is whether the
+// field's verdict admits null.
+func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, at reach, nullable bool) (*apidoc.IRNode, error) {
 	if err := unreadKey(f.Tag, path); err != nil {
 		return nil, err
 	}
@@ -719,13 +731,13 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		defer leave()
 		// Every later reading of the field's type, the component tag's
 		// included, reads As.
-		f.Type, val, _, _ = w.substituted(f.Type, val)
+		f.Type, at.val, _, _ = w.substituted(f.Type, at.val)
 		sf.Type = f.Type
 		_, tagged := f.Tag.Lookup("component")
 		if tagged {
 			w.untracked++
 		}
-		n, c, err = w.fieldNode(f, sf, path, val, parent, nullable)
+		n, c, err = w.fieldNode(f, sf, path, at, nullable)
 		if tagged {
 			w.untracked--
 		}
@@ -743,10 +755,10 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 }
 
 // fieldNode is the node of the field f, whose declaration is sf, with its
-// own tags and its doc applied: its type's node at the field's reach, then
+// own tags and its doc applied: its type's node at the field's reach at, then
 // the tags in the dialect's order. A hook result the tags reject at a new
 // reach is left out there.
-func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode, nullable bool) (*apidoc.IRNode, conversion, error) {
+func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path string, at reach, nullable bool) (*apidoc.IRNode, conversion, error) {
 	hidden := sf.Anonymous && !sf.IsExported()
 	attempt := func() (*apidoc.IRNode, conversion, bool, error) {
 		var none conversion
@@ -754,8 +766,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		if hidden {
 			w.hidden++
 		}
-		n, err := w.node(f.Type, path, &tagSite{tag: f.Tag, path: path},
-			reach{kind: reachField, addressable: true, assumed: true, val: val, parent: parent})
+		n, err := w.node(f.Type, path, &tagSite{tag: f.Tag, path: path}, at)
 		if hidden {
 			w.hidden--
 		}
@@ -763,7 +774,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		if err != nil {
 			return nil, none, true, err
 		}
-		n, c, err := w.fieldTags(n, sf, path, val, nullable)
+		n, c, err := w.fieldTags(n, sf, path, at.val, nullable)
 		if err == nil {
 			n, err = w.docTag(n, f.Tag, "", w.trailPath(f.Name))
 		}

@@ -22,8 +22,8 @@ const (
 	// A field or root written by a pointer-receiver method only when
 	// json.Marshal is given a pointer: the schema assumes it is.
 	labelPointerCodec
-	// A map value written from its fields, which the schema describes, but
-	// read by an unmarshal method.
+	// A map value, or a value reached from one by value, written from its
+	// fields, which the schema describes, but read by an unmarshal method.
 	labelMapValue
 	// A type with no write method, written as its kind or fields, which the
 	// schema describes, but read only from the JSON string UnmarshalText takes.
@@ -57,7 +57,7 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	case k == 0 && at.assumed &&
 		(full.MarshalJSON == jsonshape.PointerMethod || full.MarshalText == jsonshape.PointerMethod):
 		return labelPointerCodec
-	case k == 0 && at.kind == reachMapValue && lost &&
+	case k == 0 && !at.addressable && lost &&
 		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
 		return labelMapValue
 	case full.MarshalJSON == jsonshape.NoMethod && full.MarshalText == jsonshape.NoMethod &&
@@ -123,6 +123,11 @@ func (w *walker) strictErr(acked map[reflect.Type]bool, live map[reflect.Type]bo
 	merged := map[reflect.Type]strictLabel{}
 	for ctx, byType := range w.reports {
 		if ctx != nil && !live[ctx] {
+			continue
+		}
+		// A definition whose component is its map-value form is never
+		// emitted; the reaches that build that form report its content.
+		if d := w.defs[ctx]; d != nil && d.mapNode != nil {
 			continue
 		}
 		for t, l := range byType {

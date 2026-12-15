@@ -46,6 +46,10 @@ type definition struct {
 	// mapCut: a map value inside the map-value form being built took t's
 	// reference because t has a definition of another form.
 	mapCut bool
+	// mapForm is t's map-value form met inside the definition being built,
+	// at mapFormPath, where it took the definition's reference.
+	mapForm     *apidoc.IRNode
+	mapFormPath string
 	// pre is the Preparer's input at t's definition, which every other reach
 	// hands it again with its own reached type and parent.
 	pre []byte
@@ -241,6 +245,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		w.facts.failed[t] = true
 		w.skip[t] = map[string]bool{"*": !shortCircuited(fail.method), fail.method: true}
 	}
+	d.mapForm = nil
 	n, err := w.build(t, w.name(t), nil, at)
 	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
 		if d.fail == nil {
@@ -255,7 +260,11 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		} else {
 			w.skip[t]["*"] = true
 		}
+		d.mapForm = nil
 		n, err = w.build(t, w.name(t), nil, at)
+	}
+	if err == nil {
+		err = d.mapFormErr(t, n)
 	}
 	delete(w.skip, t)
 	w.forming, w.mapForming = forming, mapForming
