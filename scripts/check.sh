@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# One-command gate: gofmt, then vet and tests of all six modules, which have no
+# One-command gate: gofmt, then vet and tests of all seven modules, which have no
 # go.work and are walked from a list. The module loop runs under the toolchain's
 # default encoding/json and again under GOEXPERIMENT=nojsonv2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-MODULES=(. jsonshape reflector apidoc/crosscheck adapters/huma examples)
+MODULES=(. jsonshape reflector reflector/compat apidoc/crosscheck adapters/huma examples)
 
 fmt=$(gofmt -l . | grep -v '^\.superpowers/' || true)
 if [ -n "$fmt" ]; then

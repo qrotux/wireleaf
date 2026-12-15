@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        module: [".", "jsonshape", "reflector", "apidoc/crosscheck", "adapters/huma", "examples"]
+        module: [".", "jsonshape", "reflector", "reflector/compat", "apidoc/crosscheck", "adapters/huma", "examples"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
