@@ -6,9 +6,9 @@ import (
 )
 
 // Verdict classifies a wire-struct field's nullability under the ONE policy
-// shared by graph.Compile's shape derivation and the reflector's
-// InterceptNullability hook. Bytes agree with the document because
-// this is, by construction, the rule encoding/json already applies — with one
+// shared by graph.Compile's shape derivation and the reflector's struct walk.
+// Bytes agree with the document because this is, by construction, the rule
+// encoding/json already applies — with one
 // documented approximation: the omitempty => Optional arm assumes an omittable
 // kind (bool, numbers, string, pointer, interface, slice, map, array). On a
 // non-omittable kind (e.g. a struct such as time.Time) encoding/json emits the

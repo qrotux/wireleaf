@@ -104,7 +104,7 @@ from a `required` or `nullable` tag.
 | Field shape | Verdict | Document effect |
 | --- | --- | --- |
 | plain value, no omit option | `VerdictPlain` | in `required`, no null |
-| `omitempty` / `omitzero` in the json tag | `VerdictOptional` | not in `required`, no null |
+| `omitempty` / `omitzero` in the json tag, other than on a `**T` | `VerdictOptional` | not in `required`, no null |
 | pointer without an omit option | `VerdictNull` | in `required`, admits null |
 | `omitempty` / `omitzero` on a `**T` | `VerdictOptionalNull` | not in `required`, admits null |
 
