@@ -290,3 +290,69 @@ func TestStrictMarshalersOffByDefault(t *testing.T) {
 		t.Fatal("StrictMarshalers changes the reflected components")
 	}
 }
+
+// marEnumColor's node takes the string its Enum values share, which is what
+// its MarshalJSON writes.
+type marEnumColor int
+
+func (marEnumColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (marEnumColor) Enum() []any                  { return []any{"red", "green"} }
+
+type marEnumColorHolder struct {
+	C marEnumColor            `json:"c"`
+	M map[string]marEnumColor `json:"m"`
+}
+
+// marPtrColor's pointer MarshalJSON is visible at a field, where its node
+// takes the string type.
+type marPtrColor int
+
+func (*marPtrColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (marPtrColor) Enum() []any                   { return []any{"red", "green"} }
+
+type marPtrColorHolder struct {
+	C marPtrColor `json:"c"`
+}
+
+// marPtrOk's codec is hidden at a map value, and its Enum values are of its
+// kind: no flip there.
+type marPtrOk int
+
+func (*marPtrOk) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+func (*marPtrOk) UnmarshalJSON([]byte) error   { return nil }
+func (marPtrOk) Enum() []any                   { return []any{1, 2} }
+
+type marPtrOkHolder struct {
+	M map[string]marPtrOk `json:"m"`
+}
+
+// A scalar typed by its Enum values is described as what it writes, as a
+// declared schema is, so it is not reported and its acknowledgement changes
+// nothing; where the flip does not apply the report stays.
+func TestStrictMarshalersEnumFlip(t *testing.T) {
+	root := reflect.TypeFor[marEnumColorHolder]()
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err != nil {
+		t.Errorf("flipped: %v", err)
+	}
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrColorHolder]()); err != nil {
+		t.Errorf("pointer marshaler at a field: %v", err)
+	}
+	plain, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{root}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ack := range []bool{true, false} {
+		acked, err := (&reflector.Reflector{StrictMarshalers: true,
+			Marshalers: map[reflect.Type]bool{reflect.TypeFor[marEnumColor](): ack}}).ReflectComponents([]reflect.Type{root}, nil)
+		if err != nil {
+			t.Errorf("acknowledged %v: %v", ack, err)
+		}
+		if !reflect.DeepEqual(plain, acked) {
+			t.Errorf("acknowledged %v: the entry changes the components", ack)
+		}
+	}
+	want := marWant(marTestPkg + "marPtrOk (pointer-receiver codec in a map value: written as its fields, read by its method)")
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrOkHolder]()); err == nil || err.Error() != want {
+		t.Errorf("hidden at a map value:\n got  %v\n want %s", err, want)
+	}
+}

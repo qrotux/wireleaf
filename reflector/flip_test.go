@@ -294,3 +294,138 @@ func TestFlipClassTags(t *testing.T) {
 			`{"fcMinLengthLevel":{"type":"object","properties":{"v":{"type":"string","minLength":1}},"required":["v"]}}`, false},
 	})
 }
+
+type (
+	// efColor is an int whose value MarshalJSON writes the strings its Enum
+	// lists, which the integer of its kind does not admit.
+	efColor       int
+	efColorHolder struct {
+		V efColor            `json:"v"`
+		P *efColor           `json:"p"`
+		D **efColor          `json:"d"`
+		S []efColor          `json:"s"`
+		A [2]efColor         `json:"a"`
+		M map[string]efColor `json:"m"`
+	}
+	// efEnumer is the shape enumer generates with -json -text.
+	efEnumer       int
+	efEnumerHolder struct {
+		V efEnumer `json:"v"`
+	}
+	efNamedColor       int
+	efNamedColorHolder struct {
+		V efNamedColor `json:"v"`
+	}
+	efUColor     uint
+	efUColorDeep struct {
+		V efUColor   `json:"v"`
+		D **efUColor `json:"d"`
+	}
+	efCode       string
+	efCodeHolder struct {
+		V efCode `json:"v"`
+	}
+	efRatio       int
+	efRatioHolder struct {
+		V efRatio `json:"v"`
+	}
+	efFlag       int
+	efFlagHolder struct {
+		V efFlag `json:"v"`
+	}
+	efNColor       int
+	efNColorHolder struct {
+		V efNColor `json:"v"`
+	}
+	// efOk lists values its kind admits, so its node keeps the kind.
+	efOk       int
+	efOkHolder struct {
+		V efOk `json:"v"`
+	}
+	efPanicColor       int
+	efPanicColorHolder struct {
+		V efPanicColor `json:"v"`
+	}
+	efPanicColorDeep struct {
+		D **efPanicColor `json:"d"`
+	}
+)
+
+func (efColor) MarshalJSON() ([]byte, error)      { return []byte(`"red"`), nil }
+func (efColor) Enum() []any                       { return []any{"red", "green"} }
+func (efEnumer) MarshalJSON() ([]byte, error)     { return []byte(`"red"`), nil }
+func (efEnumer) MarshalText() ([]byte, error)     { return []byte("red"), nil }
+func (*efEnumer) UnmarshalText([]byte) error      { return nil }
+func (*efEnumer) UnmarshalJSON([]byte) error      { return nil }
+func (efEnumer) Enum() []any                      { return []any{"red", "green"} }
+func (efNamedColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (efNamedColor) NamedEnum() ([]any, []string) {
+	return []any{"red", "green"}, []string{"Red", "Green"}
+}
+func (efUColor) MarshalJSON() ([]byte, error)     { return []byte(`"red"`), nil }
+func (efUColor) Enum() []any                      { return []any{"red", "green"} }
+func (efCode) MarshalJSON() ([]byte, error)       { return []byte(`1`), nil }
+func (efCode) Enum() []any                        { return []any{1, 2} }
+func (efRatio) MarshalJSON() ([]byte, error)      { return []byte(`0.5`), nil }
+func (efRatio) Enum() []any                       { return []any{0.5, 1.5} }
+func (efFlag) MarshalJSON() ([]byte, error)       { return []byte(`true`), nil }
+func (efFlag) Enum() []any                        { return []any{true, false} }
+func (efNColor) MarshalJSON() ([]byte, error)     { return []byte(`"red"`), nil }
+func (efNColor) Enum() []any                      { return []any{"red", "green", nil} }
+func (efOk) MarshalJSON() ([]byte, error)         { return []byte(`1`), nil }
+func (efOk) Enum() []any                          { return []any{1, 2} }
+func (efPanicColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (efPanicColor) Enum() []any                  { panic("no colors") }
+
+// TestEnumFlip pins a scalar whose visible MarshalJSON writes the one JSON
+// type its Enum values share: the node takes that type, at every reach and as
+// a root, and drops what the kind's node carries, such as a uint's minimum.
+func TestEnumFlip(t *testing.T) {
+	const colorDef = `"efColor":{"type":"string","enum":["red","green"]}`
+	const colorRef = `{"$ref":"#/components/schemas/efColor"}`
+	const colorNull = `{"anyOf":[{"$ref":"#/components/schemas/efColor"},{"type":"null"}]}`
+	holder := func(name, def string) string {
+		return `"` + name + `":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/` + def + `"}},"required":["v"]}`
+	}
+	checkReaches(t, []reachCase{
+		{"every reach", roots(reflect.TypeFor[efColorHolder]()),
+			`{` + colorDef + `,"efColorHolder":{"type":"object","properties":{` +
+				`"v":` + colorRef + `,"p":` + colorNull + `,"d":` + colorNull + `,` +
+				`"s":{"type":"array","items":` + colorRef + `},` +
+				`"a":{"type":"array","items":` + colorRef + `},` +
+				`"m":{"type":"object","additionalProperties":` + colorRef + `}},` +
+				`"required":["v","p","d","s","a","m"]}}`, false},
+		{"enumer shape", roots(reflect.TypeFor[efEnumerHolder]()),
+			`{"efEnumer":{"type":"string","enum":["red","green"]},` +
+				holder("efEnumerHolder", "efEnumer") + `}`, false},
+		{"named enum", roots(reflect.TypeFor[efNamedColorHolder]()),
+			`{"efNamedColor":{"type":"string","enum":["red","green"],"x-enum-names":["Red","Green"]},` +
+				holder("efNamedColorHolder", "efNamedColor") + `}`, false},
+		// Scalar roots are refused, so the component is the one definition
+		// every reach of the type shares.
+		{"uint, plain and behind two pointers", roots(reflect.TypeFor[efUColorDeep]()),
+			`{"efUColor":{"type":"string","enum":["red","green"]},` +
+				`"efUColorDeep":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/efUColor"},` +
+				`"d":{"anyOf":[{"$ref":"#/components/schemas/efUColor"},{"type":"null"}]}},"required":["v","d"]}}`, false},
+		{"string kind, integer values", roots(reflect.TypeFor[efCodeHolder]()),
+			`{"efCode":{"type":"integer","enum":[1,2]},` + holder("efCodeHolder", "efCode") + `}`, false},
+		{"fractional values", roots(reflect.TypeFor[efRatioHolder]()),
+			`{"efRatio":{"type":"number","enum":[0.5,1.5]},` + holder("efRatioHolder", "efRatio") + `}`, false},
+		{"boolean values", roots(reflect.TypeFor[efFlagHolder]()),
+			`{"efFlag":{"type":"boolean","enum":[true,false]},` + holder("efFlagHolder", "efFlag") + `}`, false},
+		// null stays in the enum and does not count for the type.
+		{"null among strings", roots(reflect.TypeFor[efNColorHolder]()),
+			`{"efNColor":{"type":"string","enum":["red","green",null]},` + holder("efNColorHolder", "efNColor") + `}`, false},
+		// The kind admits every value: the node keeps it.
+		{"values the kind admits", roots(reflect.TypeFor[efOkHolder]()),
+			`{"efOk":{"type":"integer","enum":[1,2]},` + holder("efOkHolder", "efOk") + `}`, false},
+		// An Enum that fails gives no flip; the failure is the method's.
+		{"panicking enum", roots(reflect.TypeFor[efPanicColorHolder]()),
+			"reflector: efPanicColorHolder.v: reflector_test.efPanicColor.Enum panicked on a zero receiver: no colors" +
+				"; a schema method must not depend on field values", true},
+		// Behind two pointers the type is described without its methods, as
+		// its kind.
+		{"panicking enum behind two pointers", roots(reflect.TypeFor[efPanicColorDeep]()),
+			`{"efPanicColorDeep":{"type":"object","properties":{"d":{"type":["integer","null"]}},"required":["d"]}}`, false},
+	})
+}

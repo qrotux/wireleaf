@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/jsonshape"
 )
 
 // baselineType is the JSON type swaggest's rules give the non-pointer type t
@@ -48,6 +49,66 @@ func walkerType(t reflect.Type, visible bool) string {
 		return "string"
 	}
 	return kindType(t)
+}
+
+// enumType is the one scalar JSON type the Enum or NamedEnum values of the
+// non-pointer scalar type t share, null counting for none, when a MarshalJSON
+// visible at the reach writes t and its kind does not admit some value. It is
+// "" otherwise, also for an Enum that fails or is skipped, whose failure the
+// hooks meet, so that a reach never sees half a flip.
+func (w *walker) enumType(t reflect.Type, visible bool) string {
+	kind := kindType(t)
+	switch kind {
+	case "", "object", "array":
+		return ""
+	}
+	if declares(t) || fixedSchema(t) != nil {
+		return ""
+	}
+	if c, _ := visibleCodec(t, visible); c.MarshalJSON == jsonshape.NoMethod {
+		return ""
+	}
+	vals, _, fail := w.typeEnum(t, reflect.Value{})
+	if fail != nil {
+		return ""
+	}
+	var typ string
+	foreign := false
+	for _, v := range vals {
+		b, ok := admits(kind, v)
+		if len(b) == 0 {
+			return ""
+		}
+		var vt string
+		switch b[0] {
+		case 'n':
+			continue
+		case '"':
+			vt = "string"
+		case 't', 'f':
+			vt = "boolean"
+		case '{', '[':
+			return ""
+		default:
+			vt = "number"
+			if _, ok := admits("integer", v); ok {
+				vt = "integer"
+			}
+		}
+		foreign = foreign || !ok
+		switch {
+		case typ == "" || typ == vt:
+			typ = vt
+		case (typ == "integer" || typ == "number") && (vt == "integer" || vt == "number"):
+			typ = "number"
+		default:
+			return ""
+		}
+	}
+	if !foreign {
+		return ""
+	}
+	return typ
 }
 
 func kindType(t reflect.Type) string {
@@ -116,7 +177,10 @@ func (w *walker) nodeType(n *apidoc.IRNode, t reflect.Type) string {
 // type the codec rules give it, such as a reference to a struct root kept as
 // an object, does not flip.
 func (w *walker) flipped(t reflect.Type, n *apidoc.IRNode, visible bool) (old, cur string, ok bool) {
-	old, cur = baselineType(t), walkerType(t, visible)
+	old, cur = baselineType(t), w.enumType(t, visible)
+	if cur == "" {
+		cur = walkerType(t, visible)
+	}
 	if old == "" || cur == "" || old == cur || w.nodeType(n, t) != cur {
 		return "", "", false
 	}

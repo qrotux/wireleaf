@@ -394,6 +394,9 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach, asR
 	if textString(t, at.addressable, asRoot) {
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, nil
 	}
+	if typ := w.enumType(t, at.addressable); typ != "" {
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{typ}}, nil
+	}
 	switch t.Kind() {
 	case reflect.Struct:
 		return w.object(t, path, at.val)
