@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/internal/corpus"
@@ -444,12 +445,33 @@ type (
 	rtInt8Description struct {
 		V int8 `json:"v" ref:"Other" description:"d"`
 	}
+	rtInt8Format struct {
+		V int8 `json:"v" ref:"Other" format:"int8"`
+	}
+	rtInt8Const struct {
+		V int8 `json:"v" ref:"Other" const:"3"`
+	}
+	rtTime struct {
+		V time.Time `json:"v" ref:"Other"`
+	}
+	rtTimeItems struct {
+		V []time.Time `json:"v" items.ref:"Other"`
+	}
+	// rtPtrBytes marshals through a pointer receiver, which a map value does
+	// not reach, so the value is written as base64.
+	rtPtrBytes       []byte
+	rtPtrBytesValues struct {
+		V map[string]rtPtrBytes `json:"v" additionalProperties.ref:"Other"`
+	}
 )
 
+func (*rtPtrBytes) MarshalJSON() ([]byte, error) { return []byte(`"p"`), nil }
+
 // TestRefTag pins the ref tag's target, read without its definitions or
-// components prefix, and the $ref it writes, which drops the format, bounds
-// and base64 encoding the Go kind derives but keeps a value a tag set. The
-// field's own type is still reached.
+// components prefix, and the $ref it writes, which keeps only the
+// annotations and the keywords the tags set: a format, bounds or encoding the
+// replaced type derives goes, a tag's stays even where it equals the derived
+// one. The field's own type is still reached.
 func TestRefTag(t *testing.T) {
 	const (
 		other = `{"$ref":"#/components/schemas/Other"}`
@@ -476,5 +498,15 @@ func TestRefTag(t *testing.T) {
 			`{"rtInt8Maximum":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Other","maximum":5}},"required":["v"]}}`, false},
 		{"tag description", roots(reflect.TypeFor[rtInt8Description]()),
 			`{"rtInt8Description":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Other","description":"d"}},"required":["v"]}}`, false},
+		{"tag format equal to the derived one", roots(reflect.TypeFor[rtInt8Format]()),
+			`{"rtInt8Format":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Other","format":"int8"}},"required":["v"]}}`, false},
+		{"tag const", roots(reflect.TypeFor[rtInt8Const]()),
+			`{"rtInt8Const":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Other","const":3}},"required":["v"]}}`, false},
+		{"type format", roots(reflect.TypeFor[rtTime]()),
+			`{"rtTime":{"type":"object","properties":{"v":` + other + `},"required":["v"]}}`, false},
+		{"type format on items", roots(reflect.TypeFor[rtTimeItems]()),
+			`{"rtTimeItems":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + other + `}},"required":["v"]}}`, false},
+		{"base64 map value", roots(reflect.TypeFor[rtPtrBytesValues]()),
+			`{"rtPtrBytesValues":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"anyOf":[` + other + `,{"type":"null"}]}}},"required":["v"]}}`, false},
 	})
 }

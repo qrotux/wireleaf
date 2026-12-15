@@ -1159,10 +1159,12 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   naming the holder instead of the field (`reflector: apidoc: component
   "<Holder>": $ref: invalid component name "bad name": …`); there is no
   conflict check beyond an `enum` tag beside it (see "Errors"), no guard
-  against a value that already reflects to a component. The `$ref` keeps the
-  field's annotations and a keyword a tag sets, but not the format, bounds or
-  base64 `contentEncoding` the Go kind derives: `ref:"X"` on an `int8` is a
-  bare `$ref`, and `maximum:"5"` beside it stays. The supported way to
+  against a value that already reflects to a component. As under `component`,
+  the `$ref` keeps only the field's annotations, plus the keywords the field's
+  tags set: what the replaced type derives (an integer kind's format and
+  bounds, a byte slice's base64 `contentEncoding`, `time.Time`'s `date-time`)
+  goes. `ref:"X"` on an `int8` is a bare `$ref`; `maximum:"5"` or
+  `format:"int8"` beside it stays. The supported way to
   point a field at a named component is `component`; combining both on one
   field is an error. A `$ref` the reflector does not produce itself (this tag,
   or one a Preparer writes) is wrapped as nullable only when the same call also

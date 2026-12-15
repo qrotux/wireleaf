@@ -74,10 +74,10 @@ func (w *walker) trailPath(name string) string {
 type conversion struct {
 	exotic string // the first keyword the IR does not model
 	ref    string
-	// refOf is the Go type a ref replaces, nil where its node derives no
-	// keys from it.
-	refOf reflect.Type
-	enum  []any
+	// tagged are the keywords the field's tags set, the only ones besides
+	// annotations a ref keeps.
+	tagged map[string]any
+	enum   []any
 	// names are a NamedEnum's names, written beside the enum.
 	names []string
 }
@@ -92,7 +92,7 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 		if len(c.enum) > 0 {
 			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
 		}
-		return toRef(n, c.ref, c.refOf, path)
+		return toRef(n, c.ref, c.tagged, path)
 	}
 	if len(c.enum) == 0 {
 		return n, nil
@@ -176,40 +176,38 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 		delete(kw, k)
 	}
 	c.ref, _ = kw["ref"].(string)
-	if c.ref != "" {
-		c.refOf = t
-	}
 	delete(kw, "ref")
+	c.tagged = maps.Clone(kw)
+	maps.DeleteFunc(c.tagged, func(_ string, v any) bool { return v == clearKeyword{} })
 	n, err := setKeywords(n, kw)
 	return n, c, err
 }
 
-// toRef turns n, the node of t, into a reference to ref, keeping its
-// annotations, those of an Opaque node read from its bytes.
-func toRef(n *apidoc.IRNode, ref string, t reflect.Type, path string) (*apidoc.IRNode, error) {
+// toRef turns n into a reference to ref, keeping its annotations, those of
+// an Opaque node read from its bytes, and the keywords tagged.
+func toRef(n *apidoc.IRNode, ref string, tagged map[string]any, path string) (*apidoc.IRNode, error) {
 	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
 		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
 	}
-	c := *n
+	meta := n
 	if n.Kind == apidoc.KindOpaque {
-		a, err := opaqueAnnotations(n)
-		if err != nil {
+		var err error
+		if meta, err = opaqueAnnotations(n); err != nil {
 			return nil, err
 		}
-		c = *a
 	}
-	// The format, bounds and base64 encoding t's kind derives describe the
-	// replaced node, as under a component tag; a value a tag set apart from
-	// them stays.
-	if t != nil && slices.Contains(n.Types, "integer") {
-		dropKindKeys(&c, t)
+	// As under a component tag, a keyword the replaced node's type derives
+	// (a kind's format and bounds, base64, date-time) describes that node, not
+	// the target.
+	r := &apidoc.IRNode{
+		Kind: apidoc.KindRef, Ref: refTagName(ref),
+		Title: meta.Title, Description: meta.Description, Deprecated: meta.Deprecated,
+		ReadOnly: meta.ReadOnly, WriteOnly: meta.WriteOnly, Default: meta.Default, Examples: meta.Examples,
 	}
-	if t != nil && t.Kind() == reflect.Slice && base64Slice(t, true) && c.ContentEncoding == "base64" {
-		c.ContentEncoding = ""
+	for _, k := range slices.Sorted(maps.Keys(tagged)) {
+		setKeyword(r, k, tagged[k])
 	}
-	c.Kind, c.Ref = apidoc.KindRef, refTagName(ref)
-	c.Types, c.Props, c.AdditionalProperties, c.Opaque = nil, nil, nil, nil
-	return &c, nil
+	return r, nil
 }
 
 // typeHint is the JSON types a default, const or example tag is read by: a
@@ -485,13 +483,15 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
+	set := map[string]any{}
 	if v, ok, err = w.inlineValue(n, types, t, f.Tag, "const", "", path, nullable); err != nil {
 		return nil, none, err
 	} else if ok {
 		if err = checkValue(types, t, "const", v, f.Tag.Get("const"), path); err != nil {
 			return nil, none, err
 		}
-		if n, err = setKeywords(n, map[string]any{"const": v}); err != nil {
+		set["const"] = v
+		if n, err = setKeywords(n, set); err != nil {
 			return nil, none, err
 		}
 	}
@@ -502,6 +502,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if err = fixedLength(n, f.Type, f.Tag, "", path); err != nil {
 		return nil, none, err
 	}
+	maps.Copy(c.tagged, set)
 	// A component tag refuses every key below the field with its own error.
 	if _, tagged := f.Tag.Lookup("component"); !tagged {
 		if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
@@ -727,6 +728,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		}
 	}
 	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}
+	set := map[string]any{}
 	for _, key := range []string{"default", "const"} {
 		field := ""
 		if key == "default" {
@@ -740,6 +742,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 			if err = checkValue(kind.Types, t, key, v, f.Tag.Get(key), path); err != nil {
 				return nil, none, err
 			}
+			set[key] = quoted(v)
 			if n, err = setKeywords(n, map[string]any{key: quoted(v)}); err != nil {
 				return nil, none, err
 			}
@@ -749,6 +752,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	if err != nil {
 		return nil, none, err
 	}
+	maps.Copy(c.tagged, set)
 	if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
 		return nil, none, err
 	}
@@ -860,6 +864,10 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 			if c.ref != "" {
 				conv.ref = c.ref
 			}
+			if conv.tagged == nil {
+				conv.tagged = map[string]any{}
+			}
+			maps.Copy(conv.tagged, c.tagged)
 			if raw, ok := f.Tag.Lookup("additionalProperties"); ok {
 				v, err := strconv.ParseBool(raw)
 				if err != nil {
