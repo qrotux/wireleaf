@@ -627,8 +627,8 @@ type BlankTags struct {
 	BlankBase
 }
 
-// NestedElemTag reaches pqLeaf and pqMapLeaf first as elements, where the
-// reference engine drops the prefixed tags of their own fields.
+// NestedElemTag reaches pqLeaf and pqMapLeaf first as elements, whose own
+// fields' prefixed tags still apply.
 type NestedElemTag struct {
 	L []pqLeaf             `json:"l"`
 	M map[string]pqMapLeaf `json:"m"`
@@ -640,8 +640,7 @@ type pqMapLeaf struct {
 	N map[string]int `json:"n" additionalProperties.minimum:"1"`
 }
 
-// AnonElemAnno annotates an anonymous struct element, which the reference
-// engine drops.
+// AnonElemAnno annotates an anonymous struct element through a prefixed tag.
 type AnonElemAnno struct {
 	V []struct {
 		A int `json:"a"`
