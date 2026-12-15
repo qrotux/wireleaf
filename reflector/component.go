@@ -226,7 +226,8 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 		return repl, nil
 	}
 	// The $ref admits null by the element rule, or where the replaced node
-	// declares one. An array field's elements are addressable, as the field is.
+	// declares one, as it does for an array's elements inside a map value,
+	// which are not addressable.
 	if sub, _ := w.substituteOf(ft.Elem()); nilElement(ft.Elem(), ft.Kind() != reflect.Map) || sub.Null || admitsNull(target) {
 		repl = apidoc.Nullable(repl)
 	}
