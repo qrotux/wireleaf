@@ -1152,10 +1152,17 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 ## Known boundaries
 
 - **The dialect's `ref` tag passes through.** `ref:"X"` on a field (and
-  `items.ref`, `additionalProperties.ref`) yields a `$ref` silently, with none
-  of the `component` tag's checks: no name check, no conflict check beyond an
-  `enum` tag beside it (see "Errors"), no guard against a value that already
-  reflects to a component. The supported way to
+  `items.ref`, `additionalProperties.ref`) yields a `$ref` to `X` silently,
+  the target read with or without a `#/definitions/` or
+  `#/components/schemas/` prefix, with none of the `component` tag's checks.
+  An invalid name is refused only when the holding component is validated,
+  naming the holder instead of the field (`reflector: apidoc: component
+  "<Holder>": $ref: invalid component name "bad name": …`); there is no
+  conflict check beyond an `enum` tag beside it (see "Errors"), no guard
+  against a value that already reflects to a component. The `$ref` keeps the
+  field's annotations and a keyword a tag sets, but not the format, bounds or
+  base64 `contentEncoding` the Go kind derives: `ref:"X"` on an `int8` is a
+  bare `$ref`, and `maximum:"5"` beside it stays. The supported way to
   point a field at a named component is `component`; combining both on one
   field is an error. A `$ref` the reflector does not produce itself (this tag,
   or one a Preparer writes) is wrapped as nullable only when the same call also

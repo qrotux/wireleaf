@@ -412,3 +412,69 @@ func TestDroppedTagsRefused(t *testing.T) {
 		t.Errorf("dtPtrDefault under VerdictPlain:\n got  %v\n want %s", err, want)
 	}
 }
+
+type (
+	rtComponents struct {
+		V Leaf `json:"v" ref:"#/components/schemas/Other"`
+	}
+	rtComponentsItems struct {
+		V []string `json:"v" items.ref:"#/components/schemas/Other"`
+	}
+	rtDefinitions struct {
+		V Leaf `json:"v" ref:"#/definitions/Other"`
+	}
+	rtBare struct {
+		V Leaf `json:"v" ref:"Other"`
+	}
+	rtInt8 struct {
+		V int8 `json:"v" ref:"Other"`
+	}
+	rtBytes struct {
+		V []uint8 `json:"v" ref:"Other"`
+	}
+	rtInt16Items struct {
+		V []int16 `json:"v" items.ref:"Other"`
+	}
+	rtUint32Values struct {
+		V map[string]uint32 `json:"v" additionalProperties.ref:"Other"`
+	}
+	rtInt8Maximum struct {
+		V int8 `json:"v" ref:"Other" maximum:"5"`
+	}
+	rtInt8Description struct {
+		V int8 `json:"v" ref:"Other" description:"d"`
+	}
+)
+
+// TestRefTag pins the ref tag's target, read without its definitions or
+// components prefix, and the $ref it writes, which drops the format, bounds
+// and base64 encoding the Go kind derives but keeps a value a tag set. The
+// field's own type is still reached.
+func TestRefTag(t *testing.T) {
+	const (
+		other = `{"$ref":"#/components/schemas/Other"}`
+		leaf  = `{"Leaf":{"type":"object","properties":{"b":{"type":"boolean"}},"required":["b"]},`
+	)
+	checkReaches(t, []reachCase{
+		{"components form", roots(reflect.TypeFor[rtComponents]()),
+			leaf + `"rtComponents":{"type":"object","properties":{"v":` + other + `},"required":["v"]}}`, false},
+		{"components form on items", roots(reflect.TypeFor[rtComponentsItems]()),
+			`{"rtComponentsItems":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + other + `}},"required":["v"]}}`, false},
+		{"definitions form", roots(reflect.TypeFor[rtDefinitions]()),
+			leaf + `"rtDefinitions":{"type":"object","properties":{"v":` + other + `},"required":["v"]}}`, false},
+		{"bare name", roots(reflect.TypeFor[rtBare]()),
+			leaf + `"rtBare":{"type":"object","properties":{"v":` + other + `},"required":["v"]}}`, false},
+		{"integer kind", roots(reflect.TypeFor[rtInt8]()),
+			`{"rtInt8":{"type":"object","properties":{"v":` + other + `},"required":["v"]}}`, false},
+		{"byte slice", roots(reflect.TypeFor[rtBytes]()),
+			`{"rtBytes":{"type":"object","properties":{"v":{"anyOf":[` + other + `,{"type":"null"}]}},"required":["v"]}}`, false},
+		{"integer items", roots(reflect.TypeFor[rtInt16Items]()),
+			`{"rtInt16Items":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + other + `}},"required":["v"]}}`, false},
+		{"integer map values", roots(reflect.TypeFor[rtUint32Values]()),
+			`{"rtUint32Values":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":` + other + `}},"required":["v"]}}`, false},
+		{"tag bound", roots(reflect.TypeFor[rtInt8Maximum]()),
+			`{"rtInt8Maximum":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Other","maximum":5}},"required":["v"]}}`, false},
+		{"tag description", roots(reflect.TypeFor[rtInt8Description]()),
+			`{"rtInt8Description":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Other","description":"d"}},"required":["v"]}}`, false},
+	})
+}

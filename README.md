@@ -880,7 +880,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   carries the enum, but huma's runtime validation does not enforce it.
 - **The tag dialect's `ref` tag passes through.** `ref:"X"` (and `items.ref`,
   `additionalProperties.ref`) still yields a `$ref` silently, with none of the
-  `component` tag's checks. The supported path is `component`; see
+  `component` tag's checks; the target may carry a `#/definitions/` or
+  `#/components/schemas/` prefix. The supported path is `component`; see
   [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries).
 - **`component` replaces plain values only.** A value that already reflects to
   a component of its own (a named struct, a named slice or map, `[]Inner`) is a

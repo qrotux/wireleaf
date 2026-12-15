@@ -74,7 +74,10 @@ func (w *walker) trailPath(name string) string {
 type conversion struct {
 	exotic string // the first keyword the IR does not model
 	ref    string
-	enum   []any
+	// refOf is the Go type a ref replaces, nil where its node derives no
+	// keys from it.
+	refOf reflect.Type
+	enum  []any
 	// names are a NamedEnum's names, written beside the enum.
 	names []string
 }
@@ -89,7 +92,7 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 		if len(c.enum) > 0 {
 			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
 		}
-		return toRef(n, c.ref, path)
+		return toRef(n, c.ref, c.refOf, path)
 	}
 	if len(c.enum) == 0 {
 		return n, nil
@@ -173,14 +176,17 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 		delete(kw, k)
 	}
 	c.ref, _ = kw["ref"].(string)
+	if c.ref != "" {
+		c.refOf = t
+	}
 	delete(kw, "ref")
 	n, err := setKeywords(n, kw)
 	return n, c, err
 }
 
-// toRef turns n into a reference to ref, keeping its annotations, those of
-// an Opaque node read from its bytes.
-func toRef(n *apidoc.IRNode, ref, path string) (*apidoc.IRNode, error) {
+// toRef turns n, the node of t, into a reference to ref, keeping its
+// annotations, those of an Opaque node read from its bytes.
+func toRef(n *apidoc.IRNode, ref string, t reflect.Type, path string) (*apidoc.IRNode, error) {
 	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
 		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
 	}
@@ -192,7 +198,16 @@ func toRef(n *apidoc.IRNode, ref, path string) (*apidoc.IRNode, error) {
 		}
 		c = *a
 	}
-	c.Kind, c.Ref = apidoc.KindRef, strings.TrimPrefix(ref, defPrefix)
+	// The format, bounds and base64 encoding t's kind derives describe the
+	// replaced node, as under a component tag; a value a tag set apart from
+	// them stays.
+	if t != nil && slices.Contains(n.Types, "integer") {
+		dropKindKeys(&c, t)
+	}
+	if t != nil && t.Kind() == reflect.Slice && base64Slice(t, true) && c.ContentEncoding == "base64" {
+		c.ContentEncoding = ""
+	}
+	c.Kind, c.Ref = apidoc.KindRef, refTagName(ref)
 	c.Types, c.Props, c.AdditionalProperties, c.Opaque = nil, nil, nil, nil
 	return &c, nil
 }
