@@ -141,6 +141,7 @@ func TestAddedShapesPresent(t *testing.T) {
 		"PTField", "PTElem", "PTMapValue", "PTRoot", "MixedField", "MixedMapValue",
 		"StringEnum", "PtrPort", "StatusEnum", "PTUField", "TemplateCycle",
 		"EnumOldLevel", "EnumOldBlob", "EnumOldMixedMap", "UnmarshalTextOnly", "GenericHolder",
+		"EnumColorField", "EnumStringCode", "EnumSplitTone",
 		"NamedBytes", "BigIntForms", "PTUMapValue", "NumField",
 		"ERaw", "EAL", "EMJ", "SymEmb", "UEmb", "OMEmb", "PAEmb", "NestA", "OwnM", "AliasU",
 		"MoneyEmb", "IfaceEmb", "SE", "OwnS", "MOEmb",

@@ -20360,6 +20360,1953 @@ type G6801 struct {
 	F map[string]PrepFlipText `json:"f" additionalProperties.x-ext:"v"`
 }
 type G6802 struct{ PrepFlipText }
+type G6803 struct {
+	F corpus.EnumColor `json:"f"`
+}
+type G6804 struct {
+	F corpus.EnumColor `json:"f" minimum:"1"`
+}
+type G6805 struct {
+	F corpus.EnumColor `json:"f" maximum:"9"`
+}
+type G6806 struct {
+	F corpus.EnumColor `json:"f" exclusiveMinimum:"1"`
+}
+type G6807 struct {
+	F corpus.EnumColor `json:"f" exclusiveMaximum:"9"`
+}
+type G6808 struct {
+	F corpus.EnumColor `json:"f" multipleOf:"2"`
+}
+type G6809 struct {
+	F corpus.EnumColor `json:"f" minLength:"1"`
+}
+type G6810 struct {
+	F corpus.EnumColor `json:"f" maxLength:"9"`
+}
+type G6811 struct {
+	F corpus.EnumColor `json:"f" pattern:"^a"`
+}
+type G6812 struct {
+	F corpus.EnumColor `json:"f" format:"email"`
+}
+type G6813 struct {
+	F corpus.EnumColor `json:"f" title:"T"`
+}
+type G6814 struct {
+	F corpus.EnumColor `json:"f" description:"D"`
+}
+type G6815 struct {
+	F corpus.EnumColor `json:"f" doc:"D"`
+}
+type G6816 struct {
+	F corpus.EnumColor `json:"f" enum:"1,2"`
+}
+type G6817 struct {
+	F corpus.EnumColor `json:"f" const:"1"`
+}
+type G6818 struct {
+	F corpus.EnumColor `json:"f" default:"1"`
+}
+type G6819 struct {
+	F corpus.EnumColor `json:"f" example:"1"`
+}
+type G6820 struct {
+	F corpus.EnumColor `json:"f" examples:"[1]"`
+}
+type G6821 struct {
+	F corpus.EnumColor `json:"f" readOnly:"true"`
+}
+type G6822 struct {
+	F corpus.EnumColor `json:"f" writeOnly:"true"`
+}
+type G6823 struct {
+	F corpus.EnumColor `json:"f" deprecated:"true"`
+}
+type G6824 struct {
+	F corpus.EnumColor `json:"f" minItems:"1"`
+}
+type G6825 struct {
+	F corpus.EnumColor `json:"f" maxItems:"9"`
+}
+type G6826 struct {
+	F corpus.EnumColor `json:"f" uniqueItems:"true"`
+}
+type G6827 struct {
+	F corpus.EnumColor `json:"f" minProperties:"1"`
+}
+type G6828 struct {
+	F corpus.EnumColor `json:"f" maxProperties:"9"`
+}
+type G6829 struct {
+	F corpus.EnumColor `json:"f" contentEncoding:"base64"`
+}
+type G6830 struct {
+	F corpus.EnumColor `json:"f" contentMediaType:"text/plain"`
+}
+type G6831 struct {
+	F corpus.EnumColor `json:"f" nullable:"true"`
+}
+type G6832 struct {
+	F corpus.EnumColor `json:"f" required:"true"`
+}
+type G6833 struct {
+	F corpus.EnumColor `json:"f" x-ext:"v"`
+}
+type G6834 struct {
+	F *corpus.EnumColor `json:"f"`
+}
+type G6835 struct {
+	F *corpus.EnumColor `json:"f" minimum:"1"`
+}
+type G6836 struct {
+	F *corpus.EnumColor `json:"f" maximum:"9"`
+}
+type G6837 struct {
+	F *corpus.EnumColor `json:"f" exclusiveMinimum:"1"`
+}
+type G6838 struct {
+	F *corpus.EnumColor `json:"f" exclusiveMaximum:"9"`
+}
+type G6839 struct {
+	F *corpus.EnumColor `json:"f" multipleOf:"2"`
+}
+type G6840 struct {
+	F *corpus.EnumColor `json:"f" minLength:"1"`
+}
+type G6841 struct {
+	F *corpus.EnumColor `json:"f" maxLength:"9"`
+}
+type G6842 struct {
+	F *corpus.EnumColor `json:"f" pattern:"^a"`
+}
+type G6843 struct {
+	F *corpus.EnumColor `json:"f" format:"email"`
+}
+type G6844 struct {
+	F *corpus.EnumColor `json:"f" title:"T"`
+}
+type G6845 struct {
+	F *corpus.EnumColor `json:"f" description:"D"`
+}
+type G6846 struct {
+	F *corpus.EnumColor `json:"f" doc:"D"`
+}
+type G6847 struct {
+	F *corpus.EnumColor `json:"f" enum:"1,2"`
+}
+type G6848 struct {
+	F *corpus.EnumColor `json:"f" const:"1"`
+}
+type G6849 struct {
+	F *corpus.EnumColor `json:"f" default:"1"`
+}
+type G6850 struct {
+	F *corpus.EnumColor `json:"f" example:"1"`
+}
+type G6851 struct {
+	F *corpus.EnumColor `json:"f" examples:"[1]"`
+}
+type G6852 struct {
+	F *corpus.EnumColor `json:"f" readOnly:"true"`
+}
+type G6853 struct {
+	F *corpus.EnumColor `json:"f" writeOnly:"true"`
+}
+type G6854 struct {
+	F *corpus.EnumColor `json:"f" deprecated:"true"`
+}
+type G6855 struct {
+	F *corpus.EnumColor `json:"f" minItems:"1"`
+}
+type G6856 struct {
+	F *corpus.EnumColor `json:"f" maxItems:"9"`
+}
+type G6857 struct {
+	F *corpus.EnumColor `json:"f" uniqueItems:"true"`
+}
+type G6858 struct {
+	F *corpus.EnumColor `json:"f" minProperties:"1"`
+}
+type G6859 struct {
+	F *corpus.EnumColor `json:"f" maxProperties:"9"`
+}
+type G6860 struct {
+	F *corpus.EnumColor `json:"f" contentEncoding:"base64"`
+}
+type G6861 struct {
+	F *corpus.EnumColor `json:"f" contentMediaType:"text/plain"`
+}
+type G6862 struct {
+	F *corpus.EnumColor `json:"f" nullable:"true"`
+}
+type G6863 struct {
+	F *corpus.EnumColor `json:"f" required:"true"`
+}
+type G6864 struct {
+	F *corpus.EnumColor `json:"f" x-ext:"v"`
+}
+type G6865 struct {
+	F **corpus.EnumColor `json:"f"`
+}
+type G6866 struct {
+	F **corpus.EnumColor `json:"f" minimum:"1"`
+}
+type G6867 struct {
+	F **corpus.EnumColor `json:"f" maximum:"9"`
+}
+type G6868 struct {
+	F **corpus.EnumColor `json:"f" exclusiveMinimum:"1"`
+}
+type G6869 struct {
+	F **corpus.EnumColor `json:"f" exclusiveMaximum:"9"`
+}
+type G6870 struct {
+	F **corpus.EnumColor `json:"f" multipleOf:"2"`
+}
+type G6871 struct {
+	F **corpus.EnumColor `json:"f" minLength:"1"`
+}
+type G6872 struct {
+	F **corpus.EnumColor `json:"f" maxLength:"9"`
+}
+type G6873 struct {
+	F **corpus.EnumColor `json:"f" pattern:"^a"`
+}
+type G6874 struct {
+	F **corpus.EnumColor `json:"f" format:"email"`
+}
+type G6875 struct {
+	F **corpus.EnumColor `json:"f" title:"T"`
+}
+type G6876 struct {
+	F **corpus.EnumColor `json:"f" description:"D"`
+}
+type G6877 struct {
+	F **corpus.EnumColor `json:"f" doc:"D"`
+}
+type G6878 struct {
+	F **corpus.EnumColor `json:"f" enum:"1,2"`
+}
+type G6879 struct {
+	F **corpus.EnumColor `json:"f" const:"1"`
+}
+type G6880 struct {
+	F **corpus.EnumColor `json:"f" default:"1"`
+}
+type G6881 struct {
+	F **corpus.EnumColor `json:"f" example:"1"`
+}
+type G6882 struct {
+	F **corpus.EnumColor `json:"f" examples:"[1]"`
+}
+type G6883 struct {
+	F **corpus.EnumColor `json:"f" readOnly:"true"`
+}
+type G6884 struct {
+	F **corpus.EnumColor `json:"f" writeOnly:"true"`
+}
+type G6885 struct {
+	F **corpus.EnumColor `json:"f" deprecated:"true"`
+}
+type G6886 struct {
+	F **corpus.EnumColor `json:"f" minItems:"1"`
+}
+type G6887 struct {
+	F **corpus.EnumColor `json:"f" maxItems:"9"`
+}
+type G6888 struct {
+	F **corpus.EnumColor `json:"f" uniqueItems:"true"`
+}
+type G6889 struct {
+	F **corpus.EnumColor `json:"f" minProperties:"1"`
+}
+type G6890 struct {
+	F **corpus.EnumColor `json:"f" maxProperties:"9"`
+}
+type G6891 struct {
+	F **corpus.EnumColor `json:"f" contentEncoding:"base64"`
+}
+type G6892 struct {
+	F **corpus.EnumColor `json:"f" contentMediaType:"text/plain"`
+}
+type G6893 struct {
+	F **corpus.EnumColor `json:"f" nullable:"true"`
+}
+type G6894 struct {
+	F **corpus.EnumColor `json:"f" required:"true"`
+}
+type G6895 struct {
+	F **corpus.EnumColor `json:"f" x-ext:"v"`
+}
+type G6896 struct {
+	F []corpus.EnumColor `json:"f"`
+}
+type G6897 struct {
+	F []corpus.EnumColor `json:"f" items.minimum:"1"`
+}
+type G6898 struct {
+	F []corpus.EnumColor `json:"f" items.maximum:"9"`
+}
+type G6899 struct {
+	F []corpus.EnumColor `json:"f" items.exclusiveMinimum:"1"`
+}
+type G6900 struct {
+	F []corpus.EnumColor `json:"f" items.exclusiveMaximum:"9"`
+}
+type G6901 struct {
+	F []corpus.EnumColor `json:"f" items.multipleOf:"2"`
+}
+type G6902 struct {
+	F []corpus.EnumColor `json:"f" items.minLength:"1"`
+}
+type G6903 struct {
+	F []corpus.EnumColor `json:"f" items.maxLength:"9"`
+}
+type G6904 struct {
+	F []corpus.EnumColor `json:"f" items.pattern:"^a"`
+}
+type G6905 struct {
+	F []corpus.EnumColor `json:"f" items.format:"email"`
+}
+type G6906 struct {
+	F []corpus.EnumColor `json:"f" items.title:"T"`
+}
+type G6907 struct {
+	F []corpus.EnumColor `json:"f" items.description:"D"`
+}
+type G6908 struct {
+	F []corpus.EnumColor `json:"f" items.doc:"D"`
+}
+type G6909 struct {
+	F []corpus.EnumColor `json:"f" items.enum:"1,2"`
+}
+type G6910 struct {
+	F []corpus.EnumColor `json:"f" items.const:"1"`
+}
+type G6911 struct {
+	F []corpus.EnumColor `json:"f" items.default:"1"`
+}
+type G6912 struct {
+	F []corpus.EnumColor `json:"f" items.example:"1"`
+}
+type G6913 struct {
+	F []corpus.EnumColor `json:"f" items.examples:"[1]"`
+}
+type G6914 struct {
+	F []corpus.EnumColor `json:"f" items.readOnly:"true"`
+}
+type G6915 struct {
+	F []corpus.EnumColor `json:"f" items.writeOnly:"true"`
+}
+type G6916 struct {
+	F []corpus.EnumColor `json:"f" items.deprecated:"true"`
+}
+type G6917 struct {
+	F []corpus.EnumColor `json:"f" items.minItems:"1"`
+}
+type G6918 struct {
+	F []corpus.EnumColor `json:"f" items.maxItems:"9"`
+}
+type G6919 struct {
+	F []corpus.EnumColor `json:"f" items.uniqueItems:"true"`
+}
+type G6920 struct {
+	F []corpus.EnumColor `json:"f" items.minProperties:"1"`
+}
+type G6921 struct {
+	F []corpus.EnumColor `json:"f" items.maxProperties:"9"`
+}
+type G6922 struct {
+	F []corpus.EnumColor `json:"f" items.contentEncoding:"base64"`
+}
+type G6923 struct {
+	F []corpus.EnumColor `json:"f" items.contentMediaType:"text/plain"`
+}
+type G6924 struct {
+	F []corpus.EnumColor `json:"f" items.nullable:"true"`
+}
+type G6925 struct {
+	F []corpus.EnumColor `json:"f" items.required:"true"`
+}
+type G6926 struct {
+	F []corpus.EnumColor `json:"f" items.x-ext:"v"`
+}
+type G6927 struct {
+	F [2]corpus.EnumColor `json:"f"`
+}
+type G6928 struct {
+	F [2]corpus.EnumColor `json:"f" items.minimum:"1"`
+}
+type G6929 struct {
+	F [2]corpus.EnumColor `json:"f" items.maximum:"9"`
+}
+type G6930 struct {
+	F [2]corpus.EnumColor `json:"f" items.exclusiveMinimum:"1"`
+}
+type G6931 struct {
+	F [2]corpus.EnumColor `json:"f" items.exclusiveMaximum:"9"`
+}
+type G6932 struct {
+	F [2]corpus.EnumColor `json:"f" items.multipleOf:"2"`
+}
+type G6933 struct {
+	F [2]corpus.EnumColor `json:"f" items.minLength:"1"`
+}
+type G6934 struct {
+	F [2]corpus.EnumColor `json:"f" items.maxLength:"9"`
+}
+type G6935 struct {
+	F [2]corpus.EnumColor `json:"f" items.pattern:"^a"`
+}
+type G6936 struct {
+	F [2]corpus.EnumColor `json:"f" items.format:"email"`
+}
+type G6937 struct {
+	F [2]corpus.EnumColor `json:"f" items.title:"T"`
+}
+type G6938 struct {
+	F [2]corpus.EnumColor `json:"f" items.description:"D"`
+}
+type G6939 struct {
+	F [2]corpus.EnumColor `json:"f" items.doc:"D"`
+}
+type G6940 struct {
+	F [2]corpus.EnumColor `json:"f" items.enum:"1,2"`
+}
+type G6941 struct {
+	F [2]corpus.EnumColor `json:"f" items.const:"1"`
+}
+type G6942 struct {
+	F [2]corpus.EnumColor `json:"f" items.default:"1"`
+}
+type G6943 struct {
+	F [2]corpus.EnumColor `json:"f" items.example:"1"`
+}
+type G6944 struct {
+	F [2]corpus.EnumColor `json:"f" items.examples:"[1]"`
+}
+type G6945 struct {
+	F [2]corpus.EnumColor `json:"f" items.readOnly:"true"`
+}
+type G6946 struct {
+	F [2]corpus.EnumColor `json:"f" items.writeOnly:"true"`
+}
+type G6947 struct {
+	F [2]corpus.EnumColor `json:"f" items.deprecated:"true"`
+}
+type G6948 struct {
+	F [2]corpus.EnumColor `json:"f" items.minItems:"1"`
+}
+type G6949 struct {
+	F [2]corpus.EnumColor `json:"f" items.maxItems:"9"`
+}
+type G6950 struct {
+	F [2]corpus.EnumColor `json:"f" items.uniqueItems:"true"`
+}
+type G6951 struct {
+	F [2]corpus.EnumColor `json:"f" items.minProperties:"1"`
+}
+type G6952 struct {
+	F [2]corpus.EnumColor `json:"f" items.maxProperties:"9"`
+}
+type G6953 struct {
+	F [2]corpus.EnumColor `json:"f" items.contentEncoding:"base64"`
+}
+type G6954 struct {
+	F [2]corpus.EnumColor `json:"f" items.contentMediaType:"text/plain"`
+}
+type G6955 struct {
+	F [2]corpus.EnumColor `json:"f" items.nullable:"true"`
+}
+type G6956 struct {
+	F [2]corpus.EnumColor `json:"f" items.required:"true"`
+}
+type G6957 struct {
+	F [2]corpus.EnumColor `json:"f" items.x-ext:"v"`
+}
+type G6958 struct {
+	F map[string]corpus.EnumColor `json:"f"`
+}
+type G6959 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.minimum:"1"`
+}
+type G6960 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.maximum:"9"`
+}
+type G6961 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.exclusiveMinimum:"1"`
+}
+type G6962 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.exclusiveMaximum:"9"`
+}
+type G6963 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.multipleOf:"2"`
+}
+type G6964 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.minLength:"1"`
+}
+type G6965 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.maxLength:"9"`
+}
+type G6966 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.pattern:"^a"`
+}
+type G6967 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.format:"email"`
+}
+type G6968 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.title:"T"`
+}
+type G6969 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.description:"D"`
+}
+type G6970 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.doc:"D"`
+}
+type G6971 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.enum:"1,2"`
+}
+type G6972 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.const:"1"`
+}
+type G6973 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.default:"1"`
+}
+type G6974 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.example:"1"`
+}
+type G6975 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.examples:"[1]"`
+}
+type G6976 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.readOnly:"true"`
+}
+type G6977 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.writeOnly:"true"`
+}
+type G6978 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.deprecated:"true"`
+}
+type G6979 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.minItems:"1"`
+}
+type G6980 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.maxItems:"9"`
+}
+type G6981 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.uniqueItems:"true"`
+}
+type G6982 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.minProperties:"1"`
+}
+type G6983 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.maxProperties:"9"`
+}
+type G6984 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.contentEncoding:"base64"`
+}
+type G6985 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.contentMediaType:"text/plain"`
+}
+type G6986 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.nullable:"true"`
+}
+type G6987 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.required:"true"`
+}
+type G6988 struct {
+	F map[string]corpus.EnumColor `json:"f" additionalProperties.x-ext:"v"`
+}
+type G6989 struct{ corpus.EnumColor }
+type G6990 struct {
+	corpus.EnumColor `minimum:"1"`
+}
+type G6991 struct {
+	corpus.EnumColor `maximum:"9"`
+}
+type G6992 struct {
+	corpus.EnumColor `exclusiveMinimum:"1"`
+}
+type G6993 struct {
+	corpus.EnumColor `exclusiveMaximum:"9"`
+}
+type G6994 struct {
+	corpus.EnumColor `multipleOf:"2"`
+}
+type G6995 struct {
+	corpus.EnumColor `minLength:"1"`
+}
+type G6996 struct {
+	corpus.EnumColor `maxLength:"9"`
+}
+type G6997 struct {
+	corpus.EnumColor `pattern:"^a"`
+}
+type G6998 struct {
+	corpus.EnumColor `format:"email"`
+}
+type G6999 struct {
+	corpus.EnumColor `title:"T"`
+}
+type G7000 struct {
+	corpus.EnumColor `description:"D"`
+}
+type G7001 struct {
+	corpus.EnumColor `doc:"D"`
+}
+type G7002 struct {
+	corpus.EnumColor `enum:"1,2"`
+}
+type G7003 struct {
+	corpus.EnumColor `const:"1"`
+}
+type G7004 struct {
+	corpus.EnumColor `default:"1"`
+}
+type G7005 struct {
+	corpus.EnumColor `example:"1"`
+}
+type G7006 struct {
+	corpus.EnumColor `examples:"[1]"`
+}
+type G7007 struct {
+	corpus.EnumColor `readOnly:"true"`
+}
+type G7008 struct {
+	corpus.EnumColor `writeOnly:"true"`
+}
+type G7009 struct {
+	corpus.EnumColor `deprecated:"true"`
+}
+type G7010 struct {
+	corpus.EnumColor `minItems:"1"`
+}
+type G7011 struct {
+	corpus.EnumColor `maxItems:"9"`
+}
+type G7012 struct {
+	corpus.EnumColor `uniqueItems:"true"`
+}
+type G7013 struct {
+	corpus.EnumColor `minProperties:"1"`
+}
+type G7014 struct {
+	corpus.EnumColor `maxProperties:"9"`
+}
+type G7015 struct {
+	corpus.EnumColor `contentEncoding:"base64"`
+}
+type G7016 struct {
+	corpus.EnumColor `contentMediaType:"text/plain"`
+}
+type G7017 struct {
+	corpus.EnumColor `nullable:"true"`
+}
+type G7018 struct {
+	corpus.EnumColor `required:"true"`
+}
+type G7019 struct {
+	corpus.EnumColor `x-ext:"v"`
+}
+type G7020 struct {
+	F corpus.CodeEnum `json:"f"`
+}
+type G7021 struct {
+	F corpus.CodeEnum `json:"f" minimum:"1"`
+}
+type G7022 struct {
+	F corpus.CodeEnum `json:"f" maximum:"9"`
+}
+type G7023 struct {
+	F corpus.CodeEnum `json:"f" exclusiveMinimum:"1"`
+}
+type G7024 struct {
+	F corpus.CodeEnum `json:"f" exclusiveMaximum:"9"`
+}
+type G7025 struct {
+	F corpus.CodeEnum `json:"f" multipleOf:"2"`
+}
+type G7026 struct {
+	F corpus.CodeEnum `json:"f" minLength:"1"`
+}
+type G7027 struct {
+	F corpus.CodeEnum `json:"f" maxLength:"9"`
+}
+type G7028 struct {
+	F corpus.CodeEnum `json:"f" pattern:"^a"`
+}
+type G7029 struct {
+	F corpus.CodeEnum `json:"f" format:"email"`
+}
+type G7030 struct {
+	F corpus.CodeEnum `json:"f" title:"T"`
+}
+type G7031 struct {
+	F corpus.CodeEnum `json:"f" description:"D"`
+}
+type G7032 struct {
+	F corpus.CodeEnum `json:"f" doc:"D"`
+}
+type G7033 struct {
+	F corpus.CodeEnum `json:"f" enum:"1,2"`
+}
+type G7034 struct {
+	F corpus.CodeEnum `json:"f" const:"1"`
+}
+type G7035 struct {
+	F corpus.CodeEnum `json:"f" default:"1"`
+}
+type G7036 struct {
+	F corpus.CodeEnum `json:"f" example:"1"`
+}
+type G7037 struct {
+	F corpus.CodeEnum `json:"f" examples:"[1]"`
+}
+type G7038 struct {
+	F corpus.CodeEnum `json:"f" readOnly:"true"`
+}
+type G7039 struct {
+	F corpus.CodeEnum `json:"f" writeOnly:"true"`
+}
+type G7040 struct {
+	F corpus.CodeEnum `json:"f" deprecated:"true"`
+}
+type G7041 struct {
+	F corpus.CodeEnum `json:"f" minItems:"1"`
+}
+type G7042 struct {
+	F corpus.CodeEnum `json:"f" maxItems:"9"`
+}
+type G7043 struct {
+	F corpus.CodeEnum `json:"f" uniqueItems:"true"`
+}
+type G7044 struct {
+	F corpus.CodeEnum `json:"f" minProperties:"1"`
+}
+type G7045 struct {
+	F corpus.CodeEnum `json:"f" maxProperties:"9"`
+}
+type G7046 struct {
+	F corpus.CodeEnum `json:"f" contentEncoding:"base64"`
+}
+type G7047 struct {
+	F corpus.CodeEnum `json:"f" contentMediaType:"text/plain"`
+}
+type G7048 struct {
+	F corpus.CodeEnum `json:"f" nullable:"true"`
+}
+type G7049 struct {
+	F corpus.CodeEnum `json:"f" required:"true"`
+}
+type G7050 struct {
+	F corpus.CodeEnum `json:"f" x-ext:"v"`
+}
+type G7051 struct {
+	F *corpus.CodeEnum `json:"f"`
+}
+type G7052 struct {
+	F *corpus.CodeEnum `json:"f" minimum:"1"`
+}
+type G7053 struct {
+	F *corpus.CodeEnum `json:"f" maximum:"9"`
+}
+type G7054 struct {
+	F *corpus.CodeEnum `json:"f" exclusiveMinimum:"1"`
+}
+type G7055 struct {
+	F *corpus.CodeEnum `json:"f" exclusiveMaximum:"9"`
+}
+type G7056 struct {
+	F *corpus.CodeEnum `json:"f" multipleOf:"2"`
+}
+type G7057 struct {
+	F *corpus.CodeEnum `json:"f" minLength:"1"`
+}
+type G7058 struct {
+	F *corpus.CodeEnum `json:"f" maxLength:"9"`
+}
+type G7059 struct {
+	F *corpus.CodeEnum `json:"f" pattern:"^a"`
+}
+type G7060 struct {
+	F *corpus.CodeEnum `json:"f" format:"email"`
+}
+type G7061 struct {
+	F *corpus.CodeEnum `json:"f" title:"T"`
+}
+type G7062 struct {
+	F *corpus.CodeEnum `json:"f" description:"D"`
+}
+type G7063 struct {
+	F *corpus.CodeEnum `json:"f" doc:"D"`
+}
+type G7064 struct {
+	F *corpus.CodeEnum `json:"f" enum:"1,2"`
+}
+type G7065 struct {
+	F *corpus.CodeEnum `json:"f" const:"1"`
+}
+type G7066 struct {
+	F *corpus.CodeEnum `json:"f" default:"1"`
+}
+type G7067 struct {
+	F *corpus.CodeEnum `json:"f" example:"1"`
+}
+type G7068 struct {
+	F *corpus.CodeEnum `json:"f" examples:"[1]"`
+}
+type G7069 struct {
+	F *corpus.CodeEnum `json:"f" readOnly:"true"`
+}
+type G7070 struct {
+	F *corpus.CodeEnum `json:"f" writeOnly:"true"`
+}
+type G7071 struct {
+	F *corpus.CodeEnum `json:"f" deprecated:"true"`
+}
+type G7072 struct {
+	F *corpus.CodeEnum `json:"f" minItems:"1"`
+}
+type G7073 struct {
+	F *corpus.CodeEnum `json:"f" maxItems:"9"`
+}
+type G7074 struct {
+	F *corpus.CodeEnum `json:"f" uniqueItems:"true"`
+}
+type G7075 struct {
+	F *corpus.CodeEnum `json:"f" minProperties:"1"`
+}
+type G7076 struct {
+	F *corpus.CodeEnum `json:"f" maxProperties:"9"`
+}
+type G7077 struct {
+	F *corpus.CodeEnum `json:"f" contentEncoding:"base64"`
+}
+type G7078 struct {
+	F *corpus.CodeEnum `json:"f" contentMediaType:"text/plain"`
+}
+type G7079 struct {
+	F *corpus.CodeEnum `json:"f" nullable:"true"`
+}
+type G7080 struct {
+	F *corpus.CodeEnum `json:"f" required:"true"`
+}
+type G7081 struct {
+	F *corpus.CodeEnum `json:"f" x-ext:"v"`
+}
+type G7082 struct {
+	F **corpus.CodeEnum `json:"f"`
+}
+type G7083 struct {
+	F **corpus.CodeEnum `json:"f" minimum:"1"`
+}
+type G7084 struct {
+	F **corpus.CodeEnum `json:"f" maximum:"9"`
+}
+type G7085 struct {
+	F **corpus.CodeEnum `json:"f" exclusiveMinimum:"1"`
+}
+type G7086 struct {
+	F **corpus.CodeEnum `json:"f" exclusiveMaximum:"9"`
+}
+type G7087 struct {
+	F **corpus.CodeEnum `json:"f" multipleOf:"2"`
+}
+type G7088 struct {
+	F **corpus.CodeEnum `json:"f" minLength:"1"`
+}
+type G7089 struct {
+	F **corpus.CodeEnum `json:"f" maxLength:"9"`
+}
+type G7090 struct {
+	F **corpus.CodeEnum `json:"f" pattern:"^a"`
+}
+type G7091 struct {
+	F **corpus.CodeEnum `json:"f" format:"email"`
+}
+type G7092 struct {
+	F **corpus.CodeEnum `json:"f" title:"T"`
+}
+type G7093 struct {
+	F **corpus.CodeEnum `json:"f" description:"D"`
+}
+type G7094 struct {
+	F **corpus.CodeEnum `json:"f" doc:"D"`
+}
+type G7095 struct {
+	F **corpus.CodeEnum `json:"f" enum:"1,2"`
+}
+type G7096 struct {
+	F **corpus.CodeEnum `json:"f" const:"1"`
+}
+type G7097 struct {
+	F **corpus.CodeEnum `json:"f" default:"1"`
+}
+type G7098 struct {
+	F **corpus.CodeEnum `json:"f" example:"1"`
+}
+type G7099 struct {
+	F **corpus.CodeEnum `json:"f" examples:"[1]"`
+}
+type G7100 struct {
+	F **corpus.CodeEnum `json:"f" readOnly:"true"`
+}
+type G7101 struct {
+	F **corpus.CodeEnum `json:"f" writeOnly:"true"`
+}
+type G7102 struct {
+	F **corpus.CodeEnum `json:"f" deprecated:"true"`
+}
+type G7103 struct {
+	F **corpus.CodeEnum `json:"f" minItems:"1"`
+}
+type G7104 struct {
+	F **corpus.CodeEnum `json:"f" maxItems:"9"`
+}
+type G7105 struct {
+	F **corpus.CodeEnum `json:"f" uniqueItems:"true"`
+}
+type G7106 struct {
+	F **corpus.CodeEnum `json:"f" minProperties:"1"`
+}
+type G7107 struct {
+	F **corpus.CodeEnum `json:"f" maxProperties:"9"`
+}
+type G7108 struct {
+	F **corpus.CodeEnum `json:"f" contentEncoding:"base64"`
+}
+type G7109 struct {
+	F **corpus.CodeEnum `json:"f" contentMediaType:"text/plain"`
+}
+type G7110 struct {
+	F **corpus.CodeEnum `json:"f" nullable:"true"`
+}
+type G7111 struct {
+	F **corpus.CodeEnum `json:"f" required:"true"`
+}
+type G7112 struct {
+	F **corpus.CodeEnum `json:"f" x-ext:"v"`
+}
+type G7113 struct {
+	F []corpus.CodeEnum `json:"f"`
+}
+type G7114 struct {
+	F []corpus.CodeEnum `json:"f" items.minimum:"1"`
+}
+type G7115 struct {
+	F []corpus.CodeEnum `json:"f" items.maximum:"9"`
+}
+type G7116 struct {
+	F []corpus.CodeEnum `json:"f" items.exclusiveMinimum:"1"`
+}
+type G7117 struct {
+	F []corpus.CodeEnum `json:"f" items.exclusiveMaximum:"9"`
+}
+type G7118 struct {
+	F []corpus.CodeEnum `json:"f" items.multipleOf:"2"`
+}
+type G7119 struct {
+	F []corpus.CodeEnum `json:"f" items.minLength:"1"`
+}
+type G7120 struct {
+	F []corpus.CodeEnum `json:"f" items.maxLength:"9"`
+}
+type G7121 struct {
+	F []corpus.CodeEnum `json:"f" items.pattern:"^a"`
+}
+type G7122 struct {
+	F []corpus.CodeEnum `json:"f" items.format:"email"`
+}
+type G7123 struct {
+	F []corpus.CodeEnum `json:"f" items.title:"T"`
+}
+type G7124 struct {
+	F []corpus.CodeEnum `json:"f" items.description:"D"`
+}
+type G7125 struct {
+	F []corpus.CodeEnum `json:"f" items.doc:"D"`
+}
+type G7126 struct {
+	F []corpus.CodeEnum `json:"f" items.enum:"1,2"`
+}
+type G7127 struct {
+	F []corpus.CodeEnum `json:"f" items.const:"1"`
+}
+type G7128 struct {
+	F []corpus.CodeEnum `json:"f" items.default:"1"`
+}
+type G7129 struct {
+	F []corpus.CodeEnum `json:"f" items.example:"1"`
+}
+type G7130 struct {
+	F []corpus.CodeEnum `json:"f" items.examples:"[1]"`
+}
+type G7131 struct {
+	F []corpus.CodeEnum `json:"f" items.readOnly:"true"`
+}
+type G7132 struct {
+	F []corpus.CodeEnum `json:"f" items.writeOnly:"true"`
+}
+type G7133 struct {
+	F []corpus.CodeEnum `json:"f" items.deprecated:"true"`
+}
+type G7134 struct {
+	F []corpus.CodeEnum `json:"f" items.minItems:"1"`
+}
+type G7135 struct {
+	F []corpus.CodeEnum `json:"f" items.maxItems:"9"`
+}
+type G7136 struct {
+	F []corpus.CodeEnum `json:"f" items.uniqueItems:"true"`
+}
+type G7137 struct {
+	F []corpus.CodeEnum `json:"f" items.minProperties:"1"`
+}
+type G7138 struct {
+	F []corpus.CodeEnum `json:"f" items.maxProperties:"9"`
+}
+type G7139 struct {
+	F []corpus.CodeEnum `json:"f" items.contentEncoding:"base64"`
+}
+type G7140 struct {
+	F []corpus.CodeEnum `json:"f" items.contentMediaType:"text/plain"`
+}
+type G7141 struct {
+	F []corpus.CodeEnum `json:"f" items.nullable:"true"`
+}
+type G7142 struct {
+	F []corpus.CodeEnum `json:"f" items.required:"true"`
+}
+type G7143 struct {
+	F []corpus.CodeEnum `json:"f" items.x-ext:"v"`
+}
+type G7144 struct {
+	F [2]corpus.CodeEnum `json:"f"`
+}
+type G7145 struct {
+	F [2]corpus.CodeEnum `json:"f" items.minimum:"1"`
+}
+type G7146 struct {
+	F [2]corpus.CodeEnum `json:"f" items.maximum:"9"`
+}
+type G7147 struct {
+	F [2]corpus.CodeEnum `json:"f" items.exclusiveMinimum:"1"`
+}
+type G7148 struct {
+	F [2]corpus.CodeEnum `json:"f" items.exclusiveMaximum:"9"`
+}
+type G7149 struct {
+	F [2]corpus.CodeEnum `json:"f" items.multipleOf:"2"`
+}
+type G7150 struct {
+	F [2]corpus.CodeEnum `json:"f" items.minLength:"1"`
+}
+type G7151 struct {
+	F [2]corpus.CodeEnum `json:"f" items.maxLength:"9"`
+}
+type G7152 struct {
+	F [2]corpus.CodeEnum `json:"f" items.pattern:"^a"`
+}
+type G7153 struct {
+	F [2]corpus.CodeEnum `json:"f" items.format:"email"`
+}
+type G7154 struct {
+	F [2]corpus.CodeEnum `json:"f" items.title:"T"`
+}
+type G7155 struct {
+	F [2]corpus.CodeEnum `json:"f" items.description:"D"`
+}
+type G7156 struct {
+	F [2]corpus.CodeEnum `json:"f" items.doc:"D"`
+}
+type G7157 struct {
+	F [2]corpus.CodeEnum `json:"f" items.enum:"1,2"`
+}
+type G7158 struct {
+	F [2]corpus.CodeEnum `json:"f" items.const:"1"`
+}
+type G7159 struct {
+	F [2]corpus.CodeEnum `json:"f" items.default:"1"`
+}
+type G7160 struct {
+	F [2]corpus.CodeEnum `json:"f" items.example:"1"`
+}
+type G7161 struct {
+	F [2]corpus.CodeEnum `json:"f" items.examples:"[1]"`
+}
+type G7162 struct {
+	F [2]corpus.CodeEnum `json:"f" items.readOnly:"true"`
+}
+type G7163 struct {
+	F [2]corpus.CodeEnum `json:"f" items.writeOnly:"true"`
+}
+type G7164 struct {
+	F [2]corpus.CodeEnum `json:"f" items.deprecated:"true"`
+}
+type G7165 struct {
+	F [2]corpus.CodeEnum `json:"f" items.minItems:"1"`
+}
+type G7166 struct {
+	F [2]corpus.CodeEnum `json:"f" items.maxItems:"9"`
+}
+type G7167 struct {
+	F [2]corpus.CodeEnum `json:"f" items.uniqueItems:"true"`
+}
+type G7168 struct {
+	F [2]corpus.CodeEnum `json:"f" items.minProperties:"1"`
+}
+type G7169 struct {
+	F [2]corpus.CodeEnum `json:"f" items.maxProperties:"9"`
+}
+type G7170 struct {
+	F [2]corpus.CodeEnum `json:"f" items.contentEncoding:"base64"`
+}
+type G7171 struct {
+	F [2]corpus.CodeEnum `json:"f" items.contentMediaType:"text/plain"`
+}
+type G7172 struct {
+	F [2]corpus.CodeEnum `json:"f" items.nullable:"true"`
+}
+type G7173 struct {
+	F [2]corpus.CodeEnum `json:"f" items.required:"true"`
+}
+type G7174 struct {
+	F [2]corpus.CodeEnum `json:"f" items.x-ext:"v"`
+}
+type G7175 struct {
+	F map[string]corpus.CodeEnum `json:"f"`
+}
+type G7176 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.minimum:"1"`
+}
+type G7177 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.maximum:"9"`
+}
+type G7178 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.exclusiveMinimum:"1"`
+}
+type G7179 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.exclusiveMaximum:"9"`
+}
+type G7180 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.multipleOf:"2"`
+}
+type G7181 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.minLength:"1"`
+}
+type G7182 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.maxLength:"9"`
+}
+type G7183 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.pattern:"^a"`
+}
+type G7184 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.format:"email"`
+}
+type G7185 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.title:"T"`
+}
+type G7186 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.description:"D"`
+}
+type G7187 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.doc:"D"`
+}
+type G7188 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.enum:"1,2"`
+}
+type G7189 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.const:"1"`
+}
+type G7190 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.default:"1"`
+}
+type G7191 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.example:"1"`
+}
+type G7192 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.examples:"[1]"`
+}
+type G7193 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.readOnly:"true"`
+}
+type G7194 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.writeOnly:"true"`
+}
+type G7195 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.deprecated:"true"`
+}
+type G7196 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.minItems:"1"`
+}
+type G7197 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.maxItems:"9"`
+}
+type G7198 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.uniqueItems:"true"`
+}
+type G7199 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.minProperties:"1"`
+}
+type G7200 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.maxProperties:"9"`
+}
+type G7201 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.contentEncoding:"base64"`
+}
+type G7202 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.contentMediaType:"text/plain"`
+}
+type G7203 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.nullable:"true"`
+}
+type G7204 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.required:"true"`
+}
+type G7205 struct {
+	F map[string]corpus.CodeEnum `json:"f" additionalProperties.x-ext:"v"`
+}
+type G7206 struct{ corpus.CodeEnum }
+type G7207 struct {
+	corpus.CodeEnum `minimum:"1"`
+}
+type G7208 struct {
+	corpus.CodeEnum `maximum:"9"`
+}
+type G7209 struct {
+	corpus.CodeEnum `exclusiveMinimum:"1"`
+}
+type G7210 struct {
+	corpus.CodeEnum `exclusiveMaximum:"9"`
+}
+type G7211 struct {
+	corpus.CodeEnum `multipleOf:"2"`
+}
+type G7212 struct {
+	corpus.CodeEnum `minLength:"1"`
+}
+type G7213 struct {
+	corpus.CodeEnum `maxLength:"9"`
+}
+type G7214 struct {
+	corpus.CodeEnum `pattern:"^a"`
+}
+type G7215 struct {
+	corpus.CodeEnum `format:"email"`
+}
+type G7216 struct {
+	corpus.CodeEnum `title:"T"`
+}
+type G7217 struct {
+	corpus.CodeEnum `description:"D"`
+}
+type G7218 struct {
+	corpus.CodeEnum `doc:"D"`
+}
+type G7219 struct {
+	corpus.CodeEnum `enum:"1,2"`
+}
+type G7220 struct {
+	corpus.CodeEnum `const:"1"`
+}
+type G7221 struct {
+	corpus.CodeEnum `default:"1"`
+}
+type G7222 struct {
+	corpus.CodeEnum `example:"1"`
+}
+type G7223 struct {
+	corpus.CodeEnum `examples:"[1]"`
+}
+type G7224 struct {
+	corpus.CodeEnum `readOnly:"true"`
+}
+type G7225 struct {
+	corpus.CodeEnum `writeOnly:"true"`
+}
+type G7226 struct {
+	corpus.CodeEnum `deprecated:"true"`
+}
+type G7227 struct {
+	corpus.CodeEnum `minItems:"1"`
+}
+type G7228 struct {
+	corpus.CodeEnum `maxItems:"9"`
+}
+type G7229 struct {
+	corpus.CodeEnum `uniqueItems:"true"`
+}
+type G7230 struct {
+	corpus.CodeEnum `minProperties:"1"`
+}
+type G7231 struct {
+	corpus.CodeEnum `maxProperties:"9"`
+}
+type G7232 struct {
+	corpus.CodeEnum `contentEncoding:"base64"`
+}
+type G7233 struct {
+	corpus.CodeEnum `contentMediaType:"text/plain"`
+}
+type G7234 struct {
+	corpus.CodeEnum `nullable:"true"`
+}
+type G7235 struct {
+	corpus.CodeEnum `required:"true"`
+}
+type G7236 struct {
+	corpus.CodeEnum `x-ext:"v"`
+}
+type G7237 struct {
+	F corpus.ToneEnum `json:"f"`
+}
+type G7238 struct {
+	F corpus.ToneEnum `json:"f" minimum:"1"`
+}
+type G7239 struct {
+	F corpus.ToneEnum `json:"f" maximum:"9"`
+}
+type G7240 struct {
+	F corpus.ToneEnum `json:"f" exclusiveMinimum:"1"`
+}
+type G7241 struct {
+	F corpus.ToneEnum `json:"f" exclusiveMaximum:"9"`
+}
+type G7242 struct {
+	F corpus.ToneEnum `json:"f" multipleOf:"2"`
+}
+type G7243 struct {
+	F corpus.ToneEnum `json:"f" minLength:"1"`
+}
+type G7244 struct {
+	F corpus.ToneEnum `json:"f" maxLength:"9"`
+}
+type G7245 struct {
+	F corpus.ToneEnum `json:"f" pattern:"^a"`
+}
+type G7246 struct {
+	F corpus.ToneEnum `json:"f" format:"email"`
+}
+type G7247 struct {
+	F corpus.ToneEnum `json:"f" title:"T"`
+}
+type G7248 struct {
+	F corpus.ToneEnum `json:"f" description:"D"`
+}
+type G7249 struct {
+	F corpus.ToneEnum `json:"f" doc:"D"`
+}
+type G7250 struct {
+	F corpus.ToneEnum `json:"f" enum:"1,2"`
+}
+type G7251 struct {
+	F corpus.ToneEnum `json:"f" const:"1"`
+}
+type G7252 struct {
+	F corpus.ToneEnum `json:"f" default:"1"`
+}
+type G7253 struct {
+	F corpus.ToneEnum `json:"f" example:"1"`
+}
+type G7254 struct {
+	F corpus.ToneEnum `json:"f" examples:"[1]"`
+}
+type G7255 struct {
+	F corpus.ToneEnum `json:"f" readOnly:"true"`
+}
+type G7256 struct {
+	F corpus.ToneEnum `json:"f" writeOnly:"true"`
+}
+type G7257 struct {
+	F corpus.ToneEnum `json:"f" deprecated:"true"`
+}
+type G7258 struct {
+	F corpus.ToneEnum `json:"f" minItems:"1"`
+}
+type G7259 struct {
+	F corpus.ToneEnum `json:"f" maxItems:"9"`
+}
+type G7260 struct {
+	F corpus.ToneEnum `json:"f" uniqueItems:"true"`
+}
+type G7261 struct {
+	F corpus.ToneEnum `json:"f" minProperties:"1"`
+}
+type G7262 struct {
+	F corpus.ToneEnum `json:"f" maxProperties:"9"`
+}
+type G7263 struct {
+	F corpus.ToneEnum `json:"f" contentEncoding:"base64"`
+}
+type G7264 struct {
+	F corpus.ToneEnum `json:"f" contentMediaType:"text/plain"`
+}
+type G7265 struct {
+	F corpus.ToneEnum `json:"f" nullable:"true"`
+}
+type G7266 struct {
+	F corpus.ToneEnum `json:"f" required:"true"`
+}
+type G7267 struct {
+	F corpus.ToneEnum `json:"f" x-ext:"v"`
+}
+type G7268 struct {
+	F *corpus.ToneEnum `json:"f"`
+}
+type G7269 struct {
+	F *corpus.ToneEnum `json:"f" minimum:"1"`
+}
+type G7270 struct {
+	F *corpus.ToneEnum `json:"f" maximum:"9"`
+}
+type G7271 struct {
+	F *corpus.ToneEnum `json:"f" exclusiveMinimum:"1"`
+}
+type G7272 struct {
+	F *corpus.ToneEnum `json:"f" exclusiveMaximum:"9"`
+}
+type G7273 struct {
+	F *corpus.ToneEnum `json:"f" multipleOf:"2"`
+}
+type G7274 struct {
+	F *corpus.ToneEnum `json:"f" minLength:"1"`
+}
+type G7275 struct {
+	F *corpus.ToneEnum `json:"f" maxLength:"9"`
+}
+type G7276 struct {
+	F *corpus.ToneEnum `json:"f" pattern:"^a"`
+}
+type G7277 struct {
+	F *corpus.ToneEnum `json:"f" format:"email"`
+}
+type G7278 struct {
+	F *corpus.ToneEnum `json:"f" title:"T"`
+}
+type G7279 struct {
+	F *corpus.ToneEnum `json:"f" description:"D"`
+}
+type G7280 struct {
+	F *corpus.ToneEnum `json:"f" doc:"D"`
+}
+type G7281 struct {
+	F *corpus.ToneEnum `json:"f" enum:"1,2"`
+}
+type G7282 struct {
+	F *corpus.ToneEnum `json:"f" const:"1"`
+}
+type G7283 struct {
+	F *corpus.ToneEnum `json:"f" default:"1"`
+}
+type G7284 struct {
+	F *corpus.ToneEnum `json:"f" example:"1"`
+}
+type G7285 struct {
+	F *corpus.ToneEnum `json:"f" examples:"[1]"`
+}
+type G7286 struct {
+	F *corpus.ToneEnum `json:"f" readOnly:"true"`
+}
+type G7287 struct {
+	F *corpus.ToneEnum `json:"f" writeOnly:"true"`
+}
+type G7288 struct {
+	F *corpus.ToneEnum `json:"f" deprecated:"true"`
+}
+type G7289 struct {
+	F *corpus.ToneEnum `json:"f" minItems:"1"`
+}
+type G7290 struct {
+	F *corpus.ToneEnum `json:"f" maxItems:"9"`
+}
+type G7291 struct {
+	F *corpus.ToneEnum `json:"f" uniqueItems:"true"`
+}
+type G7292 struct {
+	F *corpus.ToneEnum `json:"f" minProperties:"1"`
+}
+type G7293 struct {
+	F *corpus.ToneEnum `json:"f" maxProperties:"9"`
+}
+type G7294 struct {
+	F *corpus.ToneEnum `json:"f" contentEncoding:"base64"`
+}
+type G7295 struct {
+	F *corpus.ToneEnum `json:"f" contentMediaType:"text/plain"`
+}
+type G7296 struct {
+	F *corpus.ToneEnum `json:"f" nullable:"true"`
+}
+type G7297 struct {
+	F *corpus.ToneEnum `json:"f" required:"true"`
+}
+type G7298 struct {
+	F *corpus.ToneEnum `json:"f" x-ext:"v"`
+}
+type G7299 struct {
+	F **corpus.ToneEnum `json:"f"`
+}
+type G7300 struct {
+	F **corpus.ToneEnum `json:"f" minimum:"1"`
+}
+type G7301 struct {
+	F **corpus.ToneEnum `json:"f" maximum:"9"`
+}
+type G7302 struct {
+	F **corpus.ToneEnum `json:"f" exclusiveMinimum:"1"`
+}
+type G7303 struct {
+	F **corpus.ToneEnum `json:"f" exclusiveMaximum:"9"`
+}
+type G7304 struct {
+	F **corpus.ToneEnum `json:"f" multipleOf:"2"`
+}
+type G7305 struct {
+	F **corpus.ToneEnum `json:"f" minLength:"1"`
+}
+type G7306 struct {
+	F **corpus.ToneEnum `json:"f" maxLength:"9"`
+}
+type G7307 struct {
+	F **corpus.ToneEnum `json:"f" pattern:"^a"`
+}
+type G7308 struct {
+	F **corpus.ToneEnum `json:"f" format:"email"`
+}
+type G7309 struct {
+	F **corpus.ToneEnum `json:"f" title:"T"`
+}
+type G7310 struct {
+	F **corpus.ToneEnum `json:"f" description:"D"`
+}
+type G7311 struct {
+	F **corpus.ToneEnum `json:"f" doc:"D"`
+}
+type G7312 struct {
+	F **corpus.ToneEnum `json:"f" enum:"1,2"`
+}
+type G7313 struct {
+	F **corpus.ToneEnum `json:"f" const:"1"`
+}
+type G7314 struct {
+	F **corpus.ToneEnum `json:"f" default:"1"`
+}
+type G7315 struct {
+	F **corpus.ToneEnum `json:"f" example:"1"`
+}
+type G7316 struct {
+	F **corpus.ToneEnum `json:"f" examples:"[1]"`
+}
+type G7317 struct {
+	F **corpus.ToneEnum `json:"f" readOnly:"true"`
+}
+type G7318 struct {
+	F **corpus.ToneEnum `json:"f" writeOnly:"true"`
+}
+type G7319 struct {
+	F **corpus.ToneEnum `json:"f" deprecated:"true"`
+}
+type G7320 struct {
+	F **corpus.ToneEnum `json:"f" minItems:"1"`
+}
+type G7321 struct {
+	F **corpus.ToneEnum `json:"f" maxItems:"9"`
+}
+type G7322 struct {
+	F **corpus.ToneEnum `json:"f" uniqueItems:"true"`
+}
+type G7323 struct {
+	F **corpus.ToneEnum `json:"f" minProperties:"1"`
+}
+type G7324 struct {
+	F **corpus.ToneEnum `json:"f" maxProperties:"9"`
+}
+type G7325 struct {
+	F **corpus.ToneEnum `json:"f" contentEncoding:"base64"`
+}
+type G7326 struct {
+	F **corpus.ToneEnum `json:"f" contentMediaType:"text/plain"`
+}
+type G7327 struct {
+	F **corpus.ToneEnum `json:"f" nullable:"true"`
+}
+type G7328 struct {
+	F **corpus.ToneEnum `json:"f" required:"true"`
+}
+type G7329 struct {
+	F **corpus.ToneEnum `json:"f" x-ext:"v"`
+}
+type G7330 struct {
+	F []corpus.ToneEnum `json:"f"`
+}
+type G7331 struct {
+	F []corpus.ToneEnum `json:"f" items.minimum:"1"`
+}
+type G7332 struct {
+	F []corpus.ToneEnum `json:"f" items.maximum:"9"`
+}
+type G7333 struct {
+	F []corpus.ToneEnum `json:"f" items.exclusiveMinimum:"1"`
+}
+type G7334 struct {
+	F []corpus.ToneEnum `json:"f" items.exclusiveMaximum:"9"`
+}
+type G7335 struct {
+	F []corpus.ToneEnum `json:"f" items.multipleOf:"2"`
+}
+type G7336 struct {
+	F []corpus.ToneEnum `json:"f" items.minLength:"1"`
+}
+type G7337 struct {
+	F []corpus.ToneEnum `json:"f" items.maxLength:"9"`
+}
+type G7338 struct {
+	F []corpus.ToneEnum `json:"f" items.pattern:"^a"`
+}
+type G7339 struct {
+	F []corpus.ToneEnum `json:"f" items.format:"email"`
+}
+type G7340 struct {
+	F []corpus.ToneEnum `json:"f" items.title:"T"`
+}
+type G7341 struct {
+	F []corpus.ToneEnum `json:"f" items.description:"D"`
+}
+type G7342 struct {
+	F []corpus.ToneEnum `json:"f" items.doc:"D"`
+}
+type G7343 struct {
+	F []corpus.ToneEnum `json:"f" items.enum:"1,2"`
+}
+type G7344 struct {
+	F []corpus.ToneEnum `json:"f" items.const:"1"`
+}
+type G7345 struct {
+	F []corpus.ToneEnum `json:"f" items.default:"1"`
+}
+type G7346 struct {
+	F []corpus.ToneEnum `json:"f" items.example:"1"`
+}
+type G7347 struct {
+	F []corpus.ToneEnum `json:"f" items.examples:"[1]"`
+}
+type G7348 struct {
+	F []corpus.ToneEnum `json:"f" items.readOnly:"true"`
+}
+type G7349 struct {
+	F []corpus.ToneEnum `json:"f" items.writeOnly:"true"`
+}
+type G7350 struct {
+	F []corpus.ToneEnum `json:"f" items.deprecated:"true"`
+}
+type G7351 struct {
+	F []corpus.ToneEnum `json:"f" items.minItems:"1"`
+}
+type G7352 struct {
+	F []corpus.ToneEnum `json:"f" items.maxItems:"9"`
+}
+type G7353 struct {
+	F []corpus.ToneEnum `json:"f" items.uniqueItems:"true"`
+}
+type G7354 struct {
+	F []corpus.ToneEnum `json:"f" items.minProperties:"1"`
+}
+type G7355 struct {
+	F []corpus.ToneEnum `json:"f" items.maxProperties:"9"`
+}
+type G7356 struct {
+	F []corpus.ToneEnum `json:"f" items.contentEncoding:"base64"`
+}
+type G7357 struct {
+	F []corpus.ToneEnum `json:"f" items.contentMediaType:"text/plain"`
+}
+type G7358 struct {
+	F []corpus.ToneEnum `json:"f" items.nullable:"true"`
+}
+type G7359 struct {
+	F []corpus.ToneEnum `json:"f" items.required:"true"`
+}
+type G7360 struct {
+	F []corpus.ToneEnum `json:"f" items.x-ext:"v"`
+}
+type G7361 struct {
+	F [2]corpus.ToneEnum `json:"f"`
+}
+type G7362 struct {
+	F [2]corpus.ToneEnum `json:"f" items.minimum:"1"`
+}
+type G7363 struct {
+	F [2]corpus.ToneEnum `json:"f" items.maximum:"9"`
+}
+type G7364 struct {
+	F [2]corpus.ToneEnum `json:"f" items.exclusiveMinimum:"1"`
+}
+type G7365 struct {
+	F [2]corpus.ToneEnum `json:"f" items.exclusiveMaximum:"9"`
+}
+type G7366 struct {
+	F [2]corpus.ToneEnum `json:"f" items.multipleOf:"2"`
+}
+type G7367 struct {
+	F [2]corpus.ToneEnum `json:"f" items.minLength:"1"`
+}
+type G7368 struct {
+	F [2]corpus.ToneEnum `json:"f" items.maxLength:"9"`
+}
+type G7369 struct {
+	F [2]corpus.ToneEnum `json:"f" items.pattern:"^a"`
+}
+type G7370 struct {
+	F [2]corpus.ToneEnum `json:"f" items.format:"email"`
+}
+type G7371 struct {
+	F [2]corpus.ToneEnum `json:"f" items.title:"T"`
+}
+type G7372 struct {
+	F [2]corpus.ToneEnum `json:"f" items.description:"D"`
+}
+type G7373 struct {
+	F [2]corpus.ToneEnum `json:"f" items.doc:"D"`
+}
+type G7374 struct {
+	F [2]corpus.ToneEnum `json:"f" items.enum:"1,2"`
+}
+type G7375 struct {
+	F [2]corpus.ToneEnum `json:"f" items.const:"1"`
+}
+type G7376 struct {
+	F [2]corpus.ToneEnum `json:"f" items.default:"1"`
+}
+type G7377 struct {
+	F [2]corpus.ToneEnum `json:"f" items.example:"1"`
+}
+type G7378 struct {
+	F [2]corpus.ToneEnum `json:"f" items.examples:"[1]"`
+}
+type G7379 struct {
+	F [2]corpus.ToneEnum `json:"f" items.readOnly:"true"`
+}
+type G7380 struct {
+	F [2]corpus.ToneEnum `json:"f" items.writeOnly:"true"`
+}
+type G7381 struct {
+	F [2]corpus.ToneEnum `json:"f" items.deprecated:"true"`
+}
+type G7382 struct {
+	F [2]corpus.ToneEnum `json:"f" items.minItems:"1"`
+}
+type G7383 struct {
+	F [2]corpus.ToneEnum `json:"f" items.maxItems:"9"`
+}
+type G7384 struct {
+	F [2]corpus.ToneEnum `json:"f" items.uniqueItems:"true"`
+}
+type G7385 struct {
+	F [2]corpus.ToneEnum `json:"f" items.minProperties:"1"`
+}
+type G7386 struct {
+	F [2]corpus.ToneEnum `json:"f" items.maxProperties:"9"`
+}
+type G7387 struct {
+	F [2]corpus.ToneEnum `json:"f" items.contentEncoding:"base64"`
+}
+type G7388 struct {
+	F [2]corpus.ToneEnum `json:"f" items.contentMediaType:"text/plain"`
+}
+type G7389 struct {
+	F [2]corpus.ToneEnum `json:"f" items.nullable:"true"`
+}
+type G7390 struct {
+	F [2]corpus.ToneEnum `json:"f" items.required:"true"`
+}
+type G7391 struct {
+	F [2]corpus.ToneEnum `json:"f" items.x-ext:"v"`
+}
+type G7392 struct {
+	F map[string]corpus.ToneEnum `json:"f"`
+}
+type G7393 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.minimum:"1"`
+}
+type G7394 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.maximum:"9"`
+}
+type G7395 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.exclusiveMinimum:"1"`
+}
+type G7396 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.exclusiveMaximum:"9"`
+}
+type G7397 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.multipleOf:"2"`
+}
+type G7398 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.minLength:"1"`
+}
+type G7399 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.maxLength:"9"`
+}
+type G7400 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.pattern:"^a"`
+}
+type G7401 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.format:"email"`
+}
+type G7402 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.title:"T"`
+}
+type G7403 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.description:"D"`
+}
+type G7404 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.doc:"D"`
+}
+type G7405 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.enum:"1,2"`
+}
+type G7406 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.const:"1"`
+}
+type G7407 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.default:"1"`
+}
+type G7408 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.example:"1"`
+}
+type G7409 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.examples:"[1]"`
+}
+type G7410 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.readOnly:"true"`
+}
+type G7411 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.writeOnly:"true"`
+}
+type G7412 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.deprecated:"true"`
+}
+type G7413 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.minItems:"1"`
+}
+type G7414 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.maxItems:"9"`
+}
+type G7415 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.uniqueItems:"true"`
+}
+type G7416 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.minProperties:"1"`
+}
+type G7417 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.maxProperties:"9"`
+}
+type G7418 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.contentEncoding:"base64"`
+}
+type G7419 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.contentMediaType:"text/plain"`
+}
+type G7420 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.nullable:"true"`
+}
+type G7421 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.required:"true"`
+}
+type G7422 struct {
+	F map[string]corpus.ToneEnum `json:"f" additionalProperties.x-ext:"v"`
+}
+type G7423 struct{ corpus.ToneEnum }
+type G7424 struct {
+	corpus.ToneEnum `minimum:"1"`
+}
+type G7425 struct {
+	corpus.ToneEnum `maximum:"9"`
+}
+type G7426 struct {
+	corpus.ToneEnum `exclusiveMinimum:"1"`
+}
+type G7427 struct {
+	corpus.ToneEnum `exclusiveMaximum:"9"`
+}
+type G7428 struct {
+	corpus.ToneEnum `multipleOf:"2"`
+}
+type G7429 struct {
+	corpus.ToneEnum `minLength:"1"`
+}
+type G7430 struct {
+	corpus.ToneEnum `maxLength:"9"`
+}
+type G7431 struct {
+	corpus.ToneEnum `pattern:"^a"`
+}
+type G7432 struct {
+	corpus.ToneEnum `format:"email"`
+}
+type G7433 struct {
+	corpus.ToneEnum `title:"T"`
+}
+type G7434 struct {
+	corpus.ToneEnum `description:"D"`
+}
+type G7435 struct {
+	corpus.ToneEnum `doc:"D"`
+}
+type G7436 struct {
+	corpus.ToneEnum `enum:"1,2"`
+}
+type G7437 struct {
+	corpus.ToneEnum `const:"1"`
+}
+type G7438 struct {
+	corpus.ToneEnum `default:"1"`
+}
+type G7439 struct {
+	corpus.ToneEnum `example:"1"`
+}
+type G7440 struct {
+	corpus.ToneEnum `examples:"[1]"`
+}
+type G7441 struct {
+	corpus.ToneEnum `readOnly:"true"`
+}
+type G7442 struct {
+	corpus.ToneEnum `writeOnly:"true"`
+}
+type G7443 struct {
+	corpus.ToneEnum `deprecated:"true"`
+}
+type G7444 struct {
+	corpus.ToneEnum `minItems:"1"`
+}
+type G7445 struct {
+	corpus.ToneEnum `maxItems:"9"`
+}
+type G7446 struct {
+	corpus.ToneEnum `uniqueItems:"true"`
+}
+type G7447 struct {
+	corpus.ToneEnum `minProperties:"1"`
+}
+type G7448 struct {
+	corpus.ToneEnum `maxProperties:"9"`
+}
+type G7449 struct {
+	corpus.ToneEnum `contentEncoding:"base64"`
+}
+type G7450 struct {
+	corpus.ToneEnum `contentMediaType:"text/plain"`
+}
+type G7451 struct {
+	corpus.ToneEnum `nullable:"true"`
+}
+type G7452 struct {
+	corpus.ToneEnum `required:"true"`
+}
+type G7453 struct {
+	corpus.ToneEnum `x-ext:"v"`
+}
 
 var genCases = []genCase{
 	{"G1", "string", "field", "", reflect.TypeOf(G1{})},
@@ -27164,4 +29111,655 @@ var genCases = []genCase{
 	{"G6800", "PrepFlip", "map", "additionalProperties.required:\"true\"", reflect.TypeOf(G6800{})},
 	{"G6801", "PrepFlip", "map", "additionalProperties.x-ext:\"v\"", reflect.TypeOf(G6801{})},
 	{"G6802", "PrepFlip", "embed", "", reflect.TypeOf(G6802{})},
+	{"G6803", "EnumColor", "field", "", reflect.TypeOf(G6803{})},
+	{"G6804", "EnumColor", "field", "minimum:\"1\"", reflect.TypeOf(G6804{})},
+	{"G6805", "EnumColor", "field", "maximum:\"9\"", reflect.TypeOf(G6805{})},
+	{"G6806", "EnumColor", "field", "exclusiveMinimum:\"1\"", reflect.TypeOf(G6806{})},
+	{"G6807", "EnumColor", "field", "exclusiveMaximum:\"9\"", reflect.TypeOf(G6807{})},
+	{"G6808", "EnumColor", "field", "multipleOf:\"2\"", reflect.TypeOf(G6808{})},
+	{"G6809", "EnumColor", "field", "minLength:\"1\"", reflect.TypeOf(G6809{})},
+	{"G6810", "EnumColor", "field", "maxLength:\"9\"", reflect.TypeOf(G6810{})},
+	{"G6811", "EnumColor", "field", "pattern:\"^a\"", reflect.TypeOf(G6811{})},
+	{"G6812", "EnumColor", "field", "format:\"email\"", reflect.TypeOf(G6812{})},
+	{"G6813", "EnumColor", "field", "title:\"T\"", reflect.TypeOf(G6813{})},
+	{"G6814", "EnumColor", "field", "description:\"D\"", reflect.TypeOf(G6814{})},
+	{"G6815", "EnumColor", "field", "doc:\"D\"", reflect.TypeOf(G6815{})},
+	{"G6816", "EnumColor", "field", "enum:\"1,2\"", reflect.TypeOf(G6816{})},
+	{"G6817", "EnumColor", "field", "const:\"1\"", reflect.TypeOf(G6817{})},
+	{"G6818", "EnumColor", "field", "default:\"1\"", reflect.TypeOf(G6818{})},
+	{"G6819", "EnumColor", "field", "example:\"1\"", reflect.TypeOf(G6819{})},
+	{"G6820", "EnumColor", "field", "examples:\"[1]\"", reflect.TypeOf(G6820{})},
+	{"G6821", "EnumColor", "field", "readOnly:\"true\"", reflect.TypeOf(G6821{})},
+	{"G6822", "EnumColor", "field", "writeOnly:\"true\"", reflect.TypeOf(G6822{})},
+	{"G6823", "EnumColor", "field", "deprecated:\"true\"", reflect.TypeOf(G6823{})},
+	{"G6824", "EnumColor", "field", "minItems:\"1\"", reflect.TypeOf(G6824{})},
+	{"G6825", "EnumColor", "field", "maxItems:\"9\"", reflect.TypeOf(G6825{})},
+	{"G6826", "EnumColor", "field", "uniqueItems:\"true\"", reflect.TypeOf(G6826{})},
+	{"G6827", "EnumColor", "field", "minProperties:\"1\"", reflect.TypeOf(G6827{})},
+	{"G6828", "EnumColor", "field", "maxProperties:\"9\"", reflect.TypeOf(G6828{})},
+	{"G6829", "EnumColor", "field", "contentEncoding:\"base64\"", reflect.TypeOf(G6829{})},
+	{"G6830", "EnumColor", "field", "contentMediaType:\"text/plain\"", reflect.TypeOf(G6830{})},
+	{"G6831", "EnumColor", "field", "nullable:\"true\"", reflect.TypeOf(G6831{})},
+	{"G6832", "EnumColor", "field", "required:\"true\"", reflect.TypeOf(G6832{})},
+	{"G6833", "EnumColor", "field", "x-ext:\"v\"", reflect.TypeOf(G6833{})},
+	{"G6834", "EnumColor", "*", "", reflect.TypeOf(G6834{})},
+	{"G6835", "EnumColor", "*", "minimum:\"1\"", reflect.TypeOf(G6835{})},
+	{"G6836", "EnumColor", "*", "maximum:\"9\"", reflect.TypeOf(G6836{})},
+	{"G6837", "EnumColor", "*", "exclusiveMinimum:\"1\"", reflect.TypeOf(G6837{})},
+	{"G6838", "EnumColor", "*", "exclusiveMaximum:\"9\"", reflect.TypeOf(G6838{})},
+	{"G6839", "EnumColor", "*", "multipleOf:\"2\"", reflect.TypeOf(G6839{})},
+	{"G6840", "EnumColor", "*", "minLength:\"1\"", reflect.TypeOf(G6840{})},
+	{"G6841", "EnumColor", "*", "maxLength:\"9\"", reflect.TypeOf(G6841{})},
+	{"G6842", "EnumColor", "*", "pattern:\"^a\"", reflect.TypeOf(G6842{})},
+	{"G6843", "EnumColor", "*", "format:\"email\"", reflect.TypeOf(G6843{})},
+	{"G6844", "EnumColor", "*", "title:\"T\"", reflect.TypeOf(G6844{})},
+	{"G6845", "EnumColor", "*", "description:\"D\"", reflect.TypeOf(G6845{})},
+	{"G6846", "EnumColor", "*", "doc:\"D\"", reflect.TypeOf(G6846{})},
+	{"G6847", "EnumColor", "*", "enum:\"1,2\"", reflect.TypeOf(G6847{})},
+	{"G6848", "EnumColor", "*", "const:\"1\"", reflect.TypeOf(G6848{})},
+	{"G6849", "EnumColor", "*", "default:\"1\"", reflect.TypeOf(G6849{})},
+	{"G6850", "EnumColor", "*", "example:\"1\"", reflect.TypeOf(G6850{})},
+	{"G6851", "EnumColor", "*", "examples:\"[1]\"", reflect.TypeOf(G6851{})},
+	{"G6852", "EnumColor", "*", "readOnly:\"true\"", reflect.TypeOf(G6852{})},
+	{"G6853", "EnumColor", "*", "writeOnly:\"true\"", reflect.TypeOf(G6853{})},
+	{"G6854", "EnumColor", "*", "deprecated:\"true\"", reflect.TypeOf(G6854{})},
+	{"G6855", "EnumColor", "*", "minItems:\"1\"", reflect.TypeOf(G6855{})},
+	{"G6856", "EnumColor", "*", "maxItems:\"9\"", reflect.TypeOf(G6856{})},
+	{"G6857", "EnumColor", "*", "uniqueItems:\"true\"", reflect.TypeOf(G6857{})},
+	{"G6858", "EnumColor", "*", "minProperties:\"1\"", reflect.TypeOf(G6858{})},
+	{"G6859", "EnumColor", "*", "maxProperties:\"9\"", reflect.TypeOf(G6859{})},
+	{"G6860", "EnumColor", "*", "contentEncoding:\"base64\"", reflect.TypeOf(G6860{})},
+	{"G6861", "EnumColor", "*", "contentMediaType:\"text/plain\"", reflect.TypeOf(G6861{})},
+	{"G6862", "EnumColor", "*", "nullable:\"true\"", reflect.TypeOf(G6862{})},
+	{"G6863", "EnumColor", "*", "required:\"true\"", reflect.TypeOf(G6863{})},
+	{"G6864", "EnumColor", "*", "x-ext:\"v\"", reflect.TypeOf(G6864{})},
+	{"G6865", "EnumColor", "**", "", reflect.TypeOf(G6865{})},
+	{"G6866", "EnumColor", "**", "minimum:\"1\"", reflect.TypeOf(G6866{})},
+	{"G6867", "EnumColor", "**", "maximum:\"9\"", reflect.TypeOf(G6867{})},
+	{"G6868", "EnumColor", "**", "exclusiveMinimum:\"1\"", reflect.TypeOf(G6868{})},
+	{"G6869", "EnumColor", "**", "exclusiveMaximum:\"9\"", reflect.TypeOf(G6869{})},
+	{"G6870", "EnumColor", "**", "multipleOf:\"2\"", reflect.TypeOf(G6870{})},
+	{"G6871", "EnumColor", "**", "minLength:\"1\"", reflect.TypeOf(G6871{})},
+	{"G6872", "EnumColor", "**", "maxLength:\"9\"", reflect.TypeOf(G6872{})},
+	{"G6873", "EnumColor", "**", "pattern:\"^a\"", reflect.TypeOf(G6873{})},
+	{"G6874", "EnumColor", "**", "format:\"email\"", reflect.TypeOf(G6874{})},
+	{"G6875", "EnumColor", "**", "title:\"T\"", reflect.TypeOf(G6875{})},
+	{"G6876", "EnumColor", "**", "description:\"D\"", reflect.TypeOf(G6876{})},
+	{"G6877", "EnumColor", "**", "doc:\"D\"", reflect.TypeOf(G6877{})},
+	{"G6878", "EnumColor", "**", "enum:\"1,2\"", reflect.TypeOf(G6878{})},
+	{"G6879", "EnumColor", "**", "const:\"1\"", reflect.TypeOf(G6879{})},
+	{"G6880", "EnumColor", "**", "default:\"1\"", reflect.TypeOf(G6880{})},
+	{"G6881", "EnumColor", "**", "example:\"1\"", reflect.TypeOf(G6881{})},
+	{"G6882", "EnumColor", "**", "examples:\"[1]\"", reflect.TypeOf(G6882{})},
+	{"G6883", "EnumColor", "**", "readOnly:\"true\"", reflect.TypeOf(G6883{})},
+	{"G6884", "EnumColor", "**", "writeOnly:\"true\"", reflect.TypeOf(G6884{})},
+	{"G6885", "EnumColor", "**", "deprecated:\"true\"", reflect.TypeOf(G6885{})},
+	{"G6886", "EnumColor", "**", "minItems:\"1\"", reflect.TypeOf(G6886{})},
+	{"G6887", "EnumColor", "**", "maxItems:\"9\"", reflect.TypeOf(G6887{})},
+	{"G6888", "EnumColor", "**", "uniqueItems:\"true\"", reflect.TypeOf(G6888{})},
+	{"G6889", "EnumColor", "**", "minProperties:\"1\"", reflect.TypeOf(G6889{})},
+	{"G6890", "EnumColor", "**", "maxProperties:\"9\"", reflect.TypeOf(G6890{})},
+	{"G6891", "EnumColor", "**", "contentEncoding:\"base64\"", reflect.TypeOf(G6891{})},
+	{"G6892", "EnumColor", "**", "contentMediaType:\"text/plain\"", reflect.TypeOf(G6892{})},
+	{"G6893", "EnumColor", "**", "nullable:\"true\"", reflect.TypeOf(G6893{})},
+	{"G6894", "EnumColor", "**", "required:\"true\"", reflect.TypeOf(G6894{})},
+	{"G6895", "EnumColor", "**", "x-ext:\"v\"", reflect.TypeOf(G6895{})},
+	{"G6896", "EnumColor", "slice", "", reflect.TypeOf(G6896{})},
+	{"G6897", "EnumColor", "slice", "items.minimum:\"1\"", reflect.TypeOf(G6897{})},
+	{"G6898", "EnumColor", "slice", "items.maximum:\"9\"", reflect.TypeOf(G6898{})},
+	{"G6899", "EnumColor", "slice", "items.exclusiveMinimum:\"1\"", reflect.TypeOf(G6899{})},
+	{"G6900", "EnumColor", "slice", "items.exclusiveMaximum:\"9\"", reflect.TypeOf(G6900{})},
+	{"G6901", "EnumColor", "slice", "items.multipleOf:\"2\"", reflect.TypeOf(G6901{})},
+	{"G6902", "EnumColor", "slice", "items.minLength:\"1\"", reflect.TypeOf(G6902{})},
+	{"G6903", "EnumColor", "slice", "items.maxLength:\"9\"", reflect.TypeOf(G6903{})},
+	{"G6904", "EnumColor", "slice", "items.pattern:\"^a\"", reflect.TypeOf(G6904{})},
+	{"G6905", "EnumColor", "slice", "items.format:\"email\"", reflect.TypeOf(G6905{})},
+	{"G6906", "EnumColor", "slice", "items.title:\"T\"", reflect.TypeOf(G6906{})},
+	{"G6907", "EnumColor", "slice", "items.description:\"D\"", reflect.TypeOf(G6907{})},
+	{"G6908", "EnumColor", "slice", "items.doc:\"D\"", reflect.TypeOf(G6908{})},
+	{"G6909", "EnumColor", "slice", "items.enum:\"1,2\"", reflect.TypeOf(G6909{})},
+	{"G6910", "EnumColor", "slice", "items.const:\"1\"", reflect.TypeOf(G6910{})},
+	{"G6911", "EnumColor", "slice", "items.default:\"1\"", reflect.TypeOf(G6911{})},
+	{"G6912", "EnumColor", "slice", "items.example:\"1\"", reflect.TypeOf(G6912{})},
+	{"G6913", "EnumColor", "slice", "items.examples:\"[1]\"", reflect.TypeOf(G6913{})},
+	{"G6914", "EnumColor", "slice", "items.readOnly:\"true\"", reflect.TypeOf(G6914{})},
+	{"G6915", "EnumColor", "slice", "items.writeOnly:\"true\"", reflect.TypeOf(G6915{})},
+	{"G6916", "EnumColor", "slice", "items.deprecated:\"true\"", reflect.TypeOf(G6916{})},
+	{"G6917", "EnumColor", "slice", "items.minItems:\"1\"", reflect.TypeOf(G6917{})},
+	{"G6918", "EnumColor", "slice", "items.maxItems:\"9\"", reflect.TypeOf(G6918{})},
+	{"G6919", "EnumColor", "slice", "items.uniqueItems:\"true\"", reflect.TypeOf(G6919{})},
+	{"G6920", "EnumColor", "slice", "items.minProperties:\"1\"", reflect.TypeOf(G6920{})},
+	{"G6921", "EnumColor", "slice", "items.maxProperties:\"9\"", reflect.TypeOf(G6921{})},
+	{"G6922", "EnumColor", "slice", "items.contentEncoding:\"base64\"", reflect.TypeOf(G6922{})},
+	{"G6923", "EnumColor", "slice", "items.contentMediaType:\"text/plain\"", reflect.TypeOf(G6923{})},
+	{"G6924", "EnumColor", "slice", "items.nullable:\"true\"", reflect.TypeOf(G6924{})},
+	{"G6925", "EnumColor", "slice", "items.required:\"true\"", reflect.TypeOf(G6925{})},
+	{"G6926", "EnumColor", "slice", "items.x-ext:\"v\"", reflect.TypeOf(G6926{})},
+	{"G6927", "EnumColor", "array", "", reflect.TypeOf(G6927{})},
+	{"G6928", "EnumColor", "array", "items.minimum:\"1\"", reflect.TypeOf(G6928{})},
+	{"G6929", "EnumColor", "array", "items.maximum:\"9\"", reflect.TypeOf(G6929{})},
+	{"G6930", "EnumColor", "array", "items.exclusiveMinimum:\"1\"", reflect.TypeOf(G6930{})},
+	{"G6931", "EnumColor", "array", "items.exclusiveMaximum:\"9\"", reflect.TypeOf(G6931{})},
+	{"G6932", "EnumColor", "array", "items.multipleOf:\"2\"", reflect.TypeOf(G6932{})},
+	{"G6933", "EnumColor", "array", "items.minLength:\"1\"", reflect.TypeOf(G6933{})},
+	{"G6934", "EnumColor", "array", "items.maxLength:\"9\"", reflect.TypeOf(G6934{})},
+	{"G6935", "EnumColor", "array", "items.pattern:\"^a\"", reflect.TypeOf(G6935{})},
+	{"G6936", "EnumColor", "array", "items.format:\"email\"", reflect.TypeOf(G6936{})},
+	{"G6937", "EnumColor", "array", "items.title:\"T\"", reflect.TypeOf(G6937{})},
+	{"G6938", "EnumColor", "array", "items.description:\"D\"", reflect.TypeOf(G6938{})},
+	{"G6939", "EnumColor", "array", "items.doc:\"D\"", reflect.TypeOf(G6939{})},
+	{"G6940", "EnumColor", "array", "items.enum:\"1,2\"", reflect.TypeOf(G6940{})},
+	{"G6941", "EnumColor", "array", "items.const:\"1\"", reflect.TypeOf(G6941{})},
+	{"G6942", "EnumColor", "array", "items.default:\"1\"", reflect.TypeOf(G6942{})},
+	{"G6943", "EnumColor", "array", "items.example:\"1\"", reflect.TypeOf(G6943{})},
+	{"G6944", "EnumColor", "array", "items.examples:\"[1]\"", reflect.TypeOf(G6944{})},
+	{"G6945", "EnumColor", "array", "items.readOnly:\"true\"", reflect.TypeOf(G6945{})},
+	{"G6946", "EnumColor", "array", "items.writeOnly:\"true\"", reflect.TypeOf(G6946{})},
+	{"G6947", "EnumColor", "array", "items.deprecated:\"true\"", reflect.TypeOf(G6947{})},
+	{"G6948", "EnumColor", "array", "items.minItems:\"1\"", reflect.TypeOf(G6948{})},
+	{"G6949", "EnumColor", "array", "items.maxItems:\"9\"", reflect.TypeOf(G6949{})},
+	{"G6950", "EnumColor", "array", "items.uniqueItems:\"true\"", reflect.TypeOf(G6950{})},
+	{"G6951", "EnumColor", "array", "items.minProperties:\"1\"", reflect.TypeOf(G6951{})},
+	{"G6952", "EnumColor", "array", "items.maxProperties:\"9\"", reflect.TypeOf(G6952{})},
+	{"G6953", "EnumColor", "array", "items.contentEncoding:\"base64\"", reflect.TypeOf(G6953{})},
+	{"G6954", "EnumColor", "array", "items.contentMediaType:\"text/plain\"", reflect.TypeOf(G6954{})},
+	{"G6955", "EnumColor", "array", "items.nullable:\"true\"", reflect.TypeOf(G6955{})},
+	{"G6956", "EnumColor", "array", "items.required:\"true\"", reflect.TypeOf(G6956{})},
+	{"G6957", "EnumColor", "array", "items.x-ext:\"v\"", reflect.TypeOf(G6957{})},
+	{"G6958", "EnumColor", "map", "", reflect.TypeOf(G6958{})},
+	{"G6959", "EnumColor", "map", "additionalProperties.minimum:\"1\"", reflect.TypeOf(G6959{})},
+	{"G6960", "EnumColor", "map", "additionalProperties.maximum:\"9\"", reflect.TypeOf(G6960{})},
+	{"G6961", "EnumColor", "map", "additionalProperties.exclusiveMinimum:\"1\"", reflect.TypeOf(G6961{})},
+	{"G6962", "EnumColor", "map", "additionalProperties.exclusiveMaximum:\"9\"", reflect.TypeOf(G6962{})},
+	{"G6963", "EnumColor", "map", "additionalProperties.multipleOf:\"2\"", reflect.TypeOf(G6963{})},
+	{"G6964", "EnumColor", "map", "additionalProperties.minLength:\"1\"", reflect.TypeOf(G6964{})},
+	{"G6965", "EnumColor", "map", "additionalProperties.maxLength:\"9\"", reflect.TypeOf(G6965{})},
+	{"G6966", "EnumColor", "map", "additionalProperties.pattern:\"^a\"", reflect.TypeOf(G6966{})},
+	{"G6967", "EnumColor", "map", "additionalProperties.format:\"email\"", reflect.TypeOf(G6967{})},
+	{"G6968", "EnumColor", "map", "additionalProperties.title:\"T\"", reflect.TypeOf(G6968{})},
+	{"G6969", "EnumColor", "map", "additionalProperties.description:\"D\"", reflect.TypeOf(G6969{})},
+	{"G6970", "EnumColor", "map", "additionalProperties.doc:\"D\"", reflect.TypeOf(G6970{})},
+	{"G6971", "EnumColor", "map", "additionalProperties.enum:\"1,2\"", reflect.TypeOf(G6971{})},
+	{"G6972", "EnumColor", "map", "additionalProperties.const:\"1\"", reflect.TypeOf(G6972{})},
+	{"G6973", "EnumColor", "map", "additionalProperties.default:\"1\"", reflect.TypeOf(G6973{})},
+	{"G6974", "EnumColor", "map", "additionalProperties.example:\"1\"", reflect.TypeOf(G6974{})},
+	{"G6975", "EnumColor", "map", "additionalProperties.examples:\"[1]\"", reflect.TypeOf(G6975{})},
+	{"G6976", "EnumColor", "map", "additionalProperties.readOnly:\"true\"", reflect.TypeOf(G6976{})},
+	{"G6977", "EnumColor", "map", "additionalProperties.writeOnly:\"true\"", reflect.TypeOf(G6977{})},
+	{"G6978", "EnumColor", "map", "additionalProperties.deprecated:\"true\"", reflect.TypeOf(G6978{})},
+	{"G6979", "EnumColor", "map", "additionalProperties.minItems:\"1\"", reflect.TypeOf(G6979{})},
+	{"G6980", "EnumColor", "map", "additionalProperties.maxItems:\"9\"", reflect.TypeOf(G6980{})},
+	{"G6981", "EnumColor", "map", "additionalProperties.uniqueItems:\"true\"", reflect.TypeOf(G6981{})},
+	{"G6982", "EnumColor", "map", "additionalProperties.minProperties:\"1\"", reflect.TypeOf(G6982{})},
+	{"G6983", "EnumColor", "map", "additionalProperties.maxProperties:\"9\"", reflect.TypeOf(G6983{})},
+	{"G6984", "EnumColor", "map", "additionalProperties.contentEncoding:\"base64\"", reflect.TypeOf(G6984{})},
+	{"G6985", "EnumColor", "map", "additionalProperties.contentMediaType:\"text/plain\"", reflect.TypeOf(G6985{})},
+	{"G6986", "EnumColor", "map", "additionalProperties.nullable:\"true\"", reflect.TypeOf(G6986{})},
+	{"G6987", "EnumColor", "map", "additionalProperties.required:\"true\"", reflect.TypeOf(G6987{})},
+	{"G6988", "EnumColor", "map", "additionalProperties.x-ext:\"v\"", reflect.TypeOf(G6988{})},
+	{"G6989", "EnumColor", "embed", "", reflect.TypeOf(G6989{})},
+	{"G6990", "EnumColor", "embed", "minimum:\"1\"", reflect.TypeOf(G6990{})},
+	{"G6991", "EnumColor", "embed", "maximum:\"9\"", reflect.TypeOf(G6991{})},
+	{"G6992", "EnumColor", "embed", "exclusiveMinimum:\"1\"", reflect.TypeOf(G6992{})},
+	{"G6993", "EnumColor", "embed", "exclusiveMaximum:\"9\"", reflect.TypeOf(G6993{})},
+	{"G6994", "EnumColor", "embed", "multipleOf:\"2\"", reflect.TypeOf(G6994{})},
+	{"G6995", "EnumColor", "embed", "minLength:\"1\"", reflect.TypeOf(G6995{})},
+	{"G6996", "EnumColor", "embed", "maxLength:\"9\"", reflect.TypeOf(G6996{})},
+	{"G6997", "EnumColor", "embed", "pattern:\"^a\"", reflect.TypeOf(G6997{})},
+	{"G6998", "EnumColor", "embed", "format:\"email\"", reflect.TypeOf(G6998{})},
+	{"G6999", "EnumColor", "embed", "title:\"T\"", reflect.TypeOf(G6999{})},
+	{"G7000", "EnumColor", "embed", "description:\"D\"", reflect.TypeOf(G7000{})},
+	{"G7001", "EnumColor", "embed", "doc:\"D\"", reflect.TypeOf(G7001{})},
+	{"G7002", "EnumColor", "embed", "enum:\"1,2\"", reflect.TypeOf(G7002{})},
+	{"G7003", "EnumColor", "embed", "const:\"1\"", reflect.TypeOf(G7003{})},
+	{"G7004", "EnumColor", "embed", "default:\"1\"", reflect.TypeOf(G7004{})},
+	{"G7005", "EnumColor", "embed", "example:\"1\"", reflect.TypeOf(G7005{})},
+	{"G7006", "EnumColor", "embed", "examples:\"[1]\"", reflect.TypeOf(G7006{})},
+	{"G7007", "EnumColor", "embed", "readOnly:\"true\"", reflect.TypeOf(G7007{})},
+	{"G7008", "EnumColor", "embed", "writeOnly:\"true\"", reflect.TypeOf(G7008{})},
+	{"G7009", "EnumColor", "embed", "deprecated:\"true\"", reflect.TypeOf(G7009{})},
+	{"G7010", "EnumColor", "embed", "minItems:\"1\"", reflect.TypeOf(G7010{})},
+	{"G7011", "EnumColor", "embed", "maxItems:\"9\"", reflect.TypeOf(G7011{})},
+	{"G7012", "EnumColor", "embed", "uniqueItems:\"true\"", reflect.TypeOf(G7012{})},
+	{"G7013", "EnumColor", "embed", "minProperties:\"1\"", reflect.TypeOf(G7013{})},
+	{"G7014", "EnumColor", "embed", "maxProperties:\"9\"", reflect.TypeOf(G7014{})},
+	{"G7015", "EnumColor", "embed", "contentEncoding:\"base64\"", reflect.TypeOf(G7015{})},
+	{"G7016", "EnumColor", "embed", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7016{})},
+	{"G7017", "EnumColor", "embed", "nullable:\"true\"", reflect.TypeOf(G7017{})},
+	{"G7018", "EnumColor", "embed", "required:\"true\"", reflect.TypeOf(G7018{})},
+	{"G7019", "EnumColor", "embed", "x-ext:\"v\"", reflect.TypeOf(G7019{})},
+	{"G7020", "CodeEnum", "field", "", reflect.TypeOf(G7020{})},
+	{"G7021", "CodeEnum", "field", "minimum:\"1\"", reflect.TypeOf(G7021{})},
+	{"G7022", "CodeEnum", "field", "maximum:\"9\"", reflect.TypeOf(G7022{})},
+	{"G7023", "CodeEnum", "field", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7023{})},
+	{"G7024", "CodeEnum", "field", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7024{})},
+	{"G7025", "CodeEnum", "field", "multipleOf:\"2\"", reflect.TypeOf(G7025{})},
+	{"G7026", "CodeEnum", "field", "minLength:\"1\"", reflect.TypeOf(G7026{})},
+	{"G7027", "CodeEnum", "field", "maxLength:\"9\"", reflect.TypeOf(G7027{})},
+	{"G7028", "CodeEnum", "field", "pattern:\"^a\"", reflect.TypeOf(G7028{})},
+	{"G7029", "CodeEnum", "field", "format:\"email\"", reflect.TypeOf(G7029{})},
+	{"G7030", "CodeEnum", "field", "title:\"T\"", reflect.TypeOf(G7030{})},
+	{"G7031", "CodeEnum", "field", "description:\"D\"", reflect.TypeOf(G7031{})},
+	{"G7032", "CodeEnum", "field", "doc:\"D\"", reflect.TypeOf(G7032{})},
+	{"G7033", "CodeEnum", "field", "enum:\"1,2\"", reflect.TypeOf(G7033{})},
+	{"G7034", "CodeEnum", "field", "const:\"1\"", reflect.TypeOf(G7034{})},
+	{"G7035", "CodeEnum", "field", "default:\"1\"", reflect.TypeOf(G7035{})},
+	{"G7036", "CodeEnum", "field", "example:\"1\"", reflect.TypeOf(G7036{})},
+	{"G7037", "CodeEnum", "field", "examples:\"[1]\"", reflect.TypeOf(G7037{})},
+	{"G7038", "CodeEnum", "field", "readOnly:\"true\"", reflect.TypeOf(G7038{})},
+	{"G7039", "CodeEnum", "field", "writeOnly:\"true\"", reflect.TypeOf(G7039{})},
+	{"G7040", "CodeEnum", "field", "deprecated:\"true\"", reflect.TypeOf(G7040{})},
+	{"G7041", "CodeEnum", "field", "minItems:\"1\"", reflect.TypeOf(G7041{})},
+	{"G7042", "CodeEnum", "field", "maxItems:\"9\"", reflect.TypeOf(G7042{})},
+	{"G7043", "CodeEnum", "field", "uniqueItems:\"true\"", reflect.TypeOf(G7043{})},
+	{"G7044", "CodeEnum", "field", "minProperties:\"1\"", reflect.TypeOf(G7044{})},
+	{"G7045", "CodeEnum", "field", "maxProperties:\"9\"", reflect.TypeOf(G7045{})},
+	{"G7046", "CodeEnum", "field", "contentEncoding:\"base64\"", reflect.TypeOf(G7046{})},
+	{"G7047", "CodeEnum", "field", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7047{})},
+	{"G7048", "CodeEnum", "field", "nullable:\"true\"", reflect.TypeOf(G7048{})},
+	{"G7049", "CodeEnum", "field", "required:\"true\"", reflect.TypeOf(G7049{})},
+	{"G7050", "CodeEnum", "field", "x-ext:\"v\"", reflect.TypeOf(G7050{})},
+	{"G7051", "CodeEnum", "*", "", reflect.TypeOf(G7051{})},
+	{"G7052", "CodeEnum", "*", "minimum:\"1\"", reflect.TypeOf(G7052{})},
+	{"G7053", "CodeEnum", "*", "maximum:\"9\"", reflect.TypeOf(G7053{})},
+	{"G7054", "CodeEnum", "*", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7054{})},
+	{"G7055", "CodeEnum", "*", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7055{})},
+	{"G7056", "CodeEnum", "*", "multipleOf:\"2\"", reflect.TypeOf(G7056{})},
+	{"G7057", "CodeEnum", "*", "minLength:\"1\"", reflect.TypeOf(G7057{})},
+	{"G7058", "CodeEnum", "*", "maxLength:\"9\"", reflect.TypeOf(G7058{})},
+	{"G7059", "CodeEnum", "*", "pattern:\"^a\"", reflect.TypeOf(G7059{})},
+	{"G7060", "CodeEnum", "*", "format:\"email\"", reflect.TypeOf(G7060{})},
+	{"G7061", "CodeEnum", "*", "title:\"T\"", reflect.TypeOf(G7061{})},
+	{"G7062", "CodeEnum", "*", "description:\"D\"", reflect.TypeOf(G7062{})},
+	{"G7063", "CodeEnum", "*", "doc:\"D\"", reflect.TypeOf(G7063{})},
+	{"G7064", "CodeEnum", "*", "enum:\"1,2\"", reflect.TypeOf(G7064{})},
+	{"G7065", "CodeEnum", "*", "const:\"1\"", reflect.TypeOf(G7065{})},
+	{"G7066", "CodeEnum", "*", "default:\"1\"", reflect.TypeOf(G7066{})},
+	{"G7067", "CodeEnum", "*", "example:\"1\"", reflect.TypeOf(G7067{})},
+	{"G7068", "CodeEnum", "*", "examples:\"[1]\"", reflect.TypeOf(G7068{})},
+	{"G7069", "CodeEnum", "*", "readOnly:\"true\"", reflect.TypeOf(G7069{})},
+	{"G7070", "CodeEnum", "*", "writeOnly:\"true\"", reflect.TypeOf(G7070{})},
+	{"G7071", "CodeEnum", "*", "deprecated:\"true\"", reflect.TypeOf(G7071{})},
+	{"G7072", "CodeEnum", "*", "minItems:\"1\"", reflect.TypeOf(G7072{})},
+	{"G7073", "CodeEnum", "*", "maxItems:\"9\"", reflect.TypeOf(G7073{})},
+	{"G7074", "CodeEnum", "*", "uniqueItems:\"true\"", reflect.TypeOf(G7074{})},
+	{"G7075", "CodeEnum", "*", "minProperties:\"1\"", reflect.TypeOf(G7075{})},
+	{"G7076", "CodeEnum", "*", "maxProperties:\"9\"", reflect.TypeOf(G7076{})},
+	{"G7077", "CodeEnum", "*", "contentEncoding:\"base64\"", reflect.TypeOf(G7077{})},
+	{"G7078", "CodeEnum", "*", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7078{})},
+	{"G7079", "CodeEnum", "*", "nullable:\"true\"", reflect.TypeOf(G7079{})},
+	{"G7080", "CodeEnum", "*", "required:\"true\"", reflect.TypeOf(G7080{})},
+	{"G7081", "CodeEnum", "*", "x-ext:\"v\"", reflect.TypeOf(G7081{})},
+	{"G7082", "CodeEnum", "**", "", reflect.TypeOf(G7082{})},
+	{"G7083", "CodeEnum", "**", "minimum:\"1\"", reflect.TypeOf(G7083{})},
+	{"G7084", "CodeEnum", "**", "maximum:\"9\"", reflect.TypeOf(G7084{})},
+	{"G7085", "CodeEnum", "**", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7085{})},
+	{"G7086", "CodeEnum", "**", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7086{})},
+	{"G7087", "CodeEnum", "**", "multipleOf:\"2\"", reflect.TypeOf(G7087{})},
+	{"G7088", "CodeEnum", "**", "minLength:\"1\"", reflect.TypeOf(G7088{})},
+	{"G7089", "CodeEnum", "**", "maxLength:\"9\"", reflect.TypeOf(G7089{})},
+	{"G7090", "CodeEnum", "**", "pattern:\"^a\"", reflect.TypeOf(G7090{})},
+	{"G7091", "CodeEnum", "**", "format:\"email\"", reflect.TypeOf(G7091{})},
+	{"G7092", "CodeEnum", "**", "title:\"T\"", reflect.TypeOf(G7092{})},
+	{"G7093", "CodeEnum", "**", "description:\"D\"", reflect.TypeOf(G7093{})},
+	{"G7094", "CodeEnum", "**", "doc:\"D\"", reflect.TypeOf(G7094{})},
+	{"G7095", "CodeEnum", "**", "enum:\"1,2\"", reflect.TypeOf(G7095{})},
+	{"G7096", "CodeEnum", "**", "const:\"1\"", reflect.TypeOf(G7096{})},
+	{"G7097", "CodeEnum", "**", "default:\"1\"", reflect.TypeOf(G7097{})},
+	{"G7098", "CodeEnum", "**", "example:\"1\"", reflect.TypeOf(G7098{})},
+	{"G7099", "CodeEnum", "**", "examples:\"[1]\"", reflect.TypeOf(G7099{})},
+	{"G7100", "CodeEnum", "**", "readOnly:\"true\"", reflect.TypeOf(G7100{})},
+	{"G7101", "CodeEnum", "**", "writeOnly:\"true\"", reflect.TypeOf(G7101{})},
+	{"G7102", "CodeEnum", "**", "deprecated:\"true\"", reflect.TypeOf(G7102{})},
+	{"G7103", "CodeEnum", "**", "minItems:\"1\"", reflect.TypeOf(G7103{})},
+	{"G7104", "CodeEnum", "**", "maxItems:\"9\"", reflect.TypeOf(G7104{})},
+	{"G7105", "CodeEnum", "**", "uniqueItems:\"true\"", reflect.TypeOf(G7105{})},
+	{"G7106", "CodeEnum", "**", "minProperties:\"1\"", reflect.TypeOf(G7106{})},
+	{"G7107", "CodeEnum", "**", "maxProperties:\"9\"", reflect.TypeOf(G7107{})},
+	{"G7108", "CodeEnum", "**", "contentEncoding:\"base64\"", reflect.TypeOf(G7108{})},
+	{"G7109", "CodeEnum", "**", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7109{})},
+	{"G7110", "CodeEnum", "**", "nullable:\"true\"", reflect.TypeOf(G7110{})},
+	{"G7111", "CodeEnum", "**", "required:\"true\"", reflect.TypeOf(G7111{})},
+	{"G7112", "CodeEnum", "**", "x-ext:\"v\"", reflect.TypeOf(G7112{})},
+	{"G7113", "CodeEnum", "slice", "", reflect.TypeOf(G7113{})},
+	{"G7114", "CodeEnum", "slice", "items.minimum:\"1\"", reflect.TypeOf(G7114{})},
+	{"G7115", "CodeEnum", "slice", "items.maximum:\"9\"", reflect.TypeOf(G7115{})},
+	{"G7116", "CodeEnum", "slice", "items.exclusiveMinimum:\"1\"", reflect.TypeOf(G7116{})},
+	{"G7117", "CodeEnum", "slice", "items.exclusiveMaximum:\"9\"", reflect.TypeOf(G7117{})},
+	{"G7118", "CodeEnum", "slice", "items.multipleOf:\"2\"", reflect.TypeOf(G7118{})},
+	{"G7119", "CodeEnum", "slice", "items.minLength:\"1\"", reflect.TypeOf(G7119{})},
+	{"G7120", "CodeEnum", "slice", "items.maxLength:\"9\"", reflect.TypeOf(G7120{})},
+	{"G7121", "CodeEnum", "slice", "items.pattern:\"^a\"", reflect.TypeOf(G7121{})},
+	{"G7122", "CodeEnum", "slice", "items.format:\"email\"", reflect.TypeOf(G7122{})},
+	{"G7123", "CodeEnum", "slice", "items.title:\"T\"", reflect.TypeOf(G7123{})},
+	{"G7124", "CodeEnum", "slice", "items.description:\"D\"", reflect.TypeOf(G7124{})},
+	{"G7125", "CodeEnum", "slice", "items.doc:\"D\"", reflect.TypeOf(G7125{})},
+	{"G7126", "CodeEnum", "slice", "items.enum:\"1,2\"", reflect.TypeOf(G7126{})},
+	{"G7127", "CodeEnum", "slice", "items.const:\"1\"", reflect.TypeOf(G7127{})},
+	{"G7128", "CodeEnum", "slice", "items.default:\"1\"", reflect.TypeOf(G7128{})},
+	{"G7129", "CodeEnum", "slice", "items.example:\"1\"", reflect.TypeOf(G7129{})},
+	{"G7130", "CodeEnum", "slice", "items.examples:\"[1]\"", reflect.TypeOf(G7130{})},
+	{"G7131", "CodeEnum", "slice", "items.readOnly:\"true\"", reflect.TypeOf(G7131{})},
+	{"G7132", "CodeEnum", "slice", "items.writeOnly:\"true\"", reflect.TypeOf(G7132{})},
+	{"G7133", "CodeEnum", "slice", "items.deprecated:\"true\"", reflect.TypeOf(G7133{})},
+	{"G7134", "CodeEnum", "slice", "items.minItems:\"1\"", reflect.TypeOf(G7134{})},
+	{"G7135", "CodeEnum", "slice", "items.maxItems:\"9\"", reflect.TypeOf(G7135{})},
+	{"G7136", "CodeEnum", "slice", "items.uniqueItems:\"true\"", reflect.TypeOf(G7136{})},
+	{"G7137", "CodeEnum", "slice", "items.minProperties:\"1\"", reflect.TypeOf(G7137{})},
+	{"G7138", "CodeEnum", "slice", "items.maxProperties:\"9\"", reflect.TypeOf(G7138{})},
+	{"G7139", "CodeEnum", "slice", "items.contentEncoding:\"base64\"", reflect.TypeOf(G7139{})},
+	{"G7140", "CodeEnum", "slice", "items.contentMediaType:\"text/plain\"", reflect.TypeOf(G7140{})},
+	{"G7141", "CodeEnum", "slice", "items.nullable:\"true\"", reflect.TypeOf(G7141{})},
+	{"G7142", "CodeEnum", "slice", "items.required:\"true\"", reflect.TypeOf(G7142{})},
+	{"G7143", "CodeEnum", "slice", "items.x-ext:\"v\"", reflect.TypeOf(G7143{})},
+	{"G7144", "CodeEnum", "array", "", reflect.TypeOf(G7144{})},
+	{"G7145", "CodeEnum", "array", "items.minimum:\"1\"", reflect.TypeOf(G7145{})},
+	{"G7146", "CodeEnum", "array", "items.maximum:\"9\"", reflect.TypeOf(G7146{})},
+	{"G7147", "CodeEnum", "array", "items.exclusiveMinimum:\"1\"", reflect.TypeOf(G7147{})},
+	{"G7148", "CodeEnum", "array", "items.exclusiveMaximum:\"9\"", reflect.TypeOf(G7148{})},
+	{"G7149", "CodeEnum", "array", "items.multipleOf:\"2\"", reflect.TypeOf(G7149{})},
+	{"G7150", "CodeEnum", "array", "items.minLength:\"1\"", reflect.TypeOf(G7150{})},
+	{"G7151", "CodeEnum", "array", "items.maxLength:\"9\"", reflect.TypeOf(G7151{})},
+	{"G7152", "CodeEnum", "array", "items.pattern:\"^a\"", reflect.TypeOf(G7152{})},
+	{"G7153", "CodeEnum", "array", "items.format:\"email\"", reflect.TypeOf(G7153{})},
+	{"G7154", "CodeEnum", "array", "items.title:\"T\"", reflect.TypeOf(G7154{})},
+	{"G7155", "CodeEnum", "array", "items.description:\"D\"", reflect.TypeOf(G7155{})},
+	{"G7156", "CodeEnum", "array", "items.doc:\"D\"", reflect.TypeOf(G7156{})},
+	{"G7157", "CodeEnum", "array", "items.enum:\"1,2\"", reflect.TypeOf(G7157{})},
+	{"G7158", "CodeEnum", "array", "items.const:\"1\"", reflect.TypeOf(G7158{})},
+	{"G7159", "CodeEnum", "array", "items.default:\"1\"", reflect.TypeOf(G7159{})},
+	{"G7160", "CodeEnum", "array", "items.example:\"1\"", reflect.TypeOf(G7160{})},
+	{"G7161", "CodeEnum", "array", "items.examples:\"[1]\"", reflect.TypeOf(G7161{})},
+	{"G7162", "CodeEnum", "array", "items.readOnly:\"true\"", reflect.TypeOf(G7162{})},
+	{"G7163", "CodeEnum", "array", "items.writeOnly:\"true\"", reflect.TypeOf(G7163{})},
+	{"G7164", "CodeEnum", "array", "items.deprecated:\"true\"", reflect.TypeOf(G7164{})},
+	{"G7165", "CodeEnum", "array", "items.minItems:\"1\"", reflect.TypeOf(G7165{})},
+	{"G7166", "CodeEnum", "array", "items.maxItems:\"9\"", reflect.TypeOf(G7166{})},
+	{"G7167", "CodeEnum", "array", "items.uniqueItems:\"true\"", reflect.TypeOf(G7167{})},
+	{"G7168", "CodeEnum", "array", "items.minProperties:\"1\"", reflect.TypeOf(G7168{})},
+	{"G7169", "CodeEnum", "array", "items.maxProperties:\"9\"", reflect.TypeOf(G7169{})},
+	{"G7170", "CodeEnum", "array", "items.contentEncoding:\"base64\"", reflect.TypeOf(G7170{})},
+	{"G7171", "CodeEnum", "array", "items.contentMediaType:\"text/plain\"", reflect.TypeOf(G7171{})},
+	{"G7172", "CodeEnum", "array", "items.nullable:\"true\"", reflect.TypeOf(G7172{})},
+	{"G7173", "CodeEnum", "array", "items.required:\"true\"", reflect.TypeOf(G7173{})},
+	{"G7174", "CodeEnum", "array", "items.x-ext:\"v\"", reflect.TypeOf(G7174{})},
+	{"G7175", "CodeEnum", "map", "", reflect.TypeOf(G7175{})},
+	{"G7176", "CodeEnum", "map", "additionalProperties.minimum:\"1\"", reflect.TypeOf(G7176{})},
+	{"G7177", "CodeEnum", "map", "additionalProperties.maximum:\"9\"", reflect.TypeOf(G7177{})},
+	{"G7178", "CodeEnum", "map", "additionalProperties.exclusiveMinimum:\"1\"", reflect.TypeOf(G7178{})},
+	{"G7179", "CodeEnum", "map", "additionalProperties.exclusiveMaximum:\"9\"", reflect.TypeOf(G7179{})},
+	{"G7180", "CodeEnum", "map", "additionalProperties.multipleOf:\"2\"", reflect.TypeOf(G7180{})},
+	{"G7181", "CodeEnum", "map", "additionalProperties.minLength:\"1\"", reflect.TypeOf(G7181{})},
+	{"G7182", "CodeEnum", "map", "additionalProperties.maxLength:\"9\"", reflect.TypeOf(G7182{})},
+	{"G7183", "CodeEnum", "map", "additionalProperties.pattern:\"^a\"", reflect.TypeOf(G7183{})},
+	{"G7184", "CodeEnum", "map", "additionalProperties.format:\"email\"", reflect.TypeOf(G7184{})},
+	{"G7185", "CodeEnum", "map", "additionalProperties.title:\"T\"", reflect.TypeOf(G7185{})},
+	{"G7186", "CodeEnum", "map", "additionalProperties.description:\"D\"", reflect.TypeOf(G7186{})},
+	{"G7187", "CodeEnum", "map", "additionalProperties.doc:\"D\"", reflect.TypeOf(G7187{})},
+	{"G7188", "CodeEnum", "map", "additionalProperties.enum:\"1,2\"", reflect.TypeOf(G7188{})},
+	{"G7189", "CodeEnum", "map", "additionalProperties.const:\"1\"", reflect.TypeOf(G7189{})},
+	{"G7190", "CodeEnum", "map", "additionalProperties.default:\"1\"", reflect.TypeOf(G7190{})},
+	{"G7191", "CodeEnum", "map", "additionalProperties.example:\"1\"", reflect.TypeOf(G7191{})},
+	{"G7192", "CodeEnum", "map", "additionalProperties.examples:\"[1]\"", reflect.TypeOf(G7192{})},
+	{"G7193", "CodeEnum", "map", "additionalProperties.readOnly:\"true\"", reflect.TypeOf(G7193{})},
+	{"G7194", "CodeEnum", "map", "additionalProperties.writeOnly:\"true\"", reflect.TypeOf(G7194{})},
+	{"G7195", "CodeEnum", "map", "additionalProperties.deprecated:\"true\"", reflect.TypeOf(G7195{})},
+	{"G7196", "CodeEnum", "map", "additionalProperties.minItems:\"1\"", reflect.TypeOf(G7196{})},
+	{"G7197", "CodeEnum", "map", "additionalProperties.maxItems:\"9\"", reflect.TypeOf(G7197{})},
+	{"G7198", "CodeEnum", "map", "additionalProperties.uniqueItems:\"true\"", reflect.TypeOf(G7198{})},
+	{"G7199", "CodeEnum", "map", "additionalProperties.minProperties:\"1\"", reflect.TypeOf(G7199{})},
+	{"G7200", "CodeEnum", "map", "additionalProperties.maxProperties:\"9\"", reflect.TypeOf(G7200{})},
+	{"G7201", "CodeEnum", "map", "additionalProperties.contentEncoding:\"base64\"", reflect.TypeOf(G7201{})},
+	{"G7202", "CodeEnum", "map", "additionalProperties.contentMediaType:\"text/plain\"", reflect.TypeOf(G7202{})},
+	{"G7203", "CodeEnum", "map", "additionalProperties.nullable:\"true\"", reflect.TypeOf(G7203{})},
+	{"G7204", "CodeEnum", "map", "additionalProperties.required:\"true\"", reflect.TypeOf(G7204{})},
+	{"G7205", "CodeEnum", "map", "additionalProperties.x-ext:\"v\"", reflect.TypeOf(G7205{})},
+	{"G7206", "CodeEnum", "embed", "", reflect.TypeOf(G7206{})},
+	{"G7207", "CodeEnum", "embed", "minimum:\"1\"", reflect.TypeOf(G7207{})},
+	{"G7208", "CodeEnum", "embed", "maximum:\"9\"", reflect.TypeOf(G7208{})},
+	{"G7209", "CodeEnum", "embed", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7209{})},
+	{"G7210", "CodeEnum", "embed", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7210{})},
+	{"G7211", "CodeEnum", "embed", "multipleOf:\"2\"", reflect.TypeOf(G7211{})},
+	{"G7212", "CodeEnum", "embed", "minLength:\"1\"", reflect.TypeOf(G7212{})},
+	{"G7213", "CodeEnum", "embed", "maxLength:\"9\"", reflect.TypeOf(G7213{})},
+	{"G7214", "CodeEnum", "embed", "pattern:\"^a\"", reflect.TypeOf(G7214{})},
+	{"G7215", "CodeEnum", "embed", "format:\"email\"", reflect.TypeOf(G7215{})},
+	{"G7216", "CodeEnum", "embed", "title:\"T\"", reflect.TypeOf(G7216{})},
+	{"G7217", "CodeEnum", "embed", "description:\"D\"", reflect.TypeOf(G7217{})},
+	{"G7218", "CodeEnum", "embed", "doc:\"D\"", reflect.TypeOf(G7218{})},
+	{"G7219", "CodeEnum", "embed", "enum:\"1,2\"", reflect.TypeOf(G7219{})},
+	{"G7220", "CodeEnum", "embed", "const:\"1\"", reflect.TypeOf(G7220{})},
+	{"G7221", "CodeEnum", "embed", "default:\"1\"", reflect.TypeOf(G7221{})},
+	{"G7222", "CodeEnum", "embed", "example:\"1\"", reflect.TypeOf(G7222{})},
+	{"G7223", "CodeEnum", "embed", "examples:\"[1]\"", reflect.TypeOf(G7223{})},
+	{"G7224", "CodeEnum", "embed", "readOnly:\"true\"", reflect.TypeOf(G7224{})},
+	{"G7225", "CodeEnum", "embed", "writeOnly:\"true\"", reflect.TypeOf(G7225{})},
+	{"G7226", "CodeEnum", "embed", "deprecated:\"true\"", reflect.TypeOf(G7226{})},
+	{"G7227", "CodeEnum", "embed", "minItems:\"1\"", reflect.TypeOf(G7227{})},
+	{"G7228", "CodeEnum", "embed", "maxItems:\"9\"", reflect.TypeOf(G7228{})},
+	{"G7229", "CodeEnum", "embed", "uniqueItems:\"true\"", reflect.TypeOf(G7229{})},
+	{"G7230", "CodeEnum", "embed", "minProperties:\"1\"", reflect.TypeOf(G7230{})},
+	{"G7231", "CodeEnum", "embed", "maxProperties:\"9\"", reflect.TypeOf(G7231{})},
+	{"G7232", "CodeEnum", "embed", "contentEncoding:\"base64\"", reflect.TypeOf(G7232{})},
+	{"G7233", "CodeEnum", "embed", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7233{})},
+	{"G7234", "CodeEnum", "embed", "nullable:\"true\"", reflect.TypeOf(G7234{})},
+	{"G7235", "CodeEnum", "embed", "required:\"true\"", reflect.TypeOf(G7235{})},
+	{"G7236", "CodeEnum", "embed", "x-ext:\"v\"", reflect.TypeOf(G7236{})},
+	{"G7237", "ToneEnum", "field", "", reflect.TypeOf(G7237{})},
+	{"G7238", "ToneEnum", "field", "minimum:\"1\"", reflect.TypeOf(G7238{})},
+	{"G7239", "ToneEnum", "field", "maximum:\"9\"", reflect.TypeOf(G7239{})},
+	{"G7240", "ToneEnum", "field", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7240{})},
+	{"G7241", "ToneEnum", "field", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7241{})},
+	{"G7242", "ToneEnum", "field", "multipleOf:\"2\"", reflect.TypeOf(G7242{})},
+	{"G7243", "ToneEnum", "field", "minLength:\"1\"", reflect.TypeOf(G7243{})},
+	{"G7244", "ToneEnum", "field", "maxLength:\"9\"", reflect.TypeOf(G7244{})},
+	{"G7245", "ToneEnum", "field", "pattern:\"^a\"", reflect.TypeOf(G7245{})},
+	{"G7246", "ToneEnum", "field", "format:\"email\"", reflect.TypeOf(G7246{})},
+	{"G7247", "ToneEnum", "field", "title:\"T\"", reflect.TypeOf(G7247{})},
+	{"G7248", "ToneEnum", "field", "description:\"D\"", reflect.TypeOf(G7248{})},
+	{"G7249", "ToneEnum", "field", "doc:\"D\"", reflect.TypeOf(G7249{})},
+	{"G7250", "ToneEnum", "field", "enum:\"1,2\"", reflect.TypeOf(G7250{})},
+	{"G7251", "ToneEnum", "field", "const:\"1\"", reflect.TypeOf(G7251{})},
+	{"G7252", "ToneEnum", "field", "default:\"1\"", reflect.TypeOf(G7252{})},
+	{"G7253", "ToneEnum", "field", "example:\"1\"", reflect.TypeOf(G7253{})},
+	{"G7254", "ToneEnum", "field", "examples:\"[1]\"", reflect.TypeOf(G7254{})},
+	{"G7255", "ToneEnum", "field", "readOnly:\"true\"", reflect.TypeOf(G7255{})},
+	{"G7256", "ToneEnum", "field", "writeOnly:\"true\"", reflect.TypeOf(G7256{})},
+	{"G7257", "ToneEnum", "field", "deprecated:\"true\"", reflect.TypeOf(G7257{})},
+	{"G7258", "ToneEnum", "field", "minItems:\"1\"", reflect.TypeOf(G7258{})},
+	{"G7259", "ToneEnum", "field", "maxItems:\"9\"", reflect.TypeOf(G7259{})},
+	{"G7260", "ToneEnum", "field", "uniqueItems:\"true\"", reflect.TypeOf(G7260{})},
+	{"G7261", "ToneEnum", "field", "minProperties:\"1\"", reflect.TypeOf(G7261{})},
+	{"G7262", "ToneEnum", "field", "maxProperties:\"9\"", reflect.TypeOf(G7262{})},
+	{"G7263", "ToneEnum", "field", "contentEncoding:\"base64\"", reflect.TypeOf(G7263{})},
+	{"G7264", "ToneEnum", "field", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7264{})},
+	{"G7265", "ToneEnum", "field", "nullable:\"true\"", reflect.TypeOf(G7265{})},
+	{"G7266", "ToneEnum", "field", "required:\"true\"", reflect.TypeOf(G7266{})},
+	{"G7267", "ToneEnum", "field", "x-ext:\"v\"", reflect.TypeOf(G7267{})},
+	{"G7268", "ToneEnum", "*", "", reflect.TypeOf(G7268{})},
+	{"G7269", "ToneEnum", "*", "minimum:\"1\"", reflect.TypeOf(G7269{})},
+	{"G7270", "ToneEnum", "*", "maximum:\"9\"", reflect.TypeOf(G7270{})},
+	{"G7271", "ToneEnum", "*", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7271{})},
+	{"G7272", "ToneEnum", "*", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7272{})},
+	{"G7273", "ToneEnum", "*", "multipleOf:\"2\"", reflect.TypeOf(G7273{})},
+	{"G7274", "ToneEnum", "*", "minLength:\"1\"", reflect.TypeOf(G7274{})},
+	{"G7275", "ToneEnum", "*", "maxLength:\"9\"", reflect.TypeOf(G7275{})},
+	{"G7276", "ToneEnum", "*", "pattern:\"^a\"", reflect.TypeOf(G7276{})},
+	{"G7277", "ToneEnum", "*", "format:\"email\"", reflect.TypeOf(G7277{})},
+	{"G7278", "ToneEnum", "*", "title:\"T\"", reflect.TypeOf(G7278{})},
+	{"G7279", "ToneEnum", "*", "description:\"D\"", reflect.TypeOf(G7279{})},
+	{"G7280", "ToneEnum", "*", "doc:\"D\"", reflect.TypeOf(G7280{})},
+	{"G7281", "ToneEnum", "*", "enum:\"1,2\"", reflect.TypeOf(G7281{})},
+	{"G7282", "ToneEnum", "*", "const:\"1\"", reflect.TypeOf(G7282{})},
+	{"G7283", "ToneEnum", "*", "default:\"1\"", reflect.TypeOf(G7283{})},
+	{"G7284", "ToneEnum", "*", "example:\"1\"", reflect.TypeOf(G7284{})},
+	{"G7285", "ToneEnum", "*", "examples:\"[1]\"", reflect.TypeOf(G7285{})},
+	{"G7286", "ToneEnum", "*", "readOnly:\"true\"", reflect.TypeOf(G7286{})},
+	{"G7287", "ToneEnum", "*", "writeOnly:\"true\"", reflect.TypeOf(G7287{})},
+	{"G7288", "ToneEnum", "*", "deprecated:\"true\"", reflect.TypeOf(G7288{})},
+	{"G7289", "ToneEnum", "*", "minItems:\"1\"", reflect.TypeOf(G7289{})},
+	{"G7290", "ToneEnum", "*", "maxItems:\"9\"", reflect.TypeOf(G7290{})},
+	{"G7291", "ToneEnum", "*", "uniqueItems:\"true\"", reflect.TypeOf(G7291{})},
+	{"G7292", "ToneEnum", "*", "minProperties:\"1\"", reflect.TypeOf(G7292{})},
+	{"G7293", "ToneEnum", "*", "maxProperties:\"9\"", reflect.TypeOf(G7293{})},
+	{"G7294", "ToneEnum", "*", "contentEncoding:\"base64\"", reflect.TypeOf(G7294{})},
+	{"G7295", "ToneEnum", "*", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7295{})},
+	{"G7296", "ToneEnum", "*", "nullable:\"true\"", reflect.TypeOf(G7296{})},
+	{"G7297", "ToneEnum", "*", "required:\"true\"", reflect.TypeOf(G7297{})},
+	{"G7298", "ToneEnum", "*", "x-ext:\"v\"", reflect.TypeOf(G7298{})},
+	{"G7299", "ToneEnum", "**", "", reflect.TypeOf(G7299{})},
+	{"G7300", "ToneEnum", "**", "minimum:\"1\"", reflect.TypeOf(G7300{})},
+	{"G7301", "ToneEnum", "**", "maximum:\"9\"", reflect.TypeOf(G7301{})},
+	{"G7302", "ToneEnum", "**", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7302{})},
+	{"G7303", "ToneEnum", "**", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7303{})},
+	{"G7304", "ToneEnum", "**", "multipleOf:\"2\"", reflect.TypeOf(G7304{})},
+	{"G7305", "ToneEnum", "**", "minLength:\"1\"", reflect.TypeOf(G7305{})},
+	{"G7306", "ToneEnum", "**", "maxLength:\"9\"", reflect.TypeOf(G7306{})},
+	{"G7307", "ToneEnum", "**", "pattern:\"^a\"", reflect.TypeOf(G7307{})},
+	{"G7308", "ToneEnum", "**", "format:\"email\"", reflect.TypeOf(G7308{})},
+	{"G7309", "ToneEnum", "**", "title:\"T\"", reflect.TypeOf(G7309{})},
+	{"G7310", "ToneEnum", "**", "description:\"D\"", reflect.TypeOf(G7310{})},
+	{"G7311", "ToneEnum", "**", "doc:\"D\"", reflect.TypeOf(G7311{})},
+	{"G7312", "ToneEnum", "**", "enum:\"1,2\"", reflect.TypeOf(G7312{})},
+	{"G7313", "ToneEnum", "**", "const:\"1\"", reflect.TypeOf(G7313{})},
+	{"G7314", "ToneEnum", "**", "default:\"1\"", reflect.TypeOf(G7314{})},
+	{"G7315", "ToneEnum", "**", "example:\"1\"", reflect.TypeOf(G7315{})},
+	{"G7316", "ToneEnum", "**", "examples:\"[1]\"", reflect.TypeOf(G7316{})},
+	{"G7317", "ToneEnum", "**", "readOnly:\"true\"", reflect.TypeOf(G7317{})},
+	{"G7318", "ToneEnum", "**", "writeOnly:\"true\"", reflect.TypeOf(G7318{})},
+	{"G7319", "ToneEnum", "**", "deprecated:\"true\"", reflect.TypeOf(G7319{})},
+	{"G7320", "ToneEnum", "**", "minItems:\"1\"", reflect.TypeOf(G7320{})},
+	{"G7321", "ToneEnum", "**", "maxItems:\"9\"", reflect.TypeOf(G7321{})},
+	{"G7322", "ToneEnum", "**", "uniqueItems:\"true\"", reflect.TypeOf(G7322{})},
+	{"G7323", "ToneEnum", "**", "minProperties:\"1\"", reflect.TypeOf(G7323{})},
+	{"G7324", "ToneEnum", "**", "maxProperties:\"9\"", reflect.TypeOf(G7324{})},
+	{"G7325", "ToneEnum", "**", "contentEncoding:\"base64\"", reflect.TypeOf(G7325{})},
+	{"G7326", "ToneEnum", "**", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7326{})},
+	{"G7327", "ToneEnum", "**", "nullable:\"true\"", reflect.TypeOf(G7327{})},
+	{"G7328", "ToneEnum", "**", "required:\"true\"", reflect.TypeOf(G7328{})},
+	{"G7329", "ToneEnum", "**", "x-ext:\"v\"", reflect.TypeOf(G7329{})},
+	{"G7330", "ToneEnum", "slice", "", reflect.TypeOf(G7330{})},
+	{"G7331", "ToneEnum", "slice", "items.minimum:\"1\"", reflect.TypeOf(G7331{})},
+	{"G7332", "ToneEnum", "slice", "items.maximum:\"9\"", reflect.TypeOf(G7332{})},
+	{"G7333", "ToneEnum", "slice", "items.exclusiveMinimum:\"1\"", reflect.TypeOf(G7333{})},
+	{"G7334", "ToneEnum", "slice", "items.exclusiveMaximum:\"9\"", reflect.TypeOf(G7334{})},
+	{"G7335", "ToneEnum", "slice", "items.multipleOf:\"2\"", reflect.TypeOf(G7335{})},
+	{"G7336", "ToneEnum", "slice", "items.minLength:\"1\"", reflect.TypeOf(G7336{})},
+	{"G7337", "ToneEnum", "slice", "items.maxLength:\"9\"", reflect.TypeOf(G7337{})},
+	{"G7338", "ToneEnum", "slice", "items.pattern:\"^a\"", reflect.TypeOf(G7338{})},
+	{"G7339", "ToneEnum", "slice", "items.format:\"email\"", reflect.TypeOf(G7339{})},
+	{"G7340", "ToneEnum", "slice", "items.title:\"T\"", reflect.TypeOf(G7340{})},
+	{"G7341", "ToneEnum", "slice", "items.description:\"D\"", reflect.TypeOf(G7341{})},
+	{"G7342", "ToneEnum", "slice", "items.doc:\"D\"", reflect.TypeOf(G7342{})},
+	{"G7343", "ToneEnum", "slice", "items.enum:\"1,2\"", reflect.TypeOf(G7343{})},
+	{"G7344", "ToneEnum", "slice", "items.const:\"1\"", reflect.TypeOf(G7344{})},
+	{"G7345", "ToneEnum", "slice", "items.default:\"1\"", reflect.TypeOf(G7345{})},
+	{"G7346", "ToneEnum", "slice", "items.example:\"1\"", reflect.TypeOf(G7346{})},
+	{"G7347", "ToneEnum", "slice", "items.examples:\"[1]\"", reflect.TypeOf(G7347{})},
+	{"G7348", "ToneEnum", "slice", "items.readOnly:\"true\"", reflect.TypeOf(G7348{})},
+	{"G7349", "ToneEnum", "slice", "items.writeOnly:\"true\"", reflect.TypeOf(G7349{})},
+	{"G7350", "ToneEnum", "slice", "items.deprecated:\"true\"", reflect.TypeOf(G7350{})},
+	{"G7351", "ToneEnum", "slice", "items.minItems:\"1\"", reflect.TypeOf(G7351{})},
+	{"G7352", "ToneEnum", "slice", "items.maxItems:\"9\"", reflect.TypeOf(G7352{})},
+	{"G7353", "ToneEnum", "slice", "items.uniqueItems:\"true\"", reflect.TypeOf(G7353{})},
+	{"G7354", "ToneEnum", "slice", "items.minProperties:\"1\"", reflect.TypeOf(G7354{})},
+	{"G7355", "ToneEnum", "slice", "items.maxProperties:\"9\"", reflect.TypeOf(G7355{})},
+	{"G7356", "ToneEnum", "slice", "items.contentEncoding:\"base64\"", reflect.TypeOf(G7356{})},
+	{"G7357", "ToneEnum", "slice", "items.contentMediaType:\"text/plain\"", reflect.TypeOf(G7357{})},
+	{"G7358", "ToneEnum", "slice", "items.nullable:\"true\"", reflect.TypeOf(G7358{})},
+	{"G7359", "ToneEnum", "slice", "items.required:\"true\"", reflect.TypeOf(G7359{})},
+	{"G7360", "ToneEnum", "slice", "items.x-ext:\"v\"", reflect.TypeOf(G7360{})},
+	{"G7361", "ToneEnum", "array", "", reflect.TypeOf(G7361{})},
+	{"G7362", "ToneEnum", "array", "items.minimum:\"1\"", reflect.TypeOf(G7362{})},
+	{"G7363", "ToneEnum", "array", "items.maximum:\"9\"", reflect.TypeOf(G7363{})},
+	{"G7364", "ToneEnum", "array", "items.exclusiveMinimum:\"1\"", reflect.TypeOf(G7364{})},
+	{"G7365", "ToneEnum", "array", "items.exclusiveMaximum:\"9\"", reflect.TypeOf(G7365{})},
+	{"G7366", "ToneEnum", "array", "items.multipleOf:\"2\"", reflect.TypeOf(G7366{})},
+	{"G7367", "ToneEnum", "array", "items.minLength:\"1\"", reflect.TypeOf(G7367{})},
+	{"G7368", "ToneEnum", "array", "items.maxLength:\"9\"", reflect.TypeOf(G7368{})},
+	{"G7369", "ToneEnum", "array", "items.pattern:\"^a\"", reflect.TypeOf(G7369{})},
+	{"G7370", "ToneEnum", "array", "items.format:\"email\"", reflect.TypeOf(G7370{})},
+	{"G7371", "ToneEnum", "array", "items.title:\"T\"", reflect.TypeOf(G7371{})},
+	{"G7372", "ToneEnum", "array", "items.description:\"D\"", reflect.TypeOf(G7372{})},
+	{"G7373", "ToneEnum", "array", "items.doc:\"D\"", reflect.TypeOf(G7373{})},
+	{"G7374", "ToneEnum", "array", "items.enum:\"1,2\"", reflect.TypeOf(G7374{})},
+	{"G7375", "ToneEnum", "array", "items.const:\"1\"", reflect.TypeOf(G7375{})},
+	{"G7376", "ToneEnum", "array", "items.default:\"1\"", reflect.TypeOf(G7376{})},
+	{"G7377", "ToneEnum", "array", "items.example:\"1\"", reflect.TypeOf(G7377{})},
+	{"G7378", "ToneEnum", "array", "items.examples:\"[1]\"", reflect.TypeOf(G7378{})},
+	{"G7379", "ToneEnum", "array", "items.readOnly:\"true\"", reflect.TypeOf(G7379{})},
+	{"G7380", "ToneEnum", "array", "items.writeOnly:\"true\"", reflect.TypeOf(G7380{})},
+	{"G7381", "ToneEnum", "array", "items.deprecated:\"true\"", reflect.TypeOf(G7381{})},
+	{"G7382", "ToneEnum", "array", "items.minItems:\"1\"", reflect.TypeOf(G7382{})},
+	{"G7383", "ToneEnum", "array", "items.maxItems:\"9\"", reflect.TypeOf(G7383{})},
+	{"G7384", "ToneEnum", "array", "items.uniqueItems:\"true\"", reflect.TypeOf(G7384{})},
+	{"G7385", "ToneEnum", "array", "items.minProperties:\"1\"", reflect.TypeOf(G7385{})},
+	{"G7386", "ToneEnum", "array", "items.maxProperties:\"9\"", reflect.TypeOf(G7386{})},
+	{"G7387", "ToneEnum", "array", "items.contentEncoding:\"base64\"", reflect.TypeOf(G7387{})},
+	{"G7388", "ToneEnum", "array", "items.contentMediaType:\"text/plain\"", reflect.TypeOf(G7388{})},
+	{"G7389", "ToneEnum", "array", "items.nullable:\"true\"", reflect.TypeOf(G7389{})},
+	{"G7390", "ToneEnum", "array", "items.required:\"true\"", reflect.TypeOf(G7390{})},
+	{"G7391", "ToneEnum", "array", "items.x-ext:\"v\"", reflect.TypeOf(G7391{})},
+	{"G7392", "ToneEnum", "map", "", reflect.TypeOf(G7392{})},
+	{"G7393", "ToneEnum", "map", "additionalProperties.minimum:\"1\"", reflect.TypeOf(G7393{})},
+	{"G7394", "ToneEnum", "map", "additionalProperties.maximum:\"9\"", reflect.TypeOf(G7394{})},
+	{"G7395", "ToneEnum", "map", "additionalProperties.exclusiveMinimum:\"1\"", reflect.TypeOf(G7395{})},
+	{"G7396", "ToneEnum", "map", "additionalProperties.exclusiveMaximum:\"9\"", reflect.TypeOf(G7396{})},
+	{"G7397", "ToneEnum", "map", "additionalProperties.multipleOf:\"2\"", reflect.TypeOf(G7397{})},
+	{"G7398", "ToneEnum", "map", "additionalProperties.minLength:\"1\"", reflect.TypeOf(G7398{})},
+	{"G7399", "ToneEnum", "map", "additionalProperties.maxLength:\"9\"", reflect.TypeOf(G7399{})},
+	{"G7400", "ToneEnum", "map", "additionalProperties.pattern:\"^a\"", reflect.TypeOf(G7400{})},
+	{"G7401", "ToneEnum", "map", "additionalProperties.format:\"email\"", reflect.TypeOf(G7401{})},
+	{"G7402", "ToneEnum", "map", "additionalProperties.title:\"T\"", reflect.TypeOf(G7402{})},
+	{"G7403", "ToneEnum", "map", "additionalProperties.description:\"D\"", reflect.TypeOf(G7403{})},
+	{"G7404", "ToneEnum", "map", "additionalProperties.doc:\"D\"", reflect.TypeOf(G7404{})},
+	{"G7405", "ToneEnum", "map", "additionalProperties.enum:\"1,2\"", reflect.TypeOf(G7405{})},
+	{"G7406", "ToneEnum", "map", "additionalProperties.const:\"1\"", reflect.TypeOf(G7406{})},
+	{"G7407", "ToneEnum", "map", "additionalProperties.default:\"1\"", reflect.TypeOf(G7407{})},
+	{"G7408", "ToneEnum", "map", "additionalProperties.example:\"1\"", reflect.TypeOf(G7408{})},
+	{"G7409", "ToneEnum", "map", "additionalProperties.examples:\"[1]\"", reflect.TypeOf(G7409{})},
+	{"G7410", "ToneEnum", "map", "additionalProperties.readOnly:\"true\"", reflect.TypeOf(G7410{})},
+	{"G7411", "ToneEnum", "map", "additionalProperties.writeOnly:\"true\"", reflect.TypeOf(G7411{})},
+	{"G7412", "ToneEnum", "map", "additionalProperties.deprecated:\"true\"", reflect.TypeOf(G7412{})},
+	{"G7413", "ToneEnum", "map", "additionalProperties.minItems:\"1\"", reflect.TypeOf(G7413{})},
+	{"G7414", "ToneEnum", "map", "additionalProperties.maxItems:\"9\"", reflect.TypeOf(G7414{})},
+	{"G7415", "ToneEnum", "map", "additionalProperties.uniqueItems:\"true\"", reflect.TypeOf(G7415{})},
+	{"G7416", "ToneEnum", "map", "additionalProperties.minProperties:\"1\"", reflect.TypeOf(G7416{})},
+	{"G7417", "ToneEnum", "map", "additionalProperties.maxProperties:\"9\"", reflect.TypeOf(G7417{})},
+	{"G7418", "ToneEnum", "map", "additionalProperties.contentEncoding:\"base64\"", reflect.TypeOf(G7418{})},
+	{"G7419", "ToneEnum", "map", "additionalProperties.contentMediaType:\"text/plain\"", reflect.TypeOf(G7419{})},
+	{"G7420", "ToneEnum", "map", "additionalProperties.nullable:\"true\"", reflect.TypeOf(G7420{})},
+	{"G7421", "ToneEnum", "map", "additionalProperties.required:\"true\"", reflect.TypeOf(G7421{})},
+	{"G7422", "ToneEnum", "map", "additionalProperties.x-ext:\"v\"", reflect.TypeOf(G7422{})},
+	{"G7423", "ToneEnum", "embed", "", reflect.TypeOf(G7423{})},
+	{"G7424", "ToneEnum", "embed", "minimum:\"1\"", reflect.TypeOf(G7424{})},
+	{"G7425", "ToneEnum", "embed", "maximum:\"9\"", reflect.TypeOf(G7425{})},
+	{"G7426", "ToneEnum", "embed", "exclusiveMinimum:\"1\"", reflect.TypeOf(G7426{})},
+	{"G7427", "ToneEnum", "embed", "exclusiveMaximum:\"9\"", reflect.TypeOf(G7427{})},
+	{"G7428", "ToneEnum", "embed", "multipleOf:\"2\"", reflect.TypeOf(G7428{})},
+	{"G7429", "ToneEnum", "embed", "minLength:\"1\"", reflect.TypeOf(G7429{})},
+	{"G7430", "ToneEnum", "embed", "maxLength:\"9\"", reflect.TypeOf(G7430{})},
+	{"G7431", "ToneEnum", "embed", "pattern:\"^a\"", reflect.TypeOf(G7431{})},
+	{"G7432", "ToneEnum", "embed", "format:\"email\"", reflect.TypeOf(G7432{})},
+	{"G7433", "ToneEnum", "embed", "title:\"T\"", reflect.TypeOf(G7433{})},
+	{"G7434", "ToneEnum", "embed", "description:\"D\"", reflect.TypeOf(G7434{})},
+	{"G7435", "ToneEnum", "embed", "doc:\"D\"", reflect.TypeOf(G7435{})},
+	{"G7436", "ToneEnum", "embed", "enum:\"1,2\"", reflect.TypeOf(G7436{})},
+	{"G7437", "ToneEnum", "embed", "const:\"1\"", reflect.TypeOf(G7437{})},
+	{"G7438", "ToneEnum", "embed", "default:\"1\"", reflect.TypeOf(G7438{})},
+	{"G7439", "ToneEnum", "embed", "example:\"1\"", reflect.TypeOf(G7439{})},
+	{"G7440", "ToneEnum", "embed", "examples:\"[1]\"", reflect.TypeOf(G7440{})},
+	{"G7441", "ToneEnum", "embed", "readOnly:\"true\"", reflect.TypeOf(G7441{})},
+	{"G7442", "ToneEnum", "embed", "writeOnly:\"true\"", reflect.TypeOf(G7442{})},
+	{"G7443", "ToneEnum", "embed", "deprecated:\"true\"", reflect.TypeOf(G7443{})},
+	{"G7444", "ToneEnum", "embed", "minItems:\"1\"", reflect.TypeOf(G7444{})},
+	{"G7445", "ToneEnum", "embed", "maxItems:\"9\"", reflect.TypeOf(G7445{})},
+	{"G7446", "ToneEnum", "embed", "uniqueItems:\"true\"", reflect.TypeOf(G7446{})},
+	{"G7447", "ToneEnum", "embed", "minProperties:\"1\"", reflect.TypeOf(G7447{})},
+	{"G7448", "ToneEnum", "embed", "maxProperties:\"9\"", reflect.TypeOf(G7448{})},
+	{"G7449", "ToneEnum", "embed", "contentEncoding:\"base64\"", reflect.TypeOf(G7449{})},
+	{"G7450", "ToneEnum", "embed", "contentMediaType:\"text/plain\"", reflect.TypeOf(G7450{})},
+	{"G7451", "ToneEnum", "embed", "nullable:\"true\"", reflect.TypeOf(G7451{})},
+	{"G7452", "ToneEnum", "embed", "required:\"true\"", reflect.TypeOf(G7452{})},
+	{"G7453", "ToneEnum", "embed", "x-ext:\"v\"", reflect.TypeOf(G7453{})},
 }

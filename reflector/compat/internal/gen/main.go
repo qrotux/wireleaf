@@ -67,6 +67,9 @@ var pools = []pool{
 	{"BlobEnum", "corpus.BlobEnum", "array", `[1,2]`, embedField},
 	{"MixedInt", "corpus.MixedInt", "integer", `1`, embedField},
 	{"PrepFlip", "PrepFlipText", "object", `{"n":1}`, embedStruct},
+	{"EnumColor", "corpus.EnumColor", "integer", `1`, embedField},
+	{"CodeEnum", "corpus.CodeEnum", "integer", `1`, embedField},
+	{"ToneEnum", "corpus.ToneEnum", "integer", `1`, embedField},
 }
 
 type position struct {

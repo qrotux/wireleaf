@@ -76,6 +76,9 @@ var addedCases = []Case{
 	{Name: "EnumOldLevel", Group: "flip", T: reflect.TypeFor[EnumOldLevel](), Samples: []any{EnumOldLevel{1}}, Never: []string{`[]`, `{"l":1}`}},
 	{Name: "EnumOldBlob", Group: "flip", T: reflect.TypeFor[EnumOldBlob](), Samples: []any{EnumOldBlob{BlobEnum{1, 2}}}, Never: []string{`[]`, `{"b":[1,2]}`}},
 	{Name: "EnumOldMixedMap", Group: "flip", T: reflect.TypeFor[EnumOldMixedMap](), Samples: []any{EnumOldMixedMap{map[string]MixedInt{"k": 1}}}, Never: []string{`[]`, `{"m":{"k":1}}`}},
+	{Name: "EnumColorField", Group: "flip", T: reflect.TypeFor[EnumColorField](), Samples: []any{EnumColorField{1}}, Never: []string{`[]`, `{"c":1}`, `{"c":"blue"}`}},
+	{Name: "EnumStringCode", Group: "flip", T: reflect.TypeFor[EnumStringCode](), Samples: []any{EnumStringCode{1}}, Never: []string{`[]`, `{"c":"a"}`}},
+	{Name: "EnumSplitTone", Group: "flip", T: reflect.TypeFor[EnumSplitTone](), Samples: []any{EnumSplitTone{1}}, Never: []string{`[]`, `{"t":1}`}},
 
 	{Name: "Tg", Group: "tag", T: reflect.TypeFor[Tg](), Samples: []any{Tg{1, inner{2}}}, Never: []string{`[]`, `{"a":1,"in":{"x":"a"}}`}},
 	{Name: "TgChan", Group: "tag", T: reflect.TypeFor[TgChan](), Never: []string{`[]`}},
@@ -552,6 +555,38 @@ func (MixedInt) Enum() []any                   { return []any{1, 2} }
 
 type EnumOldMixedMap struct {
 	M map[string]MixedInt `json:"m"`
+}
+
+// EnumColor is written as a string by its MarshalJSON, whose Enum values,
+// all strings, give its node that type in place of its kind's.
+type EnumColor int
+
+func (EnumColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (EnumColor) Enum() []any                  { return []any{"red", "green"} }
+
+type EnumColorField struct {
+	C EnumColor `json:"c"`
+}
+
+// CodeEnum has no codec, so its string Enum values contradict the integer
+// encoding/json writes.
+type CodeEnum int
+
+func (CodeEnum) Enum() []any { return []any{"a", "b"} }
+
+type EnumStringCode struct {
+	C CodeEnum `json:"c"`
+}
+
+// ToneEnum returns Enum values of two JSON types, so they give the type its
+// MarshalJSON writes no one schema type.
+type ToneEnum int
+
+func (ToneEnum) MarshalJSON() ([]byte, error) { return []byte(`"lo"`), nil }
+func (ToneEnum) Enum() []any                  { return []any{"lo", 1} }
+
+type EnumSplitTone struct {
+	T ToneEnum `json:"t"`
 }
 
 type inner struct {

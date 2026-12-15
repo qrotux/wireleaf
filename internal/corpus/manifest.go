@@ -43,6 +43,7 @@ var FlipSlugs = []string{
 	"templates-disagree",
 	"nested-element-field-tags",
 	"anonymous-element-annotation",
+	"marshaler-enum-type",
 }
 
 // ErrorSlugs are the accepted new failures, the slugs of newly-failing-expected.
@@ -59,6 +60,8 @@ var ErrorSlugs = []string{
 	"err-strict-map-value",
 	"err-flipped-constraint",
 	"err-tagged-embed-contents",
+	"err-enum-value-type",
+	"err-enum-mixed-types",
 }
 
 // Configs are the differential's configurations; "*" in a manifest stands for all of them.

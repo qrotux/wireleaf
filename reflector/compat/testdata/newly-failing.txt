@@ -13,6 +13,16 @@ EnumOldMixedMap	default	{"EnumOldMixedMap":{"type":"object","properties":{"m":{"
 EnumOldMixedMap	nullpolicy	{"EnumOldMixedMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/MixedInt"}}},"required":["m"]},"MixedInt":{"type":"integer","enum":[1,2]}}	error
 EnumOldMixedMap	order	{"EnumOldMixedMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/MixedInt"}}},"required":["m"]},"MixedInt":{"type":"integer","enum":[1,2]}}	error
 EnumOldMixedMap	strict	strict:github.com/qrotux/wireleaf/internal/corpus.MixedInt (json.Marshaler)	error
+EnumSplitTone	close	{"EnumSplitTone":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ToneEnum"}},"required":["t"],"additionalProperties":false},"ToneEnum":{"type":"integer","enum":["lo",1]}}	error
+EnumSplitTone	default	{"EnumSplitTone":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ToneEnum"}},"required":["t"]},"ToneEnum":{"type":"integer","enum":["lo",1]}}	error
+EnumSplitTone	nullpolicy	{"EnumSplitTone":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ToneEnum"}},"required":["t"]},"ToneEnum":{"type":"integer","enum":["lo",1]}}	error
+EnumSplitTone	order	{"EnumSplitTone":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ToneEnum"}},"required":["t"]},"ToneEnum":{"type":"integer","enum":["lo",1]}}	error
+EnumSplitTone	strict	strict:github.com/qrotux/wireleaf/internal/corpus.ToneEnum (json.Marshaler)	error
+EnumStringCode	close	{"CodeEnum":{"type":"integer","enum":["a","b"]},"EnumStringCode":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/CodeEnum"}},"required":["c"],"additionalProperties":false}}	error
+EnumStringCode	default	{"CodeEnum":{"type":"integer","enum":["a","b"]},"EnumStringCode":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/CodeEnum"}},"required":["c"]}}	error
+EnumStringCode	nullpolicy	{"CodeEnum":{"type":"integer","enum":["a","b"]},"EnumStringCode":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/CodeEnum"}},"required":["c"]}}	error
+EnumStringCode	order	{"CodeEnum":{"type":"integer","enum":["a","b"]},"EnumStringCode":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/CodeEnum"}},"required":["c"]}}	error
+EnumStringCode	strict	{"CodeEnum":{"type":"integer","enum":["a","b"]},"EnumStringCode":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/CodeEnum"}},"required":["c"]}}	error
 Flip_bytes_const_Blob	close	{"Blob":{"type":"array","items":{"type":"integer","minimum":0}},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","const":[1,2]}},"required":["v"],"additionalProperties":false}}	error
 Flip_bytes_const_Blob	default	{"Blob":{"type":"array","items":{"type":"integer","minimum":0}},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","const":[1,2]}},"required":["v"]}}	error
 Flip_bytes_const_Blob	nullpolicy	{"Blob":{"type":"array","items":{"type":"integer","minimum":0}},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","const":[1,2]}},"required":["v"]}}	error

@@ -21,6 +21,7 @@ var genPools = []string{
 	"StrList", "Leaf", "Port", "Level", "VT", "PT", "PTU", "Mixed", "big.Int", "json.Number",
 	"MyByte", "Blob", "Status", "XS", "OneS", "EnumS", "DescS", "NE", "TS", "AnyS", "AllS", "NotS",
 	"IEnum", "RefDesc", "LevelEnum", "BlobEnum", "MixedInt", "PrepFlip",
+	"EnumColor", "CodeEnum", "ToneEnum",
 }
 
 var genPositions = []string{"field", "*", "**", "slice", "array", "map", "embed"}
@@ -79,6 +80,16 @@ func flipOf(pool, pos string) (flip, bool) {
 		}
 	case "json.Number":
 		return flip{slug: "json-number", from: "string"}, true
+	case "EnumColor":
+		switch {
+		case pos == "**":
+			// A tag aimed at the old node fails the type there, which is then
+			// described without its methods, as the reference does: no error.
+			return flip{slug: "marshaler-enum-type"}, true
+		case reach:
+			// Embedded, the holder is a struct, which Enum values never retype.
+			return flip{slug: "marshaler-enum-type", from: "integer"}, true
+		}
 	case "MyByte":
 		switch {
 		case pos == "slice":
@@ -126,6 +137,7 @@ var refLabel = map[string]string{
 	"Level": labelText, "LevelEnum": labelText, "VT": labelText, "PT": labelText, "PrepFlip": labelText,
 	"Mixed": labelJSON, "MixedInt": labelJSON, "big.Int": labelJSON, "XS": labelJSON,
 	"OneS": labelJSON, "AnyS": labelJSON, "AllS": labelJSON,
+	"EnumColor": labelJSON, "ToneEnum": labelJSON,
 }
 
 // declared pool types carry an Exposer, which the reference engine sees
@@ -144,7 +156,7 @@ func refEntries(pool, pos string) []string {
 		return []string{"pool " + label}
 	}
 	switch pool {
-	case "MixedInt":
+	case "MixedInt", "EnumColor", "ToneEnum":
 		return nil
 	case "Level", "LevelEnum":
 		return []string{"holder " + label, "pool " + label}
@@ -249,7 +261,7 @@ var (
 	collections = map[string]bool{"StrList": true, "Blob": true, "BlobEnum": true}
 	elements    = map[string]bool{
 		"StrList": true, "Leaf": true, "Blob": true, "BlobEnum": true, "XS": true, "OneS": true,
-		"EnumS": true, "NE": true, "AnyS": true, "AllS": true, "NotS": true,
+		"EnumS": true, "NE": true, "AnyS": true, "AllS": true, "NotS": true, "EnumColor": true,
 	}
 )
 
@@ -265,10 +277,20 @@ func elementDefinition(pool, pos string) bool {
 // before it flips.
 var oldEnum = map[string]bool{"LevelEnum": true, "BlobEnum": true, "MixedInt": true}
 
-// failSlug is the accepted error of c in config. The checks on named
-// collections and component elements come first, then those on a flipped
-// node, then the StrictMarshalers labels the reference never gives.
+// enumErrors are the pool types whose Enum values the scalar they are written
+// as does not admit, by the error that refuses them wherever they are a
+// scalar node. Embedded, ToneEnum promotes its MarshalJSON and leaves the
+// holder an opaque {}; CodeEnum, with no codec, is a field of its own.
+var enumErrors = map[string]string{"CodeEnum": "err-enum-value-type", "ToneEnum": "err-enum-mixed-types"}
+
+// failSlug is the accepted error of c in config. The pool type's own Enum
+// comes first, then the checks on named collections and component elements,
+// then those on a flipped node, then the StrictMarshalers labels the
+// reference never gives.
 func failSlug(c genCase, config string) (string, bool) {
+	if s, ok := enumErrors[c.Pool]; ok && (c.Pool != "ToneEnum" || c.Position != "embed") {
+		return s, true
+	}
 	key, _, _ := strings.Cut(c.Tags, ":")
 	prefix, rest, prefixed := strings.Cut(key, ".")
 	prefixed = prefixed && (prefix == "items" || prefix == "additionalProperties")
@@ -379,6 +401,14 @@ func TestAllowlistPredicates(t *testing.T) {
 		// An annotation on the removed element node is not mismatched.
 		{find("MyByte", "slice", `items.title:"T"`), "default", "byte-slice-base64", ""},
 		{find("LevelEnum", "**", ""), "default", "text-marshaler-string", "err-flipped-constraint"},
+		{find("EnumColor", "field", ""), "default", "marshaler-enum-type", ""},
+		{find("EnumColor", "field", `minimum:"1"`), "default", "marshaler-enum-type", "err-flipped-constraint"},
+		{find("EnumColor", "**", `minimum:"1"`), "default", "marshaler-enum-type", ""},
+		{find("EnumColor", "slice", `items.minimum:"1"`), "default", "marshaler-enum-type", "err-items-component-element"},
+		{find("EnumColor", "field", ""), "strict", "strict-report", ""},
+		{find("CodeEnum", "embed", ""), "default", "", "err-enum-value-type"},
+		{find("ToneEnum", "map", `additionalProperties.minimum:"1"`), "default", "", "err-enum-mixed-types"},
+		{find("ToneEnum", "embed", ""), "default", "", ""},
 		{namedItems, "default", "", "err-items-named-collection"},
 		{find("PT", "field", ""), "strict", "strict-report", ""},
 		{find("PTU", "map", ""), "strict", "map-value-pointer-only", "err-strict-map-value"},

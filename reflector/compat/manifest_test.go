@@ -1,6 +1,7 @@
 package compat
 
 import (
+	"bytes"
 	"encoding"
 	"encoding/json"
 	"errors"
@@ -188,6 +189,7 @@ var classMutations = []struct {
 	{slug: "nested-element-field-tags", shape: "NestedElemTag", config: "default", from: `"maxLength":3`, to: `"maxLength":4`},
 	{slug: "nested-element-field-tags", shape: "NestedElemTag", config: "default", from: `"additionalProperties":{"type":"integer","minimum":1}`, to: `"additionalProperties":{"type":"integer"}`},
 	{slug: "anonymous-element-annotation", shape: "AnonElemAnno", config: "default", from: `"description":"d"`, to: `"description":"e"`},
+	{slug: "marshaler-enum-type", shape: "EnumColorField", config: "default", from: `{"type":"string","enum":["red","green"]}`, to: `{"type":"boolean","enum":["red","green"]}`},
 }
 
 // manifestPairs expands the manifest name over "*" to (shape, config) keys.
@@ -1018,8 +1020,12 @@ func strictExpected(roots []reflect.Type) []string {
 		mtVis := m.mtV || m.mtP && !hidden
 		noneLeft := (m.mjV || m.mjP || m.mtV || m.mtP) && !mjVis && !mtVis
 		keptRoot := k == 0 && pos == posRoot && t.Kind() == reflect.Struct && mtVis && !mjVis && !m.ut
+		// A type its Enum values retype gets no label where its MarshalJSON is
+		// visible to the reflector: a value method, or a pointer one behind a pointer.
+		enumTyped := (m.mjV || m.mjP && k > 0) && enumType(t) != ""
 		label := 0
 		switch {
+		case enumTyped:
 		case mjVis:
 			label = 1
 		case keptRoot:
@@ -1277,6 +1283,7 @@ func init() {
 		"templates-disagree":           checkTemplatesDisagree,
 		"nested-element-field-tags":    checkNestedElementTags,
 		"anonymous-element-annotation": checkAnonElementAnnotation,
+		"marshaler-enum-type":          checkMarshalerEnum,
 	}
 }
 
@@ -2121,6 +2128,91 @@ func checkAnonElementAnnotation(g *gate) error {
 	}
 	if fits == 0 {
 		return errNoFit(`the items.description tag on an anonymous-struct element`)
+	}
+	return nil
+}
+
+// enumType is the one JSON type the Enum or NamedEnum values of scalar t
+// share, when its kind does not admit that type; "" otherwise. Nulls count
+// for no type, and integers beside numbers are numbers.
+func enumType(t reflect.Type) string {
+	kind := kindType(t)
+	if kind == "" || isDeclared(t) {
+		return ""
+	}
+	var vals []any
+	switch v := reflect.Zero(t).Interface().(type) {
+	case interface{ Enum() []any }:
+		vals = v.Enum()
+	case interface{ NamedEnum() ([]any, []string) }:
+		vals, _ = v.NamedEnum()
+	}
+	typ := ""
+	for _, v := range vals {
+		b, err := json.Marshal(v)
+		if err != nil || len(b) == 0 {
+			return ""
+		}
+		vt := ""
+		switch b[0] {
+		case 'n':
+			continue
+		case '"':
+			vt = "string"
+		case 't', 'f':
+			vt = "boolean"
+		case '{', '[':
+			return ""
+		default:
+			vt = "integer"
+			if bytes.ContainsAny(b, ".eE") {
+				vt = "number"
+			}
+		}
+		switch {
+		case typ == "" || typ == vt:
+			typ = vt
+		case (typ == "integer" || typ == "number") && (vt == "integer" || vt == "number"):
+			typ = "number"
+		default:
+			return ""
+		}
+	}
+	if typ == "" || typ == kind || kind == "number" && typ == "integer" {
+		return ""
+	}
+	return typ
+}
+
+// checkMarshalerEnum: a scalar type with a visible MarshalJSON whose Enum
+// values share one JSON type its kind does not admit goes from its kind to
+// that type, the values kept.
+func checkMarshalerEnum(g *gate) error {
+	fits := 0
+	for _, pr := range g.pairs() {
+		t, _, _, ok := g.goAt(pr.p)
+		if !ok {
+			continue
+		}
+		mapValue := lastRole(pr.p) == "additionalProperties"
+		if m := methodsOf(t); !m.mjV && (!m.mjP || mapValue) {
+			continue
+		}
+		typ := enumType(t)
+		rt, rnull, _ := schemaType(pr.r)
+		if typ == "" || rt != kindType(t) {
+			continue
+		}
+		want := maps.Clone(pr.r)
+		want["type"] = typed(typ, rnull)["type"]
+		if !reflect.DeepEqual(pr.c, want) {
+			continue
+		}
+		g.claim(pr.p...)
+		fits++
+	}
+	if fits == 0 {
+		return errNoFit(`the Enum values' JSON type for a scalar MarshalJSON type`)
 	}
 	return nil
 }

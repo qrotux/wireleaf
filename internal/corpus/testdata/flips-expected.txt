@@ -14,6 +14,11 @@ BigIntForms	default	map-value-pointer-only
 BigIntForms	nullpolicy	map-value-pointer-only
 BigIntForms	order	map-value-pointer-only
 DomFirst	*	shadowing-field
+EnumColorField	close	marshaler-enum-type
+EnumColorField	default	marshaler-enum-type
+EnumColorField	nullpolicy	marshaler-enum-type
+EnumColorField	order	marshaler-enum-type
+EnumColorField	strict	strict-report
 Flip_bytes_enum_Blob	*	byte-slice-base64
 Flip_bytes_none_Blob	*	byte-slice-base64
 Flip_bytes_none_MyBytes	*	byte-slice-base64
