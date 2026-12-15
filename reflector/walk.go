@@ -83,6 +83,20 @@ type walker struct {
 	// inlining holds the keys whose As is being walked with no definition
 	// built since, where a reach of the key again would recurse without end.
 	inlining map[reflect.Type]bool
+	// inlined holds the InlineJSONSchema types being built inline with no
+	// definition built since. held counts the interface values being walked.
+	inlined []inlineReach
+	held    int
+	// promoted holds the InlineJSONSchema types a previous census found on a
+	// cycle of inline types, and cycles those this walk finds.
+	promoted, cycles map[reflect.Type]bool
+}
+
+// inlineReach is an InlineJSONSchema type being built inline, with the size
+// of inlining and held when it was met.
+type inlineReach struct {
+	t          reflect.Type
+	keys, held int
 }
 
 // newWalker is a pass of a call whose zero-receiver results are calls, whose
@@ -114,18 +128,29 @@ func (w *walker) reset() {
 	w.skip = map[reflect.Type]map[string]bool{}
 	w.pre = map[reflect.Type][]byte{}
 	w.mapRec = map[reflect.Type]bool{}
+	w.cycles = map[reflect.Type]bool{}
 }
 
 // walkComponents is ReflectComponents: a census pass, then a second pass
-// when a type's placement depends on what the census met.
+// when a type's placement depends on what the census met. A census that finds
+// InlineJSONSchema types on a cycle of inline types is walked again with them
+// as definitions, so that every fact the placing pass reads comes from a walk
+// that places them as it does.
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	subs, err := r.substitutes()
 	if err != nil {
 		return nil, err
 	}
 	calls := map[callKey]callResult{}
+	promoted := map[reflect.Type]bool{}
 	census := r.newWalker(overrides, calls, nil, subs)
 	out, err, final := census.run(r, types)
+	for len(census.cycles) > 0 {
+		maps.Copy(promoted, census.cycles)
+		census = r.newWalker(overrides, calls, nil, subs)
+		census.promoted = promoted
+		out, err, final = census.run(r, types)
+	}
 	if final {
 		return out, err
 	}
@@ -133,7 +158,9 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	if !census.facts.placed() {
 		return out, err
 	}
-	out, err, _ = r.newWalker(overrides, calls, census.facts, subs).run(r, types)
+	w := r.newWalker(overrides, calls, census.facts, subs)
+	w.promoted = promoted
+	out, err, _ = w.run(r, types)
 	return out, err
 }
 
@@ -156,7 +183,7 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 		w.root = st
 		at := reach{kind: reachRoot, addressable: true, assumed: true, typ: st}
 		w.report(st, pointers(t), at)
-		if !definable(st) {
+		if !w.definable(st) {
 			// An unnamed root has no component; it is walked for its errors.
 			n, err := w.build(st, st.String(), nil, at, true)
 			if _, err := w.settle(st, st.String(), nil, at, n, err); err != nil {
@@ -250,6 +277,8 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		}
 		defer leave()
 		held, val, _, _ := w.substituted(at.val.Elem().Type(), at.val.Elem())
+		w.held++
+		defer func() { w.held-- }()
 		return w.node(held, path, site, reach{kind: at.kind, val: val, parent: at.parent})
 	}
 	visible := at.addressable
@@ -257,16 +286,28 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
 	}
 	w.report(t, k, at)
-	if definable(t) && len(w.inlining) > 0 {
+	def := w.definable(t)
+	if def && (len(w.inlining) > 0 || len(w.inlined) > 0) {
 		// Every way through a definable type cuts its recursion with a $ref.
-		inlining := w.inlining
-		w.inlining = nil
-		defer func() { w.inlining = inlining }()
+		inlining, inlined := w.inlining, w.inlined
+		w.inlining, w.inlined = nil, nil
+		defer func() { w.inlining, w.inlined = inlining, inlined }()
+	}
+	if !def && candidate(t) {
+		leave, err := w.inline(t)
+		if err != nil {
+			return nil, err
+		}
+		if leave == nil {
+			// The census is walked again with t as a definition.
+			return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
+		}
+		defer leave()
 	}
 	if f := w.failing; f != nil && f.t == t && at.fresh {
 		// A user method of t whose result the field's tags reject here.
 		w.failing = nil
-		if !definable(t) {
+		if !def {
 			return w.settle(t, path, site, at, nil, f)
 		}
 		d, err := w.define(t)
@@ -275,7 +316,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		}
 		return w.failedReach(t, path, site, at, d, f)
 	}
-	if !definable(t) {
+	if !def {
 		n, err := w.build(t, path, site, at, false)
 		return w.settle(t, path, site, at, n, err)
 	}

@@ -3,6 +3,7 @@ package reflector
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 
@@ -78,10 +79,16 @@ const swaggestPkg = "github.com/swaggest/jsonschema-go"
 
 func isDate(t reflect.Type) bool { return t.PkgPath() == swaggestPkg && t.Name() == "Date" }
 
-// definable reports whether t, a non-pointer type, is a definition candidate.
-// The others are inlined at every reach. A kind encoding/json cannot write is
-// never one, so its error names the reach.
+// definable reports whether t, a non-pointer type, is a definition candidate
+// by its declaration alone; the walk widens it with walker.definable.
 func definable(t reflect.Type) bool {
+	return candidate(t) && !schemaInliner(t)
+}
+
+// candidate reports a type that is a definition candidate unless it declares
+// InlineJSONSchema(). A kind encoding/json cannot write is never one, so its
+// error names the reach.
+func candidate(t reflect.Type) bool {
 	if t.Name() == "" || t.PkgPath() == "" || t == timeType || t == rawMessageType || isDate(t) ||
 		t == uuidStringType || t == dateStringType {
 		return false
@@ -90,7 +97,37 @@ func definable(t reflect.Type) bool {
 	case reflect.Func, reflect.Chan, reflect.Complex64, reflect.Complex128, reflect.UnsafePointer, reflect.Uintptr:
 		return false
 	}
-	return !schemaInliner(t)
+	return true
+}
+
+// definable is definable(t) widened to the inline types the census found on
+// a cycle of inline types, which have no other way to end their recursion.
+func (w *walker) definable(t reflect.Type) bool {
+	return definable(t) || w.promoted[t]
+}
+
+// inline marks t, an InlineJSONSchema type, as built inline until leave runs.
+// Met there again with no definition built between, t closes a cycle of
+// inline types: the census records every such type since t's reach, and leave
+// is nil, the reach being cut. A cycle through a substituted key is walked on,
+// so that the key's refusal reports it, and so is one through an interface's
+// value, which ends with the value.
+func (w *walker) inline(t reflect.Type) (leave func(), err error) {
+	for i, r := range w.inlined {
+		if r.t != t || len(w.inlining) > r.keys || w.held > r.held {
+			continue
+		}
+		if !w.census() {
+			return nil, fmt.Errorf("reflector: internal error: %v reaches itself inline after the census", t)
+		}
+		for _, r := range w.inlined[i:] {
+			w.cycles[r.t] = true
+		}
+		return nil, nil
+	}
+	w.inlined = append(w.inlined, inlineReach{t: t, keys: len(w.inlining), held: w.held})
+	n := len(w.inlined)
+	return func() { w.inlined = w.inlined[:n-1] }, nil
 }
 
 // schemaInliner reports swaggest's SchemaInliner marker, InlineJSONSchema(),
@@ -293,9 +330,10 @@ func (w *walker) admitsNull(t reflect.Type) bool {
 		}
 		x := &walker{
 			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
-			calls: w.calls, prev: w.prev, subs: w.subs,
+			calls: w.calls, prev: w.prev, subs: w.subs, promoted: w.promoted,
 		}
 		x.reset()
+		x.cycles = w.cycles
 		d, err := x.define(t)
 		v := err == nil && d.fail == nil && nullWithOtherType(d.own)
 		w.nullFacts[t] = v
