@@ -14,6 +14,7 @@ type Field struct {
 	OmitEmpty bool              // the linked encoding/json omits the key for an empty value
 	OmitZero  bool              // the linked encoding/json omits the key for a zero value
 	AsString  bool              // the string option is in effect: the value is written as a JSON string
+	Embed     bool              // a map or json.RawMessage whose members are written in place of the field, after every named field; Name is empty
 	Tag       reflect.StructTag // the field's whole struct tag, for keys other than json
 }
 
@@ -65,7 +66,33 @@ returns nil. The rules are those of `encoding/json`'s `typeFields`:
   deeper fields of that name. A struct embedded twice at the same depth, as in
   a diamond, therefore drops its fields.
 - **Order.** The survivors come in index order: declaration order, with a
-  walked embed's fields in its place.
+  walked embed's fields in its place. The `Embed` field, if any, comes last.
+- **The `embed` option.** Only when `V2()`, and only for an exported field
+  whose tag gives it no name as the linked `encoding/json` reads names
+  (`json:",embed"`, and also `json:"'n',embed"`; `json:"in,embed"` and
+  `json:"-,embed"` are ordinary named fields). The v2-backed `encoding/json`
+  then drops every other option of the field, and the field's type, after at
+  most one unnamed pointer, decides the rest:
+  - a struct: its fields are promoted exactly as an anonymous embed's are,
+    with the same depth, dominance and order, `Index` crossing the field and
+    any pointer, recursively through nested `embed` fields. The struct's own
+    codec methods are not used: its fields are written even when it has
+    `MarshalJSON`. A nil pointer writes none of them;
+  - a map whose key is of string kind and has no codec method on the key type
+    or its pointer, or a `json.RawMessage` (`jsontext.Value` on the v2-backed
+    implementation); the map type's own codec methods are not used: one
+    `Field` with `Embed` set, `Name` empty and `Index` at
+    the field, placed last, because its members are written after every named
+    field wherever it is declared. Reading puts every member that matches no
+    named field into it. Such fields compete by depth like a name: the
+    shallowest single one wins, and several at the shallowest depth are all
+    dropped, so two at depth 0 write nothing;
+  - any other type, such as a slice, an interface, a map with a non-string or
+    codec key, or a named pointer type: an ordinary field under its Go name,
+    without the other options.
+
+  On legacy `Embed` is never set and such a field is an ordinary field under
+  its Go name, as legacy writes it nested.
 - **Recursion.** An embed cycle (`type Cyc struct{ *Cyc; V int }`) is cut at
   the first repeat.
 - **Names.** A tag name that the legacy `isValidTag` accepts is used as is, and
@@ -88,8 +115,10 @@ returns nil. The rules are those of `encoding/json`'s `typeFields`:
   the same probe with the option alone in the tag on an `int` field: a key
   missing for `0` means an omit option is recognised, and the option's leading
   word says which; `"1"` for `1` means `string` is recognised. A probe that
-  fails recognises nothing, which is the legacy rule. The answer is cached per
-  option.
+  fails recognises nothing, which is the legacy rule. Another probe puts the
+  option on a field of type `struct{ JSONShapeInner int }`: the key
+  `JSONShapeInner` means the option is read as `embed` (`embed=1` is, `Embed`
+  is not). The answer is cached per option.
 - **`AsString`.** A recognised `string` takes effect only when the field's
   type, after at most one unnamed pointer, is a bool, integer (`uintptr`
   included), float or string kind, and `CodecOf` on that type reports no
@@ -175,7 +204,10 @@ Go 1.27's default differs from the legacy implementation in these places:
   by legacy, and on an int with only `AppendText` v2 writes through
   `AppendText`;
 - a `format:` option makes `json.Marshal` fail on v2;
-- float and pointer map keys are encoded by v2 and refused by legacy.
+- float and pointer map keys are encoded by v2 and refused by legacy;
+- `json:",embed"` on a struct field, a string-keyed map field or a
+  `json.RawMessage` field writes its members in place on v2, while legacy
+  nests them under the Go field name.
 
 The list is not claimed to be exhaustive. The two implementations agree on
 `json:",inline"`, `json:",unknown"`, a single-quoted name `'a,b'`, the tag
@@ -190,28 +222,28 @@ these places, each time as the linked one writes:
 - `OmitEmpty`, `OmitZero` and `AsString`, for an option outside the three
   plain words, such as `omitempty=1`;
 - `AsString`, for `,string` on a named pointer type, on a type with only
-  `AppendText`, or on a type other than `json.Number` with `MarshalJSONTo`.
+  `AppendText`, or on a type other than `json.Number` with `MarshalJSONTo`;
+- the promoted fields and the `Embed` field, for a field with the `embed`
+  option.
 
 ## Supported toolchains
 
 `jsonshape` follows the linked `encoding/json` when that is the legacy
 implementation or Go 1.27's default. Every rule above is shared by both,
 except names and options, which `Fields` asks the linked implementation, and
-`AsString`, which reads `V2`.
+`AsString` and the `embed` option, which read `V2`.
 
-Three known boundaries. The first two are options that the probes, which
-report names, omission and quoting only, do not follow:
+`case:strict` changes how keys are read, not how they are written. On Go
+1.27's default, a field tagged `json:"a,case:strict"` decodes only from the
+key `a`, while legacy also matches `A`. It changes no written name, so
+`Fields` has no field for it.
 
-- `embed` changes how a field is laid out. On Go 1.27's default, a field
-  tagged `json:",embed"` is written in place when it is a struct field, a map
-  field (`map[string]X`) or an embedded named map type, while legacy and
-  `Fields` keep it as one field under its Go name; with a name, as in
-  `json:"h,embed"` on a struct field, both implementations keep the key `h`.
-- `case:strict` changes how keys are read. On Go 1.27's default, a field
-  tagged `json:"a,case:strict"` decodes only from the key `a`, while legacy
-  also matches `A`. `Fields` has no field for it.
+Two known boundaries. On Go 1.27's default, a member of an `Embed` field whose
+key equals a named field's is written as well, so the object carries the key
+twice (`{"x":7,"x":9}`); `Fields` reports the named field and the `Embed`
+field and cannot say that.
 
-The third is an unexported embedded struct that a json tag names, directly or
+The other is an unexported embedded struct that a json tag names, directly or
 through an embedded pointer, when its type `T` or `*T` has any of
 `MarshalJSON`, `UnmarshalJSON`, `MarshalText`, `UnmarshalText`, `AppendText`,
 `MarshalJSONTo` or `UnmarshalJSONFrom`, or has `IsZero` and the tag says

@@ -396,8 +396,11 @@ this overview — lives in [`docs/`](docs/README.md).
 linked implementation's own behaviour. `Fields(t)` returns the struct fields it
 writes and reads, in write order, with each field's JSON key, index path,
 declared type and options, after `encoding/json`'s embedding and dominance
-rules. `CodecOf(t)` returns, for each of seven codec methods, whether `T`, only
-`*T`, or neither declares it. `V2()` says whether the linked `encoding/json` is
+rules; on the v2-backed implementation that includes the `embed` option, which
+promotes a struct's fields or marks a map or `json.RawMessage` written in place
+with `Embed`.
+`CodecOf(t)` returns, for each of seven codec methods, whether `T`, only `*T`,
+or neither declares it. `V2()` says whether the linked `encoding/json` is
 backed by `encoding/json/v2`. Go 1.27's default `encoding/json` is backed by it.
 Go 1.26's default is not, and neither is any toolchain under
 `GOEXPERIMENT=nojsonv2`. See [docs/jsonshape.md](docs/jsonshape.md).

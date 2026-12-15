@@ -18,6 +18,7 @@ type Field struct {
 	OmitEmpty bool              // the linked encoding/json omits the key for an empty value
 	OmitZero  bool              // the linked encoding/json omits the key for a zero value
 	AsString  bool              // the string option is in effect: the value is written as a JSON string
+	Embed     bool              // a map or json.RawMessage whose members are written in place of the field, after every named field; Name is empty
 	Tag       reflect.StructTag // the field's whole struct tag, for keys other than json
 }
 
@@ -53,7 +54,8 @@ type field struct {
 }
 
 // typeFields follows encoding/json's typeFields: a breadth-first walk of the
-// embedded structs, then dominance per name, then index order.
+// embedded structs, then dominance per name, then index order with the Embed
+// field, if any, last.
 func typeFields(t reflect.Type) []Field {
 	type queued struct {
 		typ   reflect.Type
@@ -105,22 +107,35 @@ func typeFields(t reflect.Type) []Field {
 					ft = ft.Elem()
 				}
 
-				name, _, _ := strings.Cut(tag, ",")
+				name, opts, _ := strings.Cut(tag, ",")
 				walk := sf.Anonymous && ft.Kind() == reflect.Struct
+				inPlace, embed := false, false
 				switch {
 				case isValidTag(name):
 					walk = false
 				case name != "":
 					name, walk = probeName(tag, walk)
 				}
+				// A tag name the linked encoding/json does not read, such as
+				// 'n', leaves the field as unnamed as an empty one.
+				if name == "" && sf.IsExported() && embedOption(opts) {
+					inPlace = true
+					walk = ft.Kind() == reflect.Struct
+					embed = !walk && embeddable(ft)
+				}
 
 				if !walk {
 					tagged := name != ""
-					if name == "" {
+					if name == "" && !embed {
 						name = sf.Name
 					}
-					f := field{Field: Field{Name: name, Index: index, Type: sf.Type, Tag: sf.Tag}, tagged: tagged}
-					f.OmitEmpty, f.OmitZero, f.AsString = optionsOf(tag, sf.Type)
+					f := field{Field: Field{Name: name, Index: index, Type: sf.Type, Embed: embed, Tag: sf.Tag}, tagged: tagged}
+					// The v2-backed encoding/json drops every other option of a
+					// field whose embed option it reads, even where the field's
+					// type cannot be written in place.
+					if !inPlace {
+						f.OmitEmpty, f.OmitZero, f.AsString = optionsOf(tag, sf.Type)
+					}
 					fields = append(fields, f)
 					if count[q.typ] > 1 {
 						fields = append(fields, f)
@@ -166,8 +181,49 @@ func typeFields(t reflect.Type) []Field {
 		i = j
 	}
 
-	slices.SortFunc(out, func(a, b Field) int { return slices.Compare(a.Index, b.Index) })
+	// The v2-backed encoding/json writes an embedded map's members after every
+	// named field, wherever the map is declared.
+	slices.SortFunc(out, func(a, b Field) int {
+		if a.Embed != b.Embed {
+			if a.Embed {
+				return +1
+			}
+			return -1
+		}
+		return slices.Compare(a.Index, b.Index)
+	})
 	return out
+}
+
+// embedOption reports whether the linked encoding/json reads an embed option
+// among opts, the options of an unnamed field's tag. Legacy reads none.
+func embedOption(opts string) bool {
+	if !V2() {
+		return false
+	}
+	for opts != "" {
+		var opt string
+		opt, opts, _ = strings.Cut(opts, ",")
+		switch opt {
+		case "embed":
+			return true
+		case "", "omitempty", "omitzero", "string":
+		default:
+			if _, _, _, embed := probeOption(opt); embed {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// embeddable reports whether the v2-backed encoding/json writes the members of
+// a field of type ft, after one unnamed pointer, in place under an embed
+// option: a json.RawMessage, or a map whose string-kind key has no codec
+// method on the key type or its pointer.
+func embeddable(ft reflect.Type) bool {
+	return ft == rawMessageType ||
+		ft.Kind() == reflect.Map && ft.Key().Kind() == reflect.String && CodecOf(ft.Key()) == (Codec{})
 }
 
 // optionsOf reads the options of a json tag for a field of type ft. The three
@@ -188,7 +244,7 @@ func optionsOf(tag string, ft reflect.Type) (omitEmpty, omitZero, asString bool)
 		case "string":
 			str = true
 		default:
-			e, z, s := probeOption(opt)
+			e, z, s, _ := probeOption(opt)
 			omitEmpty, omitZero, str = omitEmpty || e, omitZero || z, str || s
 		}
 	}
@@ -221,7 +277,10 @@ func quotable(ft reflect.Type) bool {
 	return !V2() || ((c.MarshalJSONTo == NoMethod || ft == numberType) && c.AppendText == NoMethod)
 }
 
-var numberType = reflect.TypeFor[json.Number]()
+var (
+	numberType     = reflect.TypeFor[json.Number]()
+	rawMessageType = reflect.TypeFor[json.RawMessage]()
+)
 
 // isValidTag is encoding/json's legacy rule for a tag name.
 func isValidTag(s string) bool {

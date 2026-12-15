@@ -498,9 +498,8 @@ func at(t *testing.T, v reflect.Value, index []int, alloc bool) reflect.Value {
 }
 
 var (
-	rawMessageType = reflect.TypeFor[json.RawMessage]()
-	timeType       = reflect.TypeFor[time.Time]()
-	vmType         = reflect.TypeFor[VM]()
+	timeType = reflect.TypeFor[time.Time]()
+	vmType   = reflect.TypeFor[VM]()
 )
 
 // fill sets v to a non-zero value distinct from every other value the counter
@@ -1047,4 +1046,378 @@ func TestFieldsStringWithPointerMarshalText(t *testing.T) {
 		t.Errorf("AsString on a ,string %v whose pointer has MarshalText", ft)
 	}
 	checkOptions(t, ft, "v,string", PR(0), PR(1))
+}
+
+// Fixtures for the embed option, which Go 1.27's default encoding/json follows
+// and legacy ignores.
+
+type EmbInner struct {
+	A int `json:"a"`
+	B int `json:"b"`
+}
+type EmbMid struct {
+	M  int      `json:"m"`
+	In EmbInner `json:",embed"`
+}
+type EmbCodec struct {
+	C int `json:"c"`
+}
+
+func (EmbCodec) MarshalJSON() ([]byte, error) { return []byte(`"codec"`), nil }
+
+type EmbKey string
+type EmbTextKey string
+
+func (EmbTextKey) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+// Only the pointers of these key types have a codec method, which still
+// keeps the v2-backed encoding/json from writing the map in place.
+type EmbPtrUnmarshalKey string
+type EmbPtrMarshalKey string
+
+func (*EmbPtrUnmarshalKey) UnmarshalText([]byte) error { return nil }
+func (*EmbPtrMarshalKey) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+type EmbInnerPtr *EmbInner
+type EmbDict map[string]int
+type EmbMapHolder struct {
+	M map[string]int `json:",embed"`
+}
+
+type EmbStruct struct {
+	X  int      `json:"x"`
+	In EmbInner `json:",embed"`
+}
+
+// EmbOuterWins's a sits at depth 0, the promoted a at depth 1.
+type EmbOuterWins struct {
+	In EmbInner `json:",embed"`
+	A  string   `json:"a"`
+}
+type EmbNested struct {
+	X   int    `json:"x"`
+	Mid EmbMid `json:",embed"`
+}
+type EmbPtrStruct struct {
+	X  int       `json:"x"`
+	In *EmbInner `json:",embed"`
+}
+type EmbCodecField struct {
+	X  int      `json:"x"`
+	In EmbCodec `json:",embed"`
+}
+
+// EmbMap declares its map before y; the v2-backed encoding/json writes the
+// map's entries after every named field.
+type EmbMap struct {
+	X int            `json:"x"`
+	M map[string]int `json:",embed"`
+	Y int            `json:"y"`
+}
+type EmbMapKey struct {
+	X int            `json:"x"`
+	M map[EmbKey]int `json:",embed"`
+}
+type EmbMapAny struct {
+	X int            `json:"x"`
+	M map[string]any `json:",embed"`
+}
+type EmbMapRaw struct {
+	X int                        `json:"x"`
+	M map[string]json.RawMessage `json:",embed"`
+}
+type EmbMapPtr struct {
+	X int             `json:"x"`
+	M *map[string]int `json:",embed"`
+}
+type EmbRaw struct {
+	X int             `json:"x"`
+	R json.RawMessage `json:",embed"`
+}
+type EmbRawPtr struct {
+	X int              `json:"x"`
+	R *json.RawMessage `json:",embed"`
+}
+type EmbAnonMap struct {
+	EmbDict `json:",embed"`
+	X       int `json:"x"`
+}
+
+// EmbJunk's option carries trailing junk, which the v2-backed encoding/json
+// reads as embed, as it reads omitempty=1 as omitempty.
+type EmbJunk struct {
+	X int            `json:"x"`
+	M map[string]int `json:",embed=1"` //nolint:staticcheck // fixture: an option with trailing junk
+}
+
+// EmbBadName's tag names are ones the v2-backed encoding/json does not read,
+// so its fields are as unnamed as with an empty name.
+type EmbBadName struct {
+	X  int            `json:"x"`
+	In EmbInner       `json:"'n',embed"` //nolint:staticcheck // fixture: a single-quoted name
+	M  map[string]int `json:"\\,embed"`  //nolint:staticcheck // fixture: a name outside the legacy grammar
+}
+
+// EmbCodecMap's MarshalJSON is not used under the embed option.
+type EmbCodecMap map[string]int
+
+func (EmbCodecMap) MarshalJSON() ([]byte, error) { return []byte(`"codec"`), nil }
+
+type EmbMapCodec struct {
+	X int         `json:"x"`
+	M EmbCodecMap `json:",embed"`
+}
+type EmbTwoMaps struct {
+	A map[string]int `json:",embed"`
+	B map[string]int `json:",embed"`
+}
+type EmbDepth struct {
+	EmbMapHolder
+	N map[string]int `json:",embed"`
+	X int            `json:"x"`
+}
+
+// EmbTwice reaches EmbMapHolder's map twice at one depth, a tie like any name's.
+type EmbTwice struct {
+	A EmbMapHolder `json:",embed"`
+	B EmbMapHolder `json:",embed"`
+	X int          `json:"x"`
+}
+
+// EmbIgnored holds the forms whose embed option the v2-backed encoding/json
+// ignores too: each is an ordinary field.
+type EmbIgnored struct {
+	In EmbInner                   `json:"in,embed"`
+	D  map[string]int             `json:"-,embed"` //nolint:staticcheck // fixture: the key "-"
+	L  []int                      `json:",embed"`
+	A  any                        `json:",embed"`
+	MI map[int]string             `json:",embed"`
+	MK map[EmbTextKey]int         `json:",embed"`
+	P  EmbInnerPtr                `json:",embed"`
+	PU map[EmbPtrUnmarshalKey]int `json:",embed"`
+	PM map[EmbPtrMarshalKey]int   `json:",embed"`
+}
+
+// embUnexported is struct{ u EmbInner `json:",embed"`; X int `json:"x"` }, built
+// at run time because go vet refuses a json tag on an unexported field.
+var embUnexported = reflect.StructOf([]reflect.StructField{
+	{Name: "u", PkgPath: "github.com/qrotux/wireleaf/jsonshape", Type: reflect.TypeFor[EmbInner](), Tag: `json:",embed"`},
+	{Name: "X", Type: reflect.TypeFor[int](), Tag: `json:"x"`},
+})
+
+// reach follows index from the struct v points to and reports false at a nil
+// pointer on the way, where encoding/json writes nothing.
+func reach(v reflect.Value, index []int) (reflect.Value, bool) {
+	v = v.Elem()
+	for _, i := range index {
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return reflect.Value{}, false
+			}
+			v = v.Elem()
+		}
+		v = v.Field(i)
+	}
+	return v, true
+}
+
+// embeddedKeys returns the member names an Embed field's value holds: a map's
+// keys, sorted as encoding/json writes them, or a json.RawMessage's keys.
+func embeddedKeys(t *testing.T, v reflect.Value) []string {
+	t.Helper()
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil
+		}
+		v = v.Elem()
+	}
+	if v.Type() == rawMessageType {
+		if v.Len() == 0 {
+			return nil
+		}
+		return keysOf(members(t, v.Bytes()))
+	}
+	var keys []string
+	for _, k := range v.MapKeys() {
+		keys = append(keys, k.String())
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// checkEmbed compares Fields for the struct p points to with json.Marshal of
+// it: the named fields' keys in order, then the members of the one Embed
+// field, if any. wantEmbed says whether the v2-backed encoding/json writes the
+// members of some map or json.RawMessage in place.
+func checkEmbed(t *testing.T, p any, wantEmbed bool) []Field {
+	t.Helper()
+	v := reflect.ValueOf(p)
+	fs := Fields(v.Type())
+	var want []string
+	embeds := 0
+	for i, f := range fs {
+		sf := v.Type().Elem().FieldByIndex(f.Index)
+		if f.Type != sf.Type || f.Tag != sf.Tag {
+			t.Errorf("%q: Type %v, Tag %q; the field at %v has %v, %q", f.Name, f.Type, f.Tag, f.Index, sf.Type, sf.Tag)
+		}
+		fv, ok := reach(v, f.Index)
+		switch {
+		case !f.Embed:
+			if f.Name == "" {
+				t.Errorf("field at %v has no name and no Embed", f.Index)
+			}
+			if ok {
+				want = append(want, f.Name)
+			}
+		case f.Name != "" || i != len(fs)-1 || f.OmitEmpty || f.OmitZero || f.AsString:
+			t.Errorf("Embed field %+v: want no name, no options, last of %d", f, len(fs))
+		default:
+			embeds++
+			if ok {
+				want = append(want, embeddedKeys(t, fv)...)
+			}
+		}
+	}
+	if want := wantEmbed && V2(); (embeds == 1) != want {
+		t.Errorf("%d Embed fields in %+v, want one: %v", embeds, fs, want)
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if got := keysOf(members(t, b)); !slices.Equal(got, want) {
+		t.Errorf("json.Marshal writes keys %q (%s), Fields reports %q", got, b, want)
+	}
+	return fs
+}
+
+// checkCapture decodes members with and without a named field into a fresh
+// value of p's type: the unknown ones land in the Embed field exactly when
+// Fields reports one, and in no other map or json.RawMessage, including those
+// inside struct fields, such as a deeper embedded map that loses.
+func checkCapture(t *testing.T, p any) {
+	t.Helper()
+	typ := reflect.TypeOf(p).Elem()
+	fresh := reflect.New(typ)
+	if err := json.Unmarshal([]byte(`{"x":1,"k":2,"q":3}`), fresh.Interface()); err != nil {
+		t.Fatalf("json.Unmarshal: %v", err)
+	}
+	embedAt := []int(nil)
+	for _, f := range Fields(typ) {
+		if f.Embed {
+			embedAt = f.Index
+		}
+	}
+	var walk func(st reflect.Type, prefix []int)
+	walk = func(st reflect.Type, prefix []int) {
+		for i := range st.NumField() {
+			index := append(slices.Clone(prefix), i)
+			ft := st.Field(i).Type
+			if ft.Kind() == reflect.Struct {
+				walk(ft, index)
+				continue
+			}
+			if ft.Kind() == reflect.Pointer && ft.Name() == "" {
+				ft = ft.Elem()
+			}
+			if ft.Kind() != reflect.Map && ft != rawMessageType {
+				continue
+			}
+			var want []string
+			if slices.Equal(index, embedAt) {
+				want = []string{"k", "q"}
+			}
+			fv, _ := reach(fresh, index)
+			if got := embeddedKeys(t, fv); !slices.Equal(got, want) {
+				t.Errorf("the field at %v holds %q after decoding, want %q", index, got, want)
+			}
+		}
+	}
+	walk(typ, nil)
+}
+
+func TestFieldsEmbedOption(t *testing.T) {
+	one := map[string]int{"k": 1}
+	raw := json.RawMessage(`{"k":1}`)
+	written := []struct {
+		name      string
+		p         any
+		wantEmbed bool
+		capture   bool
+	}{
+		{"struct", &EmbStruct{1, EmbInner{2, 3}}, false, false},
+		{"outer wins", &EmbOuterWins{EmbInner{1, 2}, "s"}, false, false},
+		{"nested", &EmbNested{1, EmbMid{2, EmbInner{3, 4}}}, false, false},
+		{"pointer set", &EmbPtrStruct{1, &EmbInner{2, 3}}, false, false},
+		{"pointer nil", &EmbPtrStruct{X: 1}, false, false},
+		{"codec", &EmbCodecField{1, EmbCodec{2}}, false, false},
+		{"map", &EmbMap{1, one, 2}, true, true},
+		{"named key", &EmbMapKey{1, map[EmbKey]int{"k": 1}}, true, true},
+		{"any values", &EmbMapAny{1, map[string]any{"k": "s"}}, true, true},
+		{"raw values", &EmbMapRaw{1, map[string]json.RawMessage{"k": raw}}, true, true},
+		{"map pointer", &EmbMapPtr{1, &one}, true, true},
+		{"map pointer nil", &EmbMapPtr{X: 1}, true, true},
+		{"raw", &EmbRaw{1, raw}, true, true},
+		{"raw pointer", &EmbRawPtr{1, &raw}, true, true},
+		{"anonymous map", &EmbAnonMap{EmbDict{"k": 1}, 2}, true, true},
+		{"junk option", &EmbJunk{1, one}, true, true},
+		{"unread names", &EmbBadName{1, EmbInner{2, 3}, one}, true, true},
+		{"codec map", &EmbMapCodec{1, EmbCodecMap{"k": 1}}, true, true},
+		{"two maps", &EmbTwoMaps{one, map[string]int{"q": 2}}, false, true},
+		{"map reached twice", &EmbTwice{EmbMapHolder{one}, EmbMapHolder{map[string]int{"q": 2}}, 3}, false, true},
+		{"depth", &EmbDepth{EmbMapHolder{one}, map[string]int{"q": 2}, 3}, true, true},
+		{"ignored", &EmbIgnored{
+			EmbInner{1, 2}, one, []int{1}, "s", map[int]string{1: "s"}, map[EmbTextKey]int{"k": 1}, &EmbInner{3, 4},
+			map[EmbPtrUnmarshalKey]int{"k": 1}, map[EmbPtrMarshalKey]int{"k": 1},
+		}, false, true},
+	}
+	for _, c := range written {
+		t.Run(c.name, func(t *testing.T) {
+			fs := checkEmbed(t, c.p, c.wantEmbed)
+			if c.capture {
+				checkCapture(t, c.p)
+			}
+			switch c.name {
+			case "two maps":
+				if b, _ := json.Marshal(c.p); V2() && string(b) != "{}" {
+					t.Errorf("json.Marshal = %s, want {}", b)
+				}
+			case "depth":
+				if last := fs[len(fs)-1]; V2() && (!last.Embed || !slices.Equal(last.Index, []int{1})) {
+					t.Errorf("last field %+v, want the depth-0 map at [1] as Embed", last)
+				}
+			case "ignored":
+				if got, want := namesOf(fs), []string{"in", "-", "L", "A", "MI", "MK", "P", "PU", "PM"}; !slices.Equal(got, want) {
+					t.Errorf("Fields names %q, want %q", got, want)
+				}
+			}
+		})
+	}
+
+	t.Run("unexported", func(t *testing.T) {
+		p := reflect.New(embUnexported)
+		p.Elem().Field(1).SetInt(1)
+		fs := checkEmbed(t, p.Interface(), false)
+		if got := namesOf(fs); !slices.Equal(got, []string{"x"}) {
+			t.Errorf("Fields names %q, want [x]", got)
+		}
+	})
+
+	// An embed option the field's type cannot take still clears the field's
+	// other options on the v2-backed encoding/json.
+	t.Run("options", func(t *testing.T) {
+		checkOptions(t, reflect.TypeFor[[]int](), ",embed,omitempty", []int(nil), []int{1})
+		checkOptions(t, reflect.TypeFor[int](), ",embed,string", 0, 5)
+		checkOptions(t, reflect.TypeFor[int](), ",omitzero,embed", 0, 5)
+		checkOptions(t, reflect.TypeFor[[]int](), ",embed=1,omitempty", []int(nil), []int{1})
+	})
+
+	// Spellings the option probe must not read as embed: each leaves an
+	// ordinary field under its Go name.
+	t.Run("not embed", func(t *testing.T) {
+		for _, tag := range []string{", embed", ",Embed", ",'embed'"} {
+			checkOptions(t, reflect.TypeFor[map[string]int](), tag, map[string]int{"k": 1})
+			checkOptions(t, reflect.TypeFor[EmbInner](), tag, EmbInner{1, 2})
+		}
+	})
 }
