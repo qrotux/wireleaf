@@ -681,12 +681,83 @@ func (*inlNT) MarshalText() ([]byte, error) { return nil, nil }
 func (inlNB) InlineJSONSchema()             {}
 func (inlNS) InlineJSONSchema()             {}
 
+type (
+	// inlVX's arms depend on its receiver: the template inlVZ hands out
+	// reaches inlVY, which reaches inlVZ back, while its zero value has none.
+	inlVX struct {
+		Back bool    `json:"back"`
+		Self []inlVX `json:"self"`
+	}
+	inlVY struct {
+		Z []inlVZ `json:"z"`
+	}
+	inlVZ struct {
+		N int `json:"n"`
+	}
+	// inlVW meets inlVX's zero value first, at the key of the template reach.
+	inlVW struct {
+		A []inlVX `json:"a"`
+		C []inlVZ `json:"c"`
+	}
+	inlVH struct {
+		V inlVW `json:"v"`
+	}
+	inlVXH struct {
+		V []inlVX `json:"v"`
+	}
+
+	// inlUT declares a string, which inlUW's doc tag rejects behind two
+	// pointers; the retry walks inlUT's fields, on a cycle with inlUQ and
+	// inlUW. inlUR reaches inlUT's declaration afterwards, which reaches
+	// nothing.
+	inlUT struct {
+		Q []inlUQ `json:"q"`
+	}
+	inlUQ struct {
+		W []inlUW `json:"w"`
+	}
+	inlUW struct {
+		T **inlUT `json:"t" doc:"x"`
+		R []inlUR `json:"r"`
+	}
+	inlUR struct {
+		T []inlUT `json:"t"`
+	}
+	inlUH struct {
+		V []inlUW `json:"v"`
+	}
+	inlURH struct {
+		V []inlUR `json:"v"`
+	}
+)
+
+func (inlVX) InlineJSONSchema() {}
+func (x inlVX) JSONSchemaOneOf() []any {
+	if x.Back {
+		return []any{inlVY{}}
+	}
+	return nil
+}
+func (inlVY) InlineJSONSchema()      {}
+func (inlVZ) InlineJSONSchema()      {}
+func (inlVZ) JSONSchemaOneOf() []any { return []any{inlVX{Back: true}} }
+func (inlVW) InlineJSONSchema()      {}
+func (inlUT) InlineJSONSchema()      {}
+func (inlUT) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"string","description":"d"}`), nil
+}
+func (inlUQ) InlineJSONSchema() {}
+func (inlUW) InlineJSONSchema() {}
+func (inlUR) InlineJSONSchema() {}
+
 // TestInlineSCCShapes pins the components of groups of inline types that
 // reach each other: a group another group reaches is its own, an inline type
 // several members reach stays inline at each reach, a member reached again
 // through a definition is walked there anew, and a type whose pointer codec
 // makes it a string where addressable joins a group only where it is not: a
-// reach of its string form ends the cycle there.
+// reach of its string form ends the cycle there. A template value and a
+// retried rejected hook are walked anew, their types reaching what the zero
+// value or the hook does not.
 func TestInlineSCCShapes(t *testing.T) {
 	limitStack(t)
 	arr := func(field, name string) string {
@@ -708,6 +779,8 @@ func TestInlineSCCShapes(t *testing.T) {
 	ackNT := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[inlNT](): true}}
 	// inlNB, whose map values hold inlNT as an addressable field: a string.
 	nb := `{"type":"object","properties":{"s":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"t":{"type":"string"}},"required":["t"]}}},"required":["s"]}`
+	// inlUR, which holds inlUT's declaration.
+	ur := `{"type":"object","properties":{"t":{"type":["array","null"],"items":{"type":"string","description":"d"}}},"required":["t"]}`
 	// The codec types' slice element, whose MarshalText writes a string.
 	text := `{"type":"object","properties":{"u":{"type":["array","null"],"items":{"type":"string"}}},"required":["u"]}`
 	p := obj("inlP0", arr("p1", "inlP1"), arr("p2", "inlP2"), s) + `,` +
@@ -747,6 +820,15 @@ func TestInlineSCCShapes(t *testing.T) {
 		{"codec-field-in-map-value", ackNT, []reflect.Type{reflect.TypeFor[inlNTH](), reflect.TypeFor[inlNBH]()},
 			`{"inlNBH":{"type":"object","properties":{"v":` + nb + `},"required":["v"]},` +
 				`"inlNTH":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"b":{"type":["array","null"],"items":` + nb + `}},"required":["b"]}}},"required":["v"]}}`},
+		{"template-value", nil, []reflect.Type{reflect.TypeFor[inlVH](), reflect.TypeFor[inlVXH]()},
+			`{"inlVH":{"type":"object","properties":{"v":{"type":"object","properties":{` + arr("a", "inlVX") + `,` + arr("c", "inlVZ") + `},"required":["a","c"]}},"required":["v"]},` +
+				obj("inlVX", `"back":{"type":"boolean"}`, arr("self", "inlVX")) + `,` + obj("inlVXH", arr("v", "inlVX")) + `,` +
+				obj("inlVY", arr("z", "inlVZ")) + `,"inlVZ":{"oneOf":[{"oneOf":[{"$ref":"#/components/schemas/inlVY"}]}]}}`},
+		{"rejected-hook-retry", nil, []reflect.Type{reflect.TypeFor[inlUH](), reflect.TypeFor[inlURH]()},
+			`{` + obj("inlUH", arr("v", "inlUW")) + `,` + obj("inlUQ", arr("w", "inlUW")) + `,` +
+				`"inlURH":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + ur + `}},"required":["v"]},` +
+				`"inlUW":{"type":"object","properties":{"t":{"type":["object","null"],"properties":{` + arr("q", "inlUQ") + `},"required":["q"],"description":"x"},` +
+				`"r":{"type":["array","null"],"items":` + ur + `}},"required":["t","r"]}}`},
 		{"codec-reach-string-first", nil, []reflect.Type{reflect.TypeFor[inlFH](), reflect.TypeFor[inlFTH]()},
 			`{"inlFA":{"type":"object","properties":{"t":{"type":["array","null"],"items":` + text + `},"m":` + m("inlFU") + `},"required":["t","m"]},` +
 				holderJSON("inlFH", "inlFA") + `,"inlFTH":{"type":"object","properties":{"v":` + text + `},"required":["v"]},` +
