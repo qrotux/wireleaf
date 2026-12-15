@@ -706,7 +706,8 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 	if w.preparesAt(t, path, at, d, fail) {
 		return w.valueReach(t, path, site, at)
 	}
-	// Any other failure leaves out every user method of t, its Enum too.
+	// A failure of a method called at every reach leaves out every user method
+	// of t, its Enum too.
 	if !shortCircuited(fail.method) {
 		w.reportFallback(t, at)
 	}

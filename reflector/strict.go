@@ -87,8 +87,8 @@ func (w *walker) report(t reflect.Type, k int, at reach) {
 }
 
 // reportFallback reports t again at a reach whose node falls back to t's kind
-// without its user methods: the report node made before the fallback read a
-// flip the node does not carry.
+// without its user methods: the report `node` made before the fallback read a
+// flip the fallback node does not carry.
 func (w *walker) reportFallback(t reflect.Type, at reach) {
 	if w.reports == nil || w.enumType(t, at.addressable) == "" {
 		return

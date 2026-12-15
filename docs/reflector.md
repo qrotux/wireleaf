@@ -696,7 +696,8 @@ reported or is never reached is not an error.
 - a scalar JSON marshaler typed by its `Enum()` values (see "Flipped nodes"):
   its node is the type its `MarshalJSON` writes. Label 2 still applies to a
   pointer-receiver `MarshalJSON`, since through a value `encoding/json` writes
-  its kind;
+  its kind. A reach that falls back to its kind (behind two pointers, see
+  "Flipped nodes") is reported as `json.Marshaler`;
 - a type reached only under a `component` tag: its schema is replaced by the
   `$ref`. The same type reached elsewhere is reported;
 - map keys: a JSON object key is always a string.
