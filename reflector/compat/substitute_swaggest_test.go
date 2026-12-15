@@ -92,3 +92,110 @@ func TestSubstituteSwaggestHooksNeverRun(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", g, w)
 	}
 }
+
+type (
+	subPK struct{ Hidden int }
+	subPH struct {
+		E subPK `json:"e"`
+	}
+	subPR struct {
+		L []subPH `json:"l"`
+	}
+	subPHX struct {
+		E subExposerK `json:"e"`
+	}
+	subPRX struct {
+		L []subPHX `json:"l"`
+	}
+
+	// subPInlineAs is inline, and its fields are not subPK's.
+	subPInlineAs struct {
+		A string `json:"a"`
+		B int    `json:"b"`
+	}
+
+	subPTPtrs struct {
+		E []*int `json:"e"`
+	}
+	subPRPtrs struct {
+		L []subPTPtrs `json:"l"`
+	}
+	subPTMap struct {
+		E map[string]any `json:"e"`
+	}
+	subPRMap struct {
+		L []subPTMap `json:"l"`
+	}
+	subPTInline struct {
+		E subPInlineAs `json:"e"`
+	}
+	subPRInline struct {
+		L []subPTInline `json:"l"`
+	}
+)
+
+func (subPInlineAs) InlineJSONSchema() {}
+
+func (subPH) PrepareJSONSchema(s *jsonschema.Schema) error { s.WithDescription("prepared"); return nil }
+func (subPHX) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithDescription("prepared")
+	return nil
+}
+func (subPTPtrs) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithDescription("prepared")
+	return nil
+}
+func (subPTMap) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithDescription("prepared")
+	return nil
+}
+func (subPTInline) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithDescription("prepared")
+	return nil
+}
+
+// TestSubstitutePreparerReadBack pins that a Preparer's result is read back
+// by As's Go type at a substituted field, as the walk built it.
+func TestSubstitutePreparerReadBack(t *testing.T) {
+	ptrs, anyMap, inline := reflect.TypeFor[[]*int](), reflect.TypeFor[map[string]any](), reflect.TypeFor[subPInlineAs]()
+	key := reflect.TypeFor[subPK]()
+	cases := []struct {
+		name                         string
+		subs                         map[reflect.Type]reflector.Substitute
+		root, holder, twinRoot, twin reflect.Type
+	}{
+		{"pointer elements", map[reflect.Type]reflector.Substitute{key: {As: ptrs}},
+			reflect.TypeFor[subPR](), reflect.TypeFor[subPH](), reflect.TypeFor[subPRPtrs](), reflect.TypeFor[subPTPtrs]()},
+		{"map of any", map[reflect.Type]reflector.Substitute{key: {As: anyMap}},
+			reflect.TypeFor[subPR](), reflect.TypeFor[subPH](), reflect.TypeFor[subPRMap](), reflect.TypeFor[subPTMap]()},
+		{"InlineJSONSchema", map[reflect.Type]reflector.Substitute{key: {As: inline}},
+			reflect.TypeFor[subPR](), reflect.TypeFor[subPH](), reflect.TypeFor[subPRInline](), reflect.TypeFor[subPTInline]()},
+		{"key declares JSONSchema", map[reflect.Type]reflector.Substitute{reflect.TypeFor[subExposerK](): {As: ptrs}},
+			reflect.TypeFor[subPRX](), reflect.TypeFor[subPHX](), reflect.TypeFor[subPRPtrs](), reflect.TypeFor[subPTPtrs]()},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := (&reflector.Reflector{Substitutes: c.subs}).ReflectComponents([]reflect.Type{c.root}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.twinRoot}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, _ := json.Marshal(got)
+			w, _ := json.Marshal(want)
+			root, holder := c.root.Name(), c.holder.Name()
+			twin := strings.NewReplacer(`"`+root+`"`, `"`+c.twinRoot.Name()+`"`, `"`+holder+`"`, `"`+c.twin.Name()+`"`,
+				`/`+holder+`"`, `/`+c.twin.Name()+`"`).Replace(string(g))
+			// Renamed components sort again by their new names.
+			var renamed map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(twin), &renamed); err != nil {
+				t.Fatal(err)
+			}
+			if g, _ = json.Marshal(renamed); string(g) != string(w) {
+				t.Errorf("got  %s\nwant %s", g, w)
+			}
+		})
+	}
+}

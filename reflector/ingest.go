@@ -126,7 +126,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		}
 		var et reflect.Type
 		if dt != nil && (dt.Kind() == reflect.Slice || dt.Kind() == reflect.Array) {
-			et = dt.Elem()
+			et, _, _, _ = w.substituted(dt.Elem(), reflect.Value{})
 		}
 		switch v := items.(type) {
 		case []any:
@@ -347,7 +347,9 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			if !ok {
 				return nil, fmt.Errorf("reflector: %s: field %s (property %q) produced no schema", path, sf.Name, f.Name)
 			}
-			child, err := w.ingestMap(sub, sf.Type, path+"."+f.Name, in)
+			// The walk built a substituted field as As, so the result reads by As.
+			ft, _, _, _ := w.substituted(sf.Type, reflect.Value{})
+			child, err := w.ingestMap(sub, ft, path+"."+f.Name, in)
 			if err != nil {
 				return nil, err
 			}
@@ -367,7 +369,7 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 	case map[string]any:
 		var vt reflect.Type
 		if dt != nil && dt.Kind() == reflect.Map {
-			vt = dt.Elem()
+			vt, _, _, _ = w.substituted(dt.Elem(), reflect.Value{})
 		}
 		el, err := w.ingestMap(v, vt, path+".additionalProperties", in)
 		if err != nil {
