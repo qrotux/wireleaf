@@ -204,3 +204,26 @@ func TestNonAddressableComponentElements(t *testing.T) {
 		{"a", `{"type":"array","minItems":1,"maxItems":1,"items":{"$ref":"#/components/schemas/TS"}}`, true},
 	})
 }
+
+type (
+	adIfTpl struct {
+		V any `json:"v"`
+	}
+	adIfArm    struct{}
+	adIfHolder struct {
+		A adIfArm `json:"a"`
+	}
+)
+
+func (adIfArm) JSONSchemaOneOf() []any {
+	return []any{adIfTpl{V: adPU{}}, adIfTpl{V: adInPU{}}, adIfTpl{V: map[string]adPU{"k": {}}}}
+}
+
+// TestHeldValueLabels pins that a value an interface holds is never reported
+// for its unmarshal method: decoding into an interface never calls it.
+func TestHeldValueLabels(t *testing.T) {
+	limitStack(t)
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[adIfHolder]()); err != nil {
+		t.Errorf("%v", err)
+	}
+}

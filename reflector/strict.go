@@ -23,7 +23,8 @@ const (
 	// json.Marshal is given a pointer: the schema assumes it is.
 	labelPointerCodec
 	// A map value, or a value reached from one by value, written from its
-	// fields, which the schema describes, but read by an unmarshal method.
+	// fields, which the schema describes, but read by an unmarshal method;
+	// never inside an interface's value, which decoding does not read so.
 	labelMapValue
 	// A type with no write method, written as its kind or fields, which the
 	// schema describes, but read only from the JSON string UnmarshalText takes.
@@ -57,7 +58,7 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	case k == 0 && at.assumed &&
 		(full.MarshalJSON == jsonshape.PointerMethod || full.MarshalText == jsonshape.PointerMethod):
 		return labelPointerCodec
-	case k == 0 && !at.addressable && lost &&
+	case k == 0 && !at.addressable && !at.held && lost &&
 		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
 		return labelMapValue
 	case full.MarshalJSON == jsonshape.NoMethod && full.MarshalText == jsonshape.NoMethod &&

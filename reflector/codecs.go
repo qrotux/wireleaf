@@ -32,6 +32,9 @@ type reach struct {
 	kind        reachKind
 	addressable bool
 	assumed     bool
+	// held: inside a value an interface holds, which decoding never reads
+	// through the methods of the value's type.
+	held bool
 	// fresh: a new reach, behind two or more pointers or inside a tagged
 	// unexported embed, where swaggest's walk never calls the type's methods;
 	// a failing method falls back there instead of failing the call.

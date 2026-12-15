@@ -313,7 +313,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		held, val, _, _ := w.substituted(at.val.Elem().Type(), at.val.Elem())
 		w.held++
 		defer func() { w.held-- }()
-		return w.node(held, path, site, reach{kind: at.kind, val: val, parent: at.parent})
+		return w.node(held, path, site, reach{kind: at.kind, held: true, val: val, parent: at.parent})
 	}
 	visible := at.addressable
 	if swaggestStruct(t) {
@@ -504,16 +504,16 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 		if base64Slice(t, at.addressable) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, ContentEncoding: "base64"}, nil
 		}
-		return w.array(t, path, site, reach{kind: reachElem, addressable: true, val: liveItem(at.val)})
+		return w.array(t, path, site, reach{kind: reachElem, addressable: true, held: at.held, val: liveItem(at.val)})
 	case reflect.Array:
-		return w.array(t, path, site, reach{kind: reachElem, addressable: at.addressable, assumed: at.assumed, val: liveItem(at.val)})
+		return w.array(t, path, site, reach{kind: reachElem, addressable: at.addressable, assumed: at.assumed, held: at.held, val: liveItem(at.val)})
 	case reflect.Map:
 		if !encodableKey(t.Key()) {
 			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
 		}
 		n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}}
 		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}",
-			reach{kind: reachMapValue, val: liveMapValue(at.val), parent: n})
+			reach{kind: reachMapValue, held: at.held, val: liveMapValue(at.val), parent: n})
 		if err != nil {
 			return nil, err
 		}
@@ -635,19 +635,19 @@ func (w *walker) object(t reflect.Type, path string, at reach) (*apidoc.IRNode, 
 	}
 	for _, f := range jsonshape.Fields(t) {
 		sf := t.FieldByIndex(f.Index)
+		// A field is as addressable as its struct, unless an embedded pointer
+		// leads to it.
+		fat := reach{kind: reachField, addressable: at.addressable, assumed: at.addressable, held: at.held, val: liveField(val, f.Index), parent: n}
+		if throughEmbeddedPointer(t, f.Index) {
+			fat.addressable, fat.assumed = true, false
+		}
 		if f.Embed {
-			ap, err := w.embeddedField(f, sf, path, liveField(val, f.Index), n)
+			ap, err := w.embeddedField(f, sf, path, fat)
 			if err != nil {
 				return nil, err
 			}
 			n.AdditionalProperties = ap
 			continue
-		}
-		// A field is as addressable as its struct, unless an embedded pointer
-		// leads to it.
-		fat := reach{kind: reachField, addressable: at.addressable, assumed: at.addressable, val: liveField(val, f.Index), parent: n}
-		if throughEmbeddedPointer(t, f.Index) {
-			fat.addressable, fat.assumed = true, false
 		}
 		// The policy sees the key; a Null entry lifts its verdict.
 		verdict := w.policy(sf)
@@ -820,8 +820,8 @@ func (w *walker) docTag(n *apidoc.IRNode, tag reflect.StructTag, prefix, path st
 // embeddedField is the additionalProperties the embed-option field f, whose
 // declaration is sf, gives the object parent. A `component` tag on a map
 // replaces its values, as on a map property; the embed has no property
-// name, so its Go name stands in on the error path.
-func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
+// name, so its Go name stands in on the error path. at is the field's reach.
+func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path string, at reach) (*apidoc.IRNode, error) {
 	if err := unreadKey(f.Tag, path+"."+sf.Name); err != nil {
 		return nil, err
 	}
@@ -832,7 +832,7 @@ func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path s
 	if tagged {
 		w.untracked++
 	}
-	ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name}, val, parent)
+	ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name}, at)
 	if tagged {
 		w.untracked--
 	}
@@ -849,8 +849,10 @@ func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path s
 
 // embedded is the additionalProperties of an object whose field of type ft
 // encoding/json writes in place under the embed option: a map's value at a
-// map-value reach, or anything for a json.RawMessage.
-func (w *walker) embedded(ft reflect.Type, path string, site *tagSite, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
+// map-value reach, or anything for a json.RawMessage. at is the field's
+// reach.
+func (w *walker) embedded(ft reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	val := at.val
 	if ft.Name() == "" && ft.Kind() == reflect.Pointer {
 		ft, val = ft.Elem(), liveElem(val, 1)
 	}
@@ -858,7 +860,7 @@ func (w *walker) embedded(ft reflect.Type, path string, site *tagSite, val refle
 		return emptyOpaque(), nil
 	}
 	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}",
-		reach{kind: reachMapValue, val: liveMapValue(val), parent: parent})
+		reach{kind: reachMapValue, held: at.held, val: liveMapValue(val), parent: at.parent})
 }
 
 // array is a slice or array node whose elements are at elem. An array's node
