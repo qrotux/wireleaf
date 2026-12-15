@@ -200,14 +200,19 @@ rule decides:
    `UnmarshalText` (`big.Int`, `big.Float`, `decimal.Decimal`), or a type with
    both `MarshalText` and `UnmarshalText` and no `MarshalJSON`, is
    `{"type":"string"}`. A non-struct type with `MarshalJSON`, `MarshalText` and
-   `UnmarshalText` (the `type Status int` enum pattern) stays its kind.
+   `UnmarshalText` (the `type Status int` enum pattern) follows rule 8.
 7. **A text marshaler without unmarshaler** (a visible `MarshalText`, no
    `UnmarshalText`, no `MarshalJSON`) is `{"type":"string"}`, the string it
    writes. A **struct requested as a root** stays the object of its fields, so
    `SchemaFor`, edge stitching, `FieldUnion` and `Set` keep an object to work
    on; reached anywhere else it is the string, inline.
 8. **A JSON marshaler** (a visible `MarshalJSON`) is described from its kind or
-   fields, and `StrictMarshalers` reports it.
+   fields, and `StrictMarshalers` reports it. A scalar one whose
+   `Enum()`/`NamedEnum()` values include one its kind's JSON type does not
+   admit takes the one JSON type the values share (`type Color int` listing
+   `"red","green"` is `{"type":"string","enum":["red","green"]}`) and is not
+   reported; values of several JSON types are an error (see "Flipped nodes" and
+   "Errors").
 9. **The kind walk:** a struct is an object, a slice or array an array, a map
    an object with `additionalProperties`, a scalar its JSON type.
 
@@ -301,7 +306,10 @@ with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
   `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
   re-encoded as the JSON text of the value (`1` becomes `"1"`). A named type
-  that would otherwise be a definition is inlined there. A validation tag
+  that would otherwise be a definition is inlined there. On a type with a
+  `MarshalJSON` or `MarshalText` `encoding/json` ignores the option (see
+  [jsonshape.md](jsonshape.md)), so the field keeps that type's node, a flipped
+  one included. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
 - **Constraint tags** follow swaggest's tag dialect and land in the IR's typed
@@ -311,7 +319,9 @@ with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
   values are of another JSON type, including a named slice with `Enum()`, is
   a reflection error — put the values on the elements with `items.enum` /
   `additionalProperties.enum`; an enum of the container's own kind, such as
-  `enum:"[[1,2]]"` on `[]int`, is accepted), plus `const`, `default`, `examples`,
+  `enum:"[[1,2]]"` on `[]int`, is accepted; an `Enum()`/`NamedEnum()` value a
+  scalar's node does not admit is a reflection error too, unless rule 8 types
+  the node by those values), plus `const`, `default`, `examples`,
   `readOnly`/`writeOnly`/`deprecated`, item/property counts, `uniqueItems`,
   `contentEncoding`/`contentMediaType`. `x-…` keys go into IR Extensions (any
   `$ref` inside an extension value is rewritten into document coordinates so
@@ -405,8 +415,17 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a tag, an `Enum()` value or a Preparer that targets a flipped node's old type | see "Flipped nodes" | |
+| a scalar's `Enum()`/`NamedEnum()` value its node does not admit outside a flip: a plain kind, or a pointer-receiver `MarshalJSON` hidden at a map value (rule 5), listing a value of another JSON type; or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
+| a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
+
+`<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
+value's JSON text, and the articles are those of "Flipped nodes". Beside a
+visible `MarshalJSON` the second error, which counts scalar values only, comes
+first, and an object or array value is named before a scalar the kind refuses. Neither error
+is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms replace the enum or a
+Preparer runs: they own the final schema.
 
 The name check, the `component` tag's errors and the rejected constructs keep
 their wording.
@@ -422,6 +441,7 @@ the reflector describes what `encoding/json` writes:
 | `json.Number` | a string | a number |
 | a named byte slice (a non-exact byte slice) | an array | a base64 string |
 | a pointer-receiver codec at a map value (rule 5), where the JSON type changes (`big.Int`, a type with a pointer `MarshalJSON` and a value `MarshalText`) | a string, or the kind | an object, or a string |
+| a scalar JSON marshaler typed by its `Enum()` values (rule 8) | the kind's type | the values' type |
 
 A tag, an `Enum()` value or a Preparer aimed at the old node would land on a
 node of another type, so it is an error. A tag targets the field's own node or
@@ -436,6 +456,7 @@ the element its `items.`/`additionalProperties.` prefix names; it is
 | `json.Number` | `minLength`, `maxLength`, `pattern`, `format`, `enum`, `const`, `default`, `example`, `examples` |
 | a named byte slice | `minItems`, `maxItems`, `uniqueItems`, `enum`, `const`, `default`, `example`, `examples`, any `items.*` constraint key |
 | a pointer-receiver codec at a map value | the list of the old node's type, by the rows above |
+| a scalar JSON marshaler typed by its `Enum()` values | the list of the old node's type, by the rows above |
 
 The value keys (`enum`, `const`, `default`, `example`, `examples`) are judged
 by value: a value the new node admits is kept on it (`Level` with
@@ -457,6 +478,18 @@ kind does not flip.
   but the type is written as a <new>`. A Preparer that writes only what the
   new node takes (a `format` on the string) works. A Preparer that fails
   follows "Schema methods" like any failing method.
+
+A scalar JSON marshaler is typed by its `Enum()`/`NamedEnum()` values, read on
+a zero receiver, where its `MarshalJSON` is visible and a value is one the
+kind's type does not admit. The values must share one JSON type, null counting
+for none: strings give a string, booleans a boolean, numbers an integer, or a
+number when one is fractional. The kind's own keys, such as a `uint`'s
+`minimum`, are not carried over. An `Enum()` that fails gives no flip and
+follows "Schema methods". A field written as `$ref` to the definition takes no
+`enum` tag, as any reference; an inline node reads it by the new type. Behind
+two pointers a mismatched tag (`minimum`) is a failure of the `Enum` method
+there, so by "Receivers" the field is described as its kind without its
+methods.
 
 The articles follow the type: `an integer`, `an object`, `an array`.
 
@@ -657,6 +690,10 @@ reported or is never reached is not an error.
   declared schema, since a `Set` delta cannot address an opaque schema;
 - types that declare their own schema (Exposer, RawExposer) — the schema does
   not come from their fields;
+- a scalar JSON marshaler typed by its `Enum()` values (see "Flipped nodes"):
+  its node is the type its `MarshalJSON` writes. Label 2 still applies to a
+  pointer-receiver `MarshalJSON`, since through a value `encoding/json` writes
+  its kind;
 - a type reached only under a `component` tag: its schema is replaced by the
   `$ref`. The same type reached elsewhere is reported;
 - map keys: a JSON object key is always a string.

@@ -760,9 +760,11 @@ Known, deliberate limits — read these before porting an existing huma service.
 - **Documents follow `encoding/json`.** The reflector describes what
   `encoding/json` writes at each position: a `json.Number` is a number, a
   named byte slice a base64 string, a text marshaler without unmarshaler a
-  string (a struct root stays an object), and a pointer-receiver codec as a map
-  value is written from its fields. A constraint tag, an `Enum()` value or a
-  Preparer aimed at the old JSON type of such a node is a reflection error. See
+  string (a struct root stays an object), a pointer-receiver codec as a map
+  value is written from its fields, and a scalar with `MarshalJSON` whose
+  `Enum()` values its kind does not admit is the one JSON type they share. A
+  constraint tag, an `Enum()` value or a Preparer aimed at the old JSON type of
+  such a node is a reflection error. See
   [`docs/reflector.md` → Flipped nodes](docs/reflector.md#flipped-nodes).
 - **Strict casing is process-global.** `NewConfig` sets
   `huma.ValidateStrictCasing = true` once, so property names are matched
