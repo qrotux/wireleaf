@@ -303,8 +303,8 @@ type marEnumColorHolder struct {
 	M map[string]marEnumColor `json:"m"`
 }
 
-// marPtrColor's pointer MarshalJSON is visible at a field, where its node
-// takes the string type.
+// marPtrColor's pointer MarshalJSON is assumed visible at a field reached by
+// value, where its node takes the string type.
 type marPtrColor int
 
 func (*marPtrColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
@@ -326,16 +326,19 @@ type marPtrOkHolder struct {
 	M map[string]marPtrOk `json:"m"`
 }
 
-// A scalar typed by its Enum values is described as what it writes, as a
-// declared schema is, so it is not reported and its acknowledgement changes
-// nothing; where the flip does not apply the report stays.
+// A scalar typed by its Enum values is described as what its MarshalJSON
+// writes, so it is not reported as a json.Marshaler and its acknowledgement
+// changes nothing; the pointer-codec label, and the report where the flip does
+// not apply, stay.
 func TestStrictMarshalersEnumFlip(t *testing.T) {
 	root := reflect.TypeFor[marEnumColorHolder]()
 	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err != nil {
 		t.Errorf("flipped: %v", err)
 	}
-	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrColorHolder]()); err != nil {
-		t.Errorf("pointer marshaler at a field: %v", err)
+	// The flip assumes a pointer; through a value json.Marshal writes the kind.
+	wantPtr := marWant(marTestPkg + "marPtrColor (pointer-receiver codec: written as its fields when marshalled through a value)")
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, reflect.TypeFor[marPtrColorHolder]()); err == nil || err.Error() != wantPtr {
+		t.Errorf("pointer marshaler at a field:\n got  %v\n want %s", err, wantPtr)
 	}
 	plain, err := (&reflector.Reflector{StrictMarshalers: true}).ReflectComponents([]reflect.Type{root}, nil)
 	if err != nil {

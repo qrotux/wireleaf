@@ -36,12 +36,14 @@ var strictLabelText = [...]string{
 	labelText:         "encoding.TextMarshaler",
 }
 
-// strictReach is the label t gets at a reach through k pointers.
-func strictReach(t reflect.Type, k int, at reach) strictLabel {
+// strictReach is the label t gets at a reach through k pointers. flipped
+// marks a scalar typed by its Enum values there, whose node describes what
+// its MarshalJSON writes.
+func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	c, lost := visibleCodec(t, k > 0 || at.addressable)
 	full := jsonshape.CodecOf(t)
 	switch {
-	case c.MarshalJSON != jsonshape.NoMethod:
+	case c.MarshalJSON != jsonshape.NoMethod && !flipped:
 		return labelMarshaler
 	case at.kind == reachRoot && textRoot(t):
 		return labelText
@@ -58,14 +60,12 @@ func strictReach(t reflect.Type, k int, at reach) strictLabel {
 // report records the label of t at a reach through k pointers, in the
 // definition being built. A type with a declared, fixed or opaque schema is
 // never reported, nor is anything under a `component` tag, which replaces the
-// value with a $ref, nor a scalar typed by its Enum values at a reach where
-// that type is what its MarshalJSON writes.
+// value with a $ref.
 func (w *walker) report(t reflect.Type, k int, at reach) {
-	if w.reports == nil || w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) ||
-		w.enumType(t, k > 0 || at.addressable) != "" {
+	if w.reports == nil || w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
 		return
 	}
-	l := strictReach(t, k, at)
+	l := strictReach(t, k, at, w.enumType(t, k > 0 || at.addressable) != "")
 	if l == labelNone {
 		return
 	}
