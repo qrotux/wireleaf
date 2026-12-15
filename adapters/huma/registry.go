@@ -508,10 +508,11 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 				out[n] = append(out[n], cur)
 			}
 			// An embedded field jsonshape lists under its own index is written
-			// under a key, not flattened, so the reflector substitutes it.
+			// under a key, so the reflector substitutes it; a map written in
+			// place under the embed option keeps its type, only its elements are.
 			keyed := map[int]bool{}
 			for _, f := range jsonshape.Fields(cur) {
-				if len(f.Index) == 1 {
+				if len(f.Index) == 1 && !f.Embed {
 					keyed[f.Index[0]] = true
 				}
 			}

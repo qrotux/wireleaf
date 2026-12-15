@@ -14,6 +14,7 @@ import (
 
 	"github.com/qrotux/wireleaf/adapters/huma/internal/collide"
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -281,7 +282,7 @@ type subEmbedAndField struct {
 	F SubEmbedded `json:"f"`
 }
 
-// An embedded type is never substituted, as in the reflector; a field of the same type still is.
+// An embedded struct encoding/json flattens is not substituted, as in the reflector; a field of the same type still is.
 func TestAuxTypesKeepsEmbeddedTypes(t *testing.T) {
 	stub := stubSubstituter{reflect.TypeFor[SubEmbedded](): {As: reflect.TypeFor[SubTarget]()}}
 
@@ -382,5 +383,27 @@ func TestAuxTypesSubstitutesUnflattenedEmbeds(t *testing.T) {
 		if len(got["SubTarget"]) != 1 || len(got["SubEmbedded"]) != 0 {
 			t.Fatalf("%v: candidates = %v, want SubTarget and no SubEmbedded", root, got)
 		}
+	}
+}
+
+type SubMembers map[string]SubKeys
+
+type subEmbedMembers struct {
+	SubMembers `json:",embed"`
+}
+
+// A map written in place under the embed option keeps its own type, as in the
+// reflector, which substitutes only its elements.
+func TestAuxTypesKeepsAnEmbedOptionMap(t *testing.T) {
+	if !jsonshape.V2() {
+		t.Skip("the embed option needs the v2-backed encoding/json")
+	}
+	stub := stubSubstituter{
+		reflect.TypeFor[SubMembers](): {As: reflect.TypeFor[subRootTwice]()},
+		reflect.TypeFor[SubKeys]():    {As: reflect.TypeFor[SubTarget]()},
+	}
+	got := auxTypes(reflect.TypeFor[subEmbedMembers](), stub)
+	if len(got["SubTarget"]) != 1 || len(got["subRootTwice"]) != 0 {
+		t.Fatalf("candidates = %v, want SubTarget and no subRootTwice", got)
 	}
 }
