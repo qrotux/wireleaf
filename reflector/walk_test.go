@@ -3,7 +3,9 @@ package reflector_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -96,9 +98,20 @@ type (
 		V    T          `json:"v"`
 		Kids []GTree[T] `json:"kids"`
 	}
+	GOpt[T any] struct {
+		V T `json:"v"`
+	}
+	gOpts struct {
+		A GOpt[string]  `json:"a"`
+		B GOpt[*string] `json:"b"`
+	}
+	// Leaf shares its name with corpus.Leaf, so their pages collide.
+	Leaf struct {
+		B bool `json:"b"`
+	}
 	gPages struct {
-		A GPage[GLeaf]   `json:"a"`
-		B GPage[[]GLeaf] `json:"b"`
+		A GPage[Leaf]        `json:"a"`
+		B GPage[corpus.Leaf] `json:"b"`
 	}
 	Ünit struct {
 		N int `json:"n"`
@@ -109,19 +122,41 @@ func TestGenericComponentNames(t *testing.T) {
 	for in, want := range map[string]string{
 		"Page[main.Leaf]":                                      "PageLeaf",
 		"Page[example.com/gen/v2/sub.Leaf]":                    "PageLeaf",
-		"Page[[]example.com/gen/v2/sub.Leaf]":                  "PageLeaf",
-		"Page[*example.com/gen/v2/sub.Leaf]":                   "PageLeaf",
 		"Pair[string,map[string]example.com/gen/v2/sub.Leaf]":  "PairStringMapStringLeaf",
 		"Page[main.Page[int]]":                                 "PagePageInt",
 		"Page[struct { X int }]":                               "PageStructXInt",
 		"Page[interface {}]":                                   "PageInterface",
 		"Page[github.com/go-chi/x.Leaf]":                       "PageLeaf",
 		"Page[gopkg.in/yaml.v3.Node]":                          "PageNode",
-		"Pair[example.com/a.Leaf,*gopkg.in/yaml.v3.Node]":      "PairLeafNode",
-		"Page[map[example.com/a.Key][]example.com/b/v2.Value]": "PageMapKeyValue",
+		"Pair[example.com/a.Leaf,*gopkg.in/yaml.v3.Node]":      "PairLeafPtrNode",
+		"Page[map[example.com/a.Key][]example.com/b/v2.Value]": "PageMapKeyListValue",
 	} {
 		if got := reflector.SanitiseGenericName(in); got != want {
 			t.Errorf("SanitiseGenericName(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	// A pointer or slice argument leaves a token, so the forms stay apart; an
+	// array length stays a bare piece.
+	for _, c := range []struct{ in, want string }{
+		{"Opt[string]", "OptString"},
+		{"Opt[*string]", "OptPtrString"},
+		{"Page[example.com/gen/v2/sub.Leaf]", "PageLeaf"},
+		{"Page[*example.com/gen/v2/sub.Leaf]", "PagePtrLeaf"},
+		{"Page[[]example.com/gen/v2/sub.Leaf]", "PageListLeaf"},
+		{"Page[*[]example.com/gen/v2/sub.Leaf]", "PagePtrListLeaf"},
+		{"Page[[]*example.com/gen/v2/sub.Leaf]", "PageListPtrLeaf"},
+		{"Page[**example.com/gen/v2/sub.Leaf]", "PagePtrPtrLeaf"},
+		{"Page[[][]example.com/gen/v2/sub.Leaf]", "PageListListLeaf"},
+		{"Page[example.com/gen/v2/sub.Opt[*example.com/gen/v2/sub.Leaf]]", "PageOptPtrLeaf"},
+		{"Pair[string,map[string]*example.com/gen/v2/sub.Leaf]", "PairStringMapStringPtrLeaf"},
+		{"Page[map[string][]*example.com/gen/v2/sub.Leaf]", "PageMapStringListPtrLeaf"},
+		{"Page[[2]example.com/gen/v2/sub.Leaf]", "Page2Leaf"},
+		{"Page[[2]*example.com/gen/v2/sub.Leaf]", "Page2PtrLeaf"},
+		{"Page[[][2]example.com/gen/v2/sub.Leaf]", "PageList2Leaf"},
+	} {
+		if got := reflector.SanitiseGenericName(c.in); got != c.want {
+			t.Errorf("SanitiseGenericName(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 
@@ -133,6 +168,9 @@ func TestGenericComponentNames(t *testing.T) {
 		{reflect.TypeFor[*GPage[GLeaf]](), "GPageGLeaf"},
 		{reflect.TypeFor[GPair[string, map[string]GLeaf]](), "GPairStringMapStringGLeaf"},
 		{reflect.TypeFor[GPage[GPage[int]]](), "GPageGPageInt"},
+		{reflect.TypeFor[GPage[*GLeaf]](), "GPagePtrGLeaf"},
+		{reflect.TypeFor[GPage[[]GLeaf]](), "GPageListGLeaf"},
+		{reflect.TypeFor[GPage[[2]GLeaf]](), "GPage2GLeaf"},
 		{reflect.TypeFor[GLeaf](), "GLeaf"},
 		{reflect.TypeFor[Ünit](), "Ünit"},
 		{reflect.TypeFor[GPage[Ünit]](), "GPageNit"},
@@ -154,12 +192,32 @@ func TestGenericComponentNames(t *testing.T) {
 		t.Errorf("Ünit:\n got  %s\n want %s", got, want)
 	}
 
+	for _, c := range []struct {
+		roots []reflect.Type
+		want  []string
+	}{
+		{[]reflect.Type{reflect.TypeFor[gOpts]()}, []string{"GOptPtrString", "GOptString", "gOpts"}},
+		{
+			[]reflect.Type{reflect.TypeFor[GPage[GLeaf]](), reflect.TypeFor[GPage[*GLeaf]](), reflect.TypeFor[GPage[[]GLeaf]]()},
+			[]string{"GLeaf", "GPageGLeaf", "GPageListGLeaf", "GPagePtrGLeaf"},
+		},
+	} {
+		out, err := reflectWith(t, nil, c.roots...)
+		if err != nil {
+			t.Errorf("%v: %v", c.roots, err)
+			continue
+		}
+		if got := slices.Sorted(maps.Keys(out)); !slices.Equal(got, c.want) {
+			t.Errorf("%v: components %q, want %q", c.roots, got, c.want)
+		}
+	}
+
 	_, err := reflectWith(t, nil, reflect.TypeFor[gPages]())
-	a, b := reflect.TypeFor[GPage[GLeaf]](), reflect.TypeFor[GPage[[]GLeaf]]()
-	if a.Name() > b.Name() {
+	a, b := reflect.TypeFor[GPage[Leaf]](), reflect.TypeFor[GPage[corpus.Leaf]]()
+	if a.PkgPath()+"."+a.Name() > b.PkgPath()+"."+b.Name() {
 		a, b = b, a
 	}
-	wantErr := fmt.Sprintf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", "GPageGLeaf", a, b)
+	wantErr := fmt.Sprintf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", "GPageLeaf", a, b)
 	if err == nil || err.Error() != wantErr {
 		t.Errorf("gPages: error %v, want %s", err, wantErr)
 	}

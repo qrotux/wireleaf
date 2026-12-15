@@ -840,3 +840,33 @@ func TestDeclaredNullComponentRegistersForBothReaches(t *testing.T) {
 		t.Errorf("DNBox served %s, want %s", got, want)
 	}
 }
+
+type GenOpt[T any] struct {
+	V T `json:"v"`
+}
+
+type GenOptBody struct {
+	A GenOpt[string]  `json:"a"`
+	B GenOpt[*string] `json:"b"`
+}
+
+// The test pins two distinct components, not their spelling, so it holds for
+// either reflection engine.
+func TestGenericPointerArgumentGetsItsOwnComponent(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerBody[GenOptBody](api, "post-opts", "/opts")
+	props := servedProps(t, api, "GenOptBody")
+	var names []string
+	for _, p := range []string{"a", "b"} {
+		ref, _ := props[p].(map[string]any)["$ref"].(string)
+		name, ok := strings.CutPrefix(ref, "#/components/schemas/")
+		if !ok {
+			t.Fatalf("%s = %v, want a component $ref", p, props[p])
+		}
+		servedProps(t, api, name)
+		names = append(names, name)
+	}
+	if names[0] == names[1] {
+		t.Errorf("a and b share component %q", names[0])
+	}
+}

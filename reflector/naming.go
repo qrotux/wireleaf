@@ -28,9 +28,14 @@ func ComponentName(t reflect.Type) string {
 }
 
 // sanitiseGenericName folds a generic instantiation's reflect name into the
-// component-name alphabet: every package qualifier goes, then each run of
-// [A-Za-z0-9_] becomes one piece with its first letter upper-cased.
+// component-name alphabet: a pointer becomes Ptr and a slice List, every
+// package qualifier goes, then each run of [A-Za-z0-9_] becomes one piece with
+// its first letter upper-cased.
 func sanitiseGenericName(name string) string {
+	// Without the tokens Page[Leaf], Page[*Leaf] and Page[[]Leaf] share one
+	// name. Only a slice writes "[]": a type-argument list or an array length
+	// never closes right after it opens.
+	name = strings.NewReplacer("[]", " List ", "*", " Ptr ").Replace(name)
 	var b strings.Builder
 	for _, tok := range strings.FieldsFunc(name, func(r rune) bool { return strings.ContainsRune("[],* ", r) }) {
 		// The qualifier ends at the last dot before an identifier, so the dots

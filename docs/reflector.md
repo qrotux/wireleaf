@@ -345,15 +345,19 @@ with one name both become definitions, and remain an error.
 
 A **generic instantiation** is named by `ComponentName`'s rule, because its
 `reflect` name (`Page[example.com/app/sub.Leaf]`) lies outside the
-component-name alphabet: every package qualifier is dropped, the rest is split
-at every character outside `[A-Za-z0-9_]`, and the pieces are joined with
-their first letters upper-cased. `Page[main.Leaf]` is `PageLeaf`,
-`Pair[string,map[string]sub.Leaf]` is `PairStringMapStringLeaf`,
-`Page[struct { X int }]` is `PageStructXInt`. Slices and pointers leave no
-mark, so `Page[Leaf]`, `Page[*Leaf]` and `Page[[]Leaf]` reached in one call
-collide, as do `Page[a.Leaf]` and `Page[b.Leaf]`; give each one after the first
-an `overrides` entry. A non-generic name is kept as is, even outside the
-alphabet (`type Ünit` is `Ünit`).
+component-name alphabet: a pointer `*` becomes the piece `Ptr` and a slice
+`[]` the piece `List` (huma's `DefaultSchemaNamer` writes `List` too), every
+package qualifier is dropped, the rest is split at every character outside
+`[A-Za-z0-9_]`, and the pieces are joined with their first letters
+upper-cased. `Page[main.Leaf]` is `PageLeaf`, `Page[*main.Leaf]` is
+`PagePtrLeaf`, `Page[[]main.Leaf]` is `PageListLeaf`, `Page[[]*main.Leaf]` is
+`PageListPtrLeaf`, `Opt[*string]` is `OptPtrString`,
+`Pair[string,map[string]*sub.Leaf]` is `PairStringMapStringPtrLeaf`,
+`Page[struct { X int }]` is `PageStructXInt`. An array length is a bare piece:
+`Page[[2]main.Leaf]` is `Page2Leaf`. Dropping the qualifier makes
+`Page[a.Leaf]` and `Page[b.Leaf]` reached in one call collide; give each one
+after the first an `overrides` entry. A non-generic name is kept as is, even
+outside the alphabet (`type Ünit` is `Ünit`).
 
 An **anonymous struct** has no type name, so it yields no definition: it is
 inlined where it appears, and as a root type it is simply absent from the
