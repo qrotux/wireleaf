@@ -148,6 +148,11 @@ type facts struct {
 	// mapForms: a map value of T reached whose form, written as T's fields
 	// because every write method of T needs a pointer, contains T again.
 	mapForms map[reflect.Type]bool
+	// dropped records each new reach of T whose field's tags rejected T's
+	// hook results, so T was built there without its user methods; hookless
+	// holds the types for which that is every reach.
+	dropped  []edge
+	hookless map[reflect.Type]bool
 }
 
 // reachClass is the class of a recorded reach.
@@ -183,6 +188,7 @@ func newFacts() *facts {
 		zero: map[reflect.Type]bool{}, fresh: map[reflect.Type]bool{}, hidden: map[reflect.Type]bool{}, plain: map[reflect.Type]bool{},
 		forms: map[reflect.Type]map[string]formRec{}, zeroFailed: map[reflect.Type]bool{},
 		failed: map[reflect.Type]bool{}, cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
+		hookless: map[reflect.Type]bool{},
 	}
 }
 
@@ -224,12 +230,139 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			f.forms[r.t][r.key] = r
 		}
 	}
+	// Each dropped reach is also one of the new reaches noted.
+	fresh, dropped := map[reflect.Type]int{}, map[reflect.Type]int{}
+	for _, e := range f.edges {
+		if walked[e.ctx] && e.class == classFresh {
+			fresh[e.t]++
+		}
+	}
+	for _, e := range f.dropped {
+		if walked[e.ctx] {
+			dropped[e.t]++
+		}
+	}
+	for t, n := range dropped {
+		if n == fresh[t] && !f.zero[t] && !f.hidden[t] && len(f.forms[t]) == 0 {
+			f.hookless[t] = true
+		}
+	}
 }
 
 // placed reports a type whose placement depends on the census: every other
 // type is placed by its zero receiver alone.
 func (f *facts) placed() bool {
-	return len(f.failed) > 0 || len(f.cut) > 0 || len(f.mapForms) > 0 || len(f.hidden) > 0 || len(f.forms) > 0
+	return len(f.failed) > 0 || len(f.cut) > 0 || len(f.mapForms) > 0 || len(f.hidden) > 0 || len(f.forms) > 0 ||
+		len(f.dropped) > 0
+}
+
+// userMethods reports a type with any user schema method.
+func userMethods(t reflect.Type) bool {
+	if declares(t) || preparer(t) || enumer(t) || namedEnumer(t) || described(t) || titled(t) {
+		return true
+	}
+	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
+		if armsExposer(t, m) {
+			return true
+		}
+	}
+	for _, m := range []string{"JSONSchemaNot", "JSONSchemaIf", "JSONSchemaThen", "JSONSchemaElse"} {
+		if valueExposer(t, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// rejectsHooks reports a new reach of t, where the engine never called t's
+// user methods, whose node n the field's tags reject: applying them failed,
+// or n is a reference that drops the tags only an inline node takes. Such a
+// result is the hooks' failure at that reach, which falls back to t without
+// them.
+func (w *walker) rejectsHooks(t reflect.Type, fresh bool, n *apidoc.IRNode, err error, inlineTags bool) bool {
+	if !fresh || w.hookless != nil || t.Kind() == reflect.Interface || !userMethods(t) || w.skipped(t, "*") {
+		return false
+	}
+	return err != nil || inlineTags && n.Kind == apidoc.KindRef
+}
+
+// withoutHooks runs attempt again with t's user methods left out at its new
+// reach and wherever the attempt reads t's enum. The result stands when the
+// tags take it: without the error the first attempt had, or as an inline
+// node where the first was a reference. Otherwise what the second attempt
+// recorded is undone.
+func (w *walker) withoutHooks(t reflect.Type, failed bool, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool) {
+	uses := maps.Clone(w.uses[w.ctx])
+	var reports map[reflect.Type]strictLabel
+	if w.reports != nil {
+		reports = maps.Clone(w.reports[w.ctx])
+	}
+	skip, skipped := w.skip[t]
+	w.skip[t] = map[string]bool{"*": true}
+	w.hookless = t
+	n, c, err := attempt()
+	w.hookless = nil
+	delete(w.skip, t)
+	if skipped {
+		w.skip[t] = skip
+	}
+	if err != nil || !failed && n.Kind == apidoc.KindRef {
+		w.uses[w.ctx] = uses
+		if w.reports != nil {
+			w.reports[w.ctx] = reports
+		}
+		return nil, c, false
+	}
+	if w.census() {
+		w.facts.dropped = append(w.facts.dropped, edge{ctx: w.ctx, t: t, class: classFresh})
+	}
+	return n, c, true
+}
+
+// hooklessReach is t's node at a new reach built without its user methods:
+// t's usual reference when its definition is that form, else the form
+// inline.
+func (w *walker) hooklessReach(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	w.forming[t]++
+	own, err := w.build(t, path, site, at, false)
+	w.forming[t]--
+	if err != nil {
+		return nil, err
+	}
+	if !definable(t) {
+		return own, nil
+	}
+	if w.census() {
+		// As the placing pass gives it when every reach of t is such a one.
+		if trivial(own, t) {
+			return own, nil
+		}
+		w.use(t)
+		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
+	}
+	d, err := w.decide(t)
+	if err != nil {
+		return nil, err
+	}
+	if !d.building && d.node != nil && sameSchema(own, d.node) {
+		return w.usualRef(t, d, at, site)
+	}
+	return own, nil
+}
+
+// prefixedKeys reports a tag key under site's prefix that the dialect reads
+// on an inline element only.
+func prefixedKeys(site *tagSite) bool {
+	if site.tag.Get(site.prefix+"enum") != "" {
+		return true
+	}
+	return slices.ContainsFunc(dialectKeys, func(d struct {
+		key  string
+		kind byte
+	}) bool {
+		_, ok := site.tag.Lookup(site.prefix + d.key)
+		return ok
+	})
 }
 
 // placing is where t's definition comes from.

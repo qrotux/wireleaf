@@ -211,6 +211,35 @@ type (
 	}
 )
 
+// Hooks whose result disagrees with the field's tags, behind one pointer and
+// behind two, where the engine never calls them.
+type (
+	rcDescDeep struct {
+		V **corpus.DescS `json:"v" doc:"x"`
+	}
+	rcDescPtr struct {
+		V *corpus.DescS `json:"v" doc:"x"`
+	}
+	rcIEnumDeep struct {
+		V **corpus.IEnum `json:"v" doc:"x"`
+	}
+	rcIEnumPtr struct {
+		V *corpus.IEnum `json:"v" doc:"x"`
+	}
+	rcRefDescDeep struct {
+		V **corpus.RefDesc `json:"v" doc:"x"`
+	}
+	rcRefDescPtr struct {
+		V *corpus.RefDesc `json:"v" doc:"x"`
+	}
+	rcEnumDeep struct {
+		V **corpus.EnumS `json:"v" enum:"x,y"`
+	}
+	rcEnumPtr struct {
+		V *corpus.EnumS `json:"v" enum:"x,y"`
+	}
+)
+
 func (rcIfDecl) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"object","if":{"type":"object"},"then":{"type":"object"}}`), nil
 }
@@ -805,6 +834,33 @@ func TestNewReachRejectedResult(t *testing.T) {
 		{"if field", roots(reflect.TypeFor[rcIfField]()), `reflector: rcIfDecl: keyword "if" is outside the typed IR`, true},
 		{"array enum field", roots(reflect.TypeFor[rcEArrField]()),
 			"reflector: rcEArr: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", true},
+	})
+}
+
+// TestNewReachTagConflict pins a hook reached only behind two pointers whose
+// result the field's tags reject: the hook falls back there, as the engine
+// never called it, so the bytes are the engine's. Behind one pointer the
+// engine's error or bytes stay. Every literal is the engine's.
+func TestNewReachTagConflict(t *testing.T) {
+	checkReaches(t, []reachCase{
+		{"description behind two pointers", roots(reflect.TypeFor[rcDescDeep]()),
+			`{"rcDescDeep":{"type":"object","properties":{"v":{"type":["string","null"],"description":"x"}},"required":["v"]}}`, false},
+		{"declared description behind two pointers", roots(reflect.TypeFor[rcIEnumDeep]()),
+			`{"rcIEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"description":"x"}},"required":["v"]}}`, false},
+		{"declared reference behind two pointers", roots(reflect.TypeFor[rcRefDescDeep]()),
+			`{"RefDesc":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
+				`"rcRefDescDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/RefDesc"},{"type":"null"}],"description":"x"}},"required":["v"]}}`, false},
+		{"enum behind two pointers", roots(reflect.TypeFor[rcEnumDeep]()),
+			`{"rcEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
+		{"description behind a pointer", roots(reflect.TypeFor[rcDescPtr]()),
+			`reflector: reflecting reflector_test.rcDescPtr: reflector: v: doc and description tags disagree ("x" vs "described")`, true},
+		{"declared description behind a pointer", roots(reflect.TypeFor[rcIEnumPtr]()),
+			`reflector: reflecting reflector_test.rcIEnumPtr: reflector: v: doc and description tags disagree ("x" vs "e")`, true},
+		{"declared reference behind a pointer", roots(reflect.TypeFor[rcRefDescPtr]()),
+			`reflector: reflecting reflector_test.rcRefDescPtr: reflector: v: doc and description tags disagree ("x" vs "d")`, true},
+		{"enum behind a pointer", roots(reflect.TypeFor[rcEnumPtr]()),
+			`{"EnumS":{"type":"string","enum":["a","b"]},` +
+				`"rcEnumPtr":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/EnumS"},{"type":"null"}]}},"required":["v"]}}`, false},
 	})
 }
 

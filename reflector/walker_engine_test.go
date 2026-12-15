@@ -13,17 +13,10 @@ import (
 	"github.com/qrotux/wireleaf/internal/corpus"
 )
 
-// walkerGroups are the corpus groups the walker already covers.
-var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey", "codec", "text", "embcodec", "flip", "hook", "cycle"}
-
-// walkerShapes are the corpus shapes outside walkerGroups the walker covers.
-var walkerShapes = []string{"BlankTags", "Tg", "TgChan", "NestedElemTag", "AnonElemAnno"}
-
-// walkerSkip holds the shapes of walkerGroups the walker does not cover yet.
-var walkerSkip = map[string]string{
-	"EnumOldLevel":    "an Enum() of the old JSON type on a flipped node, not checked yet",
-	"EnumOldBlob":     "an Enum() of the old JSON type on a flipped node, not checked yet",
-	"EnumOldMixedMap": "an Enum() of the old JSON type on a flipped node, not checked yet",
+// walkerExcluded are the corpus shapes the comparison leaves out, each with
+// its reason.
+var walkerExcluded = map[string]string{
+	"BadTag": "its tag name is read differently by the two encoding/json implementations; TestBadTagName pins it",
 }
 
 // walkerConfigs are the manifest configurations the comparison runs.
@@ -117,16 +110,10 @@ func listed(t *testing.T, shape, config, walker, engine string) bool {
 }
 
 func TestWalkerMatchesEngine(t *testing.T) {
-	// A renamed group or shape would otherwise drop out of the comparison
-	// silently.
-	for _, g := range walkerGroups {
-		if !slices.ContainsFunc(corpus.Cases, func(c corpus.Case) bool { return c.Group == g }) {
-			t.Errorf("walkerGroups: no corpus group %q", g)
-		}
-	}
-	for _, name := range slices.Concat(walkerShapes, slices.Collect(maps.Keys(walkerSkip))) {
+	// A renamed shape would otherwise drop out of the comparison silently.
+	for name := range walkerExcluded {
 		if _, ok := corpus.Find(name); !ok {
-			t.Errorf("no corpus shape %q", name)
+			t.Errorf("walkerExcluded: no corpus shape %q", name)
 		}
 	}
 	for _, config := range slices.Sorted(maps.Keys(walkerConfigs)) {
@@ -134,13 +121,16 @@ func TestWalkerMatchesEngine(t *testing.T) {
 	}
 }
 
-// walkerMatchesEngine compares the walker with the engine on every covered
-// shape in config.
+// walkerMatchesEngine compares the walker with the engine on every corpus
+// and tag-matrix shape in config, both ways: each difference is a manifest
+// line, and each manifest line of a compared shape is a difference.
 func walkerMatchesEngine(t *testing.T, config string) {
 	r := walkerConfigs[config]
-	var equal, differing int
+	var equal, differing, listedDiffering int
+	compared := map[string]bool{}
 	compare := func(t *testing.T, name string, roots []reflect.Type) string {
 		t.Helper()
+		compared[name] = true
 		engine := componentsLine(r.ReflectComponents(roots, nil))
 		// The engine reports after its walk, before converting, so a report
 		// may hide an error the default run shows.
@@ -148,9 +138,28 @@ func walkerMatchesEngine(t *testing.T, config string) {
 			engine = def
 		}
 		walker := componentsLine(r.walkComponents(roots, nil))
+		newly := listedSlugs(t, name, config, true)
+		flips := listedSlugs(t, name, config, false)
 		if engine == walker {
 			equal++
+			if len(newly)+len(flips) > 0 {
+				t.Errorf("listed under %v but equal to the engine:\n %s", slices.Concat(newly, flips), walker)
+			}
 			return walker
+		}
+		if len(newly)+len(flips) > 0 {
+			listedDiffering++
+		}
+		// A newly failing line is an input the walker refuses: an error, or a
+		// report for a StrictMarshalers slug.
+		for _, s := range newly {
+			want := "error: "
+			if strings.HasPrefix(s, "err-strict-") {
+				want = "strict: "
+			}
+			if !strings.HasPrefix(walker, want) {
+				t.Errorf("listed under %s, but the walker gives %s", s, walker)
+			}
 		}
 		if !listed(t, name, config, walker, engine) {
 			t.Errorf("walker differs from the engine:\n walker %s\n engine %s", walker, engine)
@@ -159,15 +168,10 @@ func walkerMatchesEngine(t *testing.T, config string) {
 		differing++
 		return walker
 	}
-	compared := 0
 	for _, c := range corpus.Cases {
-		if !slices.Contains(walkerGroups, c.Group) && !slices.Contains(walkerShapes, c.Name) {
+		if _, ok := walkerExcluded[c.Name]; ok {
 			continue
 		}
-		if _, skip := walkerSkip[c.Name]; skip {
-			continue
-		}
-		compared++
 		t.Run(c.Name, func(t *testing.T) {
 			roots := c.Roots
 			if roots == nil {
@@ -178,15 +182,10 @@ func walkerMatchesEngine(t *testing.T, config string) {
 	}
 	named := 0
 	for _, c := range corpus.TagMatrix {
-		// Tags on a node whose JSON type flips are not covered yet.
-		if strings.HasPrefix(c.Name, "Flip_") {
-			continue
-		}
-		compared++
 		// The tags the engine writes into a named collection's definition
 		// are an error naming the tag and the definition.
 		var want string
-		if slices.Contains(listedSlugs(t, c.Name, config, true), "err-items-named-collection") {
+		if !strings.HasPrefix(c.Name, "Flip_") && slices.Contains(listedSlugs(t, c.Name, config, true), "err-items-named-collection") {
 			named++
 			key := "items." + strings.Split(c.Name, "_")[1]
 			coll := c.T.Field(0).Type.Name()
@@ -201,8 +200,9 @@ func walkerMatchesEngine(t *testing.T, config string) {
 	if named != 22 {
 		t.Errorf("%d tag-matrix cases are listed under err-items-named-collection, want 22", named)
 	}
-	if compared == 0 {
+	if len(compared) == 0 {
 		t.Error("no corpus shape compared")
 	}
-	t.Logf("%s: %d equal to the engine, %d differing and listed", config, equal, differing)
+	t.Logf("%s: %d shapes, %d equal to the engine, %d differing and listed, %d listed and differing",
+		config, len(compared), equal, differing, listedDiffering)
 }

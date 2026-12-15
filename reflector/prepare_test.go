@@ -80,3 +80,55 @@ func TestPreparerDeclaredNullIsOrderIndependent(t *testing.T) {
 		}
 	}
 }
+
+type (
+	// pfFlip is written as text through a value MarshalText, and its Preparer
+	// adds a property, which only the object of its fields takes.
+	pfFlip struct {
+		N int `json:"n"`
+	}
+	pfFlipField struct {
+		F pfFlip `json:"f"`
+	}
+	// pfFormat's Preparer writes only what the string it is written as takes.
+	pfFormat struct {
+		N int `json:"n"`
+	}
+	pfFormatField struct {
+		F pfFormat `json:"f"`
+	}
+)
+
+func (pfFlip) MarshalText() ([]byte, error) { return []byte("f"), nil }
+func (pfFlip) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithPropertiesItem("extra", (&jsonschema.Schema{}).WithType(jsonschema.String.Type()).ToSchemaOrBool())
+	return nil
+}
+func (pfFormat) MarshalText() ([]byte, error) { return []byte("f"), nil }
+func (pfFormat) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithFormat("token")
+	return nil
+}
+
+// TestPreparerOnFlippedNode pins a completed Preparer on a node written as a
+// string where the engine wrote an object: adding a property is refused,
+// writing a string keyword works. As a root the type stays the object, whose
+// bytes are the engine's: a property no field writes is not read back.
+func TestPreparerOnFlippedNode(t *testing.T) {
+	_, err := reflectWith(t, nil, reflect.TypeFor[pfFlipField]())
+	want := "reflector: pfFlip: reflector_test.pfFlip.PrepareJSONSchema targets an object but the type is written as a string"
+	if err == nil || err.Error() != want {
+		t.Errorf("field: error %v, want %s", err, want)
+	}
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[pfFlip](), `{"pfFlip":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`},
+		{reflect.TypeFor[pfFormatField](), `{"pfFormat":{"type":"string","format":"token"},"pfFormatField":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/pfFormat"}},"required":["f"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}

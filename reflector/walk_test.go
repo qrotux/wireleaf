@@ -287,6 +287,32 @@ type (
 
 func (NeReferEmb) ReferEmbedded() {}
 
+type (
+	// neLevel is written as text through a value MarshalText; neLevelEnum
+	// lists the integers of its kind, neLevelWords the strings it writes.
+	neLevel      int
+	neLevelEnum  int
+	neLevelWords int
+	neFlipTag    struct {
+		V neLevel `json:"v" minimum:"1"`
+	}
+	neFlipTagFixed struct {
+		V neLevel `json:"v"`
+	}
+	neEnumOld struct {
+		V neLevelEnum `json:"v"`
+	}
+	neEnumOldFixed struct {
+		V neLevelWords `json:"v"`
+	}
+)
+
+func (neLevel) MarshalText() ([]byte, error)      { return []byte("l"), nil }
+func (neLevelEnum) MarshalText() ([]byte, error)  { return []byte("l"), nil }
+func (neLevelEnum) Enum() []any                   { return []any{1, 2} }
+func (neLevelWords) MarshalText() ([]byte, error) { return []byte("l"), nil }
+func (neLevelWords) Enum() []any                  { return []any{"low", "high"} }
+
 func TestNamedErrors(t *testing.T) {
 	for _, c := range []struct {
 		root reflect.Type
@@ -310,6 +336,8 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neRefer](), "reflector: neRefer.NeReferIn: embed references (refer) are not supported"},
 		{reflect.TypeFor[neReferMethod](), "reflector: neReferMethod.NeReferEmb: embed references (refer) are not supported"},
 		{reflect.TypeFor[neReferDeep](), "reflector: neReferDeep.NeReferMid.NeReferIn: embed references (refer) are not supported"},
+		{reflect.TypeFor[neFlipTag](), "reflector: neFlipTag.v: tag minimum constrains an integer but the field is written as a string"},
+		{reflect.TypeFor[neEnumOld](), "reflector: neLevelEnum: reflector_test.neLevelEnum.Enum value 1 constrains an integer but the type is written as a string"},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {
@@ -342,6 +370,10 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neReferFalse](), `{"neReferFalse":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`},
 		{reflect.TypeFor[neReferTagged](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]},"neReferTagged":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
 		{reflect.TypeFor[neReferField](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]},"neReferField":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
+		// Without the constraint on the old type, and with an Enum of the
+		// strings the type writes.
+		{reflect.TypeFor[neFlipTagFixed](), `{"neFlipTagFixed":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
+		{reflect.TypeFor[neEnumOldFixed](), `{"neEnumOldFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neLevelWords"}},"required":["v"]},"neLevelWords":{"type":"string","enum":["low","high"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)

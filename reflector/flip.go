@@ -1,0 +1,478 @@
+package reflector
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/qrotux/wireleaf/apidoc"
+)
+
+// A node flips when the walker gives it another JSON type than the reference
+// engine did, which read the type's kind or fields where encoding/json writes
+// what a codec method produces. A tag, an Enum value or a Preparer result
+// aimed at the old type is refused there, so that it never lands silently on
+// a node of another type.
+
+// baselineType is the JSON type the reference engine gave the non-pointer
+// type t at every reach, or "" where it gave no single type the walker could
+// differ from: a declared schema, an interface, an opaque codec struct.
+func baselineType(t reflect.Type) string {
+	switch {
+	case declares(t), t.Kind() == reflect.Interface, t == rawMessageType, opaqueCodecStruct(t):
+		return ""
+	case t == numberType:
+		return "string"
+	}
+	if n := fixedSchema(t); n != nil {
+		return singleType(n.Types)
+	}
+	// swaggest's strings: a text pair without MarshalJSON, or a struct whose
+	// pointer reads text.
+	if implements(t, textUnmarshalerType) && implements(t, textMarshalerType) && !implements(t, jsonMarshalerType) ||
+		t.Kind() == reflect.Struct && reflect.PointerTo(t).Implements(textUnmarshalerType) {
+		return "string"
+	}
+	return kindType(t)
+}
+
+// walkerType is the JSON type the walker's codec and kind rules give the
+// non-pointer type t at a reach, before any schema method runs.
+func walkerType(t reflect.Type, visible bool) string {
+	switch {
+	case declares(t), t.Kind() == reflect.Interface, t == rawMessageType, opaqueCodecStruct(t):
+		return ""
+	}
+	if n := fixedSchema(t); n != nil {
+		return singleType(n.Types)
+	}
+	if textString(t, visible, false) || t.Kind() == reflect.Slice && base64Slice(t, visible) {
+		return "string"
+	}
+	return kindType(t)
+}
+
+func kindType(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.Struct, reflect.Map:
+		return "object"
+	case reflect.Slice, reflect.Array:
+		return "array"
+	case reflect.Bool:
+		return "boolean"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "integer"
+	case reflect.Float32, reflect.Float64:
+		return "number"
+	case reflect.String:
+		return "string"
+	}
+	return ""
+}
+
+// singleType is the one JSON type besides null in types, or "".
+func singleType(types []string) string {
+	var out string
+	for _, s := range types {
+		switch {
+		case s == "null":
+		case out != "":
+			return ""
+		default:
+			out = s
+		}
+	}
+	return out
+}
+
+// nodeType is the JSON type of n, t's node at a reach: a reference to t is
+// read through t's definition.
+func (w *walker) nodeType(n *apidoc.IRNode, t reflect.Type) string {
+	if n.Kind == apidoc.KindRef {
+		d := w.defs[t]
+		if d == nil || n.Ref != w.name(t) {
+			return ""
+		}
+		n = d.node
+		if w.census() || n == nil {
+			n = d.own
+		}
+		if n == nil {
+			return ""
+		}
+	}
+	switch n.Kind {
+	case apidoc.KindRef, apidoc.KindOpaque, apidoc.KindCombinator:
+		return ""
+	}
+	return singleType(n.Types)
+}
+
+// flipped reports the old and new JSON types of t's node n at a reach where
+// its write methods are visible or not. A node that does not carry the type
+// the codec rules give it, such as a reference to a struct root kept as an
+// object, does not flip.
+func (w *walker) flipped(t reflect.Type, n *apidoc.IRNode, visible bool) (old, cur string, ok bool) {
+	old, cur = baselineType(t), walkerType(t, visible)
+	if old == "" || cur == "" || old == cur || w.nodeType(n, t) != cur {
+		return "", "", false
+	}
+	return old, cur, true
+}
+
+// baselineRef reports that the reference engine wrote t as a $ref: a named
+// type whose schema is more than a scalar with annotations.
+func (w *walker) baselineRef(t reflect.Type) bool {
+	if !definable(t) {
+		return false
+	}
+	switch baselineType(t) {
+	case "object", "array":
+		return true
+	}
+	if enumer(t) || namedEnumer(t) {
+		return true
+	}
+	if d := w.defs[t]; preparer(t) && d != nil && d.own != nil {
+		return !trivial(d.own, t)
+	}
+	return false
+}
+
+// oldTypeKeys are the validation keys of each old JSON type that a tag, a
+// Preparer or an Enum value may not aim at once the node flips.
+var oldTypeKeys = map[string][]string{
+	"integer": {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"},
+	"number":  {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"},
+	"boolean": {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"},
+	"string":  {"minLength", "maxLength", "pattern", "format"},
+	"array":   {"minItems", "maxItems", "uniqueItems"},
+	"object":  {"minProperties", "maxProperties"},
+}
+
+var valueKeys = []string{"enum", "const", "default", "example", "examples"}
+
+// structuralKeys are the keys that give an object or an array its structure.
+var structuralKeys = map[string][]string{
+	"object": {"properties", "required", "additionalProperties"},
+	"array":  {"items"},
+}
+
+// annotationKey reports a key that describes a node without constraining
+// it, which moves to the new node.
+func annotationKey(k string) bool {
+	switch k {
+	case "title", "description", "doc", "deprecated", "readOnly", "writeOnly":
+		return true
+	}
+	return strings.HasPrefix(k, "x-")
+}
+
+// article is the indefinite article of a JSON type name.
+func article(typ string) string {
+	if strings.ContainsRune("aeiou", rune(typ[0])) {
+		return "an " + typ
+	}
+	return "a " + typ
+}
+
+// jsonTypes maps a flipped node's JSON type to a Go type whose kind reads an
+// enum tag's comma list as that JSON type.
+var jsonTypes = map[string]reflect.Type{
+	"string":  reflect.TypeFor[string](),
+	"integer": reflect.TypeFor[int64](),
+	"number":  reflect.TypeFor[float64](),
+}
+
+// flipTags checks the tag keys under prefix that reach t's node n at a reach
+// where its write methods are visible or not. When the node flips, a key the
+// reference engine applied to the old node that targets the old JSON type is
+// an error; a key the engine never read there is removed from the returned
+// tag, so it stays ignored. enumAs, when set, is the Go type the tag's enum
+// list is read by: the new node's, since the old one's no longer describes
+// the values. own marks the field's own node, whose value tags the dialect
+// reads, under field's name.
+func (w *walker) flipTags(n *apidoc.IRNode, t reflect.Type, visible bool, tag reflect.StructTag, prefix, path string, own bool, field string) (_ reflect.StructTag, enumAs reflect.Type, _ error) {
+	t = apidoc.DerefType(t)
+	old, cur, ok := w.flipped(t, n, visible)
+	if !ok {
+		return tag, nil, nil
+	}
+	ref := w.baselineRef(t)
+	drop := map[string]bool{}
+	seen := map[string]bool{}
+	for _, k := range tagKeys(tag) {
+		if seen[k] || !strings.HasPrefix(k, prefix) || k == prefix {
+			continue
+		}
+		seen[k] = true
+		rel := k[len(prefix):]
+		if i := strings.LastIndexByte(rel, '.'); i >= 0 {
+			// Below the node: only its old structure took these keys.
+			sub := map[string]string{"object": "additionalProperties.", "array": "items."}[old]
+			if sub != "" && strings.HasPrefix(rel, sub) && !annotationKey(rel[i+1:]) && w.oldElementTakes(tag, t, prefix, k, ref) {
+				return "", nil, flipTagError(path, k, old, cur)
+			}
+			continue
+		}
+		takes, err := w.oldNodeTakes(tag, t, k, rel, old, ref, own, field, path)
+		switch {
+		case err != nil:
+			return "", nil, err
+		case !takes:
+			if ignoredOn(rel, ref, own) && !annotationKey(rel) {
+				drop[k] = true
+			}
+		case annotationKey(rel):
+		case slices.Contains(oldTypeKeys[old], rel) || slices.Contains(valueKeys, rel):
+			return "", nil, flipTagError(path, k, old, cur)
+		}
+	}
+	return withoutKeys(tag, drop), jsonTypes[cur], nil
+}
+
+func flipTagError(path, key, old, cur string) error {
+	return fmt.Errorf("reflector: %s: tag %s constrains %s but the field is written as %s", path, key, article(old), article(cur))
+}
+
+// ignoredOn reports a key the dialect never reads on a node: an element
+// written as a $ref takes no tag, and a field's $ref takes no enum.
+func ignoredOn(key string, ref, own bool) bool {
+	switch {
+	case !ref:
+		return false
+	case own:
+		return key == "enum"
+	}
+	return key == "enum" || slices.ContainsFunc(dialectKeys, func(d struct {
+		key  string
+		kind byte
+	}) bool {
+		return d.key == key
+	})
+}
+
+// oldNodeTakes reports whether the reference engine's dialect wrote the tag
+// key k, rel under the node's prefix, onto t's old node of JSON type old,
+// written as a $ref when ref is set. A value it could not read by the old
+// type is its error, which stays the error.
+func (w *walker) oldNodeTakes(tag reflect.StructTag, t reflect.Type, k, rel, old string, ref, own bool, field, path string) (bool, error) {
+	if ignoredOn(rel, ref, own) {
+		return false, nil
+	}
+	raw := tag.Get(k)
+	for _, d := range dialectKeys {
+		if d.key != rel {
+			continue
+		}
+		switch d.kind {
+		case 's':
+			return raw != "", nil
+		case 'f':
+			_, err := strconv.ParseFloat(raw, 64)
+			return err == nil, nil
+		case 'i':
+			v, err := strconv.ParseInt(raw, 10, 64)
+			return err == nil && (v != 0 || !strings.HasPrefix(rel, "min")), nil
+		case 'b':
+			v, err := strconv.ParseBool(raw)
+			return err == nil && v, nil
+		}
+	}
+	stub := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{old}}
+	switch old {
+	case "array":
+		stub.Kind = apidoc.KindArray
+	case "object":
+		stub.Kind = apidoc.KindObject
+	}
+	switch {
+	case rel == "enum":
+		vals := enumValues(raw, t)
+		if len(vals) > 0 && old == "array" {
+			// The engine's own refusal of scalar values on an array.
+			if _, err := enumify(stub, vals, path); err != nil {
+				return false, err
+			}
+		}
+		return len(vals) > 0, nil
+	case !own:
+		return false, nil
+	case rel == "examples":
+		var more []any
+		if err := json.Unmarshal([]byte(raw), &more); err != nil {
+			return false, w.dialectErr(fmt.Errorf("failed to parse examples in field %s: %w", field, err))
+		}
+		return len(more) > 0, nil
+	case rel == "default" || rel == "const" || rel == "example":
+		_, ok, err := inlineValue(stub, []string{old}, tag, rel)
+		switch {
+		case err != nil && rel == "const":
+			return false, w.dialectErr(err)
+		case err != nil:
+			return false, w.dialectErr(fmt.Errorf("%s: %w", w.trailPath(field), err))
+		}
+		return ok, nil
+	}
+	return false, nil
+}
+
+// oldElementTakes reports whether the reference engine's dialect wrote the
+// tag key k, below prefix, inside t's old node: into the shared definition a
+// $ref names, or onto the inline elements it walked.
+func (w *walker) oldElementTakes(tag reflect.StructTag, t reflect.Type, prefix, k string, ref bool) bool {
+	if ref {
+		return slices.Contains(constrainedKeys(tag, t, prefix, false, map[reflect.Type]bool{}), k)
+	}
+	var sub string
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array:
+		sub = prefix + "items."
+	case reflect.Map:
+		sub = prefix + "additionalProperties."
+	default:
+		return false
+	}
+	if !strings.HasPrefix(k, sub) {
+		return false
+	}
+	et := apidoc.DerefType(t.Elem())
+	elemRef := w.baselineRef(et)
+	rel := k[len(sub):]
+	if strings.ContainsRune(rel, '.') {
+		return !elemRef && w.oldElementTakes(tag, et, sub, k, false)
+	}
+	if elemRef {
+		return false
+	}
+	if rel == "enum" {
+		return len(enumValues(tag.Get(k), et)) > 0
+	}
+	return slices.ContainsFunc(dialectKeys, func(d struct {
+		key  string
+		kind byte
+	}) bool {
+		return d.key == rel
+	})
+}
+
+// withoutKeys is tag with the keys in drop removed.
+func withoutKeys(tag reflect.StructTag, drop map[string]bool) reflect.StructTag {
+	if len(drop) == 0 {
+		return tag
+	}
+	var b strings.Builder
+	seen := map[string]bool{}
+	for _, k := range tagKeys(tag) {
+		if drop[k] || seen[k] {
+			continue
+		}
+		seen[k] = true
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(k + ":" + strconv.Quote(tag.Get(k)))
+	}
+	return reflect.StructTag(b.String())
+}
+
+// flipEnum refuses an Enum or NamedEnum value of t that the node n, t's
+// walked shape at a reach, does not admit once its JSON type flips.
+func flipEnum(t reflect.Type, n *apidoc.IRNode, vals []any, path string) error {
+	old, cur := baselineType(t), singleType(n.Types)
+	if old == "" || cur == "" || old == cur {
+		return nil
+	}
+	for _, v := range vals {
+		if b, ok := admits(cur, v); !ok {
+			method := enumMethod(t)
+			return fmt.Errorf("reflector: %s: %v.%s value %s constrains %s but the type is written as %s",
+				path, methodOwner(t, method), method, b, article(old), article(cur))
+		}
+	}
+	return nil
+}
+
+// admits reports whether a node of JSON type typ admits the value v, and v's
+// JSON text. null is a matter of the node's nullability, not of its type.
+func admits(typ string, v any) ([]byte, bool) {
+	b, err := json.Marshal(v)
+	if err != nil || len(b) == 0 {
+		return b, true
+	}
+	switch b[0] {
+	case 'n':
+		return b, true
+	case '"':
+		return b, typ == "string"
+	case '{':
+		return b, typ == "object"
+	case '[':
+		return b, typ == "array"
+	case 't', 'f':
+		return b, typ == "boolean"
+	}
+	f, err := strconv.ParseFloat(string(b), 64)
+	return b, typ == "number" || typ == "integer" && err == nil && f == math.Trunc(f)
+}
+
+// flipPrepared refuses a Preparer result on t's flipped node that aims at
+// the old JSON type: a structural or validation key of the old type added or
+// changed, or a value key holding a value the new type does not admit. in is
+// the Preparer's input, whose type is the new node's.
+func flipPrepared(t reflect.Type, in, out []byte, path string) error {
+	var before, after map[string]any
+	if json.Unmarshal(in, &before) != nil || json.Unmarshal(out, &after) != nil {
+		return nil
+	}
+	old, cur := baselineType(t), typeOfSchema(before["type"])
+	if old == "" || cur == "" || old == cur {
+		return nil
+	}
+	refused := func() error {
+		return fmt.Errorf("reflector: %s: %v.PrepareJSONSchema targets %s but the type is written as %s",
+			path, methodOwner(t, "PrepareJSONSchema"), article(old), article(cur))
+	}
+	for _, k := range slices.Concat(structuralKeys[old], oldTypeKeys[old], valueKeys) {
+		v, ok := after[k]
+		if !ok || reflect.DeepEqual(before[k], v) {
+			continue
+		}
+		vals := []any{v}
+		switch {
+		case !slices.Contains(valueKeys, k):
+			return refused()
+		case k == "enum" || k == "examples":
+			vals, _ = v.([]any)
+		}
+		for _, x := range vals {
+			if _, ok := admits(cur, x); !ok {
+				return refused()
+			}
+		}
+	}
+	return nil
+}
+
+// typeOfSchema is the one JSON type besides null a schema's type keyword
+// names, or "".
+func typeOfSchema(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case []any:
+		var types []string
+		for _, s := range v {
+			if s, ok := s.(string); ok {
+				types = append(types, s)
+			}
+		}
+		return singleType(types)
+	}
+	return ""
+}

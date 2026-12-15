@@ -3,6 +3,7 @@ package reflector
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -132,6 +133,10 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
 	w.forming, w.mapForming = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}
 	at := reach{addressable: true, typ: t}
+	skip, skipped := w.skip[t]
+	if skipped {
+		w.skip[t] = maps.Clone(skip)
+	}
 	n, err := w.build(t, w.name(t), nil, at, w.roots[t])
 	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
 		if d.fail == nil {
@@ -149,6 +154,9 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		n, err = w.build(t, w.name(t), nil, at, w.roots[t])
 	}
 	delete(w.skip, t)
+	if skipped {
+		w.skip[t] = skip
+	}
 	w.forming, w.mapForming = forming, mapForming
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = ctx, untracked, bare, hidden, kids
 	d.building = building

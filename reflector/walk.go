@@ -73,6 +73,9 @@ type walker struct {
 	// hidden counts the tagged unexported embeds being walked, inside which
 	// every reach is new: the engine never walks them.
 	hidden int
+	// hookless is the type whose next new reach is built without its user
+	// methods, because the field's tags reject their result there.
+	hookless reflect.Type
 }
 
 // newWalker is a pass of a call whose zero-receiver results are calls and
@@ -101,6 +104,12 @@ func (w *walker) reset() {
 	w.facts = newFacts()
 	w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{}
 	w.skip = map[reflect.Type]map[string]bool{}
+	if w.prev != nil {
+		// Every reach of such a type dropped its user methods in the census.
+		for t := range w.prev.hookless {
+			w.skip[t] = map[string]bool{"*": true}
+		}
+	}
 	w.pre = map[reflect.Type][]byte{}
 	w.mapRec = map[reflect.Type]bool{}
 }
@@ -233,6 +242,10 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
 	}
 	w.report(t, k, at)
+	if w.hookless == t && at.fresh {
+		w.hookless = nil
+		return w.hooklessReach(t, path, site, at)
+	}
 	if !definable(t) {
 		n, err := w.build(t, path, site, at, false)
 		return w.settle(t, path, site, at, n, err)
@@ -532,48 +545,97 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		err error
 	)
 	if f.AsString {
-		n, c, err = w.stringOption(sf, path)
+		if n, c, err = w.stringOption(sf, path); err == nil {
+			n, err = w.docTag(n, f)
+		}
 	} else {
 		_, tagged := f.Tag.Lookup("component")
 		if tagged {
 			w.untracked++
 		}
-		w.trail = append(w.trail, f.Name)
-		hidden := sf.Anonymous && !sf.IsExported()
-		if hidden {
-			w.hidden++
-		}
-		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path},
-			reach{kind: reachField, addressable: true, assumed: true, val: val, parent: parent})
-		if hidden {
-			w.hidden--
-		}
-		w.trail = w.trail[:len(w.trail)-1]
+		n, c, err = w.fieldNode(f, sf, path, val, parent)
 		if tagged {
 			w.untracked--
-		}
-		if err == nil {
-			n, c, err = w.fieldTags(n, sf, path, val)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	propPath := w.trailPath(f.Name)
-	if doc, ok := f.Tag.Lookup("doc"); ok {
-		if d := description(n); d != "" && d != doc {
-			return nil, w.dialectErr(fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", propPath, doc, d))
-		}
-		if n, err = setKeywords(n, map[string]any{"description": doc}); err != nil {
-			return nil, err
-		}
-	}
 	if _, ok := f.Tag.Lookup("component"); ok {
 		if n, err = w.applyComponentTag(n, sf, propPath); err != nil {
 			return nil, err
 		}
 	}
 	return finish(n, c, path)
+}
+
+// fieldNode is the node of the field f, whose declaration is sf, with its
+// own tags and its doc applied: its type's node at the field's reach, then
+// the tags in the engine's order. A hook result the tags reject at a new
+// reach is left out there, as the engine never called the hook.
+func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, conversion, error) {
+	hidden := sf.Anonymous && !sf.IsExported()
+	attempt := func() (*apidoc.IRNode, conversion, bool, error) {
+		var none conversion
+		w.trail = append(w.trail, f.Name)
+		if hidden {
+			w.hidden++
+		}
+		n, err := w.node(f.Type, path, &tagSite{tag: f.Tag, path: path},
+			reach{kind: reachField, addressable: true, assumed: true, val: val, parent: parent})
+		if hidden {
+			w.hidden--
+		}
+		w.trail = w.trail[:len(w.trail)-1]
+		if err != nil {
+			return nil, none, true, err
+		}
+		tag, enumAs, err := w.flipTags(n, f.Type, true, f.Tag, "", path, true, sf.Name)
+		if err != nil {
+			return nil, none, false, err
+		}
+		g := sf
+		g.Tag = tag
+		n, c, err := w.fieldTags(n, g, path, val, enumAs)
+		if err == nil {
+			n, err = w.docTag(n, f)
+		}
+		if err == nil {
+			// The conversion runs after the component tag; its refusal is the
+			// tags' too.
+			_, err = finish(n, c, path)
+		}
+		return n, c, false, err
+	}
+	n, c, inNode, err := attempt()
+	if inNode {
+		return nil, c, err
+	}
+	t := apidoc.DerefType(f.Type)
+	if w.rejectsHooks(t, pointers(f.Type) > 1 || hidden || w.hidden > 0, n, err, f.Tag.Get("enum") != "") {
+		m, mc, ok := w.withoutHooks(t, err != nil, func() (*apidoc.IRNode, conversion, error) {
+			m, c, _, err := attempt()
+			return m, c, err
+		})
+		if ok {
+			return m, mc, nil
+		}
+	}
+	return n, c, err
+}
+
+// docTag sets the field's doc tag as n's description, which must not
+// contradict one n already has.
+func (w *walker) docTag(n *apidoc.IRNode, f jsonshape.Field) (*apidoc.IRNode, error) {
+	doc, ok := f.Tag.Lookup("doc")
+	if !ok {
+		return n, nil
+	}
+	if d := description(n); d != "" && d != doc {
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", w.trailPath(f.Name), doc, d))
+	}
+	return setKeywords(n, map[string]any{"description": doc})
 }
 
 // embedded is the additionalProperties of an object whose field of type ft
@@ -607,13 +669,34 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 // option omits it, so a pointer element admits null. step is the element's
 // segment of the engine's path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
-	w.trail = append(w.trail, step)
-	n, err := w.node(et, path, site, at)
-	w.trail = w.trail[:len(w.trail)-1]
-	if err != nil {
-		return nil, err
+	attempt := func() (*apidoc.IRNode, conversion, error) {
+		var none conversion
+		w.trail = append(w.trail, step)
+		n, err := w.node(et, path, site, at)
+		w.trail = w.trail[:len(w.trail)-1]
+		if err != nil {
+			return nil, none, err
+		}
+		var enumAs reflect.Type
+		s := site
+		if site != nil {
+			tag, as, err := w.flipTags(n, et, at.addressable || pointers(et) > 0, site.tag, site.prefix, site.path, false, "")
+			if err != nil {
+				return nil, none, err
+			}
+			s, enumAs = &tagSite{tag: tag, prefix: site.prefix, path: site.path}, as
+		}
+		n, err = w.elementTags(n, et, s, path, at.val, enumAs)
+		return n, none, err
 	}
-	if n, err = w.elementTags(n, et, site, path, at.val); err != nil {
+	n, _, err := attempt()
+	t := apidoc.DerefType(et)
+	if site != nil && w.rejectsHooks(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {
+		if m, _, ok := w.withoutHooks(t, err != nil, attempt); ok {
+			n, err = m, nil
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	if w.bare {
@@ -780,6 +863,9 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if fail != nil {
 		return nil, fail
 	}
+	if err := flipEnum(t, n, vals, path); err != nil {
+		return nil, err
+	}
 	if n.Kind == apidoc.KindRef && (len(armed) > 0 || len(vals) > 0) {
 		method := enumMethod(t)
 		if len(armed) > 0 {
@@ -901,6 +987,9 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	out, fail := w.prepared(t, raw, at.val, reached, parent)
 	if fail != nil {
 		return nil, fail
+	}
+	if err := flipPrepared(t, raw, out, path); err != nil {
+		return nil, err
 	}
 	n, err := w.ingest(out, t, path, ingestion{prepared: true})
 	if err != nil {

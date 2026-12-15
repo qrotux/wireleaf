@@ -320,8 +320,9 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 
 // fieldTags applies a field's own tags to its property node n in the
 // engine's order: default, const, the scalar keywords, example and examples.
-// The enum and ref keywords are returned for the conversion.
-func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value) (*apidoc.IRNode, conversion, error) {
+// The enum and ref keywords are returned for the conversion; enumAs, when
+// set, is the Go type the enum tag's list is read by.
+func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value, enumAs reflect.Type) (*apidoc.IRNode, conversion, error) {
 	types := w.typeHint(n, f.Type)
 	var none conversion
 	v, ok, err := inlineValue(n, types, f.Tag, "default")
@@ -350,7 +351,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	// The engine reads no enum onto a reference. An inline node takes its
 	// type's own enum again, which a declared schema does not carry.
 	if c.ref == "" && n.Kind != apidoc.KindRef {
-		c.enum, c.names = w.reachEnum(f.Type, f.Tag, "", val)
+		c.enum, c.names = w.reachEnum(f.Type, f.Tag, "", val, enumAs)
 	}
 	return n, c, nil
 }
@@ -358,11 +359,16 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 // reachEnum is the enum of an inline node of type t under prefix: the enum
 // tag's values, else t's own read on val, the reach's live value if any,
 // with t's NamedEnum names either way. A method that fails here failed at
-// the node's own build already, which settled the node without it.
-func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value) ([]any, []string) {
+// the node's own build already, which settled the node without it. The tag's
+// list is read by t, or by enumAs when set.
+func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value, enumAs reflect.Type) ([]any, []string) {
 	vals, names, _ := w.typeEnum(apidoc.DerefType(t), liveElem(val, pointers(t)))
 	if raw := tag.Get(prefix + "enum"); raw != "" {
-		vals = enumValues(raw, t)
+		as := t
+		if enumAs != nil {
+			as = enumAs
+		}
+		vals = enumValues(raw, as)
 	}
 	if len(vals) == 0 {
 		return nil, nil
@@ -402,8 +408,8 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTa
 
 // elementTags applies a field's prefixed tags to the element node n of type
 // et, as swaggest does for an element that is not a reference, and et's own
-// enum, also where no field's tags reach.
-func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value) (*apidoc.IRNode, error) {
+// enum, also where no field's tags reach. enumAs is as for fieldTags.
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value, enumAs reflect.Type) (*apidoc.IRNode, error) {
 	if n.Kind == apidoc.KindRef {
 		return n, nil
 	}
@@ -419,7 +425,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		}
 		tag, pre = s.tag, s.prefix
 	}
-	c.enum, c.names = w.reachEnum(et, tag, pre, val)
+	c.enum, c.names = w.reachEnum(et, tag, pre, val, enumAs)
 	return finish(n, c, path)
 }
 

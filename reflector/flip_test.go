@@ -1,0 +1,250 @@
+package reflector_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/qrotux/wireleaf/internal/corpus"
+)
+
+type (
+	// fcLevelS writes text through a value MarshalText and lists strings, which
+	// the string it is written as admits.
+	fcLevelS       int
+	fcLevelSHolder struct {
+		L fcLevelS `json:"l"`
+	}
+	// fcLevelI lists the integers of its kind instead.
+	fcLevelI       int
+	fcLevelIHolder struct {
+		L fcLevelI `json:"l"`
+	}
+	fcLevelIDeep struct {
+		L **fcLevelI `json:"l"`
+	}
+	// fcLvp has a pointer MarshalText only, so a map value is written as its
+	// kind, as the engine describes it: the node does not flip.
+	fcLvp    int
+	fcLvpMap struct {
+		M map[string]fcLvp `json:"m" additionalProperties.enum:"1,2"`
+	}
+	// fcVTEnum is a struct written as text whose Enum lists objects: a root
+	// keeps its object, a field is written as a string.
+	fcVTEnum struct {
+		N int `json:"n"`
+	}
+	fcVTEnumField struct {
+		V fcVTEnum `json:"v"`
+	}
+	// fcLvList is a named collection written as text: its items tag reaches
+	// no shared definition, and constrains the array the engine wrote.
+	fcLvList      []int
+	fcLvListItems struct {
+		V fcLvList `json:"v" items.minimum:"1"`
+	}
+	fcBytesEnum struct {
+		V []corpus.MyByte `json:"v" enum:"1,2"`
+	}
+	fcDefaultLevel struct {
+		V corpus.Level `json:"v" default:"x"`
+	}
+	fcMinLengthLevel struct {
+		V corpus.Level `json:"v" minLength:"1"`
+	}
+	// fcLevelWords lists the strings a Level is written as.
+	fcLevelWords struct {
+		V corpus.Level `json:"v" enum:"low,high"`
+	}
+)
+
+func (fcLevelS) MarshalText() ([]byte, error) { return []byte("s"), nil }
+func (fcLevelS) Enum() []any                  { return []any{"a", "b"} }
+func (fcLevelI) MarshalText() ([]byte, error) { return []byte("i"), nil }
+func (fcLevelI) Enum() []any                  { return []any{"a", 0} }
+func (*fcLvp) MarshalText() ([]byte, error)   { return []byte("p"), nil }
+func (fcVTEnum) MarshalText() ([]byte, error) { return []byte("v"), nil }
+func (fcVTEnum) Enum() []any                  { return []any{map[string]any{"n": 1}} }
+func (fcLvList) MarshalText() ([]byte, error) { return []byte("l"), nil }
+
+// flipErrors are the tag-matrix cases whose tag constrains the node's old
+// JSON type, where the engine applies it.
+var flipErrors = map[string]string{
+	"Flip_bytes_const_Blob":              "reflector: Flip_bytes_const_Blob.v: tag const constrains an array but the field is written as a string",
+	"Flip_bytes_const_MyBytes":           "reflector: Flip_bytes_const_MyBytes.v: tag const constrains an array but the field is written as a string",
+	"Flip_bytes_default_Blob":            "reflector: Flip_bytes_default_Blob.v: tag default constrains an array but the field is written as a string",
+	"Flip_bytes_default_MyBytes":         "reflector: Flip_bytes_default_MyBytes.v: tag default constrains an array but the field is written as a string",
+	"Flip_bytes_enum_MyBytes":            "reflector: Flip_bytes_enum_MyBytes.v: tag enum constrains an array but the field is written as a string",
+	"Flip_bytes_example_Blob":            "reflector: Flip_bytes_example_Blob.v: tag example constrains an array but the field is written as a string",
+	"Flip_bytes_example_MyBytes":         "reflector: Flip_bytes_example_MyBytes.v: tag example constrains an array but the field is written as a string",
+	"Flip_bytes_examples_Blob":           "reflector: Flip_bytes_examples_Blob.v: tag examples constrains an array but the field is written as a string",
+	"Flip_bytes_examples_MyBytes":        "reflector: Flip_bytes_examples_MyBytes.v: tag examples constrains an array but the field is written as a string",
+	"Flip_bytes_itemsMinimum_MyBytes":    "reflector: Flip_bytes_itemsMinimum_MyBytes.v: tag items.minimum constrains an array but the field is written as a string",
+	"Flip_bytes_maxItems_Blob":           "reflector: Flip_bytes_maxItems_Blob.v: tag maxItems constrains an array but the field is written as a string",
+	"Flip_bytes_maxItems_MyBytes":        "reflector: Flip_bytes_maxItems_MyBytes.v: tag maxItems constrains an array but the field is written as a string",
+	"Flip_bytes_minItems_Blob":           "reflector: Flip_bytes_minItems_Blob.v: tag minItems constrains an array but the field is written as a string",
+	"Flip_bytes_minItems_MyBytes":        "reflector: Flip_bytes_minItems_MyBytes.v: tag minItems constrains an array but the field is written as a string",
+	"Flip_bytes_uniqueItems_Blob":        "reflector: Flip_bytes_uniqueItems_Blob.v: tag uniqueItems constrains an array but the field is written as a string",
+	"Flip_bytes_uniqueItems_MyBytes":     "reflector: Flip_bytes_uniqueItems_MyBytes.v: tag uniqueItems constrains an array but the field is written as a string",
+	"Flip_mapvalue_aEnum_BigIntMap":      "reflector: Flip_mapvalue_aEnum_BigIntMap.v: tag additionalProperties.enum constrains a string but the field is written as an object",
+	"Flip_mapvalue_aEnum_PTUMap":         "reflector: Flip_mapvalue_aEnum_PTUMap.v: tag additionalProperties.enum constrains a string but the field is written as an object",
+	"Flip_mapvalue_aFormat_BigIntMap":    "reflector: Flip_mapvalue_aFormat_BigIntMap.v: tag additionalProperties.format constrains a string but the field is written as an object",
+	"Flip_mapvalue_aFormat_PTUMap":       "reflector: Flip_mapvalue_aFormat_PTUMap.v: tag additionalProperties.format constrains a string but the field is written as an object",
+	"Flip_mapvalue_aMaxLength_BigIntMap": "reflector: Flip_mapvalue_aMaxLength_BigIntMap.v: tag additionalProperties.maxLength constrains a string but the field is written as an object",
+	"Flip_mapvalue_aMaxLength_PTUMap":    "reflector: Flip_mapvalue_aMaxLength_PTUMap.v: tag additionalProperties.maxLength constrains a string but the field is written as an object",
+	"Flip_mapvalue_aMinLength_BigIntMap": "reflector: Flip_mapvalue_aMinLength_BigIntMap.v: tag additionalProperties.minLength constrains a string but the field is written as an object",
+	"Flip_mapvalue_aMinLength_PTUMap":    "reflector: Flip_mapvalue_aMinLength_PTUMap.v: tag additionalProperties.minLength constrains a string but the field is written as an object",
+	"Flip_mapvalue_aPattern_BigIntMap":   "reflector: Flip_mapvalue_aPattern_BigIntMap.v: tag additionalProperties.pattern constrains a string but the field is written as an object",
+	"Flip_mapvalue_aPattern_PTUMap":      "reflector: Flip_mapvalue_aPattern_PTUMap.v: tag additionalProperties.pattern constrains a string but the field is written as an object",
+	"Flip_number_const_Number":           "reflector: Flip_number_const_Number.v: tag const constrains a string but the field is written as a number",
+	"Flip_number_default_Number":         "reflector: Flip_number_default_Number.v: tag default constrains a string but the field is written as a number",
+	"Flip_number_enum_Number":            "reflector: Flip_number_enum_Number.v: tag enum constrains a string but the field is written as a number",
+	"Flip_number_example_Number":         "reflector: Flip_number_example_Number.v: tag example constrains a string but the field is written as a number",
+	"Flip_number_examples_Number":        "reflector: Flip_number_examples_Number.v: tag examples constrains a string but the field is written as a number",
+	"Flip_number_format_Number":          "reflector: Flip_number_format_Number.v: tag format constrains a string but the field is written as a number",
+	"Flip_number_maxLength_Number":       "reflector: Flip_number_maxLength_Number.v: tag maxLength constrains a string but the field is written as a number",
+	"Flip_number_minLength_Number":       "reflector: Flip_number_minLength_Number.v: tag minLength constrains a string but the field is written as a number",
+	"Flip_number_pattern_Number":         "reflector: Flip_number_pattern_Number.v: tag pattern constrains a string but the field is written as a number",
+	"Flip_text_const_Level":              "reflector: Flip_text_const_Level.v: tag const constrains an integer but the field is written as a string",
+	"Flip_text_const_VT":                 "reflector: Flip_text_const_VT.v: tag const constrains an object but the field is written as a string",
+	"Flip_text_default_Level":            "reflector: Flip_text_default_Level.v: tag default constrains an integer but the field is written as a string",
+	"Flip_text_default_VT":               "reflector: Flip_text_default_VT.v: tag default constrains an object but the field is written as a string",
+	"Flip_text_enum_Level":               "reflector: Flip_text_enum_Level.v: tag enum constrains an integer but the field is written as a string",
+	"Flip_text_example_Level":            "reflector: Flip_text_example_Level.v: tag example constrains an integer but the field is written as a string",
+	"Flip_text_example_VT":               "reflector: Flip_text_example_VT.v: tag example constrains an object but the field is written as a string",
+	"Flip_text_examples_Level":           "reflector: Flip_text_examples_Level.v: tag examples constrains an integer but the field is written as a string",
+	"Flip_text_examples_VT":              "reflector: Flip_text_examples_VT.v: tag examples constrains an object but the field is written as a string",
+	"Flip_text_exclusiveMaximum_Level":   "reflector: Flip_text_exclusiveMaximum_Level.v: tag exclusiveMaximum constrains an integer but the field is written as a string",
+	"Flip_text_exclusiveMinimum_Level":   "reflector: Flip_text_exclusiveMinimum_Level.v: tag exclusiveMinimum constrains an integer but the field is written as a string",
+	"Flip_text_maxProperties_VT":         "reflector: Flip_text_maxProperties_VT.v: tag maxProperties constrains an object but the field is written as a string",
+	"Flip_text_maximum_Level":            "reflector: Flip_text_maximum_Level.v: tag maximum constrains an integer but the field is written as a string",
+	"Flip_text_minProperties_VT":         "reflector: Flip_text_minProperties_VT.v: tag minProperties constrains an object but the field is written as a string",
+	"Flip_text_minimum_Level":            "reflector: Flip_text_minimum_Level.v: tag minimum constrains an integer but the field is written as a string",
+	"Flip_text_multipleOf_Level":         "reflector: Flip_text_multipleOf_Level.v: tag multipleOf constrains an integer but the field is written as a string",
+	// Blob is a shared definition, which the items tag reaches first.
+	"Flip_bytes_itemsMinimum_Blob": "reflector: Flip_bytes_itemsMinimum_Blob.v: tag items.minimum would constrain the shared definition Blob; put the constraint on Blob itself",
+}
+
+// flipKept are the tag-matrix cases whose tag the engine ignores on the old
+// node, or which is an annotation: no error, the node flips, an ignored key
+// stays ignored and an annotation moves to the new node.
+var flipKept = map[string]string{
+	"Flip_bytes_enum_Blob":                  `{"Blob":{"type":"string","format":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
+	"Flip_bytes_none_Blob":                  `{"Blob":{"type":"string","format":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
+	"Flip_bytes_none_MyBytes":               `{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":"string","format":"base64"}},"required":["v"]}}`,
+	"Flip_bytes_title_Blob":                 `{"Blob":{"type":"string","format":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","title":"T"}},"required":["v"]}}`,
+	"Flip_bytes_title_MyBytes":              `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","format":"base64","title":"T"}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_BigIntMap":        `{"Flip_mapvalue_aConst_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_MixedMap":         `{"Flip_mapvalue_aConst_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aConst_PTUMap":           `{"Flip_mapvalue_aConst_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_BigIntMap":      `{"Flip_mapvalue_aDefault_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_MixedMap":       `{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aDefault_PTUMap":         `{"Flip_mapvalue_aDefault_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aEnum_MixedMap":          `{"Flip_mapvalue_aEnum_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_BigIntMap":      `{"Flip_mapvalue_aExample_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_MixedMap":       `{"Flip_mapvalue_aExample_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExample_PTUMap":         `{"Flip_mapvalue_aExample_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_BigIntMap":     `{"Flip_mapvalue_aExamples_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_MixedMap":      `{"Flip_mapvalue_aExamples_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aExamples_PTUMap":        `{"Flip_mapvalue_aExamples_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_mapvalue_aMaxProperties_MixedMap": `{"Flip_mapvalue_aMaxProperties_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aMinProperties_MixedMap": `{"Flip_mapvalue_aMinProperties_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_BigIntMap":        `{"Flip_mapvalue_aTitle_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_MixedMap":         `{"Flip_mapvalue_aTitle_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string","title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aTitle_PTUMap":           `{"Flip_mapvalue_aTitle_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"],"title":"T"}}},"required":["v"]}}`,
+	"Flip_mapvalue_aaMinimum_MixedMap":      `{"Flip_mapvalue_aaMinimum_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_BigIntMap":          `{"Flip_mapvalue_none_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_MixedMap":           `{"Flip_mapvalue_none_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
+	"Flip_mapvalue_none_PTUMap":             `{"Flip_mapvalue_none_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,
+	"Flip_number_none_Number":               `{"Flip_number_none_Number":{"type":"object","properties":{"v":{"type":"number"}},"required":["v"]}}`,
+	"Flip_number_title_Number":              `{"Flip_number_title_Number":{"type":"object","properties":{"v":{"type":"number","title":"T"}},"required":["v"]}}`,
+	"Flip_text_aMinimum_VT":                 `{"Flip_text_aMinimum_VT":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
+	"Flip_text_enum_VT":                     `{"Flip_text_enum_VT":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
+	"Flip_text_none_Level":                  `{"Flip_text_none_Level":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
+	"Flip_text_none_VT":                     `{"Flip_text_none_VT":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`,
+	"Flip_text_title_Level":                 `{"Flip_text_title_Level":{"type":"object","properties":{"v":{"type":"string","title":"T"}},"required":["v"]}}`,
+	"Flip_text_title_VT":                    `{"Flip_text_title_VT":{"type":"object","properties":{"v":{"type":"string","title":"T"}},"required":["v"]}}`,
+}
+
+// TestFlipClassTags pins every flip class with each tag the tag matrix puts
+// on it: a tag the engine applies to the old JSON type is an error, the
+// untagged field flips, and a key the engine ignores stays ignored.
+func TestFlipClassTags(t *testing.T) {
+	seen := 0
+	for _, c := range corpus.TagMatrix {
+		if !strings.HasPrefix(c.Name, "Flip_") {
+			continue
+		}
+		seen++
+		want, isErr := flipErrors[c.Name]
+		if !isErr {
+			var ok bool
+			if want, ok = flipKept[c.Name]; !ok {
+				t.Errorf("%s: no expectation", c.Name)
+				continue
+			}
+		}
+		out, err := reflectWith(t, nil, c.T)
+		switch {
+		case isErr && (err == nil || err.Error() != want):
+			t.Errorf("%s: error %v\n want %s", c.Name, err, want)
+		case !isErr && err != nil:
+			t.Errorf("%s: %v", c.Name, err)
+		case !isErr:
+			b, err := json.Marshal(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(b) != want {
+				t.Errorf("%s:\n got  %s\n want %s", c.Name, b, want)
+			}
+		}
+	}
+	if seen != len(flipErrors)+len(flipKept) {
+		t.Errorf("%d Flip_ cases in the tag matrix, %d expectations", seen, len(flipErrors)+len(flipKept))
+	}
+
+	checkReaches(t, []reachCase{
+		// A type's own Enum is checked by value where its node flips.
+		{"old-typed enum", roots(reflect.TypeFor[corpus.EnumOldLevel]()),
+			"reflector: LevelEnum: corpus.LevelEnum.Enum value 1 constrains an integer but the type is written as a string", true},
+		{"old-typed enum of a byte slice", roots(reflect.TypeFor[corpus.EnumOldBlob]()),
+			"reflector: BlobEnum: corpus.BlobEnum.Enum value [1,2] constrains an array but the type is written as a string", true},
+		{"old-typed enum of a map value", roots(reflect.TypeFor[corpus.EnumOldMixedMap]()),
+			"reflector: EnumOldMixedMap.m.additionalProperties: corpus.MixedInt.Enum value 1 constrains an integer but the type is written as a string", true},
+		{"mixed enum values", roots(reflect.TypeFor[fcLevelIHolder]()),
+			"reflector: fcLevelI: reflector_test.fcLevelI.Enum value 0 constrains an integer but the type is written as a string", true},
+		{"old-typed enum behind two pointers", roots(reflect.TypeFor[fcLevelIDeep]()),
+			"reflector: fcLevelI: reflector_test.fcLevelI.Enum value 0 constrains an integer but the type is written as a string", true},
+		{"string enum", roots(reflect.TypeFor[fcLevelSHolder]()),
+			`{"fcLevelS":{"type":"string","enum":["a","b"]},` +
+				`"fcLevelSHolder":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/fcLevelS"}},"required":["l"]}}`, false},
+		// A struct root keeps its object, where its Enum applies; as a field
+		// it is written as a string.
+		{"struct root enum", roots(reflect.TypeFor[fcVTEnum]()),
+			`{"fcVTEnum":{"type":"object","enum":[{"n":1}]}}`, false},
+		{"struct field enum", roots(reflect.TypeFor[fcVTEnumField]()),
+			`reflector: fcVTEnum: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
+		{"struct root and field enum", roots(reflect.TypeFor[fcVTEnum](), reflect.TypeFor[fcVTEnumField]()),
+			`reflector: fcVTEnumField.v: reflector_test.fcVTEnum.Enum value {"n":1} constrains an object but the type is written as a string`, true},
+		// The engine's: a pointer-only MarshalText leaves a map value its
+		// kind, so the node does not flip and the tag applies as before.
+		{"pointer text map value", roots(reflect.TypeFor[fcLvpMap]()),
+			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2]}}},"required":["m"]}}`, false},
+		{"items tag on a named collection written as text", roots(reflect.TypeFor[fcLvListItems]()),
+			"reflector: fcLvListItems.v: tag items.minimum constrains an array but the field is written as a string", true},
+		// The engine's errors where it reads the tag by the old type.
+		{"scalar enum on a byte slice", roots(reflect.TypeFor[fcBytesEnum]()),
+			"reflector: fcBytesEnum.v: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", true},
+		{"default the old type does not parse", roots(reflect.TypeFor[fcDefaultLevel]()),
+			"reflector: reflecting reflector_test.fcDefaultLevel: V: parsing default as JSON: invalid character 'x' looking for beginning of value", true},
+		// An enum the engine could not read as integers is read as the strings
+		// the field is written as; Flip_text_enum_Level's integers are refused.
+		{"enum of the new type", roots(reflect.TypeFor[fcLevelWords]()),
+			`{"fcLevelWords":{"type":"object","properties":{"v":{"type":"string","enum":["low","high"]}},"required":["v"]}}`, false},
+		// A string keyword was inert on the integer and constrains the string.
+		{"string keyword moves", roots(reflect.TypeFor[fcMinLengthLevel]()),
+			`{"fcMinLengthLevel":{"type":"object","properties":{"v":{"type":"string","minLength":1}},"required":["v"]}}`, false},
+	})
+}
