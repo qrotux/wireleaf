@@ -272,6 +272,24 @@ type (
 		B corpus.DescS   `json:"b"`
 		A **corpus.DescS `json:"a" doc:"x"`
 	}
+	// An element tag refused for meeting rcDescEnum's $ref falls back on
+	// every method behind two pointers, as the field's enum tag does: the
+	// short-circuited Description alone would leave the $ref.
+	rcDescEnumItemsDeep struct {
+		V []**rcDescEnum `json:"v" items.enum:"x,y"`
+	}
+	rcDescEnumItemsDescDeep struct {
+		V []**rcDescEnum `json:"v" items.description:"x"`
+	}
+	rcDescEnumItemsTitleDeep struct {
+		V []**rcDescEnum `json:"v" items.title:"x"`
+	}
+	rcDescEnumValuesDescDeep struct {
+		V map[string]**rcDescEnum `json:"v" additionalProperties.description:"x"`
+	}
+	rcDescEnumItemsDescPtr struct {
+		V []*rcDescEnum `json:"v" items.description:"x"`
+	}
 )
 
 func (rcIfDecl) JSONSchemaBytes() ([]byte, error) {
@@ -826,6 +844,16 @@ func TestNewReachTagConflict(t *testing.T) {
 			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string"}},"required":["a","b"]}}`, false},
 		{"short-circuited method beside a plain reach, reversed", roots(reflect.TypeFor[rcDescMixedRev]()),
 			`{"rcDescMixedRev":{"type":"object","properties":{"b":{"type":"string"},"a":{"type":["string","null"],"description":"x"}},"required":["b","a"]}}`, false},
+		{"described enum element behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsDeep]()),
+			`{"rcDescEnumItemsDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"enum":["x","y",null]}}},"required":["v"]}}`, false},
+		{"described enum element with a description behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsDescDeep]()),
+			`{"rcDescEnumItemsDescDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"description":"x"}}},"required":["v"]}}`, false},
+		{"described enum element with a title behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsTitleDeep]()),
+			`{"rcDescEnumItemsTitleDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"title":"x"}}},"required":["v"]}}`, false},
+		{"described enum map value with a description behind two pointers", roots(reflect.TypeFor[rcDescEnumValuesDescDeep]()),
+			`{"rcDescEnumValuesDescDeep":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":["string","null"],"description":"x"}}},"required":["v"]}}`, false},
+		{"described enum element with a description behind a pointer", roots(reflect.TypeFor[rcDescEnumItemsDescPtr]()),
+			"reflector: rcDescEnumItemsDescPtr.v: tag items.description would constrain the shared definition rcDescEnum; put the constraint on rcDescEnum itself", true},
 		// The $ref takes no enum tag.
 		{"enum behind a pointer", roots(reflect.TypeFor[rcEnumPtr]()),
 			"reflector: rcEnumPtr.v: tag enum cannot constrain a $ref to EnumS; put the constraint on EnumS itself", true},

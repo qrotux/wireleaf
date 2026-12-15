@@ -560,7 +560,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 | Input | Error | Fix |
 | --- | --- | --- |
-| an `items.*` or `additionalProperties.*` tag on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
+| an `items.*` or `additionalProperties.*` tag on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
 | a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
 | a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
 | swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
@@ -723,13 +723,14 @@ kind's `format` and bounds, are not carried over. An `Enum()` that fails gives
 no flip and follows "Schema methods". An `enum` tag on a field written as
 `$ref` to the definition is an error, as on any reference; an inline node
 parses its comma list by the type it is written as. Behind two pointers a tag
-the flipped node refuses (`minimum`), or an `enum` tag its `$ref` cannot take,
-is a failure of the `Enum` method there, so by "Receivers" the field is
-described as its kind without its methods, where the `enum` tag must parse by
-the kind: a part that does not (`x` on `**E` or, under `items.enum`, on
-`[]**E`, `E` an `int`) is the error, not the `$ref`'s. On a type with
-`Description()` a refused tag's failure is the description's, the node stays
-flipped and the tag is the error; an `enum` tag's stays the `Enum` method's.
+the flipped node refuses (`minimum`), or an `enum` tag (on an element, any
+tag) its `$ref` cannot take, is a failure of the `Enum` method there, so by
+"Receivers" the field is described as its kind without its methods, where the
+`enum` tag must parse by the kind: a part that does not (`x` on `**E` or,
+under `items.enum`, on `[]**E`, `E` an `int`) is the error, not the `$ref`'s.
+On a type with `Description()` a refused tag's failure is the description's,
+the node stays flipped and the tag is the error; a tag its `$ref` cannot take
+stays the `Enum` method's.
 
 The articles follow the type: `an integer`, `an object`, `an array`.
 

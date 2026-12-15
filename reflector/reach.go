@@ -302,9 +302,10 @@ func (w *walker) rejectsHook(t reflect.Type, fresh bool, n *apidoc.IRNode, err e
 // rejectedHook is the failure of the user method of t whose result the
 // field's tags rejected: the declaration, else, for a refused tag, the
 // description, else the first method that makes t's node more than its
-// kind.
+// kind. A tag refused for meeting a $ref blames what makes the $ref, not the
+// description: a short-circuited Description falls back alone and leaves it.
 func rejectedHook(t reflect.Type, err error) *methodFailure {
-	if _, ok := errors.AsType[*refEnumError](err); ok {
+	if metRef(err) {
 		err = nil
 	}
 	methods := []string{"Enum", "NamedEnum", "Description", "Title", "PrepareJSONSchema",
