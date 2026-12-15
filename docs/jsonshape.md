@@ -54,7 +54,8 @@ returns nil. The rules are those of `encoding/json`'s `typeFields`:
   - `T` is a struct and the tag gives no valid name: its fields are walked in
     place, exported or not, across a pointer embed too;
   - `T` is a struct and the tag names it: an ordinary field under that name,
-    exported or not;
+    exported or not. Go 1.27's default leaves out some unexported ones (see
+    Supported toolchains);
   - `T` is not a struct and the field is exported: an ordinary field, named by
     its tag or its type name.
 - **Dominance.** For each name, only the fields at the shallowest depth
@@ -111,10 +112,12 @@ edit the cached result. The cache is keyed by type and safe for concurrent use.
 
 **Reading.** On decode, `encoding/json` matches incoming keys against the same
 names case-insensitively, except for a field tagged `case:strict` on Go 1.27's
-default (see Supported toolchains); `Fields` reports the written name. Decoding a field
-reached through a nil embedded pointer to an unexported struct fails, because
-`encoding/json` cannot allocate that pointer. `Fields` still reports such
-fields, because they are written whenever the pointer is set.
+default (see Supported toolchains); `Fields` reports the written name.
+Decoding a field reached through a nil embedded pointer to an unexported
+struct fails, because `encoding/json` cannot allocate that pointer; when a tag
+names that pointer itself as the field (`` *in `json:"pin"` ``), both
+implementations panic instead. `Fields` still reports such fields, because
+they are written whenever the pointer is set.
 
 ## CodecOf
 
@@ -195,16 +198,25 @@ implementation or Go 1.27's default. Every rule above is shared by both,
 except names and options, which `Fields` asks the linked implementation, and
 `AsString`, which reads `V2`.
 
-Two known boundaries, both options that the probes, which report names,
-omission and quoting only, do not follow:
+Three known boundaries. The first two are options that the probes, which
+report names, omission and quoting only, do not follow:
 
-- `embed` changes how a field is laid out. On Go 1.27's default, a struct
-  field tagged `json:",embed"` is written in place, while legacy and `Fields`
-  keep it as one field under its Go name; with a name, as in
-  `json:"h,embed"`, both implementations keep the key `h`.
+- `embed` changes how a field is laid out. On Go 1.27's default, a field
+  tagged `json:",embed"` is written in place when it is a struct field, a map
+  field (`map[string]X`) or an embedded named map type, while legacy and
+  `Fields` keep it as one field under its Go name; with a name, as in
+  `json:"h,embed"` on a struct field, both implementations keep the key `h`.
 - `case:strict` changes how keys are read. On Go 1.27's default, a field
   tagged `json:"a,case:strict"` decodes only from the key `a`, while legacy
   also matches `A`. `Fields` has no field for it.
+
+The third is an unexported embedded struct that a json tag names, when
+`encoding/json` would call a method on it: a value-receiver `MarshalJSON`, a
+`MarshalText` with either receiver, or `IsZero` under `omitzero`, as in
+`` zr `json:"z,omitzero"` ``, directly or through an embedded pointer.
+Go 1.27's default leaves the field out, and `Fields` reports it. Legacy panics
+in `json.Marshal` where it reaches the method, and writes the struct's fields
+for a pointer-receiver `MarshalText` on a value it cannot address.
 
 **Go 1.26 with `GOEXPERIMENT=jsonv2` is not supported.** It is a third
 behaviour: it drops an `inline`-tagged struct field and honours single-quoted
