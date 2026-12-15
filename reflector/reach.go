@@ -372,6 +372,7 @@ func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, failed bool,
 // as swaggest's walk describes it where it never calls them. A reach of t
 // inside takes t's reference.
 func (w *walker) withoutMethods(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	w.reportFallback(t, at)
 	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": true}
 	w.forming[t]++
@@ -560,6 +561,7 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 	if !at.fresh && !w.census() {
 		return nil, fail.reported(path, !at.val.IsValid())
 	}
+	w.reportFallback(t, at)
 	// A retry's skip outlives this build: the reach's tags read t's enum
 	// after it, and must not read back a method the fallback left out.
 	skip, skipped := w.skip[t]
@@ -703,6 +705,10 @@ func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite
 func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, fail *methodFailure) (*apidoc.IRNode, error) {
 	if w.preparesAt(t, path, at, d, fail) {
 		return w.valueReach(t, path, site, at)
+	}
+	// Any other failure leaves out every user method of t, its Enum too.
+	if !shortCircuited(fail.method) {
+		w.reportFallback(t, at)
 	}
 	if w.census() {
 		w.facts.plain[t] = true

@@ -86,6 +86,22 @@ func (w *walker) report(t reflect.Type, k int, at reach) {
 	}
 }
 
+// reportFallback reports t again at a reach whose node falls back to t's kind
+// without its user methods: the report node made before the fallback read a
+// flip the node does not carry.
+func (w *walker) reportFallback(t reflect.Type, at reach) {
+	if w.reports == nil || w.enumType(t, at.addressable) == "" {
+		return
+	}
+	skip, skipped := w.skip[t]
+	w.skip[t] = map[string]bool{"*": true}
+	w.report(t, pointers(at.typ), at)
+	delete(w.skip, t)
+	if skipped {
+		w.skip[t] = skip
+	}
+}
+
 // reportArrayElems reports the elements of the array type t, reached at k = 0
 // through a field or root, at that assumed position: its definition, shared
 // by every reach, reports them as plainly addressable.

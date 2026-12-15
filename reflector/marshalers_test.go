@@ -326,6 +326,19 @@ type marTextPtrColorHolder struct {
 	C marTextPtrColor `json:"c"`
 }
 
+// marDescColor is written inline and its Description panics, so behind two
+// pointers its node falls back to its kind.
+type marDescColor int
+
+func (marDescColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (marDescColor) Enum() []any                  { return []any{"red", "green"} }
+func (marDescColor) Description() string          { panic("no description") }
+func (marDescColor) InlineJSONSchema()            {}
+
+type marDescColorDeep struct {
+	D **marDescColor `json:"d"`
+}
+
 // marPtrOk's codec is hidden at a map value, and its Enum values are of its
 // kind: no flip there.
 type marPtrOk int
@@ -367,6 +380,17 @@ func TestStrictMarshalersEnumFlip(t *testing.T) {
 		}
 		if !reflect.DeepEqual(plain, acked) {
 			t.Errorf("acknowledged %v: the entry changes the components", ack)
+		}
+	}
+	// Behind two pointers a tag of the kind or a panicking method makes the
+	// field fall back to its kind, which does not describe what MarshalJSON
+	// writes.
+	for _, root := range []reflect.Type{reflect.TypeFor[efDeepMinimum](), reflect.TypeFor[efDeepItems](),
+		reflect.TypeFor[efInlineDeepMinimum](), reflect.TypeFor[efInlineDeepItems](), reflect.TypeFor[marDescColorDeep]()} {
+		name := strings.TrimPrefix(root.Field(0).Type.String(), "[]")
+		want := marWant(marTestPkg + strings.TrimLeft(name, "*")[len("reflector_test."):] + " (json.Marshaler)")
+		if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true}, root); err == nil || err.Error() != want {
+			t.Errorf("%v, kind fallback behind two pointers:\n got  %v\n want %s", root, err, want)
 		}
 	}
 	want := marWant(marTestPkg + "marPtrOk (pointer-receiver codec in a map value: written as its fields, read by its method)")
