@@ -1,0 +1,142 @@
+package crosscheck_test
+
+import (
+	"reflect"
+	"runtime/debug"
+	"testing"
+
+	"github.com/qrotux/wireleaf/internal/corpus"
+)
+
+// adP writes "p" through a pointer only, so encoding/json writes its fields
+// wherever the value is not addressable.
+type adP struct{ X int }
+
+func (*adP) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+// adMixed writes "mj" through a pointer and "mt" through a value.
+type adMixed struct{ X int }
+
+func (*adMixed) MarshalJSON() ([]byte, error) { return []byte(`"mj"`), nil }
+func (adMixed) MarshalText() ([]byte, error)  { return []byte("mt"), nil }
+
+// adPtrSlice writes "[]" through a pointer only: a nil one in a value that is
+// not addressable is written as null.
+type adPtrSlice []int
+
+func (*adPtrSlice) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+
+type (
+	adInP     struct{ P adP }
+	adOuter   struct{ In adInP }
+	adEmbV    struct{ adInP }
+	adEmbPtr  struct{ *adInP }
+	adInMixed struct{ V adMixed }
+
+	adDirect struct {
+		M map[string]adInP `json:"m"`
+	}
+	adArr struct {
+		M map[string][2]adInP `json:"m"`
+	}
+	adDeep struct {
+		M map[string]adOuter `json:"m"`
+	}
+	adEmbVHolder struct {
+		M map[string]adEmbV `json:"m"`
+	}
+	adEmbPtrHolder struct {
+		M map[string]adEmbPtr `json:"m"`
+	}
+	adPtrField struct {
+		M map[string]struct{ P *adP } `json:"m"`
+	}
+	adSlice struct {
+		M map[string]struct{ S []adP } `json:"m"`
+	}
+	adArrField struct {
+		M map[string]struct{ A [1]adP } `json:"m"`
+	}
+	adMixedHolder struct {
+		M map[string]adInMixed `json:"m"`
+	}
+	adNilElem struct {
+		M map[string]struct{ A [1]adPtrSlice } `json:"m"`
+	}
+
+	adN2 struct {
+		K map[string][1]adN2 `json:"k"`
+	}
+	adN2Holder struct {
+		M map[string]adN2 `json:"m"`
+	}
+	adQ struct {
+		P adP            `json:"p"`
+		M map[string]adQ `json:"m"`
+	}
+	adQHolder struct {
+		M map[string]adQ `json:"m"`
+	}
+)
+
+func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
+
+// TestNonAddressableFidelity checks what encoding/json writes for a value
+// reached by value from a map value against the reflected schema: struct
+// fields, promoted fields of a value embed and array elements there are not
+// addressable, so a pointer-receiver write method is not called, while a
+// pointer, an embedded pointer or a slice makes them addressable again. The
+// Never bytes are the form the method would write.
+func TestNonAddressableFidelity(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	n2 := func(k map[string][1]adN2) adN2 { return adN2{K: k} }
+	q := func(m map[string]adQ) adQ { return adQ{M: m} }
+	for _, c := range []corpus.Case{
+		{Name: "Direct", T: reflect.TypeFor[adDirect](),
+			Samples: []any{adDirect{}, adDirect{M: map[string]adInP{"k": {}}}},
+			Never:   []string{`{"m":{"k":{"P":"p"}}}`}},
+		{Name: "Arr", T: reflect.TypeFor[adArr](),
+			Samples: []any{adArr{}, adArr{M: map[string][2]adInP{"k": {}}}},
+			Never:   []string{`{"m":{"k":[{"P":"p"},{"P":"p"}]}}`}},
+		{Name: "Deep", T: reflect.TypeFor[adDeep](),
+			Samples: []any{adDeep{}, adDeep{M: map[string]adOuter{"k": {}}}},
+			Never:   []string{`{"m":{"k":{"In":{"P":"p"}}}}`}},
+		{Name: "EmbV", T: reflect.TypeFor[adEmbVHolder](),
+			Samples: []any{adEmbVHolder{}, adEmbVHolder{M: map[string]adEmbV{"k": {}}}},
+			Never:   []string{`{"m":{"k":{"P":"p"}}}`}},
+		{Name: "EmbPtr", T: reflect.TypeFor[adEmbPtrHolder](),
+			Samples: []any{adEmbPtrHolder{}, adEmbPtrHolder{M: map[string]adEmbPtr{"k": {}, "j": {&adInP{}}}}},
+			Never:   []string{`{"m":{"k":{"P":{"X":0}}}}`}},
+		{Name: "PtrField", T: reflect.TypeFor[adPtrField](),
+			Samples: []any{adPtrField{}, adPtrField{M: map[string]struct{ P *adP }{"k": {}, "j": {&adP{}}}}},
+			Never:   []string{`{"m":{"k":{"P":{"X":0}}}}`}},
+		{Name: "Slice", T: reflect.TypeFor[adSlice](),
+			Samples: []any{adSlice{}, adSlice{M: map[string]struct{ S []adP }{"k": {}, "j": {S: []adP{{}}}}}},
+			Never:   []string{`{"m":{"k":{"S":[{"X":0}]}}}`}},
+		{Name: "ArrField", T: reflect.TypeFor[adArrField](),
+			Samples: []any{adArrField{}, adArrField{M: map[string]struct{ A [1]adP }{"k": {}}}},
+			Never:   []string{`{"m":{"k":{"A":["p"]}}}`}},
+		{Name: "Mixed", T: reflect.TypeFor[adMixedHolder](),
+			Samples: []any{adMixedHolder{}, adMixedHolder{M: map[string]adInMixed{"k": {}}}},
+			Never:   []string{`{"m":{"k":{"V":{"X":0}}}}`}},
+		{Name: "NilElem", T: reflect.TypeFor[adNilElem](),
+			Samples:    []any{adNilElem{}, adNilElem{M: map[string]struct{ A [1]adPtrSlice }{"k": {}, "j": {A: [1]adPtrSlice{{1}}}}}},
+			Marshalers: []reflect.Type{reflect.TypeFor[adPtrSlice]()}},
+		{Name: "ArrayCycle", T: reflect.TypeFor[adN2Holder](),
+			Samples: []any{adN2Holder{},
+				adN2Holder{M: map[string]adN2{"a": n2(map[string][1]adN2{"b": {n2(nil)}})}},
+				adN2Holder{M: map[string]adN2{"a": n2(map[string][1]adN2{"b": {n2(map[string][1]adN2{"c": {}})}})}}},
+			Never: []string{`{"m":{"a":"n"}}`, `{"m":{"a":{"k":{"b":["n"]}}}}`}},
+		{Name: "FieldCycle", T: reflect.TypeFor[adQHolder](),
+			Samples: []any{adQHolder{},
+				adQHolder{M: map[string]adQ{"a": q(map[string]adQ{"b": {}})}},
+				adQHolder{M: map[string]adQ{"a": q(map[string]adQ{"b": q(map[string]adQ{"c": {}})})}}},
+			Never: []string{`{"m":{"a":{"p":"p","m":null}}}`, `{"m":{"a":{"p":{"X":0},"m":{"b":{"p":"p","m":null}}}}}`}},
+	} {
+		t.Run(c.Name, func(t *testing.T) {
+			if failure := fidelityFailure(t, c); failure != "" {
+				t.Error(failure)
+			}
+		})
+	}
+}
