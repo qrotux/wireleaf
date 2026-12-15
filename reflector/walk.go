@@ -644,6 +644,9 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 		if s, _ := w.substituteOf(sf.Type); s.Null {
 			verdict = liftNull(verdict)
 		}
+		if throughEmbeddedPointer(t, f.Index) {
+			verdict = liftOptional(verdict)
+		}
 		child = stripNull(child)
 		required := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if w.bare {
@@ -656,6 +659,31 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: required})
 	}
 	return finish(n, conv, path)
+}
+
+// throughEmbeddedPointer reports whether the field at index in struct t is
+// promoted through an embedded pointer, whose nil value makes encoding/json
+// omit every field promoted through it.
+func throughEmbeddedPointer(t reflect.Type, index []int) bool {
+	for _, i := range index[:len(index)-1] {
+		f := t.Field(i)
+		if f.Type.Kind() == reflect.Pointer {
+			return true
+		}
+		t = f.Type
+	}
+	return false
+}
+
+// liftOptional is v for a field that may also be absent.
+func liftOptional(v apidoc.Verdict) apidoc.Verdict {
+	switch v {
+	case apidoc.VerdictPlain:
+		return apidoc.VerdictOptional
+	case apidoc.VerdictNull:
+		return apidoc.VerdictOptionalNull
+	}
+	return v
 }
 
 // property is the node of the field f, whose declaration is sf, with its tags

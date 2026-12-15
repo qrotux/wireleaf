@@ -124,7 +124,8 @@ func (n *compiledNode) FetchConcurrency() include.FetchConcurrencyPolicy {
 }
 
 // FieldVerdicts returns a COPY of the per-field nullability verdicts derived at
-// compile time by the ONE policy (apidoc.DefaultNullability).
+// compile time by the ONE policy (apidoc.DefaultNullability), optional for a
+// field promoted through an embedded pointer.
 //
 // It is EXPOSED METADATA, not the emission path. The emitted schema's
 // nullability comes from the canonical reflector, which applies the same policy

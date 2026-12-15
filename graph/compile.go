@@ -947,6 +947,7 @@ type wireField struct {
 	col    include.Column
 	hasCol bool // a well-formed col / sortCol tag was parsed
 	field  reflect.StructField
+	viaPtr bool // promoted through an embedded pointer, whose nil value omits it
 }
 
 // deriveShape reflects a Wire type ONCE, following encoding/json's field rules
@@ -961,7 +962,8 @@ type wireField struct {
 //
 // Winning fields are registered in walk order (encoding/json's own output
 // order) together with the nullability verdict from the ONE policy
-// (apidoc.DefaultNullability — never re-derived here), the column bindings
+// (apidoc.DefaultNullability, never re-derived here), made optional for a
+// field promoted through an embedded pointer, the column bindings
 // from the `col` / `sortCol` tags, and the sortCol whitelist (their Sortable
 // projection).
 func deriveShape(t reflect.Type) shape {
@@ -973,7 +975,7 @@ func deriveShape(t reflect.Type) shape {
 	}
 
 	var cands []wireField
-	collectWireFields(st, 0, map[reflect.Type]bool{}, &cands, &s.errs)
+	collectWireFields(st, 0, false, map[reflect.Type]bool{}, &cands, &s.errs)
 
 	// depth dominance: per name, the shallowest depth, how many candidates
 	// share it and how many of THOSE carry an explicit json tag name.
@@ -1020,7 +1022,11 @@ func deriveShape(t reflect.Type) shape {
 			}
 		}
 		s.fields = append(s.fields, c.name)
-		s.verdicts[c.name] = apidoc.DefaultNullability(c.field)
+		v := apidoc.DefaultNullability(c.field)
+		if c.viaPtr {
+			v = liftOptional(v)
+		}
+		s.verdicts[c.name] = v
 		if c.hasCol {
 			if s.cols == nil {
 				s.cols = map[string]include.Column{}
@@ -1043,9 +1049,21 @@ func deriveShape(t reflect.Type) shape {
 	return s
 }
 
+// liftOptional is v for a field that may also be absent.
+func liftOptional(v apidoc.Verdict) apidoc.Verdict {
+	switch v {
+	case apidoc.VerdictPlain:
+		return apidoc.VerdictOptional
+	case apidoc.VerdictNull:
+		return apidoc.VerdictOptionalNull
+	}
+	return v
+}
+
 // collectWireFields appends every serialized field of t (recursing through
-// flattened embeds) to out, tagging each with its embedding depth.
-func collectWireFields(t reflect.Type, depth int, inProgress map[reflect.Type]bool, out *[]wireField, errs *[]string) {
+// flattened embeds) to out, tagging each with its embedding depth; viaPtr is
+// set when t is reached through an embedded pointer.
+func collectWireFields(t reflect.Type, depth int, viaPtr bool, inProgress map[reflect.Type]bool, out *[]wireField, errs *[]string) {
 	if inProgress[t] {
 		return // a self-embedding struct cannot terminate; stop the recursion
 	}
@@ -1078,7 +1096,7 @@ func collectWireFields(t reflect.Type, depth int, inProgress map[reflect.Type]bo
 		if embedded {
 			// encoding/json promotes the exported fields of an embedded struct
 			// even when the embedded type itself is unexported.
-			collectWireFields(elem, depth+1, inProgress, out, errs)
+			collectWireFields(elem, depth+1, viaPtr || f.Type.Kind() == reflect.Pointer, inProgress, out, errs)
 			continue
 		}
 		if !f.IsExported() || tag == "-" {
@@ -1100,7 +1118,7 @@ func collectWireFields(t reflect.Type, depth int, inProgress map[reflect.Type]bo
 			*errs = append(*errs, cerrs...)
 		}
 		*out = append(*out, wireField{
-			name: key, depth: depth, tagged: tagName != "", col: col, hasCol: hasCol, field: f,
+			name: key, depth: depth, tagged: tagName != "", col: col, hasCol: hasCol, field: f, viaPtr: viaPtr,
 		})
 	}
 }

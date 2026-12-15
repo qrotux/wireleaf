@@ -28,6 +28,8 @@
 //     slice or map), which is absent or null: it drops out of required and
 //     admits null in the same forms. omitempty on a struct such as time.Time
 //     omits nothing, so the field is required.
+//   - A field promoted through an embedded pointer is ABSENT when the pointer
+//     is nil: it drops out of required and keeps the null its verdict gives.
 //   - Component names default to the Go type name; an entry in overrides forces
 //     the name for THAT type only. An auxiliary reached from two tops is
 //     emitted once.
@@ -211,11 +213,9 @@ func checkNullability(got map[string]*apidoc.IRNode) []string {
 		return v
 	}
 	v = append(v, requireAuxContents(got, "NullabilitySub", "id")...)
-	rt := reflect.TypeOf(Nullability{})
-	for i := 0; i < rt.NumField(); i++ {
-		f := rt.Field(i)
+	for _, nf := range nullabilityFields() {
+		f, verdict := nf.f, nf.verdict
 		name := jsonName(f)
-		verdict := apidoc.DefaultNullability(f)
 		p, found := propOf(top, name)
 		if !found {
 			v = append(v, fmt.Sprintf("nullability: component %q has no property %q (properties: %s)", "Nullability", name, propNames(top)))
@@ -223,7 +223,7 @@ func checkNullability(got map[string]*apidoc.IRNode) []string {
 		}
 		wantRequired := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if p.Required != wantRequired {
-			v = append(v, fmt.Sprintf("nullability: property %q is required=%v, but apidoc.DefaultNullability says %s (want required=%v)", name, p.Required, verdictName(verdict), wantRequired))
+			v = append(v, fmt.Sprintf("nullability: property %q is required=%v, but %s says %s (want required=%v)", name, p.Required, nf.source(), verdictName(verdict), wantRequired))
 		}
 		base := nullabilityBase(f.Type)
 		isStruct := base.kind == apidoc.KindRef
@@ -235,6 +235,9 @@ func checkNullability(got map[string]*apidoc.IRNode) []string {
 		what := shape + " scalar"
 		if k := f.Type.Kind(); k == reflect.Slice || k == reflect.Map {
 			what = "a " + base.goKind + " without an omit option"
+		}
+		if nf.promoted {
+			what = "a pointer scalar promoted through an embedded pointer"
 		}
 		switch {
 		case nullable && isStruct:
@@ -283,11 +286,8 @@ func checkBytesParity(got map[string]*apidoc.IRNode) []string {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return append(v, fmt.Sprintf("bytes-parity: unmarshal: %v", err))
 	}
-	rt := reflect.TypeOf(Nullability{})
-	for i := 0; i < rt.NumField(); i++ {
-		f := rt.Field(i)
-		name := jsonName(f)
-		verdict := apidoc.DefaultNullability(f)
+	for _, nf := range nullabilityFields() {
+		name, verdict := jsonName(nf.f), nf.verdict
 		raw, present := m[name]
 
 		// bytes ↔ policy
@@ -321,6 +321,47 @@ func checkBytesParity(got map[string]*apidoc.IRNode) []string {
 		}
 	}
 	return v
+}
+
+// nullabilityField is a field Nullability writes with its expected verdict:
+// the policy's, made optional for a field promoted through the embedded
+// pointer, since encoding/json omits every field of a nil one.
+type nullabilityField struct {
+	f        reflect.StructField
+	verdict  apidoc.Verdict
+	promoted bool
+}
+
+func (nf nullabilityField) source() string {
+	if nf.promoted {
+		return "apidoc.DefaultNullability through an embedded pointer"
+	}
+	return "apidoc.DefaultNullability"
+}
+
+func nullabilityFields() []nullabilityField {
+	var out []nullabilityField
+	rt := reflect.TypeOf(Nullability{})
+	for i := 0; i < rt.NumField(); i++ {
+		f := rt.Field(i)
+		if !f.Anonymous {
+			out = append(out, nullabilityField{f: f, verdict: apidoc.DefaultNullability(f)})
+			continue
+		}
+		et := f.Type.Elem()
+		for j := 0; j < et.NumField(); j++ {
+			pf := et.Field(j)
+			verdict := apidoc.DefaultNullability(pf)
+			switch verdict {
+			case apidoc.VerdictPlain:
+				verdict = apidoc.VerdictOptional
+			case apidoc.VerdictNull:
+				verdict = apidoc.VerdictOptionalNull
+			}
+			out = append(out, nullabilityField{f: pf, verdict: verdict, promoted: true})
+		}
+	}
+	return out
 }
 
 // nullabilityKind is the schema a Nullability field takes before any null:

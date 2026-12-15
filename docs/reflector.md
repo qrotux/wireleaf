@@ -139,6 +139,13 @@ omits nothing, so such a field takes the row for no omit option. The exact
 rules and the codec check's edges are in
 [`docs/apidoc.md`](apidoc.md#nullability-of-wire-fields).
 
+A field promoted through an embedded pointer anywhere on its path
+(`struct{ *Base; A int }`, or a struct embedded by value in `*Base`) is
+omitted with every other field of a nil pointer, so the reflector lifts the
+policy's verdict, a custom policy's included and after a substitute's `Null`:
+`VerdictPlain` becomes `VerdictOptional` and `VerdictNull` becomes
+`VerdictOptionalNull`. A field shadowing a promoted one keeps its own verdict.
+
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
 `{"type":["T","null"]}`; a nullable component reference becomes
@@ -1032,10 +1039,6 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   or one a Preparer writes) is wrapped as nullable only when the same call also
   reaches the named type, so the holder can reflect differently in two calls,
   which the huma bridge refuses as a re-registration.
-- **A nil embedded pointer.** `encoding/json` drops the promoted fields of a
-  nil embedded pointer (`struct{ *Base; A int }`) from the wire, while the
-  schema keeps them, required by the default policy. Give the fields an omit
-  option, or embed by value.
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch.
 - **A dense cycle of inline types.** The first walk of a cycle of

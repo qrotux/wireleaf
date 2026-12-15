@@ -28,7 +28,7 @@ ESp	{"ESp":{"type":"object","properties":{"StrList":{"anyOf":[{"$ref":"#/compone
 ESt	{"ESt":{"type":"object","properties":{"tags":{"anyOf":[{"$ref":"#/components/schemas/StrList"},{"type":"null"}]}},"required":["tags"]},"StrList":{"type":"array","items":{"type":"string"}}}
 ESu	{"ESu":{"type":"object"}}
 ESx	{"ESx":{"type":"object","properties":{"StrList":{"anyOf":[{"$ref":"#/components/schemas/StrList"},{"type":"null"}]},"a":{"type":"integer","format":"int64"}},"required":["StrList","a"]},"StrList":{"type":"array","items":{"type":"string"}}}
-EmbPtr	{"EmbPtr":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"string"},"z":{"type":"integer","format":"int64"}},"required":["x","y","z"]}}
+EmbPtr	{"EmbPtr":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"string"},"z":{"type":"integer","format":"int64"}},"required":["z"]}}
 EmbTagged	{"EmbTagged":{"type":"object","properties":{"inner":{"$ref":"#/components/schemas/Inner"},"z":{"type":"integer","format":"int64"}},"required":["inner","z"]},"Inner":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"string"}},"required":["x","y"]}}
 EmbUnexp	{"EmbUnexp":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"b":{"type":"integer","format":"int64"}},"required":["a","b"]}}
 EnumColorField	{"EnumColor":{"type":"string","enum":["red","green"]},"EnumColorField":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/EnumColor"}},"required":["c"]}}

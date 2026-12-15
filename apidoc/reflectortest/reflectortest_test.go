@@ -107,7 +107,7 @@ var wantViolations = map[string]bool{
 	"required_semantics":       true,  // everything is required
 	"json_tag_rules":           false, // json tags ARE implemented
 	"recursive_types":          false, // the name reservation makes recursion terminate
-	"property_order":           false, // the stub walks fields in declaration order
+	"property_order":           true,  // declaration order, but Nullability's embedded pointer is a field
 	"ir_invariants":            false, // the stub emits well-formed nodes
 	"canonical_ir":             false, // the stub emits canonical nodes
 	"determinism":              false, // the stub is order-independent
@@ -160,6 +160,8 @@ func TestExpectedViolationText(t *testing.T) {
 		`nullability: property "map" is a map without an omit option, so it must be an object with Types ["object","null"]`,
 		`nullability: property "bytes" is a []byte without an omit option, so it must be a scalar with Types ["string","null"]`,
 		`bytes-parity: field "optNull" is absent from the zero-value bytes but the document requires it`,
+		`nullability: component "Nullability" has no property "promoted"`,
+		`property order: component "Nullability" has properties [plain null opt optZero nullStruct optStruct optNull optNullStruct slice map bytes optTime NullabilityBase]`,
 		// embedding: the plain embed must flatten, the tagged one must nest
 		`embedded: an embedded struct WITHOUT a json tag must be flattened, so component "Embedding" needs the promoted property "baseField"`,
 		`embedded: component "Embedding" carries a property "EmbeddedBase"`,
@@ -274,6 +276,44 @@ func TestOmitemptyStructMustBeRequired(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("expected a violation containing:\n  %s\ngot:\n  %s", want, strings.ReplaceAll(got, "\n", "\n  "))
 		}
+	}
+}
+
+// flattenNoLift is the naive stub with Nullability's embedded pointer
+// flattened but its promoted fields left required, as for a value embed.
+type flattenNoLift struct{ stub }
+
+func (f flattenNoLift) ReflectComponents(ts []reflect.Type, ov map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	got, err := f.stub.ReflectComponents(ts, ov)
+	if err != nil {
+		return nil, err
+	}
+	if n := got["Nullability"]; n != nil {
+		n.Props = n.Props[:len(n.Props)-1]
+		n.Props = append(n.Props,
+			apidoc.Prop{Name: "promoted", Schema: &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, Required: true},
+			apidoc.Prop{Name: "promotedNull", Schema: &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string", "null"}}, Required: true})
+	}
+	return got, nil
+}
+
+// TestPromotedThroughEmbeddedPointerMustBeOptional pins the violations for
+// fields promoted through a nil embedded pointer left required: encoding/json
+// omits them from the zero-value bytes.
+func TestPromotedThroughEmbeddedPointerMustBeOptional(t *testing.T) {
+	got := strings.Join(append(runArea(t, "nullability", flattenNoLift{}), runArea(t, "nullability_bytes_parity", flattenNoLift{})...), "\n")
+	for _, want := range []string{
+		`nullability: property "promoted" is required=true, but apidoc.DefaultNullability through an embedded pointer says VerdictOptional (want required=false)`,
+		`nullability: property "promotedNull" is required=true, but apidoc.DefaultNullability through an embedded pointer says VerdictOptionalNull (want required=false)`,
+		`bytes-parity: field "promoted" is absent from the zero-value bytes but the document requires it`,
+		`bytes-parity: field "promotedNull" is absent from the zero-value bytes but the document requires it`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected a violation containing:\n  %s\ngot:\n  %s", want, strings.ReplaceAll(got, "\n", "\n  "))
+		}
+	}
+	if strings.Contains(got, `"promotedNull" is a pointer scalar`) {
+		t.Errorf("promotedNull admits null, yet a null violation was reported:\n  %s", got)
 	}
 }
 

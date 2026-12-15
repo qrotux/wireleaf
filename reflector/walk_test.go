@@ -630,7 +630,7 @@ func TestEmbedOption(t *testing.T) {
 		{reflect.TypeFor[embStructHolder](), "In",
 			`{"embStructHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
 		{reflect.TypeFor[embPtrStructHolder](), "In",
-			`{"embPtrStructHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+			`{"embPtrStructHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["x"]}}`, false},
 		{reflect.TypeFor[embDom](), "In",
 			`{"embDom":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"}},"required":["x","y"]}}`, false},
 		{reflect.TypeFor[embNestHolder](), "Mid",
@@ -700,7 +700,7 @@ func TestEmbedOption(t *testing.T) {
 		want string
 	}{
 		{reflect.TypeFor[embAnonHolder](), `{"embAnonHolder":{"type":"object","properties":{"w":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["w","x"]}}`},
-		{reflect.TypeFor[embAnonPtrHolder](), `{"embAnonPtrHolder":{"type":"object","properties":{"w":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["w","x"]}}`},
+		{reflect.TypeFor[embAnonPtrHolder](), `{"embAnonPtrHolder":{"type":"object","properties":{"w":{"type":"integer","format":"int64"},"x":{"type":"integer","format":"int64"}},"required":["x"]}}`},
 		{reflect.TypeFor[embUnexpHolder](), `{"embUnexpHolder":{"type":"object","properties":{"y":{"type":"integer","format":"int64"},"z":{"type":"string"},"x":{"type":"integer","format":"int64"}},"required":["y","z","x"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {

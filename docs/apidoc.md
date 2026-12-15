@@ -226,7 +226,8 @@ implementation must honor: nullable scalar fields emit as type-arrays
 omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null"}]`; a slice, map
 or `[]byte` field under `VerdictNull` widens to `["array","null"]`,
 `["object","null"]` or `["string","null"]`; an `omitempty` struct field (`time.Time`
-included) is required; auxiliary
+included) is required; a field promoted through an embedded pointer is not
+required; auxiliary
 nested-struct components are emitted alongside the requested tops, deduped by
 name; `overrides` forces the component name for the given types; `IRNode.Ref`
 carries the bare name, never `RefPrefix`. The canonical reflector also emits an element of a slice,
@@ -735,7 +736,9 @@ What is checked: pointer-without-omitempty widens a scalar to
 `omitempty` means absent, not null, except where `DefaultNullability` says
 `VerdictOptionalNull` (omitempty on a pointer to a pointer, interface, slice or
 map), which is absent or null, and on a struct such as `time.Time`, which it
-never omits, so the field stays required; default naming by Go type name with per-type overrides;
+never omits, so the field stays required; a field promoted through an embedded
+pointer is absent when the pointer is nil, so it is not required and keeps the
+null its verdict gives; default naming by Go type name with per-type overrides;
 untagged embedded structs flatten, tagged ones nest; nested named structs
 become deduped auxiliary components (`time.Time` stays
 `{"type":"string","format":"date-time"}`); constraint tags land in typed

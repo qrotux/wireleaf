@@ -328,8 +328,8 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 
 // ingestObject is an object node. A struct's properties are its fields, in
 // its order, each from the schema of its name, with its required-ness and
-// null from the policy, lifted by a Null entry; a property no field writes is
-// dropped.
+// null from the policy, lifted by a Null entry and by an embedded pointer it
+// is promoted through; a property no field writes is dropped.
 func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, types []string, path string, in ingestion) (*apidoc.IRNode, error) {
 	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: types, Props: []apidoc.Prop{}}
 	if len(n.Types) == 0 {
@@ -357,6 +357,9 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			verdict := w.policy(sf)
 			if s, _ := w.substituteOf(sf.Type); s.Null {
 				verdict = liftNull(verdict)
+			}
+			if throughEmbeddedPointer(dt, f.Index) {
+				verdict = liftOptional(verdict)
 			}
 			child = stripNull(child)
 			if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {

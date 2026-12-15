@@ -479,6 +479,10 @@ omitted and nil element written as `null`, so it is optional and nullable
 `VerdictOptional`. `omitempty` on a struct (`time.Time` included) or an array
 of positive length omits nothing, so such a field follows the rules without an
 omit option. Any other field is required and never null (`VerdictPlain`).
+A field promoted through an embedded pointer (`struct{ *Base; A int }`) is
+omitted with the rest of a nil one, so its verdict, a custom policy's
+included, turns optional: `VerdictPlain` becomes `VerdictOptional` and
+`VerdictNull` becomes `VerdictOptionalNull`.
 `reflector.Reflector.Nullability` swaps in a custom policy.
 See [`docs/reflector.md`](docs/reflector.md#nullability).
 

@@ -26,7 +26,8 @@ func TestReflectorContract(t *testing.T) {
 
 // TestCustomNullabilityPolicyHonored pins that the policy alone decides
 // nullability: a policy that force-nulls everything makes every field
-// nullable and required.
+// nullable, and required unless promoted through the embedded pointer, which
+// a nil pointer omits.
 func TestCustomNullabilityPolicyHonored(t *testing.T) {
 	r := &reflector.Reflector{Nullability: func(reflect.StructField) apidoc.Verdict {
 		return apidoc.VerdictNull
@@ -40,8 +41,8 @@ func TestCustomNullabilityPolicyHonored(t *testing.T) {
 		t.Fatalf("no Nullability component: %v", got)
 	}
 	for _, p := range top.Props {
-		if !p.Required {
-			t.Errorf("property %q: want required under a force-null policy", p.Name)
+		if promoted := strings.HasPrefix(p.Name, "promoted"); p.Required == promoted {
+			t.Errorf("property %q: required = %v under a force-null policy, want %v", p.Name, p.Required, !promoted)
 		}
 		if !admitsNull(p.Schema) {
 			t.Errorf("property %q: want nullable under a force-null policy, got %+v", p.Name, p.Schema)

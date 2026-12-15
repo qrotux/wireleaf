@@ -2,7 +2,6 @@
 BigIntForms	a big.Int field marshalled by value writes {}, while the schema describes the integer it writes through a pointer; the marshaler check reports it.
 EAL	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 EMJ	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
-EmbPtr	a nil embedded pointer drops its promoted fields from the wire, while the schema keeps them required; a known boundary.
 MOEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
 MixedField	a field marshalled by value writes its value MarshalText string, while the schema describes the Go fields, as for any MarshalJSON type.
 MoneyEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.

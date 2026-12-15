@@ -35,6 +35,8 @@ type NullabilitySub struct {
 //	Map           -> VerdictNull:         required, {"type":["object","null"]}
 //	Bytes         -> VerdictNull:         required, {"type":["string","null"]}
 //	OptTime       -> VerdictPlain:        omitempty never omits a struct, so required, never null
+//	promoted      -> VerdictOptional:     VerdictPlain, promoted through the embedded *NullabilityBase
+//	promotedNull  -> VerdictOptionalNull: VerdictNull, promoted likewise: NOT required, {"type":["string","null"]}
 //
 // The expectations are not hard-coded in the suite: checkNullability calls
 // apidoc.DefaultNullability on these very fields, so the harness and the policy
@@ -52,6 +54,14 @@ type Nullability struct {
 	Map           map[string]int   `json:"map"`
 	Bytes         []byte           `json:"bytes"`
 	OptTime       time.Time        `json:"optTime,omitempty"`
+	*NullabilityBase
+}
+
+// NullabilityBase is embedded in Nullability through a pointer: encoding/json
+// omits its promoted fields when the pointer is nil.
+type NullabilityBase struct {
+	Promoted     string  `json:"promoted"`
+	PromotedNull *string `json:"promotedNull"`
 }
 
 // ---------------------------------------------------------------------------
@@ -180,8 +190,8 @@ type Tree struct {
 // ---------------------------------------------------------------------------
 
 // FixtureTypes returns every TOP fixture type the suite reflects, in a stable
-// order. Auxiliary types (NullabilitySub, SharedAux, AuxInner, TaggedBase) are
-// deliberately absent: the reflector is expected to discover them.
+// order. Auxiliary types (NullabilitySub, NullabilityBase, SharedAux, AuxInner,
+// TaggedBase) are deliberately absent: the reflector is expected to discover them.
 func FixtureTypes() []reflect.Type {
 	return []reflect.Type{
 		reflect.TypeOf(Nullability{}),
@@ -204,7 +214,7 @@ func FixtureTypes() []reflect.Type {
 // Embedding is checked by the embedding area, where the flattened order is part
 // of the embedding rule itself.
 var propertyOrder = map[string][]string{
-	"Nullability":      {"plain", "null", "opt", "optZero", "nullStruct", "optStruct", "optNull", "optNullStruct", "slice", "map", "bytes", "optTime"},
+	"Nullability":      {"plain", "null", "opt", "optZero", "nullStruct", "optStruct", "optNull", "optNullStruct", "slice", "map", "bytes", "optTime", "promoted", "promotedNull"},
 	"NullabilitySub":   {"id"},
 	NamingOverrideName: {"shared", "a"},
 	"NamingTopB":       {"shared", "b"},

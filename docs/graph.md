@@ -103,7 +103,9 @@ rules (tag name wins, `json:"-"` skipped, anonymous untagged structs
 flattened, depth-dominance for shadowed names). From that walk it derives:
 
 - `Fields()` — the serialized json names in output order;
-- per-field nullability verdicts via the one policy `apidoc.DefaultNullability`;
+- per-field nullability verdicts via the one policy `apidoc.DefaultNullability`,
+  lifted to optional (`VerdictOptional` or `VerdictOptionalNull`) for a field
+  promoted through an embedded pointer, which a nil pointer omits;
 - the **column bindings** (`include.Column`, exposed through the
   `include.ColumnSource` seam as `Columns()` on every compiled node): a
   `col:"sql_name[,sort][,filter]"` struct tag on a serialized, json-tagged

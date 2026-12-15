@@ -9,6 +9,7 @@ import "reflect"
 //   - a slice, map or []byte field under VerdictNull widens to ["array","null"],
 //     ["object","null"] or ["string","null"], and an omitempty struct field is
 //     required;
+//   - a field promoted through an embedded pointer is not required;
 //   - auxiliary nested struct components are emitted alongside the requested
 //     tops and deduped by name;
 //   - overrides force the component name for the given struct types; other

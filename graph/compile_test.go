@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -682,6 +683,111 @@ func TestCompileVerdictsOmittedDoublePointerOptionalNull(t *testing.T) {
 	want := map[string]apidoc.Verdict{"id": apidoc.VerdictPlain, "note": apidoc.VerdictOptionalNull, "tags": apidoc.VerdictOptionalNull}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("FieldVerdicts() = %v, want %v", got, want)
+	}
+}
+
+type EmbPtrBase struct {
+	F int      `json:"f"`
+	P *int     `json:"p"`
+	S []string `json:"s"`
+	O int      `json:"o,omitempty"`
+}
+
+type (
+	embPtrTop struct {
+		*EmbPtrBase
+		A int `json:"a"`
+	}
+	embPtrValue struct {
+		EmbPtrBase
+		A int `json:"a"`
+	}
+	embPtrShadow struct {
+		*EmbPtrBase
+		F string `json:"f"`
+	}
+	EmbPtrInnerB struct {
+		B int `json:"b"`
+	}
+	EmbPtrMidPtr struct {
+		*EmbPtrInnerB
+		M int `json:"m"`
+	}
+	EmbPtrMidVal struct {
+		EmbPtrInnerB
+		M int `json:"m"`
+	}
+	embPtrPtrPtr struct {
+		*EmbPtrMidPtr
+		A int `json:"a"`
+	}
+	embPtrPtrVal struct {
+		*EmbPtrMidVal
+		A int `json:"a"`
+	}
+	embPtrValPtr struct {
+		EmbPtrMidPtr
+		A int `json:"a"`
+	}
+)
+
+func wireVerdicts[W any](t *testing.T) map[string]apidoc.Verdict {
+	t.Helper()
+	b := NewBuilder()
+	Node[shapeRow, W](b, "N").
+		Wire(func(r shapeRow, c *include.Ctx) W { var w W; return w }).
+		PrimaryKey(func(r shapeRow) string { return r.ID })
+	g, err := b.Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	got := g.Resource("N").(interface {
+		FieldVerdicts() map[string]apidoc.Verdict
+	}).FieldVerdicts()
+	// The oracle: the zero value writes exactly the fields that are not optional.
+	var zero W
+	raw, err := json.Marshal(zero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range got {
+		_, written := body[name]
+		if optional := v == apidoc.VerdictOptional || v == apidoc.VerdictOptionalNull; written == optional {
+			t.Errorf("%T: %q is %v but the zero value %s writes it = %v", zero, name, v, raw, written)
+		}
+	}
+	return got
+}
+
+// TestCompileVerdictsThroughEmbeddedPointer pins that a field promoted through
+// an embedded pointer is optional, keeping its null: encoding/json omits every
+// promoted field of a nil embedded pointer.
+func TestCompileVerdictsThroughEmbeddedPointer(t *testing.T) {
+	const (
+		plain   = apidoc.VerdictPlain
+		opt     = apidoc.VerdictOptional
+		null    = apidoc.VerdictNull
+		optNull = apidoc.VerdictOptionalNull
+	)
+	for _, c := range []struct {
+		name string
+		got  map[string]apidoc.Verdict
+		want map[string]apidoc.Verdict
+	}{
+		{"*Base", wireVerdicts[embPtrTop](t), map[string]apidoc.Verdict{"f": opt, "p": optNull, "s": optNull, "o": opt, "a": plain}},
+		{"Base", wireVerdicts[embPtrValue](t), map[string]apidoc.Verdict{"f": plain, "p": null, "s": null, "o": opt, "a": plain}},
+		{"shadow", wireVerdicts[embPtrShadow](t), map[string]apidoc.Verdict{"f": plain, "p": optNull, "s": optNull, "o": opt}},
+		{"*A{*B}", wireVerdicts[embPtrPtrPtr](t), map[string]apidoc.Verdict{"b": opt, "m": opt, "a": plain}},
+		{"*A{B}", wireVerdicts[embPtrPtrVal](t), map[string]apidoc.Verdict{"b": opt, "m": opt, "a": plain}},
+		{"A{*B}", wireVerdicts[embPtrValPtr](t), map[string]apidoc.Verdict{"b": opt, "m": plain, "a": plain}},
+	} {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s: FieldVerdicts() = %v, want %v", c.name, c.got, c.want)
+		}
 	}
 }
 

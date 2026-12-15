@@ -309,3 +309,27 @@ func TestKindBoundJudgedAsAnnotation(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+type (
+	PpBase struct {
+		F int  `json:"f"`
+		P *int `json:"p"`
+	}
+	// ppEmbed's no-op Preparer sends the struct through the read-back of its
+	// schema, which applies the policy again.
+	ppEmbed struct {
+		*PpBase
+		A int `json:"a"`
+	}
+)
+
+func (ppEmbed) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+
+// TestPreparerKeepsEmbeddedPointerLift pins that the read-back makes a field
+// promoted through an embedded pointer optional, as the walk does.
+func TestPreparerKeepsEmbeddedPointerLift(t *testing.T) {
+	want := `{"ppEmbed":{"type":"object","properties":{"f":{"type":"integer","format":"int64"},"p":{"type":["integer","null"],"format":"int64"},"a":{"type":"integer","format":"int64"}},"required":["a"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[ppEmbed]()); got != want {
+		t.Errorf("ppEmbed:\n got  %s\n want %s", got, want)
+	}
+}
