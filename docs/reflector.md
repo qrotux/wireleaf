@@ -584,7 +584,14 @@ its types; nothing imports it:
 | Described, Titled | `Description() string`, `Title() string` | annotations |
 | sub-schema exposers | `JSONSchemaOneOf() []any` and the AnyOf/AllOf/Not forms | arms built from the template values |
 | If/Then/Else exposers | the methods exist | refused: outside the IR |
-| SchemaInliner | `InlineJSONSchema()` | always inlined |
+| SchemaInliner | `InlineJSONSchema()` | inlined, unless it reaches itself |
+
+An `InlineJSONSchema()` type that reaches itself again through types the walk
+inlines, such as `type Node struct{ Children []Node }`, is a component
+referenced at every reach, as if it had no marker. Every marked type on such a
+cycle is one, whichever the walk enters first, while a marked type the cycle
+only reaches stays inline; a cycle through a `Substitutes` key stays that
+key's error.
 
 A declaration is read from its JSON bytes, so the user's value is never edited.
 A Preparer receives `T`'s own schema with references as
