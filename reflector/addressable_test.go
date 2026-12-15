@@ -143,13 +143,23 @@ type (
 	adQUHolder struct {
 		M map[string]adQU `json:"m"`
 	}
+	// adQS is reached only inside map values, but its slice elements are
+	// addressable and give it a component of that form.
+	adQS struct {
+		P adP             `json:"p"`
+		S []adQS          `json:"s"`
+		M map[string]adQS `json:"m"`
+	}
+	adQSHolder struct {
+		M map[string]adQS `json:"m"`
+	}
 )
 
 func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
 
 // TestNonAddressableCycles pins types whose map-value form holds itself again
 // through an array or a struct field: that form is the component when the
-// type has no other reach, and an error when it has a root or field reach,
+// type has no other reach, and an error when it has an addressable reach,
 // whose form is another.
 func TestNonAddressableCycles(t *testing.T) {
 	limitStack(t)
@@ -168,6 +178,8 @@ func TestNonAddressableCycles(t *testing.T) {
 			nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ"), true},
 		{"field cycle and field", roots(reflect.TypeFor[adQField]()),
 			nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ"), true},
+		{"field cycle and slice element", roots(reflect.TypeFor[adQSHolder]()),
+			nestedMapFormWant("adQS.m.additionalProperties", "reflector_test.adQS", "adQS"), true},
 	}, reflect.TypeFor[adP]())
 }
 

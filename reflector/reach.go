@@ -1031,8 +1031,8 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 // not addressable, holds t again there while t's component is another form.
 func nestedMapFormError(t reflect.Type, path string) error {
 	return fmt.Errorf("reflector: %s: %s has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
-		"and holds itself there again; its component is its addressable form, at a root or field, so the nested value has no component to refer to; "+
-		"reach it only inside map values, or through a pointer there, such as map[K]*%s",
+		"and holds itself there again; its component is the form it has where it is addressable, so the nested value has no component to refer to; "+
+		"hold it through a pointer inside map values, such as map[K]*%s",
 		path, t, t.Name())
 }
 
