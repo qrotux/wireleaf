@@ -3,12 +3,14 @@ package compat
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
@@ -192,4 +194,42 @@ func strictEntries(msg string) ([]string, bool) {
 	}
 	slices.Sort(entries)
 	return entries, true
+}
+
+// TestBothOrders pins how bothOrders combines the two orders: a failure in
+// either is "error", so routing sees it, and equal results print once.
+func TestBothOrders(t *testing.T) {
+	a, b := reflect.TypeFor[int](), reflect.TypeFor[string]()
+	one := map[string]*apidoc.IRNode{"A": {}}
+	two := map[string]*apidoc.IRNode{"B": {}}
+	fail := errors.New("fail")
+	type result struct {
+		comps map[string]*apidoc.IRNode
+		err   error
+	}
+	for _, tc := range []struct {
+		name     string
+		fwd, rev result
+		want     string
+	}{
+		{"forward fails", result{nil, fail}, result{one, nil}, "error"},
+		{"reverse fails", result{one, nil}, result{nil, fail}, "error"},
+		{"both fail", result{nil, fail}, result{nil, fail}, "error"},
+		{"equal", result{one, nil}, result{one, nil}, `{"A":{}}`},
+		{"different", result{one, nil}, result{two, nil}, `{"A":{}} {"B":{}}`},
+	} {
+		run := func(ts []reflect.Type) (map[string]*apidoc.IRNode, error) {
+			if ts[0] == a {
+				return tc.fwd.comps, tc.fwd.err
+			}
+			return tc.rev.comps, tc.rev.err
+		}
+		if got := bothOrders(run, []reflect.Type{a, b}); got != tc.want {
+			t.Errorf("%s: bothOrders = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	single := func([]reflect.Type) (map[string]*apidoc.IRNode, error) { return one, nil }
+	if got := bothOrders(single, []reflect.Type{a}); got != `{"A":{}}` {
+		t.Errorf("single root: bothOrders = %q", got)
+	}
 }

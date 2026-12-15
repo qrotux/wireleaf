@@ -24,31 +24,39 @@ func (d diffLine) String() string {
 }
 
 // diffShape runs roots through both engines in every configuration and
-// routes each difference: newly failing when the reflector errs where the
-// reference does not, or reports where the reference writes JSON; a flip
-// otherwise.
+// routes each difference.
 func diffShape(name string, roots []reflect.Type) []diffLine {
 	var lines []diffLine
 	for _, c := range configs {
 		cur, ref := runBoth(c, roots)
-		if cur == ref {
-			continue
+		if d, ok := routeDiff(name, c, roots, cur, ref); ok {
+			lines = append(lines, d)
 		}
-		refErr := ref == "error"
-		// The reference reports before it converts and validates, so a report
-		// can hide an error its default run shows.
-		if strings.HasPrefix(ref, "strict:") {
-			_, d := runBoth(configs[0], roots)
-			refErr = d == "error"
-		}
-		if refErr && cur == "error" {
-			continue
-		}
-		newly := cur == "error" && !refErr ||
-			strings.HasPrefix(cur, "strict:") && !refErr && !strings.HasPrefix(ref, "strict:")
-		lines = append(lines, diffLine{name, c.Name, ref, cur, newly})
 	}
 	return lines
+}
+
+// routeDiff routes the outputs of roots in c: newly failing when the
+// reflector errs where the reference does not, or reports where the reference
+// writes JSON; a flip otherwise. ok is false when the outputs agree or both
+// engines fail.
+func routeDiff(name string, c config, roots []reflect.Type, cur, ref string) (diffLine, bool) {
+	if cur == ref {
+		return diffLine{}, false
+	}
+	refErr := ref == "error"
+	// The reference reports before it converts and validates, so a report
+	// can hide an error its default run shows.
+	if strings.HasPrefix(ref, "strict:") {
+		_, d := runBoth(configs[0], roots)
+		refErr = d == "error"
+	}
+	if refErr && cur == "error" {
+		return diffLine{}, false
+	}
+	newly := cur == "error" && !refErr ||
+		strings.HasPrefix(cur, "strict:") && !refErr && !strings.HasPrefix(ref, "strict:")
+	return diffLine{name, c.Name, ref, cur, newly}, true
 }
 
 func TestCorpusDifferential(t *testing.T) {

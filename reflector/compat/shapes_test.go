@@ -10,7 +10,8 @@ import (
 )
 
 // compatCases are the differential's shapes that need swaggest's own types or
-// a uuid, which internal/corpus cannot import.
+// a uuid, which internal/corpus cannot import, and the template shapes added
+// with them.
 var compatCases = []corpus.Case{
 	{Name: "hk-X2", Group: "hook", T: reflect.TypeFor[HkX2]()},
 	{Name: "hk-X2P", Group: "hook", T: reflect.TypeFor[HkX2P]()},
@@ -33,7 +34,7 @@ var compatCases = []corpus.Case{
 }
 
 // XE declares a string through an Exposer and writes one through MarshalJSON,
-// so StrictMarshalers reports it.
+// so a reach that ignores the Exposer is a StrictMarshalers report.
 type XE struct{ A int }
 
 func (XE) JSONSchema() (jsonschema.Schema, error) {
