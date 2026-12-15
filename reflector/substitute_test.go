@@ -1,11 +1,16 @@
 package reflector_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -186,5 +191,419 @@ func TestSubstituteOf(t *testing.T) {
 	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{declared: {As: wire}}}
 	if got, ok := r.SubstituteOf(declared); !ok || got.As != wire {
 		t.Errorf("declaring type with an entry: got %+v, %v; want As %v", got, ok, wire)
+	}
+
+	// SubstituteOf does not validate: of conflicting entries through
+	// pointers, the one under the fewest pointers stands.
+	r = &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.PointerTo(reflect.PointerTo(key)): {As: wire, Null: true},
+		key:                    {As: wire},
+		reflect.PointerTo(key): {As: declared},
+	}}
+	for range 20 {
+		if got, ok := r.SubstituteOf(reflect.PointerTo(key)); !ok || got != (reflector.Substitute{As: wire}) {
+			t.Fatalf("conflicting entries: got %+v, %v; want the entry under no pointer", got, ok)
+		}
+	}
+}
+
+// subK writes itself as subAs; its own field is not on the wire.
+type subK struct{ Hidden int }
+
+func (subK) MarshalJSON() ([]byte, error) { return []byte(`{"s":""}`), nil }
+
+type subAs struct {
+	S string `json:"s"`
+}
+
+type subIface struct {
+	V any `json:"v"`
+}
+
+type (
+	subFieldK struct {
+		V subK `json:"v"`
+	}
+	subFieldAs struct {
+		V subAs `json:"v"`
+	}
+	subPtrK struct {
+		V *subK `json:"v"`
+	}
+	subPtrAs struct {
+		V *subAs `json:"v"`
+	}
+	subSliceK struct {
+		V []subK `json:"v"`
+	}
+	subSliceAs struct {
+		V []subAs `json:"v"`
+	}
+	subSlicePtrK struct {
+		V []*subK `json:"v"`
+	}
+	subSlicePtrAs struct {
+		V []*subAs `json:"v"`
+	}
+	subArrayK struct {
+		V [2]subK `json:"v"`
+	}
+	subArrayAs struct {
+		V [2]subAs `json:"v"`
+	}
+	subMapK struct {
+		V map[string]subK `json:"v"`
+	}
+	subMapAs struct {
+		V map[string]subAs `json:"v"`
+	}
+	subEmbedMapK struct {
+		X int             `json:"x"`
+		M map[string]subK `json:",embed"`
+	}
+	subEmbedMapAs struct {
+		X int              `json:"x"`
+		M map[string]subAs `json:",embed"`
+	}
+	subArmK struct {
+		X int `json:"x"`
+	}
+	subArmAs struct {
+		X int `json:"x"`
+	}
+	subArmPtrK struct {
+		X int `json:"x"`
+	}
+	subArmPtrAs struct {
+		X int `json:"x"`
+	}
+	subIfaceK struct {
+		X int `json:"x"`
+	}
+	subIfaceAs struct {
+		X int `json:"x"`
+	}
+	subIfacePtrK struct {
+		X int `json:"x"`
+	}
+	subIfacePtrAs struct {
+		X int `json:"x"`
+	}
+)
+
+func (subArmK) JSONSchemaOneOf() []any      { return []any{subK{}, ""} }
+func (subArmAs) JSONSchemaOneOf() []any     { return []any{subAs{}, ""} }
+func (subArmPtrK) JSONSchemaOneOf() []any   { return []any{(*subK)(nil), ""} }
+func (subArmPtrAs) JSONSchemaOneOf() []any  { return []any{(*subAs)(nil), ""} }
+func (subIfaceK) JSONSchemaOneOf() []any    { return []any{subIface{V: subK{}}, ""} }
+func (subIfaceAs) JSONSchemaOneOf() []any   { return []any{subIface{V: subAs{}}, ""} }
+func (subIfacePtrK) JSONSchemaOneOf() []any { return []any{subIface{V: &subK{}}, ""} }
+func (subIfacePtrAs) JSONSchemaOneOf() []any {
+	return []any{subIface{V: &subAs{}}, ""}
+}
+
+// subKAs substitutes subK by subAs.
+func subKAs() map[reflect.Type]reflector.Substitute {
+	return map[reflect.Type]reflector.Substitute{reflect.TypeFor[subK](): {As: reflect.TypeFor[subAs]()}}
+}
+
+// checkTwin pins that holder, reflected with subs, gives the components that
+// twin gives without them, holder's own component under twin's name.
+func checkTwin(t *testing.T, subs map[reflect.Type]reflector.Substitute, overrides map[reflect.Type]string, holder, twin reflect.Type) {
+	t.Helper()
+	got, err := (&reflector.Reflector{Substitutes: subs}).ReflectComponents([]reflect.Type{holder}, overrides)
+	if err != nil {
+		t.Fatalf("%v: %v", holder, err)
+	}
+	want, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{twin}, overrides)
+	if err != nil {
+		t.Fatalf("%v: %v", twin, err)
+	}
+	got[reflector.ComponentName(twin)] = got[reflector.ComponentName(holder)]
+	delete(got, reflector.ComponentName(holder))
+	g, _ := json.Marshal(got)
+	w, _ := json.Marshal(want)
+	if string(g) != string(w) {
+		t.Errorf("%v:\n got  %s\n want %s", holder, g, w)
+	}
+}
+
+func TestSubstituteReach(t *testing.T) {
+	cases := []struct {
+		name         string
+		holder, twin reflect.Type
+		v2           bool
+	}{
+		{"field", reflect.TypeFor[subFieldK](), reflect.TypeFor[subFieldAs](), false},
+		{"pointer field", reflect.TypeFor[subPtrK](), reflect.TypeFor[subPtrAs](), false},
+		{"slice element", reflect.TypeFor[subSliceK](), reflect.TypeFor[subSliceAs](), false},
+		{"pointer slice element", reflect.TypeFor[subSlicePtrK](), reflect.TypeFor[subSlicePtrAs](), false},
+		{"array element", reflect.TypeFor[subArrayK](), reflect.TypeFor[subArrayAs](), false},
+		{"map value", reflect.TypeFor[subMapK](), reflect.TypeFor[subMapAs](), false},
+		{"embed map value", reflect.TypeFor[subEmbedMapK](), reflect.TypeFor[subEmbedMapAs](), true},
+		{"arm", reflect.TypeFor[subArmK](), reflect.TypeFor[subArmAs](), false},
+		{"nil pointer arm", reflect.TypeFor[subArmPtrK](), reflect.TypeFor[subArmPtrAs](), false},
+		{"interface holding a value", reflect.TypeFor[subIfaceK](), reflect.TypeFor[subIfaceAs](), false},
+		{"interface holding a pointer", reflect.TypeFor[subIfacePtrK](), reflect.TypeFor[subIfacePtrAs](), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.v2 && !jsonshape.V2() {
+				t.Skip("the embed option needs the v2-backed encoding/json")
+			}
+			checkTwin(t, subKAs(), nil, c.holder, c.twin)
+		})
+	}
+}
+
+type (
+	subDeclaredK struct{ Hidden int }
+	subEnumK     string
+	subArmsK     struct{ Hidden int }
+)
+
+var subHookCalls int
+
+func (subDeclaredK) JSONSchemaBytes() ([]byte, error) {
+	subHookCalls++
+	return []byte(`{"type":"integer"}`), nil
+}
+
+func (subEnumK) Enum() []any {
+	subHookCalls++
+	return []any{"a"}
+}
+
+func (subArmsK) JSONSchemaOneOf() []any {
+	subHookCalls++
+	return []any{1, ""}
+}
+
+type (
+	subHooksK struct {
+		D  subDeclaredK        `json:"d"`
+		E  subEnumK            `json:"e"`
+		A  subArmsK            `json:"a"`
+		PS []*subEnumK         `json:"ps"`
+		M  map[string]subArmsK `json:"m"`
+		PD *subDeclaredK       `json:"pd"`
+		AA [1]subDeclaredK     `json:"aa"`
+	}
+	subHooksAs struct {
+		D  subAs            `json:"d"`
+		E  string           `json:"e"`
+		A  subAs            `json:"a"`
+		PS []*string        `json:"ps"`
+		M  map[string]subAs `json:"m"`
+		PD *subAs           `json:"pd"`
+		AA [1]subAs         `json:"aa"`
+	}
+)
+
+// TestSubstituteHooksNeverRun pins that a key's own schema methods never run
+// and that an entry wins over the schema the key declares.
+func TestSubstituteHooksNeverRun(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[subDeclaredK](): {As: reflect.TypeFor[subAs]()},
+		reflect.TypeFor[subEnumK]():     {As: reflect.TypeFor[string]()},
+		reflect.TypeFor[subArmsK]():     {As: reflect.TypeFor[subAs]()},
+	}
+	subHookCalls = 0
+	checkTwin(t, subs, nil, reflect.TypeFor[subHooksK](), reflect.TypeFor[subHooksAs]())
+	if subHookCalls != 0 {
+		t.Errorf("the keys' schema methods ran %d times, want 0", subHookCalls)
+	}
+}
+
+type (
+	subWireRenamed struct {
+		S string `json:"s"`
+	}
+	subInlineAs struct {
+		S string `json:"s"`
+	}
+	subAsHolderK struct {
+		V subK `json:"v"`
+	}
+	subAsStringsTwin struct {
+		V []string `json:"v"`
+	}
+	subAsAnyTwin struct {
+		V any `json:"v"`
+	}
+	subAsRawTwin struct {
+		V json.RawMessage `json:"v"`
+	}
+	subAsInlineTwin struct {
+		V subInlineAs `json:"v"`
+	}
+	subAsRenamedTwin struct {
+		V subWireRenamed `json:"v"`
+	}
+)
+
+func (subInlineAs) InlineJSONSchema() {}
+
+// TestSubstituteAsFollowsNormalRules pins that As is described as at any
+// reach of its own: a named struct is its own component, renamed by an
+// override, and an inline or typeless As stays inline.
+func TestSubstituteAsFollowsNormalRules(t *testing.T) {
+	holder := reflect.TypeFor[subAsHolderK]()
+	key := reflect.TypeFor[subK]()
+	cases := []struct {
+		name      string
+		as, twin  reflect.Type
+		overrides map[reflect.Type]string
+	}{
+		{"InlineJSONSchema", reflect.TypeFor[subInlineAs](), reflect.TypeFor[subAsInlineTwin](), nil},
+		{"unnamed slice", reflect.TypeFor[[]string](), reflect.TypeFor[subAsStringsTwin](), nil},
+		{"any", reflect.TypeFor[any](), reflect.TypeFor[subAsAnyTwin](), nil},
+		{"json.RawMessage", reflect.TypeFor[json.RawMessage](), reflect.TypeFor[subAsRawTwin](), nil},
+		{"override", reflect.TypeFor[subWireRenamed](), reflect.TypeFor[subAsRenamedTwin](),
+			map[reflect.Type]string{reflect.TypeFor[subWireRenamed](): "Wire"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			checkTwin(t, map[reflect.Type]reflector.Substitute{key: {As: c.as}}, c.overrides, holder, c.twin)
+		})
+	}
+
+	out, err := (&reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: reflect.TypeFor[subWireRenamed]()}}}).
+		ReflectComponents([]reflect.Type{holder}, map[reflect.Type]string{reflect.TypeFor[subWireRenamed](): "Wire"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["Wire"] == nil || out["subWireRenamed"] != nil {
+		t.Errorf("override: want component Wire only, got %v", slices.Sorted(maps.Keys(out)))
+	}
+}
+
+type (
+	subRecK  struct{ Hidden int }
+	subRecAs struct {
+		Next *subRecK `json:"next"`
+		N    int      `json:"n"`
+	}
+	subRecHolder struct {
+		V subRecK `json:"v"`
+	}
+)
+
+func (subRecK) MarshalJSON() ([]byte, error) { return []byte(`{"next":null,"n":0}`), nil }
+
+func TestSubstituteRecursionThroughAs(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subRecK](): {As: reflect.TypeFor[subRecAs]()}}
+	want := `{"subRecAs":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/subRecAs"},{"type":"null"}]},"n":{"type":"integer"}},"required":["next","n"]},` +
+		`"subRecHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/subRecAs"}},"required":["v"]}}`
+	if got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subRecHolder]()); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+type (
+	subOrdA struct {
+		V subK `json:"v"`
+	}
+	subOrdB struct {
+		W []*subK `json:"w"`
+	}
+)
+
+func TestSubstituteOrderIndependent(t *testing.T) {
+	r := &reflector.Reflector{Substitutes: subKAs()}
+	a, b := reflect.TypeFor[subOrdA](), reflect.TypeFor[subOrdB]()
+	ab, ba := walkJSON(t, r, a, b), walkJSON(t, r, b, a)
+	if ab != ba {
+		t.Errorf("roots in order:\n a, b: %s\n b, a: %s", ab, ba)
+	}
+	if strings.Contains(ab, "subK") {
+		t.Errorf("subK is described: %s", ab)
+	}
+}
+
+// subTagK writes a string; its fields are not on the wire.
+type subTagK struct{ Hidden int }
+
+func (subTagK) MarshalJSON() ([]byte, error) { return []byte(`"a"`), nil }
+
+type (
+	subTagHolder struct {
+		E subTagK   `json:"e" enum:"a,b"`
+		D subTagK   `json:"d" default:"x"`
+		L *subTagK  `json:"l" maxLength:"3"`
+		S []subTagK `json:"s" items.enum:"a,b"`
+	}
+	subTagTwin struct {
+		E string   `json:"e" enum:"a,b"`
+		D string   `json:"d" default:"x"`
+		L *string  `json:"l" maxLength:"3"`
+		S []string `json:"s" items.enum:"a,b"`
+	}
+)
+
+func TestSubstituteTagsReadByAs(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subTagK](): {As: reflect.TypeFor[string]()}}
+	checkTwin(t, subs, nil, reflect.TypeFor[subTagHolder](), reflect.TypeFor[subTagTwin]())
+}
+
+type (
+	// subCount has no codec, so the string option quotes it.
+	subCount int
+	// subCode writes itself, so the string option has no effect on it.
+	subCode int
+
+	subStringOption struct {
+		N subCount `json:"n,string"`
+	}
+	subStringCodec struct {
+		N subCode `json:"n,string"`
+	}
+)
+
+func (subCode) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+func TestSubstituteStringOption(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[subCount](): {As: reflect.TypeFor[int64]()},
+		reflect.TypeFor[subCode]():  {As: reflect.TypeFor[int64]()},
+	}
+	_, err := (&reflector.Reflector{Substitutes: subs}).ReflectComponents([]reflect.Type{reflect.TypeFor[subStringOption]()}, nil)
+	want := "reflector: Substitutes[" + subPkg + "subCount]: subStringOption.n: the ,string option is decided by the key's own type; drop the option"
+	if err == nil || err.Error() != want {
+		t.Errorf("error:\n got %v\nwant %s", err, want)
+	}
+
+	// The option has no effect on a key that writes itself; As is described
+	// as written, unquoted.
+	got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subStringCodec]())
+	if want := `{"subStringCodec":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`; got != want {
+		t.Errorf("subStringCodec:\n got  %s\n want %s", got, want)
+	}
+}
+
+type (
+	// subMarAs writes itself, so StrictMarshalers reports it.
+	subMarAs struct {
+		A int `json:"a"`
+	}
+	subStrictHolder struct {
+		V subK  `json:"v"`
+		P *subK `json:"p"`
+	}
+)
+
+func (subMarAs) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+func TestSubstituteStrict(t *testing.T) {
+	root := reflect.TypeFor[subStrictHolder]()
+	if err := strictErr(t, &reflector.Reflector{StrictMarshalers: true, Substitutes: subKAs()}, root); err != nil {
+		t.Errorf("a substituted key is reported: %v", err)
+	}
+	r := &reflector.Reflector{StrictMarshalers: true, Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[subK](): {As: reflect.TypeFor[subMarAs]()},
+	}}
+	want := marWant(marTestPkg + "subMarAs (json.Marshaler)")
+	if err := strictErr(t, r, root); err == nil || err.Error() != want {
+		t.Errorf("error:\n got %v\nwant %s", err, want)
 	}
 }

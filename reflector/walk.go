@@ -241,7 +241,8 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// At a value reach an interface holding a value is described by the
 	// value's own type, which the value is not addressable as.
 	if t.Kind() == reflect.Interface && at.val.IsValid() && !at.val.IsNil() {
-		return w.node(at.val.Elem().Type(), path, site, reach{kind: at.kind, val: at.val.Elem(), parent: at.parent})
+		held, val, _, _ := w.substituted(at.val.Elem().Type(), at.val.Elem())
+		return w.node(held, path, site, reach{kind: at.kind, val: val, parent: at.parent})
 	}
 	visible := at.addressable
 	if swaggestStruct(t) {
@@ -563,10 +564,19 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		err error
 	)
 	if f.AsString {
+		// jsonshape decides the option by the key's own type, which As may
+		// not share.
+		if k := apidoc.DerefType(f.Type); w.subs[k].As != nil {
+			return nil, fmt.Errorf("reflector: Substitutes[%s]: %s: the ,string option is decided by the key's own type; drop the option", substituteName(k), path)
+		}
 		if n, c, err = w.stringOption(sf, path); err == nil {
 			n, err = w.docTag(n, f)
 		}
 	} else {
+		// Every later reading of the field's type, the component tag's
+		// included, reads As.
+		f.Type, val, _, _ = w.substituted(f.Type, val)
+		sf.Type = f.Type
 		_, tagged := f.Tag.Lookup("component")
 		if tagged {
 			w.untracked++
@@ -712,6 +722,7 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 // option omits it, so a pointer element admits null. step is the element's
 // segment of the error path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
+	et, at.val, _, _ = w.substituted(et, at.val)
 	attempt := func() (*apidoc.IRNode, conversion, error) {
 		var none conversion
 		w.trail = append(w.trail, step)
@@ -989,7 +1000,8 @@ func (w *walker) arm(v any, path string, parent *apidoc.IRNode) (*apidoc.IRNode,
 	if rv.Kind() == reflect.Pointer && rv.IsNil() {
 		rv = reflect.New(rv.Type().Elem())
 	}
-	return w.node(rv.Type(), path, nil, reach{kind: reachArm, addressable: true, val: rv, parent: parent})
+	t, val, _, _ := w.substituted(rv.Type(), rv)
+	return w.node(t, path, nil, reach{kind: reachArm, addressable: true, val: val, parent: parent})
 }
 
 // prepare runs t's Preparer on n, t's own schema before any reach, handed

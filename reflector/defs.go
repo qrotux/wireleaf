@@ -292,7 +292,7 @@ func (w *walker) admitsNull(t reflect.Type) bool {
 		}
 		x := &walker{
 			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
-			calls: w.calls, prev: w.prev,
+			calls: w.calls, prev: w.prev, subs: w.subs,
 		}
 		x.reset()
 		d, err := x.define(t)

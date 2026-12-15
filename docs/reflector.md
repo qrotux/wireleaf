@@ -674,7 +674,7 @@ collected into one error, each type once, sorted by name — the full import pat
 and type name, or the Go type string of an anonymous type:
 
 ```
-reflector: StrictMarshalers: N type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: <pkg.Type> (json.Marshaler), <pkg.Type> (pointer-receiver codec: written as its fields when marshalled through a value)
+reflector: StrictMarshalers: N type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: <pkg.Type> (json.Marshaler), <pkg.Type> (pointer-receiver codec: written as its fields when marshalled through a value)
 ```
 
 **Acknowledging.** Put the type in `Marshalers` once its real bytes are

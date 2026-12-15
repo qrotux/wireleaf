@@ -43,7 +43,7 @@ const marTestPkg = "github.com/qrotux/wireleaf/reflector/compat."
 func marWant(entries ...string) string {
 	return "reflector: StrictMarshalers: " + strconv.Itoa(len(entries)) +
 		" type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write;" +
-		" acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: " +
+		" acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: " +
 		strings.Join(entries, ", ")
 }
 

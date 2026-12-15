@@ -178,13 +178,18 @@ func renumberStructs(b []byte) []byte {
 	return b
 }
 
-// strictEntries parses the type list of a StrictMarshalers error. Entries are
-// split on "), " because a label's own text may hold ", ".
+// strictEntries parses the type list of a StrictMarshalers error, after the
+// reference engine's advice or the current one's, which also names
+// Reflector.Substitutes. Entries are split on "), " because a label's own text
+// may hold ", ".
 func strictEntries(msg string) ([]string, bool) {
 	if !strings.HasPrefix(msg, "reflector: StrictMarshalers: ") {
 		return nil, false
 	}
 	_, list, ok := strings.Cut(msg, "with a Set delta: ")
+	if !ok {
+		_, list, ok = strings.Cut(msg, "with a Set delta, or describe it in Reflector.Substitutes: ")
+	}
 	if !ok {
 		return nil, false
 	}
@@ -194,6 +199,23 @@ func strictEntries(msg string) ([]string, bool) {
 	}
 	slices.Sort(entries)
 	return entries, true
+}
+
+// TestStrictEntries pins that the reference engine's wording and the current
+// one's give the same sorted list, so the differential compares the lists.
+func TestStrictEntries(t *testing.T) {
+	const head = "reflector: StrictMarshalers: 2 type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta"
+	const list = "pkg.B (json.Marshaler), pkg.A (pointer-receiver codec: written as its fields when marshalled through a value)"
+	want := []string{"pkg.A (pointer-receiver codec: written as its fields when marshalled through a value)", "pkg.B (json.Marshaler)"}
+	for _, msg := range []string{head + ": " + list, head + ", or describe it in Reflector.Substitutes: " + list} {
+		got, ok := strictEntries(msg)
+		if !ok || !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q, %v\nwant %q, true", msg, got, ok, want)
+		}
+	}
+	if _, ok := strictEntries("reflector: StrictMarshalers: something else"); ok {
+		t.Error("a message without the advice parsed")
+	}
 }
 
 // TestBothOrders pins how bothOrders combines the two orders: a failure in

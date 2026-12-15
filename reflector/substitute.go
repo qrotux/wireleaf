@@ -29,6 +29,21 @@ func (w *walker) substituteOf(t reflect.Type) (Substitute, bool) {
 	return substituteIn(w.subs, t)
 }
 
+// substituted is what a reach of t walks when t is substituted: As under t's
+// pointers, with no live value, since val holds the substituted type. It is t
+// and val otherwise.
+func (w *walker) substituted(t reflect.Type, val reflect.Value) (reflect.Type, reflect.Value, Substitute, bool) {
+	s, ok := w.substituteOf(t)
+	if !ok {
+		return t, val, Substitute{}, false
+	}
+	as := s.As
+	for range pointers(t) {
+		as = reflect.PointerTo(as)
+	}
+	return as, reflect.Value{}, s, true
+}
+
 // substituteIn is the substitute of t given the normalized consumer entries.
 func substituteIn(subs map[reflect.Type]Substitute, t reflect.Type) (Substitute, bool) {
 	t = apidoc.DerefType(t)
@@ -115,8 +130,8 @@ func substituteFault(subs map[reflect.Type]Substitute, k reflect.Type, dup bool)
 	return ""
 }
 
-// substituteName names t in Substitutes errors, as strictErr does; a
-// predeclared type has no package to name.
+// substituteName names t in Substitutes errors: PkgPath()+"."+Name() for a
+// named type with a package, String() otherwise.
 func substituteName(t reflect.Type) string {
 	switch {
 	case t == nil:
