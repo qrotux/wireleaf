@@ -60,6 +60,18 @@ type Reflector struct {
 	// CloseObjects sets additionalProperties to false on every object schema
 	// ReflectComponents returns that does not set it.
 	CloseObjects bool
+
+	// Substitutes describes each key type's wire form by another Go type;
+	// keys are normalized through apidoc.DerefType.
+	Substitutes map[reflect.Type]Substitute
+}
+
+// Substitute describes a type's wire form by another Go type.
+type Substitute struct {
+	// As is the type whose schema describes the wire form.
+	As reflect.Type
+	// Null reports that the type writes null by itself.
+	Null bool
 }
 
 var _ apidoc.Reflector = (*Reflector)(nil)

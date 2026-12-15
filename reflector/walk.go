@@ -78,11 +78,13 @@ type walker struct {
 	failing *methodFailure
 	// oldRefs caches oldPrepared's verdict on a Preparer type.
 	oldRefs map[reflect.Type]bool
+	// subs is Reflector.Substitutes, normalized and validated.
+	subs map[reflect.Type]Substitute
 }
 
-// newWalker is a pass of a call whose zero-receiver results are calls and
-// whose previous pass gathered prev.
-func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callKey]callResult, prev *facts) *walker {
+// newWalker is a pass of a call whose zero-receiver results are calls, whose
+// previous pass gathered prev and whose validated substitutes are subs.
+func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callKey]callResult, prev *facts, subs map[reflect.Type]Substitute) *walker {
 	w := &walker{
 		policy:    r.policy(),
 		overrides: overrides,
@@ -90,6 +92,7 @@ func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callK
 		nullFacts: map[reflect.Type]bool{},
 		calls:     calls,
 		prev:      prev,
+		subs:      subs,
 	}
 	w.reset()
 	if r != nil && r.StrictMarshalers {
@@ -113,8 +116,12 @@ func (w *walker) reset() {
 // walkComponents is ReflectComponents: a census pass, then a second pass
 // when a type's placement depends on what the census met.
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	subs, err := r.substitutes()
+	if err != nil {
+		return nil, err
+	}
 	calls := map[callKey]callResult{}
-	census := r.newWalker(overrides, calls, nil)
+	census := r.newWalker(overrides, calls, nil, subs)
 	out, err, final := census.run(r, types)
 	if final {
 		return out, err
@@ -123,7 +130,7 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	if !census.facts.placed() {
 		return out, err
 	}
-	out, err, _ = r.newWalker(overrides, calls, census.facts).run(r, types)
+	out, err, _ = r.newWalker(overrides, calls, census.facts, subs).run(r, types)
 	return out, err
 }
 
@@ -132,6 +139,9 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.IRNode, _ error, final bool) {
 	for _, t := range types {
 		if st := apidoc.DerefType(t); st != nil {
+			if _, ok := w.subs[st]; ok {
+				return nil, fmt.Errorf("reflector: Substitutes[%s]: a substituted type cannot be a requested root", substituteName(st)), true
+			}
 			w.roots[st] = true
 		}
 	}
