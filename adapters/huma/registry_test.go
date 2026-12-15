@@ -379,10 +379,9 @@ func TestBodyNameOutsideAlphabetPanics(t *testing.T) {
 		defer func() { msg = fmt.Sprint(recover()) }()
 		getBody[Ünit](api, "/unit")
 	}()
-	for _, want := range []string{"reflector: type huma.Ünit: ", "invalid component name"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("panic = %q, want it to contain %q", msg, want)
-		}
+	const want = `adapters/huma: reflecting huma.Ünit into component "Ünit": reflector: type huma.Ünit: apidoc: invalid component name "Ünit": want ^[a-zA-Z0-9._-]+$; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding`
+	if msg != want {
+		t.Errorf("panic:\n got  %s\n want %s", msg, want)
 	}
 }
 

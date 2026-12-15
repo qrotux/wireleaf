@@ -732,7 +732,7 @@ stays as written too (`Page[pkg.Ünit]` is `PageÜnit`, not `PageNit`;
 `Page[pkg.ünit]` is `Pageünit`, and `Page[pkg.ıd]` is `Pageıd`, not the
 `PageId` Unicode upper-casing would give). The error names the
 claiming type and wraps `apidoc.ErrInvalidComponentName`:
-`reflector: type <T>: apidoc: invalid component name "…": want ^[a-zA-Z0-9._-]+$; name it through ReflectComponents' overrides`.
+`reflector: type <T>: apidoc: invalid component name "…": want ^[a-zA-Z0-9._-]+$; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding`.
 The names are checked in sorted order, before the collision check, so the
 first error is the same in every run. An `overrides` entry with a legal name
 (`Ünit` as `Unit`) is the fix.

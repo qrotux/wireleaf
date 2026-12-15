@@ -243,7 +243,7 @@ type unitHolder struct {
 func TestComponentNameAlphabet(t *testing.T) {
 	unit := reflect.TypeFor[Ünit]()
 	refusal := func(typ reflect.Type, name string) string {
-		return fmt.Sprintf(`reflector: type %v: apidoc: invalid component name %q: want ^[a-zA-Z0-9._-]+$; name it through ReflectComponents' overrides`, typ, name)
+		return fmt.Sprintf(`reflector: type %v: apidoc: invalid component name %q: want ^[a-zA-Z0-9._-]+$; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding`, typ, name)
 	}
 	for _, c := range []struct {
 		roots     []reflect.Type
