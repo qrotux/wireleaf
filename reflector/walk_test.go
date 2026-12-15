@@ -987,6 +987,19 @@ type (
 	wFixedValuesMax struct {
 		V map[string][3]int `json:"v" additionalProperties.maxItems:"2"`
 	}
+	wFixedNamed    [3]int
+	wFixedNamedMax struct {
+		V wFixedNamed `json:"v" maxItems:"2"`
+	}
+	wFixedNamedPtrMax struct {
+		V *wFixedNamed `json:"v" maxItems:"2"`
+	}
+	wFixedNamedEqual struct {
+		V wFixedNamed `json:"v" maxItems:"3"`
+	}
+	wFixedNamedItemsMax struct {
+		V []wFixedNamed `json:"v" items.maxItems:"2"`
+	}
 )
 
 func (wFixedArm) JSONSchemaOneOf() []any { return []any{"", []int{}} }
@@ -1034,14 +1047,24 @@ func TestFixedArrayLengthTagContradiction(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[wFixedFieldMax](), "tag maxItems 5 contradicts the fixed length 3 of [3]int"},
-		{reflect.TypeFor[wFixedFieldMin](), "tag minItems 0 contradicts the fixed length 3 of [3]int"},
-		{reflect.TypeFor[wFixedItemsMin](), "tag items.minItems 1 contradicts the fixed length 3 of [3]int"},
-		{reflect.TypeFor[wFixedValuesMax](), "tag additionalProperties.maxItems 2 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedFieldMax](), "reflector: wFixedFieldMax.v: tag maxItems 5 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedFieldMin](), "reflector: wFixedFieldMin.v: tag minItems 0 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedItemsMin](), "reflector: wFixedItemsMin.v: tag items.minItems 1 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedValuesMax](), "reflector: wFixedValuesMax.v: tag additionalProperties.maxItems 2 contradicts the fixed length 3 of [3]int"},
+		// A field of a named array is a $ref to its definition; its own tag sits
+		// beside the $ref and still constrains the N elements written.
+		{reflect.TypeFor[wFixedNamedMax](), "reflector: wFixedNamedMax.v: tag maxItems 2 contradicts the fixed length 3 of reflector_test.wFixedNamed"},
+		{reflect.TypeFor[wFixedNamedPtrMax](), "reflector: wFixedNamedPtrMax.v: tag maxItems 2 contradicts the fixed length 3 of reflector_test.wFixedNamed"},
+		// An element prefix on a shared definition keeps the shared-definition
+		// error.
+		{reflect.TypeFor[wFixedNamedItemsMax](), "reflector: wFixedNamedItemsMax.v: tag items.maxItems would constrain the shared definition wFixedNamed; put the constraint on wFixedNamed itself"},
 	} {
 		_, err := reflectWith(t, nil, c.root)
-		if err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%v: got %v, want an error containing %q", c.root, err, c.want)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
 		}
+	}
+	if _, err := reflectWith(t, nil, reflect.TypeFor[wFixedNamedEqual]()); err != nil {
+		t.Errorf("a maxItems tag equal to the length: %v", err)
 	}
 }

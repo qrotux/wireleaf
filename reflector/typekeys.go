@@ -78,10 +78,11 @@ func rangeErr(path, key, v, kind string) error {
 
 // fixedLength refuses a minItems or maxItems tag under prefix on n, the node
 // of t, that differs from the length of t's array: encoding/json writes every
-// element of an array.
+// element of an array. A named array's node is a $ref, whose tags sit beside
+// it; null is added only after the tags.
 func fixedLength(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix, path string) error {
 	t = apidoc.DerefType(t)
-	if n.Kind != apidoc.KindArray || t.Kind() != reflect.Array {
+	if (n.Kind != apidoc.KindArray && n.Kind != apidoc.KindRef) || t.Kind() != reflect.Array {
 		return nil
 	}
 	for _, key := range []string{"minItems", "maxItems"} {
