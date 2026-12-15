@@ -532,7 +532,11 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 		if err != nil {
 			return nil, err
 		}
+		// The policy sees the key; a Null entry lifts its verdict.
 		verdict := w.policy(sf)
+		if s, _ := w.substituteOf(sf.Type); s.Null {
+			verdict = liftNull(verdict)
+		}
 		child = stripNull(child)
 		required := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if w.bare {
@@ -719,10 +723,11 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 
 // element is a slice, array or map element, with the field's tags under
 // site's prefix. encoding/json writes null for a nil pointer element and no
-// option omits it, so a pointer element admits null. step is the element's
-// segment of the error path.
+// option omits it, so a pointer element admits null, as does a Null entry's
+// key. step is the element's segment of the error path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
-	et, at.val, _, _ = w.substituted(et, at.val)
+	var sub Substitute
+	et, at.val, sub, _ = w.substituted(et, at.val)
 	attempt := func() (*apidoc.IRNode, conversion, error) {
 		var none conversion
 		w.trail = append(w.trail, step)
@@ -757,7 +762,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		return n, nil
 	}
 	n = w.refNull(n, et)
-	if et.Kind() == reflect.Pointer {
+	if et.Kind() == reflect.Pointer || sub.Null {
 		n = apidoc.Nullable(n)
 	}
 	return n, nil

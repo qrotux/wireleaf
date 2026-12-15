@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -605,5 +606,100 @@ func TestSubstituteStrict(t *testing.T) {
 	want := marWant(marTestPkg + "subMarAs (json.Marshaler)")
 	if err := strictErr(t, r, root); err == nil || err.Error() != want {
 		t.Errorf("error:\n got %v\nwant %s", err, want)
+	}
+}
+
+type (
+	subNullFields struct {
+		P  subTagK  `json:"p"`
+		O  subTagK  `json:"o,omitempty"`
+		N  *subTagK `json:"n"`
+		ON *subTagK `json:"on,omitempty"`
+	}
+	subNullFieldsTwin struct {
+		P  string  `json:"p"`
+		O  string  `json:"o,omitempty"`
+		N  *string `json:"n"`
+		ON *string `json:"on,omitempty"`
+	}
+	subNullOne struct {
+		V subTagK `json:"v"`
+	}
+	subNullElems struct {
+		S  []subTagK          `json:"s"`
+		SP []*subTagK         `json:"sp"`
+		M  map[string]subTagK `json:"m"`
+		R  []subK             `json:"r"`
+	}
+)
+
+// subNullTagK substitutes subTagK by a string that may be null.
+func subNullTagK() map[reflect.Type]reflector.Substitute {
+	return map[reflect.Type]reflector.Substitute{reflect.TypeFor[subTagK](): {As: reflect.TypeFor[string](), Null: true}}
+}
+
+// TestSubstituteNullLift pins that Null lifts the default policy's verdict
+// as a pointer the policy cannot see would, leaving required-ness the
+// policy's: an omitempty field stays optional and is never doubly null.
+func TestSubstituteNullLift(t *testing.T) {
+	got := walkJSON(t, &reflector.Reflector{Substitutes: subNullTagK()}, reflect.TypeFor[subNullFields]())
+	want := `{"subNullFields":{"type":"object","properties":{` +
+		`"p":{"type":["string","null"]},"o":{"type":["string","null"]},` +
+		`"n":{"type":["string","null"]},"on":{"type":["string","null"]}},"required":["p","n"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// TestSubstituteNullLiftCustomPolicy pins that the lift applies over a
+// custom policy's verdict, which is asked about the key's own field.
+func TestSubstituteNullLiftCustomPolicy(t *testing.T) {
+	required := `{"subNullOne":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"]}}`
+	optional := `{"subNullOne":{"type":"object","properties":{"v":{"type":["string","null"]}}}}`
+	cases := []struct {
+		verdict apidoc.Verdict
+		want    string
+	}{
+		{apidoc.VerdictPlain, required},
+		{apidoc.VerdictOptional, optional},
+		{apidoc.VerdictNull, required},
+		{apidoc.VerdictOptionalNull, optional},
+	}
+	for _, c := range cases {
+		var seen []reflect.Type
+		r := &reflector.Reflector{Substitutes: subNullTagK(), Nullability: func(f reflect.StructField) apidoc.Verdict {
+			seen = append(seen, f.Type)
+			return c.verdict
+		}}
+		if got := walkJSON(t, r, reflect.TypeFor[subNullOne]()); got != c.want {
+			t.Errorf("verdict %d:\n got  %s\n want %s", c.verdict, got, c.want)
+		}
+		if len(seen) == 0 || slices.ContainsFunc(seen, func(ft reflect.Type) bool { return ft != reflect.TypeFor[subTagK]() }) {
+			t.Errorf("verdict %d: the policy saw %v, want only %v", c.verdict, seen, reflect.TypeFor[subTagK]())
+		}
+	}
+}
+
+func TestSubstituteNoNullNoLift(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subTagK](): {As: reflect.TypeFor[string]()}}
+	checkTwin(t, subs, nil, reflect.TypeFor[subNullFields](), reflect.TypeFor[subNullFieldsTwin]())
+}
+
+// TestSubstituteNullElements pins that an element or map value of a Null
+// key admits null once, also under a pointer, and that a named struct As is
+// referenced through the anyOf idiom.
+func TestSubstituteNullElements(t *testing.T) {
+	subs := subNullTagK()
+	subs[reflect.TypeFor[subK]()] = reflector.Substitute{As: reflect.TypeFor[subAs](), Null: true}
+	got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subNullElems]())
+	want := `{"subAs":{"type":"object","properties":{"s":{"type":"string"}},"required":["s"]},` +
+		`"subNullElems":{"type":"object","properties":{` +
+		`"s":{"type":"array","items":{"type":["string","null"]}},` +
+		`"sp":{"type":"array","items":{"type":["string","null"]}},` +
+		`"m":{"type":"object","additionalProperties":{"type":["string","null"]}},` +
+		`"r":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/subAs"},{"type":"null"}]}}},` +
+		`"required":["s","sp","m","r"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }

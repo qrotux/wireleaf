@@ -328,7 +328,8 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 
 // ingestObject is an object node. A struct's properties are its fields, in
 // its order, each from the schema of its name, with its required-ness and
-// null from the policy; a property no field writes is dropped.
+// null from the policy, lifted by a Null entry; a property no field writes is
+// dropped.
 func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, types []string, path string, in ingestion) (*apidoc.IRNode, error) {
 	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: types, Props: []apidoc.Prop{}}
 	if len(n.Types) == 0 {
@@ -354,6 +355,9 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 				return nil, err
 			}
 			verdict := w.policy(sf)
+			if s, _ := w.substituteOf(sf.Type); s.Null {
+				verdict = liftNull(verdict)
+			}
 			child = stripNull(child)
 			if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
 				child = apidoc.Nullable(child)
@@ -381,8 +385,8 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 }
 
 // elementNull widens an element of the container type ct as the walk does: a
-// reference to a definition that admits null, and a pointer element. Inside a
-// declared schema the declaration owns its elements.
+// reference to a definition that admits null, a pointer element and a Null
+// entry's key. Inside a declared schema the declaration owns its elements.
 func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *apidoc.IRNode {
 	if in.declared {
 		return n
@@ -393,7 +397,7 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 	}
 	switch ct.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
-		if ct.Elem().Kind() == reflect.Pointer {
+		if s, _ := w.substituteOf(ct.Elem()); ct.Elem().Kind() == reflect.Pointer || s.Null {
 			return apidoc.Nullable(n)
 		}
 	}

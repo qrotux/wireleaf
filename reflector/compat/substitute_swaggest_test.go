@@ -199,3 +199,62 @@ func TestSubstitutePreparerReadBack(t *testing.T) {
 		})
 	}
 }
+
+type (
+	// subNullTextK writes a string; its own field is not on the wire.
+	subNullTextK struct{ Hidden int }
+
+	subNullPrep struct {
+		P subNullTextK            `json:"p"`
+		O subNullTextK            `json:"o,omitempty"`
+		L []subNullTextK          `json:"l"`
+		M map[string]subNullTextK `json:"m"`
+		R []subPK                 `json:"r"`
+	}
+	// subNullWalked is subNullPrep without a Preparer.
+	subNullWalked struct {
+		P subNullTextK            `json:"p"`
+		O subNullTextK            `json:"o,omitempty"`
+		L []subNullTextK          `json:"l"`
+		M map[string]subNullTextK `json:"m"`
+		R []subPK                 `json:"r"`
+	}
+)
+
+func (subNullTextK) MarshalJSON() ([]byte, error) { return []byte(`"a"`), nil }
+
+var subNullPrepInput string
+
+func (subNullPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
+	b, err := json.Marshal(s)
+	subNullPrepInput = string(b)
+	return err
+}
+
+// TestSubstituteNullPreparer pins that a Preparer is handed its type's schema
+// with no null a Null entry adds, and that its result gets the null back, as
+// the walk gives it.
+func TestSubstituteNullPreparer(t *testing.T) {
+	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[subNullTextK](): {As: reflect.TypeFor[string](), Null: true},
+		reflect.TypeFor[subPK]():        {As: reflect.TypeFor[subSwAs](), Null: true},
+	}}
+	subNullPrepInput = ""
+	got := walkJSON(t, r, reflect.TypeFor[subNullPrep]())
+	if subNullPrepInput == "" || strings.Contains(subNullPrepInput, "null") {
+		t.Errorf("Preparer input: %s, want one with no null", subNullPrepInput)
+	}
+	want := `{"subNullWalked":{"type":"object","properties":{` +
+		`"p":{"type":["string","null"]},"o":{"type":["string","null"]},` +
+		`"l":{"type":"array","items":{"type":["string","null"]}},` +
+		`"m":{"type":"object","additionalProperties":{"type":["string","null"]}},` +
+		`"r":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/subSwAs"},{"type":"null"}]}}},` +
+		`"required":["p","l","m","r"]},` +
+		`"subSwAs":{"type":"object","properties":{"s":{"type":"string"}},"required":["s"]}}`
+	if walked := walkJSON(t, r, reflect.TypeFor[subNullWalked]()); walked != want {
+		t.Errorf("walked:\n got  %s\n want %s", walked, want)
+	}
+	if prepared := strings.Replace(got, `"subNullPrep"`, `"subNullWalked"`, 1); prepared != want {
+		t.Errorf("prepared:\n got  %s\n want %s", got, want)
+	}
+}

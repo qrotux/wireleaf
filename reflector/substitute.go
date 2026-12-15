@@ -44,6 +44,18 @@ func (w *walker) substituted(t reflect.Type, val reflect.Value) (reflect.Type, r
 	return as, reflect.Value{}, s, true
 }
 
+// liftNull is v with null admitted, as a pointer the policy cannot see would
+// make it; required-ness stays v's.
+func liftNull(v apidoc.Verdict) apidoc.Verdict {
+	switch v {
+	case apidoc.VerdictPlain:
+		return apidoc.VerdictNull
+	case apidoc.VerdictOptional:
+		return apidoc.VerdictOptionalNull
+	}
+	return v
+}
+
 // substituteIn is the substitute of t given the normalized consumer entries.
 func substituteIn(subs map[reflect.Type]Substitute, t reflect.Type) (Substitute, bool) {
 	t = apidoc.DerefType(t)
