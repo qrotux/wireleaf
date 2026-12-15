@@ -43,6 +43,9 @@ type definition struct {
 	// when it closes a cycle and t has no definition of another form: then it
 	// is the component.
 	mapNode *apidoc.IRNode
+	// mapCut: a map value inside the map-value form being built took t's
+	// reference because t has a definition of another form.
+	mapCut bool
 	// pre is the Preparer's input at t's definition, which every other reach
 	// hands it again with its own reached type and parent.
 	pre []byte

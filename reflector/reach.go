@@ -943,7 +943,9 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 // again. When t has no definition of another form in the call, that form is
 // t's definition and every such map value its $ref. Otherwise a map value
 // inside t's own form takes t's usual reference and every other one is the
-// form inline. Either way the form is built once per reach outside it.
+// form inline; for a requested root whose component is of another form that
+// reference is wrong, so it is an error. Either way the form is built once
+// per reach outside it.
 func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition) (*apidoc.IRNode, error) {
 	w.facts.mapForms[t] = true
 	other := !w.census() && w.prev.plain[t] && (w.roots[t] || !d.inline)
@@ -956,16 +958,18 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	if d.building || w.mapForming[t] > 0 {
 		if other {
+			d.mapCut = true
 			return w.usualRef(t, d, at, site)
 		}
 		return ref()
 	}
 	w.mapForming[t]++
 	defer func() { w.mapForming[t]-- }()
-	bare := w.bare
-	w.bare = false
+	bare, cut := w.bare, d.mapCut
+	w.bare, d.mapCut = false, false
 	own, err := w.build(t, path, nil, at)
-	w.bare = bare
+	nested := d.mapCut
+	w.bare, d.mapCut = bare, cut
 	if fail := asFailure(err, t); fail != nil {
 		return nil, fail.reported(path, true)
 	}
@@ -975,6 +979,9 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	switch {
 	case other && sameSchema(own, d.node):
 		return w.usualRef(t, d, at, site)
+	case other && nested && w.roots[t]:
+		// The nested map value took the root's component, of another form.
+		return nil, nestedMapFormError(t, path)
 	case other:
 		if site == nil {
 			return own, nil
@@ -985,6 +992,13 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		d.mapNode = own
 	}
 	return ref()
+}
+
+// nestedMapFormError refuses a map value of the root t whose form, written
+// from t's fields, holds t again as a map value.
+func nestedMapFormError(t reflect.Type, path string) error {
+	return fmt.Errorf("reflector: %s: %s.%s is requested as a root, where its pointer methods write it, and holds itself as a map value, where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*%s",
+		path, t.PkgPath(), t.Name(), t.Name())
 }
 
 // ownForm is t's form built at the reach at, for a reach whose form may

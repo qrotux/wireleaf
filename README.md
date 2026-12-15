@@ -487,8 +487,9 @@ field, element, map value and arm of the type is then described as `As`
 rather than from the type's own fields, and `Null` lifts the policy's verdict
 to nullable while leaving required-ness alone. A built-in table already
 describes common library types (pgx v5's `pgtype`, the `NullUUID` types,
-`decimal.NullDecimal`, gorm's `DeletedAt` and `datatypes`, guregu's `null`);
-an entry wins over its row, and a type's own `JSONSchema` wins over the table.
+`decimal.Decimal`, `decimal.NullDecimal`, gorm's `DeletedAt` and `datatypes`,
+guregu's `null`); an entry wins over its row, and a type's own `JSONSchema`
+wins over the table.
 `Reflector.SubstituteOf` reports the substitute in effect for a type, and the
 huma bridge follows it. See
 [`docs/reflector.md` → Substitutes](docs/reflector.md#substitutes) for the

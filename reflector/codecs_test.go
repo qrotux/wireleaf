@@ -466,8 +466,6 @@ func TestStrictMarshalersMapValueLabel(t *testing.T) {
 	}
 }
 
-// The codec rule fixtures: crBig holds big.Int and big.Float through
-// pointers, crBigValue a big.Int by value, crBigMap one at a map value.
 type (
 	crBig struct {
 		N *big.Int   `json:"n"`
@@ -494,6 +492,10 @@ type (
 	crNameHold struct {
 		N crName `json:"n"`
 	}
+	crBlob     []byte
+	crBlobHold struct {
+		B crBlob `json:"b"`
+	}
 	crBigPattern struct {
 		N *big.Int `json:"n" pattern:"^1$"`
 	}
@@ -505,6 +507,7 @@ type (
 func (*crU) UnmarshalText([]byte) error    { return nil }
 func (*crCode) UnmarshalText([]byte) error { return nil }
 func (*crName) UnmarshalText([]byte) error { return nil }
+func (*crBlob) UnmarshalText([]byte) error { return nil }
 
 // TestCodecRules pins each codec rule by the components it gives and the
 // marshaler check's report.
@@ -533,6 +536,8 @@ func TestCodecRules(t *testing.T) {
 			marTestPkg + "crCode (" + labelTextUnmarshaler + ")"},
 		{"text unmarshaler string", []reflect.Type{reflect.TypeFor[crNameHold]()},
 			`{"crNameHold":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`, ""},
+		{"text unmarshaler byte slice", []reflect.Type{reflect.TypeFor[crBlobHold]()},
+			`{"crBlob":{"type":"string","format":"base64"},"crBlobHold":{"type":"object","properties":{"b":{"$ref":"#/components/schemas/crBlob"}},"required":["b"]}}`, ""},
 		{"value text root", []reflect.Type{reflect.TypeFor[VT]()}, `{"VT":{"type":"string"}}`, ""},
 		{"value text root and field", []reflect.Type{reflect.TypeFor[VT](), reflect.TypeFor[posField[VT]]()},
 			`{"PosFieldVT":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]},"VT":{"type":"string"}}`, ""},

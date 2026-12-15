@@ -62,8 +62,8 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 		return labelMapValue
 	case full.MarshalJSON == jsonshape.NoMethod && full.MarshalText == jsonshape.NoMethod &&
 		full.UnmarshalJSON == jsonshape.NoMethod && full.UnmarshalText != jsonshape.NoMethod &&
-		t.Kind() != reflect.String:
-		// A string kind writes the JSON string it reads.
+		t.Kind() != reflect.String && (t.Kind() != reflect.Slice || !base64Slice(t, true)):
+		// A string kind or a base64 byte slice writes the JSON string it reads.
 		return labelTextUnmarshaler
 	}
 	return labelNone

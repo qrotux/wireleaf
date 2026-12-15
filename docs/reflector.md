@@ -241,14 +241,15 @@ rule decides:
    `MarshalText` at a map value, or in an array held there) is ignored; with
    no write method left, `T` is walked from its kind or fields, as
    `encoding/json` writes it.
-6. **A text marshaler** (a visible `MarshalText`, no visible `MarshalJSON`) is
-   `{"type":"string"}`, the string it writes, at every position, a **struct
-   requested as a root** included (`big.Float`, `net.IP`). Such a root is a
-   string component, which `SchemaFor`, edge stitching, `FieldUnion` and `Set`
-   refuse with their non-object errors. `UnmarshalText` plays no part: a type
-   with `UnmarshalText` and no write method is walked from its kind or fields
-   (rule 9), as `encoding/json` writes it, and the marshaler check reports it
-   (see "Strict marshalers"). A non-struct type with `MarshalJSON`,
+6. **A text marshaler** (`big.Float`, `net.IP`: a visible `MarshalText`, no
+   visible `MarshalJSON`) is `{"type":"string"}`, the string it writes, at
+   every position, a **struct requested as a root** included. Such a root is
+   a string component, which `SchemaFor`, edge stitching, `FieldUnion` and
+   `Set` refuse with their non-object errors. `UnmarshalText` plays no part: a
+   type with `UnmarshalText` and no write method is walked from its kind or
+   fields (rule 9), as `encoding/json` writes it, and the marshaler check
+   reports it with label 4 unless it writes a JSON string itself (see "Strict
+   marshalers"). A non-struct type with `MarshalJSON`,
    `MarshalText` and `UnmarshalText` (the `type Status int` enum pattern)
    follows rule 8.
 7. **`math/big.Int`** with a visible `MarshalJSON` is `{"type":"integer"}`, the
@@ -276,7 +277,9 @@ result.
 A map value whose schema differs from `T`'s definition because rule 5 hides a
 write method there is inlined with that schema, never `$ref T`: `PT` (a struct
 with a pointer `MarshalText`) is an inline object as a map value, and a type
-with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
+with a pointer `MarshalJSON` and a value `MarshalText` an inline string. A
+requested root whose inline form holds itself as a map value again is an
+error (see "Errors"): that nested map value has no component to refer to.
 
 ## What Go maps to what
 
@@ -472,6 +475,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit outside a flip: a plain kind, or a pointer-receiver `MarshalJSON` hidden at a map value (rule 5), listing a value of another JSON type; or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
+| a requested root with a pointer-receiver write method that holds itself as a map value, through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), where rule 5 hides the method | `<pkg.Type> is requested as a root, where its pointer methods write it, and holds itself as a map value, where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*<Type>` | do not request the type as a root, or hold it as `map[K]*T`, where its method is visible |
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
@@ -749,7 +753,8 @@ combinator arm or `not` template) yields at most one label:
    value receivers.
 4. `text unmarshaler: written as its kind or fields, read only from a JSON string`:
    a type with `UnmarshalText` and none of `MarshalJSON`, `MarshalText` and
-   `UnmarshalJSON`, of a kind other than string. `encoding/json` writes its
+   `UnmarshalJSON`, other than a string kind or a byte slice written as
+   base64, which write the JSON string they read. `encoding/json` writes its
    kind or fields, which the schema describes, but reads it only from a JSON
    string, so a body matching the document is rejected. A type whose write
    methods exist but are hidden at the reach gets label 2 or 3 instead, and a
@@ -983,13 +988,6 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   reach each other, exponentially in sparser shapes such as a chain of pairs
   where each pair reaches both members of the next. A cycle where they reach
   each other through one hub type stays linear.
-- **A recursive map-value form of a root.** A requested root's component is
-  its own form, so where rule 5 gives one of its map values another form
-  holding the same map value again (`type Node struct{ Kids map[string]Node }`
-  with a pointer `MarshalText`, requested as a root), that form is inline and
-  a map value inside it takes the root's schema, the string, which is not
-  what `encoding/json` writes there. Not requested as a root, the type's
-  component is that form and the recursion is exact.
 - **Values outside a built-in row.** A few values the table's types write
   fail the schema of their row: `pgtype.Numeric` writes `"NaN"`, `"Infinity"`
   and `"-Infinity"` as strings, not numbers; `pgtype.Timestamptz` and
