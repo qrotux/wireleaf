@@ -149,8 +149,8 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	if alias, ok := b.aliases[t]; ok {
 		return b.Schema(alias, allowRef, hint)
 	}
-	// The reflector refuses a substituted type as a root and walks As in its
-	// place; a bare body takes no null from Null, as no reach lifts it.
+	// The reflector refuses a Substitutes key as a root; the bridge describes
+	// any substituted type by its As. A bare body takes no null from Null.
 	if sub, ok := b.substituteOf(t); ok {
 		return b.Schema(sub.As, allowRef, hint)
 	}
@@ -414,15 +414,19 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 }
 
 // elementNull adds null to the element of s, huma's schema for the slice,
-// array or map t, when the reflector substitutes t's element with Null, as the
-// reflector does for such an element.
+// array or map t, when the reflector substitutes t's element and, as the
+// reflector does, the entry is Null or the element a pointer: Schema answers
+// the element by its As and drops the pointer huma would read null from.
 func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 	switch t.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
 	default:
 		return s
 	}
-	if sub, ok := b.substituteOf(t.Elem()); !ok || !sub.Null {
+	if t.Implements(schemaProviderType) || reflect.PointerTo(t).Implements(schemaProviderType) {
+		return s // the provider's own schema, which may be shared
+	}
+	if sub, ok := b.substituteOf(t.Elem()); !ok || !sub.Null && t.Elem().Kind() != reflect.Pointer {
 		return s
 	}
 	if s.Items != nil {

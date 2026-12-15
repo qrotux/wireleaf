@@ -323,3 +323,41 @@ func TestSubstitutedMapValueAdmitsNull(t *testing.T) {
 		t.Fatalf(`{"a":{}} = %d (must be 422): %s`, r.Code, r.Body.String())
 	}
 }
+
+func TestSubstitutedPointerElementAdmitsNull(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[SubNullText](): {As: reflect.TypeFor[string]()}}
+
+	api, _ := substitutesAPI(t, subs)
+	if got, want := putBody[[]*SubNullText](t, api, "/texts"), `{"items":{"type":["string","null"]},"type":["array","null"]}`; got != want {
+		t.Fatalf("/texts request schema = %s, want %s", got, want)
+	}
+	if r := api.Put("/texts", strings.NewReader(`[null,"x"]`)); r.Code >= 300 {
+		t.Fatalf(`[null,"x"] = %d: %s`, r.Code, r.Body.String())
+	}
+
+	api, _ = substitutesAPI(t, subs)
+	if got, want := putBody[map[string]*SubNullText](t, api, "/map"), `{"additionalProperties":{"type":["string","null"]},"type":"object"}`; got != want {
+		t.Fatalf("/map request schema = %s, want %s", got, want)
+	}
+	if r := api.Put("/map", strings.NewReader(`{"a":null,"b":"x"}`)); r.Code >= 300 {
+		t.Fatalf(`{"a":null,"b":"x"} = %d: %s`, r.Code, r.Body.String())
+	}
+}
+
+// subProvidedTexts declares its own huma schema; the bridge must not edit it.
+type subProvidedTexts []SubNullText
+
+var subProvidedSchema = &humav2.Schema{Type: "array", Items: &humav2.Schema{Type: "string"}}
+
+func (subProvidedTexts) Schema(humav2.Registry) *humav2.Schema { return subProvidedSchema }
+
+func TestElementNullLeavesASchemaProviderAlone(t *testing.T) {
+	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[SubNullText](): {As: reflect.TypeFor[string](), Null: true},
+	}}
+	bridge := NewRegistry(apidoc.NewComponents(), r).(*Registry)
+	bridge.Schema(reflect.TypeFor[subProvidedTexts](), true, "")
+	if subProvidedSchema.Items.Nullable {
+		t.Fatal("the bridge edited a SchemaProvider's own schema")
+	}
+}

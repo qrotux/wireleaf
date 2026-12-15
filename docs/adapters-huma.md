@@ -165,7 +165,8 @@ A reflector with a `SubstituteOf` method, as `*reflector.Reflector` has, carries
 its substitutes (its `Substitutes` entries and its built-in table) into the
 bridge. A body that is itself a substituted type is documented and validated as
 its `As` type; it admits `null` only as the element of a top-level slice,
-array or map body whose entry is `Null`, never as a bare body. Owner indexing follows
+array or map body, when its entry is `Null` or the element is a pointer, never
+as a bare body. Owner indexing follows
 the substitutes too, so an `As` struct reached only through a substituted field
 is served typed. A reflector without `SubstituteOf` substitutes nothing on the
 bridge side.
