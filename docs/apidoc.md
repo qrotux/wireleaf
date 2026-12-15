@@ -668,6 +668,14 @@ the root itself — are enumerated. Whether a filter path may cross an edge is
 documents the root vocabulary, it is not the schema a request is validated
 against.
 
+The bracket nesting (`where[path][op]=value`, `where[or][i][…]`) is a
+wireleaf convention, marked by `x-filter-syntax: "bracket"`. OpenAPI 3.1.1
+defines `deepObject` for scalar properties only: its Style Values entry reads
+"Allows objects with scalar properties to be represented using form parameters.
+The representation of array or object properties is not defined." Generic OpenAPI tooling therefore cannot derive the bracket encoding
+from the schema. A client that needs portability uses the JSON syntax, whose
+value is a single string parameter.
+
 ## Serialization guarantees
 
 `IRNode.MarshalJSON` emits keywords in one fixed order (`$ref`, `type`,
