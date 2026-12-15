@@ -193,8 +193,9 @@ func TestRegisterReflectedRefusesInvalidRefTarget(t *testing.T) {
 	if !errors.Is(err, ErrInvalidComponentName) {
 		t.Fatalf("RegisterReflected = %v, want ErrInvalidComponentName", err)
 	}
-	if !strings.Contains(err.Error(), `component "Holder": $ref:`) {
-		t.Fatalf("error %q does not name the holding component and the $ref", err)
+	want := `apidoc: component "Holder": $ref: invalid component name "a b": want ^[a-zA-Z0-9._-]+$`
+	if err.Error() != want {
+		t.Fatalf("error %q, want %q", err, want)
 	}
 }
 

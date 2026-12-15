@@ -263,8 +263,15 @@ var componentNameRE = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
 // ValidateComponentName reports whether name is a legal Components Object key.
 func ValidateComponentName(name string) error {
+	if err := invalidName(name); err != nil {
+		return fmt.Errorf("apidoc: %w", err)
+	}
+	return nil
+}
+
+func invalidName(name string) error {
 	if !componentNameRE.MatchString(name) {
-		return fmt.Errorf("apidoc: %w %q: want ^[a-zA-Z0-9._-]+$", ErrInvalidComponentName, name)
+		return fmt.Errorf("%w %q: want ^[a-zA-Z0-9._-]+$", ErrInvalidComponentName, name)
 	}
 	return nil
 }
@@ -304,7 +311,7 @@ func validateComponent(name string, n *IRNode) error {
 			return fmt.Errorf("apidoc: component %q: %w", name, err)
 		}
 		if cur.Ref != "" {
-			if err := ValidateComponentName(cur.Ref); err != nil {
+			if err := invalidName(cur.Ref); err != nil {
 				return fmt.Errorf("apidoc: component %q: $ref: %w", name, err)
 			}
 		}
