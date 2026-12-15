@@ -74,6 +74,8 @@ type conversion struct {
 	exotic string // the first keyword the IR does not model
 	ref    string
 	enum   []any
+	// names are a NamedEnum's names, written beside the enum.
+	names []string
 }
 
 // finish applies c to n in the engine's conversion order.
@@ -87,8 +89,15 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 		}
 		return toRef(n, c.ref, path)
 	}
-	if len(c.enum) > 0 {
-		return enumify(n, c.enum, path)
+	if len(c.enum) == 0 {
+		return n, nil
+	}
+	n, err := enumify(n, c.enum, path)
+	if err != nil || len(c.names) == 0 {
+		return n, err
+	}
+	if n, err = withExtension(n, "x-enum-names", c.names); err != nil {
+		return nil, fmt.Errorf("reflector: %s: %w", path, err)
 	}
 	return n, nil
 }
@@ -338,11 +347,25 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string)
 	if n, err = w.examples(n, types, f.Tag, f.Name, nil); err != nil {
 		return nil, none, err
 	}
-	// The engine reads no enum tag onto a reference.
-	if raw := f.Tag.Get("enum"); raw != "" && c.ref == "" && n.Kind != apidoc.KindRef {
-		c.enum = enumValues(raw, f.Type)
+	// The engine reads no enum onto a reference. An inline node takes its
+	// type's own enum again, which a declared schema does not carry.
+	if c.ref == "" && n.Kind != apidoc.KindRef {
+		c.enum, c.names = reachEnum(f.Type, f.Tag, "")
 	}
 	return n, c, nil
+}
+
+// reachEnum is the enum of an inline node of type t under prefix: the enum
+// tag's values, else t's own, with t's NamedEnum names either way.
+func reachEnum(t reflect.Type, tag reflect.StructTag, prefix string) ([]any, []string) {
+	vals, names := typeEnum(apidoc.DerefType(t))
+	if raw := tag.Get(prefix + "enum"); raw != "" {
+		vals = enumValues(raw, t)
+	}
+	if len(vals) == 0 {
+		return nil, nil
+	}
+	return vals, names
 }
 
 // examples applies the example tag, which replaces the examples, then the
@@ -376,18 +399,25 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTa
 }
 
 // elementTags applies a field's prefixed tags to the element node n of type
-// et, as swaggest does for an element that is not a reference.
+// et, as swaggest does for an element that is not a reference, and et's own
+// enum, also where no field's tags reach.
 func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string) (*apidoc.IRNode, error) {
-	if s == nil || n.Kind == apidoc.KindRef {
+	if n.Kind == apidoc.KindRef {
 		return n, nil
 	}
-	n, c, err := w.applyTags(n, s.tag, s.prefix)
-	if err != nil {
-		return nil, err
+	var (
+		c   conversion
+		tag reflect.StructTag
+		pre string
+		err error
+	)
+	if s != nil {
+		if n, c, err = w.applyTags(n, s.tag, s.prefix); err != nil {
+			return nil, err
+		}
+		tag, pre = s.tag, s.prefix
 	}
-	if raw := s.tag.Get(s.prefix + "enum"); raw != "" {
-		c.enum = enumValues(raw, et)
-	}
+	c.enum, c.names = reachEnum(et, tag, pre)
 	return finish(n, c, path)
 }
 
@@ -409,7 +439,8 @@ func (w *walker) sharedTags(t reflect.Type, s *tagSite) error {
 
 // constrainedKeys lists the tag's keys swaggest applies at prefix within t:
 // the dialect keys and enum there when self is set, then its element's.
-// swaggest gives []byte, json.RawMessage and a text type no element.
+// swaggest gives []byte, json.RawMessage, a text type and a declared schema
+// no element.
 func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self bool, seen map[reflect.Type]bool) []string {
 	var out []string
 	if self {
@@ -424,7 +455,7 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 	}
 	t = apidoc.DerefType(t)
 	text := implements(t, textUnmarshalerType) && implements(t, textMarshalerType) && !implements(t, jsonMarshalerType)
-	if seen[t] || text || t == byteSliceType || t == rawMessageType {
+	if seen[t] || text || t == byteSliceType || t == rawMessageType || declares(t) {
 		return out
 	}
 	var sub string
@@ -453,9 +484,12 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 		}
 	}
 	t := apidoc.DerefType(f.Type)
-	kind, err := w.build(t, path, nil, true, false)
-	if err != nil {
-		return nil, none, err
+	kind := fixedSchema(t)
+	if kind == nil {
+		var err error
+		if kind, err = w.shape(t, path, nil, true, false); err != nil {
+			return nil, none, err
+		}
 	}
 	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}
 	for _, key := range []string{"default", "const"} {
@@ -482,7 +516,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 	if c.ref != "" {
 		return n, c, nil
 	}
-	vals := typeEnum(t)
+	vals, _ := typeEnum(t)
 	if raw := f.Tag.Get("enum"); raw != "" {
 		vals = enumValues(raw, t)
 	}
@@ -505,20 +539,18 @@ func quoted(v any) any {
 	return string(b)
 }
 
-// typeEnum is t's own Enum or NamedEnum values, read on a zero value or a
-// pointer to one, Enum first.
-func typeEnum(t reflect.Type) []any {
-	for _, name := range []string{"Enum", "NamedEnum"} {
-		for _, v := range []reflect.Value{reflect.New(t).Elem(), reflect.New(t)} {
-			m := v.MethodByName(name)
-			if !m.IsValid() || m.Type().NumIn() != 0 || m.Type().NumOut() == 0 || m.Type().Out(0) != reflect.TypeFor[[]any]() {
-				continue
-			}
-			vals, _ := m.Call(nil)[0].Interface().([]any)
-			return vals
-		}
+// typeEnum is t's own enum: NamedEnum's values and names, then Enum's values
+// over them, as swaggest reads them.
+func typeEnum(t reflect.Type) (vals []any, names []string) {
+	if namedEnumer(t) {
+		out := call(t, "NamedEnum")
+		vals, _ = out[0].Interface().([]any)
+		names, _ = out[1].Interface().([]string)
 	}
-	return nil
+	if enumer(t) {
+		vals, _ = call(t, "Enum")[0].Interface().([]any)
+	}
+	return vals, names
 }
 
 // blankTags applies the tags of the blank fields that configure st's object

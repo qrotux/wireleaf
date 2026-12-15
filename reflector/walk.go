@@ -129,6 +129,9 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	k := pointers(t)
 	t = apidoc.DerefType(t)
 	visible := k > 0 || at.addressable
+	if swaggestStruct(t) {
+		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
+	}
 	w.report(t, k, at)
 	if !definable(t) {
 		return w.build(t, path, site, visible, false)
@@ -189,18 +192,35 @@ func fixedSchema(t reflect.Type) *apidoc.IRNode {
 	return nil
 }
 
-// build is the schema of the non-pointer type t: a well-known type's fixed
-// schema, what its codec methods write, else its kind. visible reports that
+// build is the schema of the non-pointer type t: the schema it declares, a
+// well-known type's fixed schema, else what its codec methods write or its
+// kind, with its one-level schema methods applied. visible reports that
 // encoding/json can call t's pointer methods here; asRoot that t is a
 // requested root's definition.
 func (w *walker) build(t reflect.Type, path string, site *tagSite, visible, asRoot bool) (*apidoc.IRNode, error) {
+	switch {
+	case t.Kind() == reflect.Interface:
+	case declares(t):
+		return w.declared(t, path)
+	case swaggestStruct(t):
+		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
+	}
 	if n := fixedSchema(t); n != nil {
 		return n, nil
 	}
-	switch {
-	case opaqueCodecStruct(t):
+	if opaqueCodecStruct(t) {
 		return emptyOpaque(), nil
-	case textString(t, visible, asRoot):
+	}
+	n, err := w.shape(t, path, site, visible, asRoot)
+	if err != nil {
+		return nil, err
+	}
+	return w.hooks(n, t, path)
+}
+
+// shape is what t's codec methods write, else its kind.
+func (w *walker) shape(t reflect.Type, path string, site *tagSite, visible, asRoot bool) (*apidoc.IRNode, error) {
+	if textString(t, visible, asRoot) {
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, nil
 	}
 	switch t.Kind() {
@@ -290,6 +310,9 @@ func encodableKey(k reflect.Type) bool {
 // writes, in its order, each with its field's tags applied.
 func (w *walker) object(t reflect.Type, path string) (*apidoc.IRNode, error) {
 	if err := portableNames(t, path); err != nil {
+		return nil, err
+	}
+	if err := embedReferences(t, path); err != nil {
 		return nil, err
 	}
 	if !jsonshape.V2() {
@@ -503,4 +526,175 @@ func embedTakes(ft reflect.Type) bool {
 	}
 	return ft.Kind() == reflect.Struct || ft == rawMessageType ||
 		ft.Kind() == reflect.Map && ft.Key().Kind() == reflect.String && jsonshape.CodecOf(ft.Key()) == (jsonshape.Codec{})
+}
+
+// declared is the schema t declares, read from its JSON.
+func (w *walker) declared(t reflect.Type, path string) (*apidoc.IRNode, error) {
+	raw, fromBytes, err := declaredJSON(t)
+	if err != nil {
+		return nil, w.dialectErr(err)
+	}
+	return w.ingest(raw, t, path, ingestion{raw: fromBytes})
+}
+
+// hooks applies t's one-level schema methods to n, t's walked schema, as
+// swaggest does: the enum, the description and title, the arms and not, then
+// the Preparer. Arms replace the walked shape and an enum beside them; a
+// description or title from a blank field's tags wins over the method's.
+func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.IRNode, error) {
+	groups := []struct {
+		label, method string
+		arms          []*apidoc.IRNode
+	}{{"oneOf", "JSONSchemaOneOf", nil}, {"anyOf", "JSONSchemaAnyOf", nil}, {"allOf", "JSONSchemaAllOf", nil}}
+	armed := 0
+	for i := range groups {
+		g := &groups[i]
+		if !armsExposer(t, g.method) {
+			continue
+		}
+		for j, v := range templates(t, g.method) {
+			a, err := w.arm(v, fmt.Sprintf("%s.%s[%d]", path, g.label, j))
+			if err != nil {
+				return nil, err
+			}
+			g.arms = append(g.arms, a)
+		}
+		if len(g.arms) > 0 {
+			armed++
+		}
+	}
+	var not *apidoc.IRNode
+	if valueExposer(t, "JSONSchemaNot") {
+		a, err := w.arm(templateOf(t, "JSONSchemaNot"), path+".not")
+		if err != nil {
+			return nil, err
+		}
+		not = w.refNullByName(a)
+	}
+	for _, k := range []string{"If", "Then", "Else"} {
+		if valueExposer(t, "JSONSchema"+k) {
+			return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, strings.ToLower(k))
+		}
+	}
+	vals, names := typeEnum(t)
+	if n.Kind == apidoc.KindRef && (armed > 0 || len(vals) > 0) {
+		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+	}
+	if armed > 1 {
+		return nil, fmt.Errorf("reflector: %s: more than one of anyOf/oneOf/allOf is not representable", path)
+	}
+
+	c := *n
+	n = &c
+	if d, ok := annotation(t, "Description", described); ok && n.Description == "" {
+		n.Description = d
+	}
+	if d, ok := annotation(t, "Title", titled); ok && n.Title == "" {
+		n.Title = d
+	}
+	var err error
+	switch {
+	case armed == 1:
+		n.Kind, n.Types, n.Props, n.Items, n.AdditionalProperties, n.Enum = apidoc.KindCombinator, nil, nil, nil, nil, nil
+		n.OneOf = w.armsNull(groups[0].arms, ingestion{})
+		n.AnyOf = w.armsNull(groups[1].arms, ingestion{})
+		n.AllOf = w.armsNull(groups[2].arms, ingestion{})
+	case len(vals) > 0:
+		if n, err = enumify(n, vals, path); err != nil {
+			return nil, err
+		}
+	}
+	if len(vals) > 0 && len(names) > 0 {
+		if n, err = withExtension(n, "x-enum-names", names); err != nil {
+			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		}
+	}
+	if not != nil {
+		n.Not = not
+	}
+	if preparer(t) {
+		return w.prepare(n, t, path)
+	}
+	return n, nil
+}
+
+// arm is the schema of a template an exposer returns, at an arm: a template
+// is not a wire value, so its pointer adds no null. A nil template is any
+// value.
+func (w *walker) arm(v any, path string) (*apidoc.IRNode, error) {
+	if v == nil {
+		return emptyOpaque(), nil
+	}
+	return w.node(reflect.TypeOf(v), path, nil, reach{kind: reachArm, addressable: true})
+}
+
+// prepare runs t's Preparer on n, t's own schema before any reach, handed
+// over as JSON with references in swaggest's form, and reads its result
+// back: the properties by t's fields, their required-ness and null by the
+// policy again.
+func (w *walker) prepare(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.IRNode, error) {
+	raw, err := json.Marshal(n)
+	if err != nil {
+		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+	}
+	var m any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+	}
+	if raw, err = json.Marshal(refsIn(m, func(ref string) string { return defPrefix + strings.TrimPrefix(ref, apidoc.RefPrefix) })); err != nil {
+		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+	}
+	out, err := prepared(t, raw)
+	if err != nil {
+		return nil, w.dialectErr(err)
+	}
+	return w.ingest(out, t, path, ingestion{prepared: true})
+}
+
+// withExtension is a copy of n with the extension k set, its map copied so
+// that the node n was copied from keeps its own.
+func withExtension(n *apidoc.IRNode, k string, v any) (*apidoc.IRNode, error) {
+	c := *n
+	c.Extensions = maps.Clone(n.Extensions)
+	if err := c.SetExtension(k, v); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// embedReferences refuses swaggest's embed references, which turn an
+// embedded struct into an allOf reference instead of fields in place: an
+// untagged embedded struct with refer:"true", or whose own type has
+// ReferEmbedded and no refer tag. It follows the embeds swaggest walks in
+// place, where it refuses an embedded swaggest Struct too.
+func embedReferences(st reflect.Type, path string) error {
+	inProgress := map[reflect.Type]bool{}
+	var walk func(st reflect.Type, path string) error
+	walk = func(st reflect.Type, path string) error {
+		if inProgress[st] {
+			return nil
+		}
+		inProgress[st] = true
+		defer delete(inProgress, st)
+		for i := range st.NumField() {
+			f := st.Field(i)
+			tag := f.Tag.Get("json")
+			et := deepIndirect(f.Type)
+			if name, _, _ := strings.Cut(tag, ","); tag == "-" || name != "" || !f.Anonymous || et.Kind() != reflect.Struct {
+				continue
+			}
+			p := path + "." + f.Name
+			switch refer := f.Tag.Get("refer"); {
+			case swaggestStruct(et):
+				return fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", p)
+			case refer == "true" || refer == "" && embedReferencer(f.Type):
+				return fmt.Errorf("reflector: %s: embed references (refer) are not supported", p)
+			}
+			if err := walk(et, p); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return walk(st, path)
 }

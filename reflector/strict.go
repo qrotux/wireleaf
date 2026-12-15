@@ -56,11 +56,11 @@ func strictReach(t reflect.Type, k int, at reach) strictLabel {
 }
 
 // report records the label of t at a reach through k pointers, in the
-// definition being built. A type with a fixed or opaque schema is never
-// reported, nor is anything under a `component` tag, which replaces the
+// definition being built. A type with a declared, fixed or opaque schema is
+// never reported, nor is anything under a `component` tag, which replaces the
 // value with a $ref.
 func (w *walker) report(t reflect.Type, k int, at reach) {
-	if w.reports == nil || w.untracked > 0 || fixedSchema(t) != nil || opaqueCodecStruct(t) {
+	if w.reports == nil || w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
 		return
 	}
 	l := strictReach(t, k, at)

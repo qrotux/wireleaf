@@ -37,10 +37,18 @@ type (
 	wPort2 struct {
 		V wPort `json:"v"`
 	}
+	// wAddr declares a schema that is inlined at every reach.
+	wAddr  struct{ S string }
+	wOwner struct {
+		A wAddr `json:"a"`
+	}
 )
 
-// A named unsigned type is inlined at a pointer reach and a value reach
-// alike, so the order of the roots that reach it changes nothing.
+func (wAddr) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"string"}`), nil }
+
+// A trivially inlined type, a named unsigned type or a declared string, is
+// inlined at a pointer reach and a value reach alike, so the order of the
+// roots that reach it changes nothing.
 func TestTrivialRootIsOrderIndependent(t *testing.T) {
 	hold, port2 := reflect.TypeFor[wPortHold](), reflect.TypeFor[wPort2]()
 	want := `{"wPort2":{"type":"object","properties":{"v":{"type":"integer","minimum":0}},"required":["v"]},` +
@@ -50,6 +58,21 @@ func TestTrivialRootIsOrderIndependent(t *testing.T) {
 	}
 	if got := walkJSON(t, nil, port2, hold); got != want {
 		t.Errorf("[wPort2, wPortHold]:\n got  %s\n want %s", got, want)
+	}
+
+	// An inlined declaration stays inline at every reach, and gets its own
+	// component only when it is requested itself.
+	owner, addr := reflect.TypeFor[wOwner](), reflect.TypeFor[wAddr]()
+	want = `{"wAddr":{"type":"string"},"wOwner":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}}`
+	if got := walkJSON(t, nil, owner, addr); got != want {
+		t.Errorf("[wOwner, wAddr]:\n got  %s\n want %s", got, want)
+	}
+	if got := walkJSON(t, nil, addr, owner); got != want {
+		t.Errorf("[wAddr, wOwner]:\n got  %s\n want %s", got, want)
+	}
+	want = `{"wOwner":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}}`
+	if got := walkJSON(t, nil, owner); got != want {
+		t.Errorf("[wOwner]:\n got  %s\n want %s", got, want)
 	}
 
 	want = `{"PtrPort":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0},"v":{"type":"integer","minimum":0}},"required":["p","v"]}}`
@@ -232,7 +255,37 @@ type (
 	neBadEmbedFixed struct {
 		NeBadIn
 	}
+	NeReferIn struct {
+		X int `json:"x"`
+	}
+	// NeReferEmb asks swaggest to reference it when embedded.
+	NeReferEmb struct {
+		X int `json:"x"`
+	}
+	neRefer struct {
+		NeReferIn `refer:"true"`
+	}
+	neReferMethod struct {
+		NeReferEmb
+	}
+	NeReferMid struct {
+		NeReferIn `refer:"true"`
+	}
+	neReferDeep struct {
+		NeReferMid
+	}
+	neReferFalse struct {
+		NeReferEmb `refer:"false"`
+	}
+	neReferTagged struct {
+		NeReferEmb `json:"e"`
+	}
+	neReferField struct {
+		E NeReferEmb `json:"e"`
+	}
 )
+
+func (NeReferEmb) ReferEmbedded() {}
 
 func TestNamedErrors(t *testing.T) {
 	for _, c := range []struct {
@@ -254,6 +307,9 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neStringPattern](), "reflector: neStringPattern.n: tag pattern cannot constrain a ,string field: the value is written as a JSON string"},
 		{reflect.TypeFor[neBadName](), `reflector: neBadName.A: json tag name "it's" is not portable across encoding/json implementations; rename the field's tag`},
 		{reflect.TypeFor[neBadEmbed](), `reflector: neBadEmbed.NeBadIn: json tag name "it's" is not portable across encoding/json implementations; rename the field's tag`},
+		{reflect.TypeFor[neRefer](), "reflector: neRefer.NeReferIn: embed references (refer) are not supported"},
+		{reflect.TypeFor[neReferMethod](), "reflector: neReferMethod.NeReferEmb: embed references (refer) are not supported"},
+		{reflect.TypeFor[neReferDeep](), "reflector: neReferDeep.NeReferMid.NeReferIn: embed references (refer) are not supported"},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {
@@ -281,6 +337,11 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neStringPatternFixed](), `{"neStringPatternFixed":{"type":"object","properties":{"n":{"type":"string"}},"required":["n"]}}`},
 		{reflect.TypeFor[neBadNameFixed](), `{"neBadNameFixed":{"type":"object","properties":{"its":{"type":"integer"}},"required":["its"]}}`},
 		{reflect.TypeFor[neBadEmbedFixed](), `{"neBadEmbedFixed":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`},
+		// refer:"false", a tagged embed and a plain field of a ReferEmbedded type
+		// are not embed references.
+		{reflect.TypeFor[neReferFalse](), `{"neReferFalse":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`},
+		{reflect.TypeFor[neReferTagged](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]},"neReferTagged":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
+		{reflect.TypeFor[neReferField](), `{"NeReferEmb":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]},"neReferField":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/NeReferEmb"}},"required":["e"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)

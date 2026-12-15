@@ -15,7 +15,8 @@ type definition struct {
 	node *apidoc.IRNode
 	// inline: every reach gets a copy of node instead of a $ref.
 	inline bool
-	// root: the type was requested, so an inline node is emitted too.
+	// root: the type was requested, so an inline node is emitted too, unless
+	// it is a $ref, which no component stands for.
 	root bool
 	// building: a reach met now is recursive and gets a $ref.
 	building bool
@@ -26,15 +27,17 @@ type definition struct {
 	live bool
 }
 
-func (d *definition) emitted() bool { return d.live && (!d.inline || d.root) }
+func (d *definition) emitted() bool {
+	return d.live && (!d.inline || d.root && d.node.Kind != apidoc.KindRef)
+}
 
 var (
 	numberType    = reflect.TypeFor[json.Number]()
 	byteSliceType = reflect.TypeFor[[]byte]()
 )
 
-// swaggestPkg is the package of the Date type and the SchemaInliner marker,
-// both matched by name so that the walk does not import it.
+// swaggestPkg is swaggest's package path: its types are matched by path and
+// name so that the walk does not import it.
 const swaggestPkg = "github.com/swaggest/jsonschema-go"
 
 func isDate(t reflect.Type) bool { return t.PkgPath() == swaggestPkg && t.Name() == "Date" }
@@ -133,7 +136,8 @@ func sameSchema(a, b *apidoc.IRNode) bool {
 // trivial reports whether a type's own schema stays inline, by swaggest's
 // IsTrivial and the $ref test before it: a $ref, or a scalar type with
 // annotations only. minimum 0 counts as an annotation on an unsigned kind,
-// judged on t itself so that a pointer reach decides the same as a value one.
+// judged on t itself so that a pointer reach decides the same as a value one;
+// a declared schema has no Go kind to swaggest, so any minimum counts there.
 func trivial(n *apidoc.IRNode, t reflect.Type) bool {
 	if n.Kind == apidoc.KindRef {
 		return true
@@ -144,7 +148,7 @@ func trivial(n *apidoc.IRNode, t reflect.Type) bool {
 	if len(n.Types) > 1 && !slices.Contains(n.Types, "null") {
 		return false
 	}
-	if n.Minimum != nil && (*n.Minimum != 0 || !isUnsigned(t.Kind())) {
+	if n.Minimum != nil && (*n.Minimum != 0 || !isUnsigned(t.Kind()) || declares(t)) {
 		return false
 	}
 	return n.Maximum == nil && n.ExclusiveMinimum == nil && n.ExclusiveMaximum == nil && n.MultipleOf == nil &&

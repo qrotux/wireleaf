@@ -1,0 +1,528 @@
+package reflector
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/jsonshape"
+)
+
+// decodedKeys are the keywords swaggest's schema decoder reads. It keeps any
+// other key, writeOnly and deprecated included, as an extra key, which only
+// an x- extension may be.
+var decodedKeys = map[string]bool{
+	"$id": true, "$schema": true, "$ref": true, "$comment": true, "title": true, "description": true,
+	"default": true, "readOnly": true, "examples": true, "multipleOf": true, "maximum": true,
+	"exclusiveMaximum": true, "minimum": true, "exclusiveMinimum": true, "maxLength": true, "minLength": true,
+	"pattern": true, "additionalItems": true, "items": true, "maxItems": true, "minItems": true,
+	"uniqueItems": true, "contains": true, "maxProperties": true, "minProperties": true, "required": true,
+	"additionalProperties": true, "definitions": true, "properties": true, "patternProperties": true,
+	"dependencies": true, "propertyNames": true, "const": true, "enum": true, "type": true, "format": true,
+	"contentMediaType": true, "contentEncoding": true, "if": true, "then": true, "else": true, "allOf": true,
+	"anyOf": true, "oneOf": true, "not": true,
+}
+
+// ingestion is how a schema's JSON is read into IR.
+type ingestion struct {
+	// raw: JSONSchemaBytes' bytes, which swaggest decodes itself, so writeOnly
+	// and deprecated are unknown keys there.
+	raw bool
+	// prepared: a Preparer's result, whose references may be written in the
+	// document's form as well as swaggest's.
+	prepared bool
+	// declared: inside a schema a type declares, which owns its elements: no
+	// element null is added and no reference is widened.
+	declared bool
+}
+
+// ingest reads a schema's JSON into IR under the typed-ingress rules: a
+// keyword the IR does not model is an error, never dropped. t is the Go type
+// the schema describes, which orders a struct's properties; it may be nil.
+func (w *walker) ingest(raw []byte, t reflect.Type, path string, in ingestion) (*apidoc.IRNode, error) {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, w.dialectErr(err)
+	}
+	return w.ingestMap(m, t, path, in)
+}
+
+func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ingestion) (*apidoc.IRNode, error) {
+	if err := rejectKeywords(m, path); err != nil {
+		return nil, err
+	}
+	ext := map[string]any{}
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		switch {
+		case decodedKeys[k] || !in.raw && (k == "writeOnly" || k == "deprecated"):
+		case strings.HasPrefix(k, "x-"):
+			ext[k] = refsInDocument(m[k], in)
+		default:
+			return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, k)
+		}
+	}
+	dt := apidoc.DerefType(t)
+	if dt != nil && declares(dt) {
+		in.declared = true
+	}
+	types, err := typesOf(m["type"], path)
+	if err != nil {
+		return nil, err
+	}
+	props, hasProps := m["properties"].(map[string]any)
+	ap := m["additionalProperties"]
+	items := m["items"]
+	enum, _ := m["enum"].([]any)
+
+	var n *apidoc.IRNode
+	switch {
+	case m["$ref"] != nil:
+		if len(props) > 0 || items != nil || len(enum) > 0 || declaresArms(m) {
+			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+		}
+		ref, _ := m["$ref"].(string)
+		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: refName(ref, in)}
+
+	case declaresArms(m):
+		if n, err = w.ingestArms(m, path, in); err != nil {
+			return nil, err
+		}
+
+	case len(enum) > 0:
+		open := byte(0)
+		switch {
+		case items != nil:
+			open = '['
+		case len(props) > 0 || ap != nil:
+			open = '{'
+		}
+		for _, v := range enum {
+			if b, err := json.Marshal(v); err == nil && v != nil && open != 0 && len(b) > 0 && b[0] != open {
+				return nil, fmt.Errorf("reflector: %s: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", path)
+			}
+		}
+		if len(types) == 0 {
+			return nil, fmt.Errorf("reflector: %s: enum without a type is not canonical", path)
+		}
+		n = &apidoc.IRNode{Kind: apidoc.KindEnum, Types: types, Enum: slices.Clone(enum)}
+
+	case slices.Contains(types, "object") || hasProps || ap != nil:
+		if n, err = w.ingestObject(props, ap, dt, types, path, in); err != nil {
+			return nil, err
+		}
+
+	case slices.Contains(types, "array") || items != nil:
+		n = &apidoc.IRNode{Kind: apidoc.KindArray, Types: types}
+		if len(n.Types) == 0 {
+			n.Types = []string{"array"}
+		}
+		var et reflect.Type
+		if dt != nil && (dt.Kind() == reflect.Slice || dt.Kind() == reflect.Array) {
+			et = dt.Elem()
+		}
+		switch v := items.(type) {
+		case []any:
+			if len(v) > 0 {
+				return nil, fmt.Errorf("reflector: %s: tuple-form %q is not representable", path, "items")
+			}
+			n.Items = emptyOpaque()
+		case map[string]any:
+			el, err := w.ingestMap(v, et, path+".items", in)
+			if err != nil {
+				return nil, err
+			}
+			n.Items = w.elementNull(el, dt, in)
+		default:
+			// The boolean form admits anything, which the IR spells as the empty
+			// Opaque fragment.
+			n.Items = emptyOpaque()
+		}
+
+	case len(types) > 0:
+		n = &apidoc.IRNode{Kind: apidoc.KindScalar, Types: types}
+
+	default:
+		// A typeless schema is any value; its keywords fold into the Opaque
+		// bytes, written as swaggest writes them: keys sorted, zero lower bounds
+		// and empty lists left out.
+		raw, err := json.Marshal(refsInDocument(typelessKeys(m), in))
+		if err != nil {
+			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		}
+		frag, err := apidoc.OpaqueFragment(raw)
+		if err != nil {
+			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		}
+		return frag.IR(), nil
+	}
+
+	if err := w.ingestAnnotations(n, m, path, in); err != nil {
+		return nil, err
+	}
+	for _, k := range slices.Sorted(maps.Keys(ext)) {
+		if err := n.SetExtension(k, ext[k]); err != nil {
+			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		}
+	}
+	return n, nil
+}
+
+// rejectKeywords refuses the standard keywords the IR does not model, in the
+// order the engine checks them.
+func rejectKeywords(m map[string]any, path string) error {
+	nonEmpty := func(k string) bool {
+		v, _ := m[k].(map[string]any)
+		return len(v) > 0
+	}
+	for _, k := range []struct {
+		name string
+		set  bool
+	}{
+		{"$id", m["$id"] != nil},
+		{"$schema", m["$schema"] != nil},
+		{"$comment", m["$comment"] != nil},
+		{"additionalItems", m["additionalItems"] != nil},
+		{"contains", m["contains"] != nil},
+		{"patternProperties", nonEmpty("patternProperties")},
+		{"dependencies", nonEmpty("dependencies")},
+		{"propertyNames", m["propertyNames"] != nil},
+		{"if", m["if"] != nil},
+		{"then", m["then"] != nil},
+		{"else", m["else"] != nil},
+		{"not", m["not"] != nil && !isObject(m["not"])},
+		{"definitions", nonEmpty("definitions")},
+	} {
+		if k.set {
+			return fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, k.name)
+		}
+	}
+	return nil
+}
+
+func isObject(v any) bool {
+	_, ok := v.(map[string]any)
+	return ok
+}
+
+func declaresArms(m map[string]any) bool {
+	for _, k := range []string{"anyOf", "oneOf", "allOf"} {
+		if a, _ := m[k].([]any); len(a) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ingestArms is an anyOf, oneOf or allOf node.
+func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apidoc.IRNode, error) {
+	n := &apidoc.IRNode{Kind: apidoc.KindCombinator}
+	groups := []struct {
+		label string
+		dst   *[]*apidoc.IRNode
+	}{{"anyOf", &n.AnyOf}, {"oneOf", &n.OneOf}, {"allOf", &n.AllOf}}
+	nonEmpty := 0
+	for _, g := range groups {
+		if a, _ := m[g.label].([]any); len(a) > 0 {
+			nonEmpty++
+		}
+	}
+	if nonEmpty > 1 {
+		return nil, fmt.Errorf("reflector: %s: more than one of anyOf/oneOf/allOf is not representable", path)
+	}
+	for _, g := range groups {
+		arms, _ := m[g.label].([]any)
+		if len(arms) == 0 {
+			continue
+		}
+		out := make([]*apidoc.IRNode, 0, len(arms))
+		for i, a := range arms {
+			am, ok := a.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("reflector: %s: boolean %s arm is not representable", path, g.label)
+			}
+			arm, err := w.ingestMap(am, nil, fmt.Sprintf("%s.%s[%d]", path, g.label, i), in)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, arm)
+		}
+		*g.dst = w.armsNull(out, in)
+	}
+	return n, nil
+}
+
+// ingestObject is an object node. A struct's properties are its fields, in
+// its order, each from the schema of its name, with its required-ness and
+// null from the policy; a property no field writes is dropped.
+func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, types []string, path string, in ingestion) (*apidoc.IRNode, error) {
+	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: types, Props: []apidoc.Prop{}}
+	if len(n.Types) == 0 {
+		n.Types = []string{"object"}
+	}
+	if dt != nil && dt.Kind() == reflect.Struct {
+		if err := checkFlattenedComponentTags(dt, path); err != nil {
+			return nil, err
+		}
+		for _, f := range jsonshape.Fields(dt) {
+			if f.Embed {
+				continue
+			}
+			sf := dt.FieldByIndex(f.Index)
+			sub, ok := props[f.Name].(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("reflector: %s: field %s (property %q) produced no schema", path, sf.Name, f.Name)
+			}
+			child, err := w.ingestMap(sub, sf.Type, path+"."+f.Name, in)
+			if err != nil {
+				return nil, err
+			}
+			verdict := w.policy(sf)
+			child = stripNull(child)
+			if verdict == apidoc.VerdictNull {
+				child = apidoc.Nullable(child)
+			}
+			n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional})
+		}
+	} else if len(props) > 0 {
+		return nil, fmt.Errorf("reflector: %s: properties without a struct type to order them by", path)
+	}
+	switch v := ap.(type) {
+	case bool:
+		n.AdditionalProperties = v
+	case map[string]any:
+		var vt reflect.Type
+		if dt != nil && dt.Kind() == reflect.Map {
+			vt = dt.Elem()
+		}
+		el, err := w.ingestMap(v, vt, path+".additionalProperties", in)
+		if err != nil {
+			return nil, err
+		}
+		n.AdditionalProperties = w.elementNull(el, dt, in)
+	}
+	return n, nil
+}
+
+// elementNull widens an element of the container type ct as the walk does: a
+// reference to a definition that admits null, and a pointer element. Inside a
+// declared schema the declaration owns its elements.
+func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *apidoc.IRNode {
+	if in.declared {
+		return n
+	}
+	n = w.refNullByName(n)
+	if ct == nil {
+		return n
+	}
+	switch ct.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		if ct.Elem().Kind() == reflect.Pointer {
+			return apidoc.Nullable(n)
+		}
+	}
+	return n
+}
+
+// armsNull widens the arms that reference a definition admitting null,
+// unless an arm admits null already, which would then match twice.
+func (w *walker) armsNull(arms []*apidoc.IRNode, in ingestion) []*apidoc.IRNode {
+	if in.declared || slices.ContainsFunc(arms, isNullArm) {
+		return arms
+	}
+	for i := range arms {
+		arms[i] = w.refNullByName(arms[i])
+	}
+	return arms
+}
+
+// refNullByName is refNull for a reference read back by its component name.
+func (w *walker) refNullByName(n *apidoc.IRNode) *apidoc.IRNode {
+	if n.Kind != apidoc.KindRef {
+		return n
+	}
+	for t, d := range w.defs {
+		if d.null && w.name(t) == n.Ref {
+			return apidoc.Nullable(n)
+		}
+	}
+	return n
+}
+
+// ingestAnnotations copies the validation and annotation keywords onto n.
+func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path string, in ingestion) error {
+	var errs []string
+	num := func(k string) *float64 {
+		switch v := m[k].(type) {
+		case nil:
+			return nil
+		case float64:
+			return &v
+		}
+		errs = append(errs, fmt.Sprintf("keyword %s is not a number", k))
+		return nil
+	}
+	count := func(k string, zeroAbsent bool) *int {
+		f := num(k)
+		if f == nil {
+			return nil
+		}
+		if *f != math.Trunc(*f) {
+			errs = append(errs, fmt.Sprintf("keyword %s is not an integer", k))
+			return nil
+		}
+		i := int(*f)
+		if zeroAbsent && i == 0 {
+			return nil
+		}
+		return &i
+	}
+	text := func(k string) string {
+		switch v := m[k].(type) {
+		case nil:
+			return ""
+		case string:
+			return v
+		}
+		errs = append(errs, fmt.Sprintf("keyword %s is not a string", k))
+		return ""
+	}
+	flag := func(k string) bool {
+		switch v := m[k].(type) {
+		case nil:
+			return false
+		case bool:
+			return v
+		}
+		errs = append(errs, fmt.Sprintf("keyword %s is not a boolean", k))
+		return false
+	}
+	n.Minimum, n.Maximum = num("minimum"), num("maximum")
+	n.ExclusiveMinimum, n.ExclusiveMaximum = num("exclusiveMinimum"), num("exclusiveMaximum")
+	n.MultipleOf = num("multipleOf")
+	n.MaxLength, n.MinLength = count("maxLength", false), count("minLength", true)
+	n.MaxItems, n.MinItems = count("maxItems", false), count("minItems", true)
+	n.MaxProperties, n.MinProperties = count("maxProperties", false), count("minProperties", true)
+	n.UniqueItems = flag("uniqueItems")
+	n.Pattern, n.Format = text("pattern"), text("format")
+	n.Description, n.Title = text("description"), text("title")
+	n.ContentEncoding, n.ContentMediaType = text("contentEncoding"), text("contentMediaType")
+	n.Const, n.Default = m["const"], m["default"]
+	if ex, _ := m["examples"].([]any); len(ex) > 0 {
+		n.Examples = slices.Clone(ex)
+	}
+	n.ReadOnly, n.WriteOnly, n.Deprecated = flag("readOnly"), flag("writeOnly"), flag("deprecated")
+	if len(errs) > 0 {
+		return w.dialectErr(fmt.Errorf("%s: %s", path, strings.Join(errs, ", ")))
+	}
+	if not, ok := m["not"].(map[string]any); ok {
+		sub, err := w.ingestMap(not, nil, path+".not", in)
+		if err != nil {
+			return err
+		}
+		if !in.declared {
+			sub = w.refNullByName(sub)
+		}
+		n.Not = sub
+	}
+	return nil
+}
+
+// typesOf reads a type keyword into the IR's list, null last.
+func typesOf(v any, path string) ([]string, error) {
+	switch t := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		return []string{t}, nil
+	case []any:
+		out := make([]string, 0, len(t))
+		null := false
+		for _, x := range t {
+			s, ok := x.(string)
+			if !ok {
+				return nil, fmt.Errorf("reflector: %s: type %v is not a string", path, x)
+			}
+			if s == "null" {
+				null = true
+				continue
+			}
+			out = append(out, s)
+		}
+		if null {
+			out = append(out, "null")
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("reflector: %s: type keyword %v is not a string or an array", path, v)
+}
+
+// typelessKeys drops the keys swaggest's encoder leaves out: a null, a zero
+// lower bound, an empty list or map.
+func typelessKeys(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		switch x := v.(type) {
+		case nil:
+			if k != "default" && k != "const" {
+				continue
+			}
+		case float64:
+			if x == 0 && (k == "minLength" || k == "minItems" || k == "minProperties") {
+				continue
+			}
+		case []any:
+			if len(x) == 0 {
+				continue
+			}
+		case map[string]any:
+			if len(x) == 0 {
+				continue
+			}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// refName is the component name a $ref names. A declaration writes swaggest's
+// definitions prefix; a Preparer may also write the document's.
+func refName(ref string, in ingestion) string {
+	if in.prepared {
+		ref = strings.TrimPrefix(ref, apidoc.RefPrefix)
+	}
+	return strings.TrimPrefix(ref, defPrefix)
+}
+
+// refsInDocument moves every "$ref" of a decoded JSON value into the
+// document's form.
+func refsInDocument(v any, in ingestion) any {
+	return refsIn(v, func(ref string) string { return apidoc.RefPrefix + refName(ref, in) })
+}
+
+// refsIn rewrites every "$ref" string of a decoded JSON value.
+func refsIn(v any, rewrite func(string) string) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, sub := range t {
+			if s, ok := sub.(string); ok && k == "$ref" {
+				out[k] = rewrite(s)
+				continue
+			}
+			out[k] = refsIn(sub, rewrite)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, sub := range t {
+			out[i] = refsIn(sub, rewrite)
+		}
+		return out
+	}
+	return v
+}

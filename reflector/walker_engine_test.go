@@ -14,14 +14,13 @@ import (
 )
 
 // walkerGroups are the corpus groups the walker already covers.
-var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey", "codec", "text", "embcodec", "flip"}
+var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey", "codec", "text", "embcodec", "flip", "hook"}
 
 // walkerShapes are the corpus shapes outside walkerGroups the walker covers.
 var walkerShapes = []string{"BlankTags", "Tg", "TgChan", "NestedElemTag", "AnonElemAnno"}
 
 // walkerSkip holds the shapes of walkerGroups the walker does not cover yet.
 var walkerSkip = map[string]string{
-	"IfaceFields":     "interface fields, not covered yet",
 	"EnumOldLevel":    "an Enum() of the old JSON type on a flipped node, not checked yet",
 	"EnumOldBlob":     "an Enum() of the old JSON type on a flipped node, not checked yet",
 	"EnumOldMixedMap": "an Enum() of the old JSON type on a flipped node, not checked yet",
@@ -93,14 +92,18 @@ func componentsLine(out map[string]*apidoc.IRNode, err error) string {
 
 // listed reports whether a difference between the walker's line and the
 // engine's is in the manifests for shape in config. A walker error, or a
-// report where the engine gives components, is a newly failing input; any
-// other difference is a flip, and only strict-report judges a report.
+// report where the engine gives components, is a newly failing input, and
+// only an err-strict- slug judges such a report; any other difference is a
+// flip, and only strict-report judges a report.
 func listed(t *testing.T, shape, config, walker, engine string) bool {
 	t.Helper()
 	isErr := func(l string) bool { return strings.HasPrefix(l, "error: ") }
 	isStrict := func(l string) bool { return strings.HasPrefix(l, "strict: ") }
 	isJSON := func(l string) bool { return !isErr(l) && !isStrict(l) }
-	if isErr(walker) && !isErr(engine) || isStrict(walker) && isJSON(engine) {
+	if isStrict(walker) && isJSON(engine) {
+		return slices.ContainsFunc(listedSlugs(t, shape, config, true), func(s string) bool { return strings.HasPrefix(s, "err-strict-") })
+	}
+	if isErr(walker) && !isErr(engine) {
 		return len(listedSlugs(t, shape, config, true)) > 0
 	}
 	slugs := listedSlugs(t, shape, config, false)

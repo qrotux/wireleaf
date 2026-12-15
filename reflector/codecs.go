@@ -15,6 +15,8 @@ const (
 	reachField
 	reachElem
 	reachMapValue
+	// reachArm is a combinator arm or a not template.
+	reachArm
 )
 
 // reach is a position a type is met at. addressable reports whether
