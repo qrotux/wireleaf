@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/bits"
 	"reflect"
 	"slices"
 	"strings"
@@ -911,14 +912,18 @@ func (wDeclID) JSONSchemaBytes() ([]byte, error) {
 // A named integer type stays inline: the format and bounds of its own kind
 // are annotations, while a declared schema's are constraints.
 func TestIntegerKindsCarryFormatAndBounds(t *testing.T) {
+	i, u := `{"type":"integer","format":"int64"}`, `{"type":"integer","minimum":0,"format":"uint64"}`
+	if bits.UintSize == 32 {
+		i, u = `{"type":"integer","minimum":-2147483648,"maximum":2147483647,"format":"int32"}`, `{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"}`
+	}
 	got := walkJSON(t, nil, reflect.TypeFor[wIntsHold]())
 	want := `{"wDeclID":{"type":"integer","format":"int64"},"wIntsHold":{"type":"object","properties":{` +
-		`"i":{"type":"integer","format":"int64"},` +
+		`"i":` + i + `,` +
 		`"i8":{"type":"integer","minimum":-128,"maximum":127,"format":"int8"},` +
 		`"i16":{"type":"integer","minimum":-32768,"maximum":32767,"format":"int16"},` +
 		`"i32":{"type":"integer","minimum":-2147483648,"maximum":2147483647,"format":"int32"},` +
 		`"i64":{"type":"integer","format":"int64"},` +
-		`"u":{"type":"integer","minimum":0,"format":"uint64"},` +
+		`"u":` + u + `,` +
 		`"u8":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"},` +
 		`"u16":{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"},` +
 		`"u32":{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint32"},` +

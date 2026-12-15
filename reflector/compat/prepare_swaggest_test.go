@@ -272,3 +272,37 @@ func TestPreparerRetypesIntegerKind(t *testing.T) {
 		}
 	}
 }
+
+type (
+	// pbOwnMax's Preparer sets a maximum below its kind's, pbKindMax's the
+	// kind's own.
+	pbOwnMax  int8
+	pbKindMax int8
+	pbMaxHold struct {
+		Own  pbOwnMax  `json:"own"`
+		Kind pbKindMax `json:"kind"`
+	}
+)
+
+func (pbOwnMax) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithMaximum(100)
+	return nil
+}
+func (pbKindMax) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithMaximum(127)
+	return nil
+}
+
+// TestKindBoundJudgedAsAnnotation pins that a bound equal to the one a sized
+// integer kind derives keeps a named type inline, while a differing one is a
+// constraint that makes it a component.
+func TestKindBoundJudgedAsAnnotation(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[pbMaxHold]())
+	want := `{"pbMaxHold":{"type":"object","properties":{` +
+		`"own":{"$ref":"#/components/schemas/pbOwnMax"},` +
+		`"kind":{"type":"integer","minimum":-128,"maximum":127,"format":"int8"}},"required":["own","kind"]},` +
+		`"pbOwnMax":{"type":"integer","minimum":-128,"maximum":100,"format":"int8"}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
