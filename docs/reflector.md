@@ -211,8 +211,8 @@ rule decides:
    `Enum()`/`NamedEnum()` values include one its kind's JSON type does not
    admit takes the one JSON type the values share (`type Color int` listing
    `"red","green"` is `{"type":"string","enum":["red","green"]}`) and is not
-   reported; values of several JSON types are an error (see "Flipped nodes" and
-   "Errors").
+   reported as a `json.Marshaler` (see "Strict marshalers"); values of several
+   JSON types are an error (see "Flipped nodes" and "Errors").
 9. **The kind walk:** a struct is an object, a slice or array an array, a map
    an object with `additionalProperties`, a scalar its JSON type.
 
@@ -306,12 +306,12 @@ with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
   `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
   re-encoded as the JSON text of the value (`1` becomes `"1"`). A named type
-  that would otherwise be a definition is inlined there. On a type with a
-  `MarshalJSON` or `MarshalText` `encoding/json` ignores the option (see
-  [jsonshape.md](jsonshape.md)), so the field keeps that type's node, a flipped
-  one included. A validation tag
+  that would otherwise be a definition is inlined there. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
+  On a type with a `MarshalJSON` or `MarshalText` `encoding/json` ignores the
+  option (see [jsonshape.md](jsonshape.md)), so the field keeps that type's
+  node, a flipped one included.
 - **Constraint tags** follow swaggest's tag dialect and land in the IR's typed
   fields: `minimum`/`maximum`, `minLength`/`maxLength`/`pattern`, `format`,
   `title`/`description`, `enum:"a,b"` (an enum tag yields a `KindEnum` node;
@@ -423,9 +423,9 @@ of these is `reflector: <path>: …`, with its caller fix:
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
 value's JSON text, and the articles are those of "Flipped nodes". Beside a
 visible `MarshalJSON` the second error, which counts scalar values only, comes
-first, and an object or array value is named before a scalar the kind refuses. Neither error
-is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms replace the enum or a
-Preparer runs: they own the final schema.
+first, and an object or array value is named before a scalar the kind refuses.
+Neither error is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms replace
+the enum or a Preparer runs: they own the final schema.
 
 The name check, the `component` tag's errors and the rejected constructs keep
 their wording.
@@ -489,7 +489,8 @@ follows "Schema methods". A field written as `$ref` to the definition takes no
 `enum` tag, as any reference; an inline node reads it by the new type. Behind
 two pointers a mismatched tag (`minimum`) is a failure of the `Enum` method
 there, so by "Receivers" the field is described as its kind without its
-methods.
+methods; on a type with `Description()` the failure is the description's, the
+node stays flipped and the tag is the error.
 
 The articles follow the type: `an integer`, `an object`, `an array`.
 
