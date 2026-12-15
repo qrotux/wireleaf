@@ -859,3 +859,19 @@ func jsonOf(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+type (
+	wBlob      []byte
+	wBytesHold struct {
+		Raw  []byte `json:"raw"`
+		Blob wBlob  `json:"blob"`
+	}
+)
+
+func TestByteSlicesAreContentEncodedBase64(t *testing.T) {
+	got := walkJSON(t, nil, reflect.TypeFor[wBytesHold]())
+	want := `{"wBlob":{"type":"string","contentEncoding":"base64"},"wBytesHold":{"type":"object","properties":{"raw":{"type":"string","contentEncoding":"base64"},"blob":{"$ref":"#/components/schemas/wBlob"}},"required":["raw","blob"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}

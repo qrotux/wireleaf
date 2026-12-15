@@ -458,7 +458,7 @@ Flip_bytes_const_Blob	error
 Flip_bytes_const_MyBytes	error
 Flip_bytes_default_Blob	error
 Flip_bytes_default_MyBytes	error
-Flip_bytes_enum_Blob	{"Blob":{"type":"string","format":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}
+Flip_bytes_enum_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}
 Flip_bytes_enum_MyBytes	error
 Flip_bytes_example_Blob	error
 Flip_bytes_example_MyBytes	error
@@ -470,10 +470,10 @@ Flip_bytes_maxItems_Blob	error
 Flip_bytes_maxItems_MyBytes	error
 Flip_bytes_minItems_Blob	error
 Flip_bytes_minItems_MyBytes	error
-Flip_bytes_none_Blob	{"Blob":{"type":"string","format":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}
-Flip_bytes_none_MyBytes	{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":"string","format":"base64"}},"required":["v"]}}
-Flip_bytes_title_Blob	{"Blob":{"type":"string","format":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","title":"T"}},"required":["v"]}}
-Flip_bytes_title_MyBytes	{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","format":"base64","title":"T"}},"required":["v"]}}
+Flip_bytes_none_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}
+Flip_bytes_none_MyBytes	{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64"}},"required":["v"]}}
+Flip_bytes_title_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","title":"T"}},"required":["v"]}}
+Flip_bytes_title_MyBytes	{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64","title":"T"}},"required":["v"]}}
 Flip_bytes_uniqueItems_Blob	error
 Flip_bytes_uniqueItems_MyBytes	error
 Flip_mapvalue_aConst_BigIntMap	{"Flip_mapvalue_aConst_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}

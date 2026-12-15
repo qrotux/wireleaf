@@ -159,11 +159,11 @@ var flipErrors = map[string]string{
 // node, or which is an annotation: no error, the node flips, an ignored key
 // stays ignored and an annotation moves to the new node.
 var flipKept = map[string]string{
-	"Flip_bytes_enum_Blob":                  `{"Blob":{"type":"string","format":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
-	"Flip_bytes_none_Blob":                  `{"Blob":{"type":"string","format":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
-	"Flip_bytes_none_MyBytes":               `{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":"string","format":"base64"}},"required":["v"]}}`,
-	"Flip_bytes_title_Blob":                 `{"Blob":{"type":"string","format":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","title":"T"}},"required":["v"]}}`,
-	"Flip_bytes_title_MyBytes":              `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","format":"base64","title":"T"}},"required":["v"]}}`,
+	"Flip_bytes_enum_Blob":                  `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_enum_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
+	"Flip_bytes_none_Blob":                  `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob"}},"required":["v"]}}`,
+	"Flip_bytes_none_MyBytes":               `{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64"}},"required":["v"]}}`,
+	"Flip_bytes_title_Blob":                 `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Blob","title":"T"}},"required":["v"]}}`,
+	"Flip_bytes_title_MyBytes":              `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":"string","contentEncoding":"base64","title":"T"}},"required":["v"]}}`,
 	"Flip_mapvalue_aConst_BigIntMap":        `{"Flip_mapvalue_aConst_BigIntMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aConst_MixedMap":         `{"Flip_mapvalue_aConst_MixedMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aConst_PTUMap":           `{"Flip_mapvalue_aConst_PTUMap":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}},"required":["v"]}}`,

@@ -411,7 +411,7 @@ func fixedSchema(t reflect.Type) *apidoc.IRNode {
 	case isDate(t) || t == dateStringType:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date"}
 	case t == byteSliceType:
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, ContentEncoding: "base64"}
 	case t == numberType:
 		// encoding/json writes a json.Number as a bare number literal.
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}
@@ -473,7 +473,7 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 		return w.object(t, path, at.val)
 	case reflect.Slice:
 		if base64Slice(t, at.addressable) {
-			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
+			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, ContentEncoding: "base64"}, nil
 		}
 		return w.array(t, path, site, reach{kind: reachElem, addressable: true, val: liveItem(at.val)})
 	case reflect.Array:

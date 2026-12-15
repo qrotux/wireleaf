@@ -201,7 +201,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		report    string
 	}{
 		{reflect.TypeFor[posField[[2]PT]](), "field", `{"type":"array","items":{"type":"string"}}`, "PT", marTestPkg + "PT (" + labelPointer + ")"},
-		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":"string","format":"base64"}`, "prBytes", ""},
+		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":"string","contentEncoding":"base64"}`, "prBytes", ""},
 	} {
 		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[PT](): true}}, c.root)
 		if err != nil {

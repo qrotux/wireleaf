@@ -231,7 +231,7 @@ rule decides:
    "Errors").
 3. **Well-known types:** `time.Time` → `{"type":"string","format":"date-time"}`,
    swaggest's `Date` → `{"type":"string","format":"date"}`, `[]byte` →
-   `{"type":"string","format":"base64"}`, `json.RawMessage` and an unnamed
+   `{"type":"string","contentEncoding":"base64"}`, `json.RawMessage` and an unnamed
    interface → `{}`, a uuid type (`google/uuid`, `gofrs/uuid`) → a `UUID`
    component `{"type":"string","format":"uuid","examples":[…]}`, `json.Number`
    → `{"type":"number"}`, the number it writes.
@@ -340,7 +340,7 @@ error (see "Errors"): that nested map value has no component to refer to.
 - **Slices and arrays → array nodes** with an `items` schema for the element
   type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
   `[]MyByte`), and no codec of its own usable at that position, is
-  `{"type":"string","format":"base64"}`, the string `encoding/json` writes.
+  `{"type":"string","contentEncoding":"base64"}`, the string `encoding/json` writes.
   `[N]byte` stays an array of numbers.
 - **Maps → object nodes** with `additionalProperties` set to the value type's
   schema at a map-value position. The key must be one `encoding/json` encodes:

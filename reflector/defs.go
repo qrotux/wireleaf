@@ -262,9 +262,10 @@ func sameSchema(a, b *apidoc.IRNode) bool {
 
 // trivial reports whether a type's own schema stays inline, by swaggest's
 // IsTrivial and the $ref test before it: a $ref, or a scalar type with
-// annotations only. minimum 0 counts as an annotation on an unsigned kind,
-// judged on t itself so that a pointer reach decides the same as a value one;
-// a declared schema has no Go kind to swaggest, so any minimum counts there.
+// annotations only. A contentEncoding counts as a constraint, like a format.
+// minimum 0 counts as an annotation on an unsigned kind, judged on t itself so
+// that a pointer reach decides the same as a value one; a declared schema has
+// no Go kind to swaggest, so any minimum counts there.
 func trivial(n *apidoc.IRNode, t reflect.Type) bool {
 	if n.Kind == apidoc.KindRef {
 		return true
@@ -279,7 +280,7 @@ func trivial(n *apidoc.IRNode, t reflect.Type) bool {
 		return false
 	}
 	return n.Maximum == nil && n.ExclusiveMinimum == nil && n.ExclusiveMaximum == nil && n.MultipleOf == nil &&
-		isZero(n.MinLength) && n.MaxLength == nil && n.Pattern == "" && n.Format == "" &&
+		isZero(n.MinLength) && n.MaxLength == nil && n.Pattern == "" && n.Format == "" && n.ContentEncoding == "" &&
 		isZero(n.MinItems) && n.MaxItems == nil && !n.UniqueItems && isZero(n.MinProperties) && n.MaxProperties == nil &&
 		n.Const == nil && len(n.Enum) == 0 && n.Not == nil
 }
