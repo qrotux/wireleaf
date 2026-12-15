@@ -101,9 +101,8 @@ non-Plain base verdict. The codec check is conservative: a method on `T` or
 `*T` keeps the base verdict even where `encoding/json` still writes `null` (a
 pointer-receiver method when the enclosing struct is marshalled by value;
 `AppendText` under the v1 implementation, or a `MarshalJSONTo` the encoder does
-not recognise). An `omitzero`
-slice or map type whose own `IsZero` reports false for nil also keeps the base
-verdict though it is written as `null`.
+not recognise). An `omitzero` slice or map type whose own `IsZero` reports
+false for nil also keeps the base verdict though it is written as `null`.
 
 A nullable reference with annotations (`title`, `description`, `default`,
 `examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them
