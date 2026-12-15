@@ -100,7 +100,8 @@ own `MarshalJSON`, `MarshalText`, `AppendText` or `MarshalJSONTo`, and any
 non-Plain base verdict. The codec check is conservative: a method on `T` or
 `*T` keeps the base verdict even where `encoding/json` still writes `null` (a
 pointer-receiver method when the enclosing struct is marshalled by value;
-`AppendText` or `MarshalJSONTo` under the v1 implementation). An `omitzero`
+`AppendText` under the v1 implementation, or a `MarshalJSONTo` the encoder does
+not recognise). An `omitzero`
 slice or map type whose own `IsZero` reports false for nil also keeps the base
 verdict though it is written as `null`.
 

@@ -47,10 +47,10 @@ type nilAsNullJSONTo []string
 
 func (nilAsNullJSONTo) MarshalJSONTo() {}
 
-// Kept out of the oracle: a nil value of each type marshals as null when the
-// struct is not addressable (pointer receiver) or under the v1 encoder (which
-// ignores AppendText and MarshalJSONTo), yet NilAsNull leaves them to the base
-// by design.
+// Kept out of the oracle: a nil value of each type marshals as null, PtrJSON when
+// the struct is not addressable, Appender under the v1 encoder, and JSONTo under
+// both encoders since its MarshalJSONTo signature does not match. NilAsNull
+// leaves all three to the base by design.
 type nilAsNullCodecFixture struct {
 	PtrJSON  nilAsNullPtrJSON  `json:"ptrJSON"`
 	Appender nilAsNullAppender `json:"appender"`
