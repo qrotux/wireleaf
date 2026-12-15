@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -102,5 +103,52 @@ func TestBadTagName(t *testing.T) {
 	const want = `reflector: BadTag.A: json tag name "it's" is not portable across encoding/json implementations; rename the field's tag`
 	if err == nil || err.Error() != want {
 		t.Errorf("got  %v\nwant %s", err, want)
+	}
+}
+
+// TestMarshalerListsAreReported pins every case's acknowledgement list to what
+// the marshaler check reports with none: the same types, none missing or
+// stale.
+func TestMarshalerListsAreReported(t *testing.T) {
+	type listCase struct {
+		name       string
+		roots      []reflect.Type
+		marshalers []reflect.Type
+	}
+	var cases []listCase
+	for _, c := range corpus.Cases {
+		if len(c.Marshalers) > 0 {
+			cases = append(cases, listCase{c.Name, caseRoots(c), c.Marshalers})
+		}
+	}
+	for _, c := range corpus.TagMatrix {
+		if len(c.Marshalers()) > 0 {
+			cases = append(cases, listCase{c.Name, []reflect.Type{c.T}, c.Marshalers()})
+		}
+	}
+	const head = "reflector: unacknowledged marshalers: "
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := (&reflector.Reflector{}).ReflectComponents(c.roots, nil)
+			if err == nil || !strings.HasPrefix(err.Error(), head) {
+				t.Fatalf("got %v, want the %q error", err, head)
+			}
+			// Every entry is "<name> (<label>)" and a label may hold ", ", so
+			// the count and each name pin the set rather than a split list.
+			msg := err.Error()
+			if want := head + strconv.Itoa(len(c.marshalers)) + " type(s) "; !strings.HasPrefix(msg, want) {
+				t.Errorf("got %s\nwant %d type(s) reported", msg, len(c.marshalers))
+			}
+			_, list, _ := strings.Cut(msg, "Reflector.Substitutes: ")
+			for _, m := range c.marshalers {
+				name := m.String()
+				if m.Name() != "" {
+					name = m.PkgPath() + "." + m.Name()
+				}
+				if !strings.HasPrefix(list, name+" (") && !strings.Contains(list, ", "+name+" (") {
+					t.Errorf("%s is not reported: %s", name, list)
+				}
+			}
+		})
 	}
 }
