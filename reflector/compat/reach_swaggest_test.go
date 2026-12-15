@@ -177,6 +177,80 @@ func TestPreparerReachArguments(t *testing.T) {
 	})
 }
 
+type (
+	// rpNeedsParent's Preparer dereferences the parent it is handed, so it
+	// panics on the definition's arguments and works at every field reach.
+	rpNeedsParent struct {
+		A string `json:"a"`
+	}
+	rpNeedsParentHolder struct {
+		V rpNeedsParent `json:"v"`
+	}
+	rpNeedsParentOther struct {
+		W rpNeedsParent `json:"w"`
+	}
+	rpNeedsParentValPtr struct {
+		V rpNeedsParent  `json:"v"`
+		P *rpNeedsParent `json:"p"`
+	}
+	rpNeedsParentPtrVal struct {
+		P *rpNeedsParent `json:"p"`
+		V rpNeedsParent  `json:"v"`
+	}
+	// rpNeedsParentTitled also titles itself with its reached type, so its
+	// value and pointer reaches disagree.
+	rpNeedsParentTitled struct {
+		A string `json:"a"`
+	}
+	rpNeedsParentTitledHolder struct {
+		V rpNeedsParentTitled  `json:"v"`
+		P *rpNeedsParentTitled `json:"p"`
+	}
+)
+
+func (rpNeedsParent) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if s.Parent.Type != nil {
+		s.WithDescription("has parent")
+	}
+	return nil
+}
+
+func (rpNeedsParentTitled) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if s.Parent.Type != nil {
+		s.WithTitle(fmt.Sprint(s.ReflectType))
+	}
+	return nil
+}
+
+// TestPreparerFailingOnDefinitionArguments pins a Preparer that fails on the
+// arguments T's definition is built with and works at its field reaches:
+// agreeing reaches give T's component, as the baseline's bytes show, and
+// disagreeing ones are inline. With no reach that works, as for a lone root,
+// which the baseline crashes on, the error names the missing parent.
+func TestPreparerFailingOnDefinitionArguments(t *testing.T) {
+	const pp = `"rpNeedsParent":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"description":"has parent"}`
+	checkReaches(t, []reachCase{
+		{"holder", roots(reflect.TypeFor[rpNeedsParentHolder]()),
+			`{` + pp + `,"rpNeedsParentHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["v"]}}`, false},
+		{"value then pointer", roots(reflect.TypeFor[rpNeedsParentValPtr]()),
+			`{` + pp + `,"rpNeedsParentValPtr":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpNeedsParent"},` +
+				`"p":{"anyOf":[{"$ref":"#/components/schemas/rpNeedsParent"},{"type":"null"}]}},"required":["v","p"]}}`, false},
+		{"pointer then value", roots(reflect.TypeFor[rpNeedsParentPtrVal]()),
+			`{` + pp + `,"rpNeedsParentPtrVal":{"type":"object","properties":{"p":{"anyOf":[{"$ref":"#/components/schemas/rpNeedsParent"},{"type":"null"}]},` +
+				`"v":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["p","v"]}}`, false},
+		{"two holders", roots(reflect.TypeFor[rpNeedsParentHolder](), reflect.TypeFor[rpNeedsParentOther]()),
+			`{` + pp + `,"rpNeedsParentHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["v"]},` +
+				`"rpNeedsParentOther":{"type":"object","properties":{"w":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["w"]}}`, false},
+		{"root alone", roots(reflect.TypeFor[rpNeedsParent]()),
+			"reflector: rpNeedsParent: compat.rpNeedsParent.PrepareJSONSchema panicked on a nil Parent: " +
+				"runtime error: invalid memory address or nil pointer dereference; a root has no parent schema", true},
+		{"disagreeing reaches", roots(reflect.TypeFor[rpNeedsParentTitledHolder]()),
+			`{"rpNeedsParentTitledHolder":{"type":"object","properties":{` +
+				`"v":{"type":"object","properties":{"a":{"type":"string"}},"required":["a"],"title":"compat.rpNeedsParentTitled"},` +
+				`"p":{"type":["object","null"],"properties":{"a":{"type":"string"}},"required":["a"],"title":"*compat.rpNeedsParentTitled"}},"required":["v","p"]}}`, false},
+	})
+}
+
 // TestPreparerInputMatchesEngine pins the schema a Preparer is handed with
 // the baseline's bytes: required only from the required tag, and the walked
 // shape beside the arms.

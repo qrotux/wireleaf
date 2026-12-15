@@ -399,6 +399,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a tag, an `Enum()` value or a Preparer that targets a flipped node's old type | see "Flipped nodes" | |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
+| a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 
 The name check, the `component` tag's errors and the rejected constructs keep
 their wording.
@@ -490,6 +491,10 @@ A method that panics, returns an error or declares something the IR refuses
 - a Preparer, `Description`, `Title` or sub-schema exposer that works at
   another reach of `T` in the call gives the failing reach `T`'s reference,
   with no error;
+- a Preparer that fails on the arguments `T`'s definition is built with
+  (`ReflectType` `T`, `Parent` nil) is called again at each field, element
+  or map-value reach with that reach's own; the reaches where it works are
+  placed as templates are;
 - otherwise the call fails: a panic on a zero receiver with the error in
   "Errors", one on a template value with `<pkg.Type>.<Method> panicked on the
   template value: <value>`, a returned error or a refused declaration with its

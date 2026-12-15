@@ -179,8 +179,9 @@ type edge struct {
 	class  reachClass
 }
 
-// formRec is a working value reach of t: its key and full key, and what
-// builds its form again, the forms it was met inside included.
+// formRec is a working value reach of t, or a zero reach placed as one: its
+// key and full key, and what builds its form again, the forms it was met
+// inside included.
 type formRec struct {
 	t, ctx     reflect.Type
 	key, full  string
@@ -691,9 +692,13 @@ func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite
 // t, fails: on the zero receiver (t's definition's failure), or at this reach
 // alone. A method called at every reach fails the call except at a
 // new reach, which takes t without its user methods, and a short-circuited
-// one takes t's usual reference when it works at a value reach or t has a
-// new reach.
+// one takes t's usual reference when it works at another reach or t has a
+// new reach. A Preparer that works with this reach's own arguments makes it
+// a working reach.
 func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, fail *methodFailure) (*apidoc.IRNode, error) {
+	if w.preparesAt(t, path, at, d, fail) {
+		return w.valueReach(t, path, site, at)
+	}
 	if w.census() {
 		w.facts.plain[t] = true
 		if fail != d.fail {
@@ -730,14 +735,41 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 		w.facts.plain[t] = true
 		return w.usualRef(t, d, at, site)
 	}
-	w.fail(fail.reported(path, true))
+	w.fail(w.zeroFailure(t, path, at, d, fail))
 	return emptyOpaque(), nil
+}
+
+// zeroFailure is the error of a zero reach of t where fail stands. A
+// Preparer that panics only for want of a parent schema, which a root does
+// not have, is told apart by a call with an empty one, so that the error
+// does not blame field values.
+func (w *walker) zeroFailure(t reflect.Type, path string, at reach, d *definition, fail *methodFailure) error {
+	if fail.panicked && fail == d.fail && fail.method == "PrepareJSONSchema" && at.parent == nil && d.pre != nil {
+		if _, err := w.prepareRaw(d.pre, t, path, reach{typ: at.typ, parent: emptyOpaque()}); err == nil {
+			return fmt.Errorf("reflector: %s: %s.%s panicked on a nil Parent: %v; a root has no parent schema",
+				path, methodOwner(t, fail.method), fail.method, fail.value)
+		}
+	}
+	return fail.reported(path, true)
+}
+
+// preparesAt reports a zero reach of t whose own reached type and parent
+// make t's Preparer work where it fails on the definition's: the reach is
+// then one of t's working reaches, placed as a value reach is. A failure the
+// census's rejections impose skips the Preparer, which leaves d.pre nil.
+func (w *walker) preparesAt(t reflect.Type, path string, at reach, d *definition, fail *methodFailure) bool {
+	if fail != d.fail || fail.method != "PrepareJSONSchema" || at.fresh || d.pre == nil || w.canonical(t, at) {
+		return false
+	}
+	_, err := w.prepareAt(t, d, path, at)
+	return err == nil
 }
 
 // valueReach is the node of a reach of t that holds a live value: t's
 // reference when t's own form built on the value is t's component, else that
 // form inline. A reach met inside t's own form takes t's reference. The
-// census records the form and writes the reference.
+// census records the form and writes the reference. A zero reach whose own
+// arguments alone make t's Preparer work is placed here too.
 func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	ref := &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}
 	if w.forming[t] > 0 {
