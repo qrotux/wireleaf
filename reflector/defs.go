@@ -12,6 +12,8 @@ import (
 // definition is a named type's own schema, built once per call without any
 // reach's context, so that its placement depends on the type alone.
 type definition struct {
+	// node is the form every reach that takes t's reference stands for, nil
+	// when t has no component because its value reaches disagree.
 	node *apidoc.IRNode
 	// inline: every reach gets a copy of node instead of a $ref.
 	inline bool
@@ -25,10 +27,45 @@ type definition struct {
 	null bool
 	// live: a root, or used by a reach a root leads to.
 	live bool
+
+	// defined: own was built from a fresh zero receiver.
+	defined bool
+	// own is t's form on a fresh zero receiver, or when a method of t fails
+	// there (fail), the form without it.
+	own  *apidoc.IRNode
+	fail *methodFailure
+	// decided: node is placed by the facts of the previous pass; fromValues:
+	// node is a value reach's form. least is the value-reach form a failing
+	// reach takes when node is nil.
+	decided, fromValues bool
+	least               *apidoc.IRNode
+	// mapNode is t's form as a map value without a usable write method,
+	// when it closes a cycle and t has no definition of another form: then it
+	// is the component.
+	mapNode *apidoc.IRNode
+	// pre is the Preparer's input at t's definition, which every other reach
+	// hands it again with its own reached type and parent.
+	pre []byte
 }
 
 func (d *definition) emitted() bool {
-	return d.live && (!d.inline || d.root && d.node.Kind != apidoc.KindRef)
+	switch {
+	case !d.live:
+		return false
+	case d.mapNode != nil:
+		return true
+	case d.node == nil:
+		return false
+	}
+	return !d.inline || d.root && d.node.Kind != apidoc.KindRef
+}
+
+// form is the definition's emitted schema.
+func (d *definition) form() *apidoc.IRNode {
+	if d.mapNode != nil {
+		return d.mapNode
+	}
+	return d.node
 }
 
 var (
@@ -70,24 +107,52 @@ func schemaInliner(t reflect.Type) bool {
 	return m.Type.NumIn() == in && m.Type.NumOut() == 0
 }
 
-// define returns t's definition, building it at the first reach.
+// define returns t's definition from a fresh zero receiver, building it at
+// the first reach. A user method of t that fails there is recorded and left
+// out of the form: a short-circuited one alone, any other with every user
+// method of t.
 func (w *walker) define(t reflect.Type) (*definition, error) {
-	if d, ok := w.defs[t]; ok {
+	d, ok := w.defs[t]
+	if ok && d.defined {
 		return d, nil
 	}
-	d := &definition{building: true}
-	w.defs[t] = d
+	if !ok {
+		d = &definition{}
+		w.defs[t] = d
+	}
+	d.defined, d.building = true, true
 	// A definition's own reaches are reported whatever reach builds it first;
 	// whether they count is decided by its liveness.
-	ctx, untracked, bare := w.ctx, w.untracked, w.bare
-	w.ctx, w.untracked, w.bare = t, 0, false
-	n, err := w.build(t, w.name(t), nil, reach{addressable: true}, w.roots[t])
-	w.ctx, w.untracked, w.bare = ctx, untracked, bare
+	ctx, untracked, bare, hidden := w.ctx, w.untracked, w.bare, w.hidden
+	w.ctx, w.untracked, w.bare, w.hidden = t, 0, false, w.hiddenOnly(t)
+	at := reach{addressable: true, typ: t}
+	n, err := w.build(t, w.name(t), nil, at, w.roots[t])
+	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
+		if d.fail == nil {
+			d.fail = fail
+			w.facts.failed[t] = true
+		}
+		if w.skip[t] == nil {
+			w.skip[t] = map[string]bool{}
+		}
+		if shortCircuited(fail.method) {
+			w.skip[t][fail.method] = true
+		} else {
+			w.skip[t]["*"] = true
+		}
+		n, err = w.build(t, w.name(t), nil, at, w.roots[t])
+	}
+	delete(w.skip, t)
+	w.ctx, w.untracked, w.bare, w.hidden = ctx, untracked, bare, hidden
 	d.building = false
 	if err != nil {
 		return nil, err
 	}
-	d.node, d.inline, d.null = n, trivial(n, t), nullWithOtherType(n)
+	d.own, d.pre = n, w.pre[t]
+	if !d.decided {
+		d.node, d.inline = n, trivial(n, t)
+	}
+	d.null = d.fail == nil && nullWithOtherType(n)
 	return d, nil
 }
 
@@ -206,10 +271,11 @@ func (w *walker) admitsNull(t reflect.Type) bool {
 		}
 		x := &walker{
 			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
-			defs: map[reflect.Type]*definition{}, reached: map[reflect.Type]bool{}, uses: map[reflect.Type]map[reflect.Type]bool{},
+			calls: w.calls, prev: w.prev,
 		}
+		x.reset()
 		d, err := x.define(t)
-		v := err == nil && nullWithOtherType(d.node)
+		v := err == nil && d.fail == nil && nullWithOtherType(d.own)
 		w.nullFacts[t] = v
 		return v
 	}

@@ -14,8 +14,8 @@ import (
 	"github.com/qrotux/wireleaf/jsonshape"
 )
 
-// walker is one walkComponents call: the definitions it builds and the types
-// it reaches.
+// walker is one pass of a walkComponents call: the definitions it builds
+// and the types it reaches.
 type walker struct {
 	policy    apidoc.NullabilityPolicy
 	overrides map[reflect.Type]string
@@ -47,23 +47,80 @@ type walker struct {
 	// isolated: this walk only reads a Preparer type's own schema, where no
 	// reference is widened, so it needs no such fact itself.
 	isolated bool
+
+	// calls caches user-method results on zero receivers for the whole call.
+	calls map[callKey]callResult
+	// prev holds the facts the previous pass gathered, nil on the first pass,
+	// and facts those of this pass.
+	prev, facts *facts
+	// forming and mapForming count, per type, its own reach form and its form
+	// as a map value without a usable write method being built: a reach of
+	// the type met inside one takes its reference instead of building the
+	// form again.
+	forming, mapForming map[reflect.Type]int
+	// skip holds, per type, the user methods a fallback build leaves out; "*"
+	// leaves out all of them.
+	skip map[reflect.Type]map[string]bool
+	// pre holds a Preparer type's input at its definition's reach.
+	pre    map[reflect.Type][]byte
+	mapRec map[reflect.Type]bool
+	// failed is the first method failure of the pass that the facts may
+	// excuse, reported when the walk ends.
+	failed error
+	// hidden counts the tagged unexported embeds being walked, inside which
+	// every reach is new: the engine never walks them.
+	hidden int
+}
+
+// newWalker is a pass of a call whose zero-receiver results are calls and
+// whose previous pass gathered prev.
+func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callKey]callResult, prev *facts) *walker {
+	w := &walker{
+		policy:    r.policy(),
+		overrides: overrides,
+		roots:     map[reflect.Type]bool{},
+		nullFacts: map[reflect.Type]bool{},
+		calls:     calls,
+		prev:      prev,
+	}
+	w.reset()
+	if r != nil && r.StrictMarshalers {
+		w.reports = map[reflect.Type]map[reflect.Type]strictLabel{}
+	}
+	return w
+}
+
+// reset clears what a walk builds.
+func (w *walker) reset() {
+	w.defs = map[reflect.Type]*definition{}
+	w.reached = map[reflect.Type]bool{}
+	w.uses = map[reflect.Type]map[reflect.Type]bool{}
+	w.facts = newFacts()
+	w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{}
+	w.skip = map[reflect.Type]map[string]bool{}
+	w.pre = map[reflect.Type][]byte{}
+	w.mapRec = map[reflect.Type]bool{}
 }
 
 // walkComponents is ReflectComponents on the own walk, which follows
 // encoding/json through jsonshape instead of the swaggest engine.
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
-	w := &walker{
-		policy:    r.policy(),
-		overrides: overrides,
-		defs:      map[reflect.Type]*definition{},
-		reached:   map[reflect.Type]bool{},
-		roots:     map[reflect.Type]bool{},
-		uses:      map[reflect.Type]map[reflect.Type]bool{},
-		nullFacts: map[reflect.Type]bool{},
+	calls := map[callKey]callResult{}
+	var prev *facts
+	for pass := 1; ; pass++ {
+		w := r.newWalker(overrides, calls, prev)
+		out, err, final := w.run(r, types)
+		settled := prev == nil && len(w.facts.placed()) == 0 || prev != nil && w.facts.key() == prev.key()
+		if final || settled || pass == maxPasses {
+			return out, err
+		}
+		prev = w.facts
 	}
-	if r != nil && r.StrictMarshalers {
-		w.reports = map[reflect.Type]map[reflect.Type]strictLabel{}
-	}
+}
+
+// run walks the roots once. final reports an error of the walk itself, which
+// no other pass avoids.
+func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.IRNode, _ error, final bool) {
 	for _, t := range types {
 		if st := apidoc.DerefType(t); st != nil {
 			w.roots[st] = true
@@ -72,30 +129,42 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	for _, t := range types {
 		st := apidoc.DerefType(t)
 		if st == nil || st.Kind() != reflect.Struct {
-			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
+			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t), true
 		}
 		w.root = st
-		w.report(st, pointers(t), reach{kind: reachRoot, addressable: true, assumed: true})
+		at := reach{kind: reachRoot, addressable: true, assumed: true, typ: st}
+		w.report(st, pointers(t), at)
 		if !definable(st) {
 			// An unnamed root has no component; it is walked for its errors.
-			if _, err := w.build(st, st.String(), nil, reach{kind: reachRoot, addressable: true, assumed: true}, true); err != nil {
-				return nil, err
+			n, err := w.build(st, st.String(), nil, at, true)
+			if _, err := w.settle(st, st.String(), nil, at, n, err); err != nil {
+				return nil, err, true
 			}
 			continue
 		}
 		w.reached[st] = true
+		w.facts.zero[st], w.facts.plain[st] = true, true
 		d, err := w.define(st)
 		if err != nil {
-			return nil, err
+			return nil, err, true
+		}
+		if d.fail != nil {
+			if _, err := w.failedReach(st, w.name(st), nil, at, d); err != nil {
+				return nil, err, true
+			}
 		}
 		d.root = true
 	}
+	if w.failed != nil {
+		return nil, w.failed, false
+	}
+	w.formUses()
 	live := w.live()
 	for t, d := range w.defs {
 		d.live = live[t]
 	}
 	if err := w.checkNames(); err != nil {
-		return nil, err
+		return nil, err, false
 	}
 	if w.reports != nil {
 		acked := map[reflect.Type]bool{}
@@ -105,7 +174,7 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 			}
 		}
 		if err := w.strictErr(acked, live); err != nil {
-			return nil, err
+			return nil, err, false
 		}
 	}
 	// checkNames leaves one emitted type per name, so the names order them and
@@ -118,16 +187,16 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	}
 	out := make(map[string]*apidoc.IRNode, len(emitted))
 	for _, name := range slices.Sorted(maps.Keys(emitted)) {
-		n := component(emitted[name].node)
+		n := component(emitted[name].form())
 		if r != nil && r.CloseObjects {
 			n = closeObjects(n)
 		}
 		if err := apidoc.ValidateComponent(name, n); err != nil {
-			return nil, fmt.Errorf("reflector: %w", err)
+			return nil, fmt.Errorf("reflector: %w", err), false
 		}
 		out[name] = n
 	}
-	return out, nil
+	return out, nil, false
 }
 
 // node is the schema of t at a reach: a $ref to t's definition, or an inline
@@ -136,10 +205,23 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 // being walked, which never reach a definition.
 func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	k := pointers(t)
+	at.typ = t
+	at.val = liveElem(at.val, k)
 	t = apidoc.DerefType(t)
 	// A pointer makes every method callable and leaves nothing assumed.
 	if k > 0 {
 		at.addressable, at.assumed = true, false
+	}
+	if k > 1 || w.hidden > 0 {
+		at.fresh = true
+	}
+	if at.fresh {
+		at.val = reflect.Value{}
+	}
+	// At a value reach an interface holding a value is described by the
+	// value's own type, which the value is not addressable as.
+	if t.Kind() == reflect.Interface && at.val.IsValid() && !at.val.IsNil() {
+		return w.node(at.val.Elem().Type(), path, site, reach{kind: at.kind, val: at.val.Elem(), parent: at.parent})
 	}
 	visible := at.addressable
 	if swaggestStruct(t) {
@@ -147,12 +229,38 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	}
 	w.report(t, k, at)
 	if !definable(t) {
-		return w.build(t, path, site, at, false)
+		n, err := w.build(t, path, site, at, false)
+		return w.settle(t, path, site, at, n, err)
 	}
 	w.reached[t] = true
+	if at.val.IsValid() {
+		return w.valueReach(t, path, site, at)
+	}
+	switch {
+	case w.hidden > 0:
+		w.facts.hidden[t] = true
+	case at.fresh:
+		w.facts.fresh[t] = true
+	default:
+		w.facts.zero[t] = true
+	}
 	d, err := w.define(t)
 	if err != nil {
 		return nil, err
+	}
+	// A reach met while t's definition is being built takes its reference,
+	// whatever fails there.
+	if d.fail != nil && !d.building {
+		return w.failedReach(t, path, site, at, d)
+	}
+	if w.forming[t] > 0 {
+		w.facts.plain[t] = true
+		return w.usualRef(t, d, at, site)
+	}
+	// A map value whose write methods all need a pointer is written as its
+	// kind or fields, which may hold the same map value again.
+	if _, lost := visibleCodec(t, false); lost && at.kind == reachMapValue && k == 0 && w.mapRecursive(t) {
+		return w.mapFormReach(t, path, site, at, d)
 	}
 	// A text-writing root's definition is the object while every other reach
 	// writes the string, also one met while that object is being built.
@@ -163,7 +271,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		// The comparison is with the definition, which has its nulls.
 		bare := w.bare
 		w.bare = false
-		own, err := w.build(t, path, nil, at, false)
+		own, err := w.ownForm(t, path, nil, at)
 		w.bare = bare
 		if err != nil {
 			return nil, err
@@ -172,21 +280,26 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 			if site == nil {
 				return own, nil
 			}
-			return w.build(t, path, site, at, false)
+			return w.ownForm(t, path, site, at)
 		}
 	}
-	w.use(t)
-	if at.assumed {
-		w.reportArrayElems(t)
-	}
-	if d.building || !d.inline {
-		if err := w.sharedTags(t, site); err != nil {
+	w.facts.plain[t] = true
+	if !d.building && d.pre != nil && !w.canonical(t, at) {
+		// Each reach hands the Preparer its own reached type and parent; a
+		// result other than the definition's stays at its reach. A failure
+		// here leaves the definition, which the Preparer built.
+		own, err := w.prepareAt(t, d, path, at)
+		if err == nil && !sameSchema(own, d.node) {
+			if site == nil {
+				return own, nil
+			}
+			return w.ownForm(t, path, site, at)
+		}
+		if err != nil && asFailure(err, t) == nil {
 			return nil, err
 		}
-		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
 	}
-	c := *d.node
-	return &c, nil
+	return w.usualRef(t, d, at, site)
 }
 
 // fixedSchema is the schema of a well-known type, the same at every reach,
@@ -217,10 +330,11 @@ func fixedSchema(t reflect.Type) *apidoc.IRNode {
 // kind, with its one-level schema methods applied. at is the position after
 // its pointers; asRoot reports that t is a requested root's definition.
 func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asRoot bool) (*apidoc.IRNode, error) {
+	none := w.skipped(t, "*")
 	switch {
 	case t.Kind() == reflect.Interface:
-	case declares(t):
-		return w.declared(t, path)
+	case declares(t) && !none:
+		return w.declared(t, path, at.val)
 	case swaggestStruct(t):
 		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
 	}
@@ -234,10 +348,15 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asR
 	w.bare = bare || preparer(t)
 	defer func() { w.bare = bare }()
 	n, err := w.shape(t, path, site, at, asRoot)
-	if err != nil {
-		return nil, err
+	if err != nil || none {
+		return n, err
 	}
-	return w.hooks(n, t, path)
+	return w.hooks(n, t, path, at)
+}
+
+// skipped reports a user method of t that a fallback build leaves out.
+func (w *walker) skipped(t reflect.Type, method string) bool {
+	return w.skip[t]["*"] || w.skip[t][method]
 }
 
 // shape is what t's codec methods write, else its kind.
@@ -247,23 +366,26 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach, asR
 	}
 	switch t.Kind() {
 	case reflect.Struct:
-		return w.object(t, path)
+		return w.object(t, path, at.val)
 	case reflect.Slice:
 		if base64Slice(t, at.addressable) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
 		}
-		return w.array(t, path, site, reach{kind: reachElem, addressable: true})
+		return w.array(t, path, site, reach{kind: reachElem, addressable: true, val: liveItem(at.val)})
 	case reflect.Array:
-		return w.array(t, path, site, reach{kind: reachElem, addressable: at.addressable, assumed: at.assumed})
+		return w.array(t, path, site, reach{kind: reachElem, addressable: at.addressable, assumed: at.assumed, val: liveItem(at.val)})
 	case reflect.Map:
 		if !encodableKey(t.Key()) {
 			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
 		}
-		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}", reach{kind: reachMapValue})
+		n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}}
+		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}",
+			reach{kind: reachMapValue, val: liveMapValue(at.val), parent: n})
 		if err != nil {
 			return nil, err
 		}
-		return &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}, AdditionalProperties: ap}, nil
+		n.AdditionalProperties = ap
+		return n, nil
 	case reflect.Bool:
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"boolean"}}, nil
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -331,7 +453,7 @@ func encodableKey(k reflect.Type) bool {
 
 // object is a struct's object node, its properties the fields encoding/json
 // writes, in its order, each with its field's tags applied.
-func (w *walker) object(t reflect.Type, path string) (*apidoc.IRNode, error) {
+func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc.IRNode, error) {
 	if err := portableNames(t, path); err != nil {
 		return nil, err
 	}
@@ -355,30 +477,36 @@ func (w *walker) object(t reflect.Type, path string) (*apidoc.IRNode, error) {
 	for _, f := range jsonshape.Fields(t) {
 		sf := t.FieldByIndex(f.Index)
 		if f.Embed {
-			ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name})
+			ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name}, liveField(val, f.Index), n)
 			if err != nil {
 				return nil, err
 			}
 			n.AdditionalProperties = ap
 			continue
 		}
-		child, err := w.property(f, sf, path+"."+f.Name)
+		child, err := w.property(f, sf, path+"."+f.Name, liveField(val, f.Index), n)
 		if err != nil {
 			return nil, err
 		}
 		verdict := w.policy(sf)
 		child = stripNull(child)
-		if verdict == apidoc.VerdictNull && !w.bare {
+		required := verdict != apidoc.VerdictOptional
+		if w.bare {
+			// swaggest hands a Preparer the required list of the required tag
+			// only; the policy's comes after it.
+			required, _ = strconv.ParseBool(sf.Tag.Get("required"))
+		} else if verdict == apidoc.VerdictNull {
 			child = apidoc.Nullable(child)
 		}
-		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional})
+		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: required})
 	}
 	return finish(n, conv, path)
 }
 
 // property is the node of the field f, whose declaration is sf, with its tags
-// applied in the engine's order.
-func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string) (*apidoc.IRNode, error) {
+// applied in the engine's order. val is the field's live value, if any, and
+// parent the object being built.
+func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
 	for _, key := range []string{"required", "nullable"} {
 		if raw, ok := f.Tag.Lookup(key); ok {
 			if _, err := strconv.ParseBool(raw); err != nil {
@@ -399,13 +527,21 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 			w.untracked++
 		}
 		w.trail = append(w.trail, f.Name)
-		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path}, reach{kind: reachField, addressable: true, assumed: true})
+		hidden := sf.Anonymous && !sf.IsExported()
+		if hidden {
+			w.hidden++
+		}
+		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path},
+			reach{kind: reachField, addressable: true, assumed: true, val: val, parent: parent})
+		if hidden {
+			w.hidden--
+		}
 		w.trail = w.trail[:len(w.trail)-1]
 		if tagged {
 			w.untracked--
 		}
 		if err == nil {
-			n, c, err = w.fieldTags(n, sf, path)
+			n, c, err = w.fieldTags(n, sf, path, val)
 		}
 	}
 	if err != nil {
@@ -431,23 +567,27 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 // embedded is the additionalProperties of an object whose field of type ft
 // encoding/json writes in place under the embed option: a map's value at a
 // map-value reach, or anything for a json.RawMessage.
-func (w *walker) embedded(ft reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
+func (w *walker) embedded(ft reflect.Type, path string, site *tagSite, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
 	if ft.Name() == "" && ft.Kind() == reflect.Pointer {
-		ft = ft.Elem()
+		ft, val = ft.Elem(), liveElem(val, 1)
 	}
 	if ft == rawMessageType {
 		return emptyOpaque(), nil
 	}
-	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}", reach{kind: reachMapValue})
+	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}",
+		reach{kind: reachMapValue, val: liveMapValue(val), parent: parent})
 }
 
 // array is a slice or array node whose elements are at elem.
 func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (*apidoc.IRNode, error) {
+	n := &apidoc.IRNode{Kind: apidoc.KindArray, Types: []string{"array"}}
+	elem.parent = n
 	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]", elem)
 	if err != nil {
 		return nil, err
 	}
-	return &apidoc.IRNode{Kind: apidoc.KindArray, Types: []string{"array"}, Items: items}, nil
+	n.Items = items
+	return n, nil
 }
 
 // element is a slice, array or map element, with the field's tags under
@@ -461,7 +601,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	if err != nil {
 		return nil, err
 	}
-	if n, err = w.elementTags(n, et, site, path); err != nil {
+	if n, err = w.elementTags(n, et, site, path, at.val); err != nil {
 		return nil, err
 	}
 	if w.bare {
@@ -554,46 +694,63 @@ func embedTakes(ft reflect.Type) bool {
 		ft.Kind() == reflect.Map && ft.Key().Kind() == reflect.String && jsonshape.CodecOf(ft.Key()) == (jsonshape.Codec{})
 }
 
-// declared is the schema t declares, read from its JSON.
-func (w *walker) declared(t reflect.Type, path string) (*apidoc.IRNode, error) {
-	raw, fromBytes, err := declaredJSON(t)
-	if err != nil {
-		return nil, w.dialectErr(err)
+// declared is the schema t declares, read from its JSON. A declaration that
+// cannot be read is its method's failure.
+func (w *walker) declared(t reflect.Type, path string, recv reflect.Value) (*apidoc.IRNode, error) {
+	raw, fromBytes, fail := w.declaredJSON(t, recv)
+	if fail != nil {
+		return nil, fail
 	}
-	return w.ingest(raw, t, path, ingestion{raw: fromBytes})
+	n, err := w.ingest(raw, t, path, ingestion{raw: fromBytes})
+	if err != nil {
+		return nil, &methodFailure{t: t, method: declaredMethod(t), err: err}
+	}
+	return n, nil
 }
 
-// hooks applies t's one-level schema methods to n, t's walked schema. It
-// reflects the arm and not templates, refuses an If, Then or Else exposer and
-// reads the enum; then it sets the description and title, turns n into the
-// combinator or the enum, and runs the Preparer last. As in swaggest, arms
-// replace the walked shape and an enum beside them, and a description or
-// title from a blank field's tags wins over the method's.
-func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.IRNode, error) {
+// hooks applies t's one-level schema methods to n, t's walked schema, called
+// on the reach's receiver. It reflects the arm and not templates, refuses an
+// If, Then or Else exposer and reads the enum; then it sets the description
+// and title, turns n into the combinator or the enum, and runs the Preparer
+// last. As in swaggest, arms replace the walked shape and an enum beside
+// them, and a description or title from a blank field's tags wins over the
+// method's. A failure, the methods' results refused included, is the
+// failing method's.
+func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+	recv := at.val
+	failed := func(method string, err error) error { return &methodFailure{t: t, method: method, err: err} }
 	groups := []struct {
 		label, method string
 		arms          []*apidoc.IRNode
 	}{{"oneOf", "JSONSchemaOneOf", nil}, {"anyOf", "JSONSchemaAnyOf", nil}, {"allOf", "JSONSchemaAllOf", nil}}
-	armed := 0
+	var armed []string
 	for i := range groups {
 		g := &groups[i]
-		if !armsExposer(t, g.method) {
+		if !armsExposer(t, g.method) || w.skipped(t, g.method) {
 			continue
 		}
-		for j, v := range templates(t, g.method) {
-			a, err := w.arm(v, fmt.Sprintf("%s.%s[%d]", path, g.label, j))
+		vals, fail := w.templates(t, g.method, recv)
+		if fail != nil {
+			return nil, fail
+		}
+		for j, v := range vals {
+			a, err := w.arm(v, fmt.Sprintf("%s.%s[%d]", path, g.label, j), n)
 			if err != nil {
 				return nil, err
 			}
 			g.arms = append(g.arms, a)
 		}
 		if len(g.arms) > 0 {
-			armed++
+			armed = append(armed, g.method)
 		}
 	}
 	var not *apidoc.IRNode
-	if valueExposer(t, "JSONSchemaNot") {
-		a, err := w.arm(templateOf(t, "JSONSchemaNot"), path+".not")
+	if valueExposer(t, "JSONSchemaNot") && !w.skipped(t, "JSONSchemaNot") {
+		v, fail := w.templateOf(t, "JSONSchemaNot", recv)
+		if fail != nil {
+			return nil, fail
+		}
+		a, err := w.arm(v, path+".not", n)
 		if err != nil {
 			return nil, err
 		}
@@ -603,83 +760,160 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.I
 		}
 	}
 	for _, k := range []string{"If", "Then", "Else"} {
-		if valueExposer(t, "JSONSchema"+k) {
-			return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, strings.ToLower(k))
+		if valueExposer(t, "JSONSchema"+k) && !w.skipped(t, "JSONSchema"+k) {
+			return nil, failed("JSONSchema"+k, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, strings.ToLower(k)))
 		}
 	}
-	vals, names := typeEnum(t)
-	if n.Kind == apidoc.KindRef && (armed > 0 || len(vals) > 0) {
-		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+	vals, names, fail := w.typeEnum(t, recv)
+	if fail != nil {
+		return nil, fail
 	}
-	if armed > 1 {
-		return nil, fmt.Errorf("reflector: %s: more than one of anyOf/oneOf/allOf is not representable", path)
+	if n.Kind == apidoc.KindRef && (len(armed) > 0 || len(vals) > 0) {
+		method := enumMethod(t)
+		if len(armed) > 0 {
+			method = armed[0]
+		}
+		return nil, failed(method, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path))
+	}
+	if len(armed) > 1 {
+		return nil, failed(armed[1], fmt.Errorf("reflector: %s: more than one of anyOf/oneOf/allOf is not representable", path))
 	}
 
+	walked := n
 	c := *n
 	n = &c
-	if d, ok := annotation(t, "Description", described); ok && n.Description == "" {
+	if d, ok, fail := w.annotation(t, "Description", described, recv); fail != nil {
+		return nil, fail
+	} else if ok && n.Description == "" {
 		n.Description = d
 	}
-	if d, ok := annotation(t, "Title", titled); ok && n.Title == "" {
+	if d, ok, fail := w.annotation(t, "Title", titled, recv); fail != nil {
+		return nil, fail
+	} else if ok && n.Title == "" {
 		n.Title = d
 	}
 	var err error
 	switch {
-	case armed == 1:
+	case len(armed) == 1:
 		n.Kind, n.Types, n.Props, n.Items, n.AdditionalProperties, n.Enum = apidoc.KindCombinator, nil, nil, nil, nil, nil
 		n.OneOf = w.armsNull(groups[0].arms, ingestion{declared: w.bare})
 		n.AnyOf = w.armsNull(groups[1].arms, ingestion{declared: w.bare})
 		n.AllOf = w.armsNull(groups[2].arms, ingestion{declared: w.bare})
 	case len(vals) > 0:
 		if n, err = enumify(n, vals, path); err != nil {
-			return nil, err
+			return nil, failed(enumMethod(t), err)
 		}
 	}
 	if len(vals) > 0 && len(names) > 0 {
 		if n, err = withExtension(n, "x-enum-names", names); err != nil {
-			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+			return nil, failed("NamedEnum", fmt.Errorf("reflector: %s: %w", path, err))
 		}
 	}
 	if not != nil {
 		n.Not = not
 	}
-	if preparer(t) {
-		return w.prepare(n, t, path)
+	if preparer(t) && !w.skipped(t, "PrepareJSONSchema") {
+		if len(armed) == 0 {
+			walked = nil
+		}
+		return w.prepare(n, walked, t, path, at)
 	}
 	return n, nil
 }
 
+// enumMethod is the method t's enum comes from.
+func enumMethod(t reflect.Type) string {
+	if enumer(t) {
+		return "Enum"
+	}
+	return "NamedEnum"
+}
+
 // arm is the schema of a template an exposer returns, at an arm: a template
 // is not a wire value, so its pointer adds no null. A nil template is any
-// value.
-func (w *walker) arm(v any, path string) (*apidoc.IRNode, error) {
+// value; a nil pointer template is a fresh zero value of its element type.
+func (w *walker) arm(v any, path string, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
 	if v == nil {
 		return emptyOpaque(), nil
 	}
-	return w.node(reflect.TypeOf(v), path, nil, reach{kind: reachArm, addressable: true})
+	rv := reflect.ValueOf(v)
+	if rv.Kind() == reflect.Pointer && rv.IsNil() {
+		rv = reflect.New(rv.Type().Elem())
+	}
+	return w.node(rv.Type(), path, nil, reach{kind: reachArm, addressable: true, val: rv, parent: parent})
 }
 
 // prepare runs t's Preparer on n, t's own schema before any reach, handed
 // over as JSON with references in swaggest's form, and reads its result
 // back: the properties by t's fields, their required-ness and null by the
-// policy again.
-func (w *walker) prepare(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.IRNode, error) {
-	raw, err := json.Marshal(n)
+// policy again. Beside arms the Preparer also sees the walked shape they
+// replace, as swaggest builds both before it.
+func (w *walker) prepare(n, walked *apidoc.IRNode, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+	m, err := swaggestJSON(n)
 	if err != nil {
 		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+	}
+	if walked != nil {
+		wm, err := swaggestJSON(walked)
+		if err != nil {
+			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		}
+		for k, v := range wm.(map[string]any) {
+			if _, ok := m.(map[string]any)[k]; !ok {
+				m.(map[string]any)[k] = v
+			}
+		}
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+	}
+	if w.canonical(t, at) {
+		w.pre[t] = raw
+	}
+	return w.prepareRaw(raw, t, path, at)
+}
+
+// prepareRaw runs t's Preparer at the reach at on raw and reads its result.
+func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+	var parent []byte
+	if at.parent != nil {
+		if m, err := swaggestJSON(at.parent); err == nil {
+			parent, _ = json.Marshal(m)
+		}
+	}
+	reached := at.typ
+	if reached == nil {
+		reached = t
+	}
+	out, fail := w.prepared(t, raw, at.val, reached, parent)
+	if fail != nil {
+		return nil, fail
+	}
+	n, err := w.ingest(out, t, path, ingestion{prepared: true})
+	if err != nil {
+		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
+	}
+	return n, nil
+}
+
+// canonical reports the reach t's definition is built at: t itself, at no
+// enclosing schema and with no live value.
+func (w *walker) canonical(t reflect.Type, at reach) bool {
+	return (at.typ == nil || at.typ == t) && at.parent == nil && !at.val.IsValid()
+}
+
+// swaggestJSON is n decoded from its JSON, references in swaggest's form.
+func swaggestJSON(n *apidoc.IRNode) (any, error) {
+	raw, err := json.Marshal(n)
+	if err != nil {
+		return nil, err
 	}
 	var m any
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		return nil, err
 	}
-	if raw, err = json.Marshal(refsIn(m, func(ref string) string { return defPrefix + strings.TrimPrefix(ref, apidoc.RefPrefix) })); err != nil {
-		return nil, fmt.Errorf("reflector: %s: %w", path, err)
-	}
-	out, err := prepared(t, raw)
-	if err != nil {
-		return nil, w.dialectErr(err)
-	}
-	return w.ingest(out, t, path, ingestion{prepared: true})
+	return refsIn(m, func(ref string) string { return defPrefix + strings.TrimPrefix(ref, apidoc.RefPrefix) }), nil
 }
 
 // withExtension is a copy of n with the extension k set, its map copied so

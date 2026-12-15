@@ -31,6 +31,16 @@ type reach struct {
 	kind        reachKind
 	addressable bool
 	assumed     bool
+	// fresh: a new reach, where the engine never called the type's
+	// methods; a failing method falls back there instead of failing the call.
+	fresh bool
+	// val is the live value at a value reach, of the reached type; invalid
+	// elsewhere.
+	val reflect.Value
+	// typ is the reached type with its pointers, and parent the schema
+	// enclosing the reach, which a Preparer is handed as swaggest hands them.
+	typ    reflect.Type
+	parent *apidoc.IRNode
 }
 
 // visibleCodec is t's codec with the pointer-receiver write methods

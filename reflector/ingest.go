@@ -194,9 +194,19 @@ func checkShapes(m map[string]any, path string) error {
 			if !isString {
 				want = "a string"
 			}
-		case "enum", "examples", "required", "allOf", "anyOf", "oneOf":
+		case "enum", "examples", "allOf", "anyOf", "oneOf":
 			if !isList {
 				want = "an array"
+			}
+		case "required":
+			if !isList {
+				want = "an array"
+				break
+			}
+			for _, r := range v.([]any) {
+				if _, ok := r.(string); !ok {
+					want = "an array of strings"
+				}
 			}
 		case "definitions", "patternProperties", "dependencies":
 			if !isMap {

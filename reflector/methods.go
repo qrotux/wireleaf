@@ -18,6 +18,7 @@ var (
 	// embedReferencerType is swaggest's EmbedReferencer, whose method set
 	// holds builtin types only.
 	embedReferencerType = reflect.TypeFor[interface{ ReferEmbedded() }]()
+	reflectTypeType     = reflect.TypeFor[reflect.Type]()
 )
 
 // signature is the parameter and result types of t's method name, found on t
@@ -119,68 +120,163 @@ func embedReferencer(ft reflect.Type) bool { return ft.Implements(embedReference
 // time that no Go type stands for.
 func swaggestStruct(t reflect.Type) bool { return t.PkgPath() == swaggestPkg && t.Name() == "Struct" }
 
-// call runs t's method name on a fresh zero receiver: a zero T for a value
-// method, a new *T for a pointer one. Every user schema method is called
-// here.
-func call(t reflect.Type, name string, args ...reflect.Value) []reflect.Value {
-	recv := reflect.New(t)
-	if _, ok := t.MethodByName(name); ok {
-		recv = recv.Elem()
+// callKey names a user method called on t's fresh zero receiver.
+type callKey struct {
+	t      reflect.Type
+	method string
+}
+
+// callResult is a cached call: its results, or how it failed.
+type callResult struct {
+	out  []reflect.Value
+	fail *methodFailure
+}
+
+// call runs t's user schema method name and recovers a panic in that call
+// only. recv is the live value of type t the method runs on; an invalid recv
+// is a fresh zero receiver, whose results are cached for the whole call. A
+// pointer method on a live value runs on a pointer to a copy, so the method
+// never edits the value it is handed.
+func (w *walker) call(t reflect.Type, name string, recv reflect.Value, args ...reflect.Value) ([]reflect.Value, *methodFailure) {
+	cache := !recv.IsValid() && len(args) == 0
+	if cache {
+		if r, ok := w.calls[callKey{t, name}]; ok {
+			return r.out, r.fail
+		}
 	}
-	return recv.MethodByName(name).Call(args)
+	_, onValue := t.MethodByName(name)
+	switch {
+	case !recv.IsValid():
+		recv = reflect.New(t)
+		if onValue {
+			recv = recv.Elem()
+		}
+	case !onValue:
+		p := reflect.New(t)
+		p.Elem().Set(recv)
+		recv = p
+	}
+	out, value, panicked := guarded(recv.MethodByName(name), args)
+	var fail *methodFailure
+	if panicked {
+		fail = &methodFailure{t: t, method: name, panicked: true, value: value}
+	}
+	if cache {
+		w.calls[callKey{t, name}] = callResult{out, fail}
+	}
+	return out, fail
+}
+
+// guarded calls m, turning a panic in it into its recovered value.
+func guarded(m reflect.Value, args []reflect.Value) (out []reflect.Value, value any, panicked bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			value, panicked = r, true
+		}
+	}()
+	return m.Call(args), nil, false
 }
 
 // declaredJSON is the JSON of the schema t declares, its Exposer's before its
 // RawExposer's. An Exposer's value is read through json.Marshal, so it is
-// never kept or edited.
-func declaredJSON(t reflect.Type) (raw []byte, fromBytes bool, err error) {
+// never kept or edited. A failure is the method's.
+func (w *walker) declaredJSON(t reflect.Type, recv reflect.Value) (raw []byte, fromBytes bool, fail *methodFailure) {
 	if exposer(t) {
-		out := call(t, "JSONSchema")
-		if err, _ := out[1].Interface().(error); err != nil {
-			return nil, false, err
+		out, fail := w.call(t, "JSONSchema", recv)
+		if fail != nil {
+			return nil, false, fail
 		}
-		raw, err = json.Marshal(out[0].Interface())
-		return raw, false, err
+		if err, _ := out[1].Interface().(error); err != nil {
+			return nil, false, &methodFailure{t: t, method: "JSONSchema", err: w.dialectErr(err)}
+		}
+		raw, err := json.Marshal(out[0].Interface())
+		if err != nil {
+			return nil, false, &methodFailure{t: t, method: "JSONSchema", err: w.dialectErr(err)}
+		}
+		return raw, false, nil
 	}
-	out := call(t, "JSONSchemaBytes")
+	out, fail := w.call(t, "JSONSchemaBytes", recv)
+	if fail != nil {
+		return nil, true, fail
+	}
 	if err, _ := out[1].Interface().(error); err != nil {
-		return nil, true, err
+		return nil, true, &methodFailure{t: t, method: "JSONSchemaBytes", err: w.dialectErr(err)}
 	}
 	raw, _ = out[0].Interface().([]byte)
 	return raw, true, nil
 }
 
-// annotation is t's Description or Title, when t has it.
-func annotation(t reflect.Type, method string, has func(reflect.Type) bool) (string, bool) {
-	if !has(t) {
-		return "", false
+// declaredMethod is the method t's declared schema comes from.
+func declaredMethod(t reflect.Type) string {
+	if exposer(t) {
+		return "JSONSchema"
 	}
-	return call(t, method)[0].String(), true
+	return "JSONSchemaBytes"
+}
+
+// annotation is t's Description or Title, when t has it.
+func (w *walker) annotation(t reflect.Type, method string, has func(reflect.Type) bool, recv reflect.Value) (string, bool, *methodFailure) {
+	if !has(t) || w.skipped(t, method) {
+		return "", false, nil
+	}
+	out, fail := w.call(t, method, recv)
+	if fail != nil {
+		return "", false, fail
+	}
+	return out[0].String(), true, nil
 }
 
 // templates is what t's arms exposer method returns.
-func templates(t reflect.Type, method string) []any {
-	vals, _ := call(t, method)[0].Interface().([]any)
-	return vals
+func (w *walker) templates(t reflect.Type, method string, recv reflect.Value) ([]any, *methodFailure) {
+	out, fail := w.call(t, method, recv)
+	if fail != nil {
+		return nil, fail
+	}
+	vals, _ := out[0].Interface().([]any)
+	return vals, nil
 }
 
 // templateOf is what t's value exposer method returns.
-func templateOf(t reflect.Type, method string) any { return call(t, method)[0].Interface() }
+func (w *walker) templateOf(t reflect.Type, method string, recv reflect.Value) (any, *methodFailure) {
+	out, fail := w.call(t, method, recv)
+	if fail != nil {
+		return nil, fail
+	}
+	return out[0].Interface(), nil
+}
 
 // prepared runs t's Preparer on a fresh swaggest schema value decoded from
-// raw, with its ReflectType set to t, and returns the value it leaves,
-// encoded.
-func prepared(t reflect.Type, raw []byte) ([]byte, error) {
+// raw and returns the value it leaves, encoded. As swaggest does, the value's
+// ReflectType is the reached type and its Parent the enclosing schema,
+// decoded from parent, which may be nil. A failure is the Preparer's.
+func (w *walker) prepared(t reflect.Type, raw []byte, recv reflect.Value, reached reflect.Type, parent []byte) ([]byte, *methodFailure) {
+	failed := func(err error) *methodFailure {
+		return &methodFailure{t: t, method: "PrepareJSONSchema", err: w.dialectErr(err)}
+	}
 	in, _, _ := signature(t, "PrepareJSONSchema")
 	arg := reflect.New(in[0].Elem())
 	if err := json.Unmarshal(raw, arg.Interface()); err != nil {
-		return nil, err
+		return nil, failed(err)
 	}
-	if f := arg.Elem().FieldByName("ReflectType"); f.IsValid() && f.CanSet() && f.Type() == reflect.TypeFor[reflect.Type]() {
-		f.Set(reflect.ValueOf(&t).Elem())
+	if f := arg.Elem().FieldByName("ReflectType"); f.IsValid() && f.CanSet() && f.Type() == reflectTypeType {
+		f.Set(reflect.ValueOf(&reached).Elem())
 	}
-	if err, _ := call(t, "PrepareJSONSchema", arg)[0].Interface().(error); err != nil {
-		return nil, err
+	if f := arg.Elem().FieldByName("Parent"); parent != nil && f.IsValid() && f.CanSet() && f.Type() == in[0] {
+		p := reflect.New(in[0].Elem())
+		if json.Unmarshal(parent, p.Interface()) == nil {
+			f.Set(p)
+		}
 	}
-	return json.Marshal(arg.Interface())
+	out, fail := w.call(t, "PrepareJSONSchema", recv, arg)
+	if fail != nil {
+		return nil, fail
+	}
+	if err, _ := out[0].Interface().(error); err != nil {
+		return nil, failed(err)
+	}
+	b, err := json.Marshal(arg.Interface())
+	if err != nil {
+		return nil, failed(err)
+	}
+	return b, nil
 }

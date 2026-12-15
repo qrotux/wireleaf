@@ -321,7 +321,7 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 // fieldTags applies a field's own tags to its property node n in the
 // engine's order: default, const, the scalar keywords, example and examples.
 // The enum and ref keywords are returned for the conversion.
-func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string) (*apidoc.IRNode, conversion, error) {
+func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string, val reflect.Value) (*apidoc.IRNode, conversion, error) {
 	types := w.typeHint(n, f.Type)
 	var none conversion
 	v, ok, err := inlineValue(n, types, f.Tag, "default")
@@ -350,15 +350,17 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string)
 	// The engine reads no enum onto a reference. An inline node takes its
 	// type's own enum again, which a declared schema does not carry.
 	if c.ref == "" && n.Kind != apidoc.KindRef {
-		c.enum, c.names = reachEnum(f.Type, f.Tag, "")
+		c.enum, c.names = w.reachEnum(f.Type, f.Tag, "", val)
 	}
 	return n, c, nil
 }
 
 // reachEnum is the enum of an inline node of type t under prefix: the enum
-// tag's values, else t's own, with t's NamedEnum names either way.
-func reachEnum(t reflect.Type, tag reflect.StructTag, prefix string) ([]any, []string) {
-	vals, names := typeEnum(apidoc.DerefType(t))
+// tag's values, else t's own read on val, the reach's live value if any,
+// with t's NamedEnum names either way. A method that fails here failed at
+// the node's own build already, which settled the node without it.
+func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value) ([]any, []string) {
+	vals, names, _ := w.typeEnum(apidoc.DerefType(t), liveElem(val, pointers(t)))
 	if raw := tag.Get(prefix + "enum"); raw != "" {
 		vals = enumValues(raw, t)
 	}
@@ -401,7 +403,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, tag reflect.StructTa
 // elementTags applies a field's prefixed tags to the element node n of type
 // et, as swaggest does for an element that is not a reference, and et's own
 // enum, also where no field's tags reach.
-func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string) (*apidoc.IRNode, error) {
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value) (*apidoc.IRNode, error) {
 	if n.Kind == apidoc.KindRef {
 		return n, nil
 	}
@@ -417,7 +419,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		}
 		tag, pre = s.tag, s.prefix
 	}
-	c.enum, c.names = reachEnum(et, tag, pre)
+	c.enum, c.names = w.reachEnum(et, tag, pre, val)
 	return finish(n, c, path)
 }
 
@@ -516,7 +518,10 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 	if c.ref != "" {
 		return n, c, nil
 	}
-	vals, _ := typeEnum(t)
+	vals, _, fail := w.typeEnum(t, reflect.Value{})
+	if fail != nil {
+		return nil, none, fail.reported(path, true)
+	}
 	if raw := f.Tag.Get("enum"); raw != "" {
 		vals = enumValues(raw, t)
 	}
@@ -539,18 +544,25 @@ func quoted(v any) any {
 	return string(b)
 }
 
-// typeEnum is t's own enum: NamedEnum's values and names, then Enum's values
-// over them, as swaggest reads them.
-func typeEnum(t reflect.Type) (vals []any, names []string) {
-	if namedEnumer(t) {
-		out := call(t, "NamedEnum")
+// typeEnum is t's own enum read on recv: NamedEnum's values and names, then
+// Enum's values over them, as swaggest reads them.
+func (w *walker) typeEnum(t reflect.Type, recv reflect.Value) (vals []any, names []string, fail *methodFailure) {
+	if namedEnumer(t) && !w.skipped(t, "NamedEnum") {
+		out, fail := w.call(t, "NamedEnum", recv)
+		if fail != nil {
+			return nil, nil, fail
+		}
 		vals, _ = out[0].Interface().([]any)
 		names, _ = out[1].Interface().([]string)
 	}
-	if enumer(t) {
-		vals, _ = call(t, "Enum")[0].Interface().([]any)
+	if enumer(t) && !w.skipped(t, "Enum") {
+		out, fail := w.call(t, "Enum", recv)
+		if fail != nil {
+			return nil, nil, fail
+		}
+		vals, _ = out[0].Interface().([]any)
 	}
-	return vals, names
+	return vals, names, nil
 }
 
 // blankTags applies the tags of the blank fields that configure st's object
