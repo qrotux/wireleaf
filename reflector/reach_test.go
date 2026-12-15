@@ -824,8 +824,8 @@ func TestInlineCycles(t *testing.T) {
 		return "reflector: " + path + ": " + typ + " is requested as a root, where its pointer methods write it, and holds itself as a map value, " +
 			"where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*" + name
 	}
-	cycNodeRoot := nested("InlineCycle.M.additionalProperties", "github.com/qrotux/wireleaf/internal/corpus.CycNode", "CycNode")
-	icNodeRoot := nested("icHolder.m.additionalProperties", marTestPkg+"icNode", "icNode")
+	cycNodeRoot := nested("InlineCycle.M.additionalProperties", "corpus.CycNode", "CycNode")
+	icNodeRoot := nested("icHolder.m.additionalProperties", "reflector_test.icNode", "icNode")
 	checkReaches(t, []reachCase{
 		// The baseline's: the node's only definition is its map-value form.
 		{"map value", roots(reflect.TypeFor[corpus.InlineCycle]()), cycNode, false},

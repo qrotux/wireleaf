@@ -294,8 +294,19 @@ func TestStrictMarshalersAllAcknowledged(t *testing.T) {
 	} {
 		acks[reflect.TypeOf(v)] = true
 	}
-	if err := strictErr(t, &reflector.Reflector{Marshalers: acks}, roots...); err != nil {
-		t.Fatal(err)
+	got := walkJSON(t, &reflector.Reflector{Marshalers: acks}, roots...)
+
+	// Acknowledging changes no schema: extra entries for reached plain types,
+	// pointers to acknowledged types and unreached codecs leave the bytes alone.
+	more := map[reflect.Type]bool{reflect.TypeFor[marEnumColor](): true, reflect.TypeFor[marPtrColor](): true}
+	for ack := range acks {
+		more[ack], more[reflect.PointerTo(ack)] = true, true
+	}
+	for _, root := range roots {
+		more[root] = true
+	}
+	if wide := walkJSON(t, &reflector.Reflector{Marshalers: more}, roots...); wide != got {
+		t.Errorf("extra acknowledgements change the components:\n got  %s\n want %s", wide, got)
 	}
 }
 
