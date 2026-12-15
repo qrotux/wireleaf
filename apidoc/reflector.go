@@ -9,6 +9,8 @@ import "reflect"
 //   - a slice, map or []byte field under VerdictNull widens to ["array","null"],
 //     ["object","null"] or ["string","null"], and an omitempty struct field is
 //     required;
+//   - an interface field under a nullable verdict admits null on a typed
+//     schema and keeps an opaque {} as it is;
 //   - a field promoted through an embedded pointer is not required;
 //   - auxiliary nested struct components are emitted alongside the requested
 //     tops and deduped by name;

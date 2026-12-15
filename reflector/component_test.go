@@ -70,6 +70,13 @@ type compTypeless struct {
 	MA map[string]any `json:"ma" component:"Raw"`
 }
 
+// compIface's fields are interfaces, null when nil whatever the tag names.
+type compIface struct {
+	X  any `json:"x" component:"Payload"`
+	XE any `json:"xe,omitempty" component:"Payload"`
+	XZ any `json:"xz,omitzero" component:"Payload"`
+}
+
 func reflectComp(t *testing.T, holder any) map[string]*apidoc.IRNode {
 	t.Helper()
 	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(holder)}, nil)
@@ -166,6 +173,15 @@ func TestComponentTagTypelessElements(t *testing.T) {
 		{"a", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}`, true},
 		{"ma", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}`, true},
 		{"m", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}}`, true},
+	})
+}
+
+func TestComponentTagInterfaceField(t *testing.T) {
+	const null = `{"anyOf":[{"$ref":"#/components/schemas/Payload"},{"type":"null"}]}`
+	checkCompProps(t, reflectComp(t, compIface{}), "compIface", []compPropWant{
+		{"x", null, true},
+		{"xe", null, false},
+		{"xz", null, false},
 	})
 }
 

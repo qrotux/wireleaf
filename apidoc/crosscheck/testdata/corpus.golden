@@ -40,8 +40,8 @@ EnumStringCode	error
 GenericHolder	{"GenericHolder":{"type":"object","properties":{"p":{"$ref":"#/components/schemas/PageLeaf"}},"required":["p"]},"Leaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"PageLeaf":{"type":"object","properties":{"items":{"type":["array","null"],"items":{"$ref":"#/components/schemas/Leaf"}}},"required":["items"]}}
 IPs	{"IPs":{"type":"object","properties":{"ip":{"type":"string"},"addr":{"type":"string"}},"required":["ip","addr"]}}
 IfaceEmb	{"IfaceEmb":{}}
-IfaceFields	{"IfaceFields":{"type":"object","properties":{"m":{"$ref":"#/components/schemas/Marshaler"},"r":{"$ref":"#/components/schemas/Reader"},"a":{}},"required":["m","r","a"]},"Marshaler":{},"Reader":{}}
-IfaceMethods	{"IfaceMethods":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/RawIface"},"e":{},"d":{}},"required":["r","e","d"]},"RawIface":{}}
+IfaceFields	{"IfaceFields":{"type":"object","properties":{"m":{"anyOf":[{"$ref":"#/components/schemas/Marshaler"},{"type":"null"}]},"r":{"anyOf":[{"$ref":"#/components/schemas/Reader"},{"type":"null"}]},"a":{}},"required":["m","r","a"]},"Marshaler":{},"Reader":{}}
+IfaceMethods	{"IfaceMethods":{"type":"object","properties":{"r":{"anyOf":[{"$ref":"#/components/schemas/RawIface"},{"type":"null"}]},"e":{},"d":{}},"required":["r","e","d"]},"RawIface":{}}
 InlineCycle	{"CycNode":{"type":"object","properties":{"Kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["Kids"]},"InlineCycle":{"type":"object","properties":{"M":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/CycNode"}}},"required":["M"]}}
 InlineEnum	{"InlineEnum":{"type":"object","properties":{"f":{"type":"string","enum":["a","b"],"description":"e"},"s":{"type":["array","null"],"items":{"type":"string","enum":["a","b"],"description":"e"}},"m":{"type":["object","null"],"additionalProperties":{"type":"string","enum":["a","b"],"description":"e"}}},"required":["f","s","m"]}}
 Lv	{"Lv":{"type":"object","properties":{"l":{"type":"string"}},"required":["l"]}}
@@ -97,7 +97,7 @@ StringEnum	{"StringEnum":{"type":"object","properties":{"e":{"type":"string","en
 Stringly	{"Stringly":{"type":"object","properties":{"n":{"type":"string"},"b":{"type":"string"},"f":{"type":"string"},"p":{"type":["string","null"]}},"required":["n","b","f","p"]}}
 SymEmb	{"SymEmb":{}}
 TA	{"TA":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/TimeAlias"}},"required":["t"]},"TimeAlias":{"type":"object"}}
-TemplateCycle	{"TCArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{"type":"integer","format":"int64"}},"required":["next","v"]}]},"TCNode":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{}},"required":["next","v"]},"TemplateCycle":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/TCArm"},"n":{"$ref":"#/components/schemas/TCNode"}},"required":["a","n"]}}
+TemplateCycle	{"TCArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["next","v"]}]},"TCNode":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{}},"required":["next","v"]},"TemplateCycle":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/TCArm"},"n":{"$ref":"#/components/schemas/TCNode"}},"required":["a","n"]}}
 Tg	{"Tg":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"in":{"$ref":"#/components/schemas/inner"}},"required":["a","in"]},"inner":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}
 TgChan	error
 Tie	{"Tie":{"type":"object","properties":{"z":{"type":"integer","format":"int64"}},"required":["z"]}}

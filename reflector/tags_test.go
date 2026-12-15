@@ -153,8 +153,8 @@ func TestWalkerComponentTag(t *testing.T) {
 		{compTypeless{}, `{"compTypeless":{"type":"object","properties":{"r":{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}},"a":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}},"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}},"ma":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}},"required":["r","a","m","ma"]}}`},
 		// A ref tag replaces a typeless value and keeps its annotations, in
 		// either tag order.
-		{refAnyFirst{}, `{"refAnyFirst":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","description":"d"}},"required":["f"]}}`},
-		{refAnyLast{}, `{"refAnyLast":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","description":"d"}},"required":["f"]}}`},
+		{refAnyFirst{}, `{"refAnyFirst":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["f"]}}`},
+		{refAnyLast{}, `{"refAnyLast":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["f"]}}`},
 		{compAnnotated{}, `{"compAnnotated":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/X","description":"d","title":"t","default":"z","readOnly":true,"deprecated":true},"w":{"$ref":"#/components/schemas/X","examples":["a","b"],"writeOnly":true},"l":{"type":["array","null"],"items":{"$ref":"#/components/schemas/X","description":"e"}},"lp":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"e"}},"p":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["s","w","l","lp","p"]}}`},
 	} {
 		if got := walkJSON(t, nil, reflect.TypeOf(c.holder)); got != c.want {

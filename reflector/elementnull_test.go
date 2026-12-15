@@ -151,6 +151,26 @@ func TestElementNullabilityLiveInterface(t *testing.T) {
 	})
 }
 
+type (
+	fieldNilLiveTpl struct {
+		X any `json:"x"`
+	}
+	fieldNilLiveArm    struct{}
+	fieldNilLiveHolder struct {
+		A fieldNilLiveArm `json:"a"`
+	}
+)
+
+func (fieldNilLiveArm) JSONSchemaOneOf() []any { return []any{fieldNilLiveTpl{X: "x"}, 1} }
+
+// TestFieldNullabilityLiveInterface pins that an interface field described by
+// the value it holds still admits null.
+func TestFieldNullabilityLiveInterface(t *testing.T) {
+	checkCompProps(t, reflectComp(t, fieldNilLiveHolder{}), "fieldNilLiveTpl", []compPropWant{
+		{"x", `{"type":["string","null"]}`, true},
+	})
+}
+
 // TestElementNullabilityOracle pins that each element schema admits null
 // exactly where encoding/json writes one for elemNilValue; a schema with no
 // type ({}, a description) admits it without saying so.

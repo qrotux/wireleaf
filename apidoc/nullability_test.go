@@ -288,11 +288,14 @@ type wireFixture struct {
 	StringE     string            `json:"stringE,omitempty"`
 	AnyE        any               `json:"anyE,omitempty"`
 	MapE        map[string]string `json:"mapE,omitempty"`
+	Any         any               `json:"any"`
+	Err         error             `json:"err"`
+	AnyZ        any               `json:"anyZ,omitzero"`
 }
 
 // Pins DefaultNullability to the bytes encoding/json writes for a zero value:
-// omitempty omits only the kinds its legacy emptiness covers, and a nil slice
-// or map without a codec method is written as null.
+// omitempty omits only the kinds its legacy emptiness covers, and a nil
+// interface, or slice or map without a codec method, is written as null.
 func TestDefaultNullabilityWire(t *testing.T) {
 	want := map[string]Verdict{
 		"Slice": VerdictNull, "Map": VerdictNull, "Bytes": VerdictNull,
@@ -301,7 +304,8 @@ func TestDefaultNullabilityWire(t *testing.T) {
 		"StructEZ": VerdictOptional,
 		"JSON":     VerdictPlain, "PtrJSON": VerdictPlain, "Text": VerdictPlain, "PtrText": VerdictPlain,
 		"Raw": VerdictPlain, "Ptr": VerdictNull, "PtrSliceE": VerdictOptionalNull,
-		"IntE": VerdictOptional, "StringE": VerdictOptional, "AnyE": VerdictOptional, "MapE": VerdictOptional,
+		"IntE": VerdictOptional, "StringE": VerdictOptional, "AnyE": VerdictOptionalNull, "MapE": VerdictOptional,
+		"Any": VerdictNull, "Err": VerdictNull, "AnyZ": VerdictOptionalNull,
 	}
 	ty := reflect.TypeFor[wireFixture]()
 	if len(want) != ty.NumField() {
@@ -343,7 +347,35 @@ func TestDefaultNullabilityWire(t *testing.T) {
 			t.Errorf("%s: verdict %v, but encoding/json wrote %s", f.Name, want[f.Name], b)
 		}
 	}
+
+	// A typed nil is neither empty nor zero, so every interface field, omit
+	// option or not, is written as null.
+	typedNil := wireFixture{Any: (*int)(nil), Err: (*wireErr)(nil), AnyE: (*int)(nil), AnyZ: (*int)(nil)}
+	if b, err = json.Marshal(&typedNil); err != nil {
+		t.Fatal(err)
+	}
+	clear(written)
+	if err := json.Unmarshal(b, &written); err != nil {
+		t.Fatal(err)
+	}
+	for i := range ty.NumField() {
+		f := ty.Field(i)
+		if f.Type.Kind() != reflect.Interface {
+			continue
+		}
+		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if string(written[key]) != "null" {
+			t.Errorf("%s: encoding/json wrote %s for a typed nil", f.Name, b)
+		}
+		if v := want[f.Name]; v != VerdictNull && v != VerdictOptionalNull {
+			t.Errorf("%s: verdict %v, but encoding/json writes null for a typed nil", f.Name, v)
+		}
+	}
 }
+
+type wireErr struct{}
+
+func (*wireErr) Error() string { return "e" }
 
 type wireAppenderSlice []string
 

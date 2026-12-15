@@ -20,8 +20,8 @@ type Verdict int
 const (
 	VerdictPlain        Verdict = iota // always present, never null
 	VerdictOptional                    // omitted when empty or zero: may be absent, never null
-	VerdictNull                        // pointer, slice or map without an omit option: present, may be null
-	VerdictOptionalNull                // omitted pointer to a pointer, interface, slice or map: may be absent, may be null
+	VerdictNull                        // pointer, interface, slice or map without an omit option: present, may be null
+	VerdictOptionalNull                // omitted interface, or pointer to a pointer, interface, slice or map: may be absent, may be null
 )
 
 // NullabilityPolicy decides a field's verdict; the type exists so tests can
@@ -29,11 +29,12 @@ const (
 type NullabilityPolicy func(f reflect.StructField) Verdict
 
 // DefaultNullability is the policy: omitzero, or omitempty on a kind
-// encoding/json can find empty, => Optional, or OptionalNull on a pointer to a
-// pointer, interface, slice or map (a nil pointer is omitted, a nil element
-// written as null) except a slice or map whose pointer has MarshalText and
-// neither MarshalJSON nor MarshalJSONTo; otherwise a pointer, or a slice or map
-// without a codec method of its own, => Null; else Plain.
+// encoding/json can find empty, => Optional, or OptionalNull on an interface or
+// on a pointer to a pointer, interface, slice or map (a nil pointer is omitted,
+// a nil element written as null) except a slice or map whose pointer has
+// MarshalText and neither MarshalJSON nor MarshalJSONTo; otherwise a pointer,
+// an interface, or a slice or map without a codec method of its own, => Null;
+// else Plain.
 func DefaultNullability(f reflect.StructField) Verdict {
 	_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
 	omitEmpty, omitZero := false, false
@@ -46,6 +47,11 @@ func DefaultNullability(f reflect.StructField) Verdict {
 		}
 	}
 	if omitZero || omitEmpty && emptiable(f.Type) {
+		// A non-nil interface holding a nil pointer is neither empty nor zero,
+		// so encoding/json writes it as null.
+		if f.Type.Kind() == reflect.Interface {
+			return VerdictOptionalNull
+		}
 		if f.Type.Kind() == reflect.Pointer {
 			switch f.Type.Elem().Kind() {
 			case reflect.Pointer, reflect.Interface:
@@ -64,7 +70,7 @@ func DefaultNullability(f reflect.StructField) Verdict {
 		return VerdictOptional
 	}
 	switch f.Type.Kind() {
-	case reflect.Pointer:
+	case reflect.Pointer, reflect.Interface:
 		return VerdictNull
 	case reflect.Slice, reflect.Map:
 		if !writesOwnNil(f.Type) {

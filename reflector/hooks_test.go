@@ -138,7 +138,7 @@ type (
 // value, a named one through its own component.
 func TestInterfaceKindNeverReceiver(t *testing.T) {
 	want := `{"hkDescIface":{},"hkEnumIface":{},"hkIfaces":{"type":"object","properties":{` +
-		`"r":{"$ref":"#/components/schemas/hkRawIface"},"e":{"$ref":"#/components/schemas/hkEnumIface"},"d":{"$ref":"#/components/schemas/hkDescIface"},` +
+		`"r":{"anyOf":[{"$ref":"#/components/schemas/hkRawIface"},{"type":"null"}]},"e":{"anyOf":[{"$ref":"#/components/schemas/hkEnumIface"},{"type":"null"}]},"d":{"anyOf":[{"$ref":"#/components/schemas/hkDescIface"},{"type":"null"}]},` +
 		`"ur":{},"ue":{},"ud":{}},"required":["r","e","d","ur","ue","ud"]},"hkRawIface":{}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[hkIfaces]()); got != want {
 		t.Errorf("hkIfaces:\n got  %s\n want %s", got, want)

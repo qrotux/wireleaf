@@ -130,12 +130,17 @@ from a `required` or `nullable` tag.
 | --- | --- | --- |
 | plain value, no omit option | `VerdictPlain` | in `required`, no null |
 | `omitzero`, or `omitempty` on a kind `encoding/json` can find empty, other than below | `VerdictOptional` | not in `required`, no null |
-| pointer without an omit option | `VerdictNull` | in `required`, admits null |
+| pointer or interface (`any`, `error`) without an omit option | `VerdictNull` | in `required`, admits null |
 | slice or map (`[]byte` included) without an omit option and without a codec method of its own | `VerdictNull` | in `required`, admits null |
+| `omitempty` / `omitzero` on an interface, whose typed nil is written as `null` | `VerdictOptionalNull` | not in `required`, admits null |
 | `omitempty` / `omitzero` on a pointer to a pointer, interface, slice or map (`**T`, `*any`, `*[]T`, `*map[K]V`, `*json.RawMessage`), except a slice or map with `MarshalText` and neither `MarshalJSON` nor `MarshalJSONTo` | `VerdictOptionalNull` | not in `required`, admits null |
 
 `omitempty` on a struct (`time.Time` included) or an array of positive length
-omits nothing, so such a field takes the row for no omit option. The exact
+omits nothing, so such a field takes the row for no omit option. An interface
+field's `{}` admits null already and stays as it is; a typed schema admits it
+in the canonical forms below (`` X any `json:"x" component:"Payload"` `` is
+`anyOf[$ref Payload, {"type":"null"}]`, and a live template value `"x"` is
+`{"type":["string","null"]}`). The exact
 rules and the codec check's edges are in
 [`docs/apidoc.md`](apidoc.md#nullability-of-wire-fields).
 

@@ -250,7 +250,7 @@ func TestInlineWithoutCycleStaysInline(t *testing.T) {
 				`"c":{"type":["object","null"],"additionalProperties":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},` +
 				`"d":{"type":["object","null"],"properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["a","b","c","d"]}}`},
 		{reflect.TypeFor[inlHeldHolder](),
-			`{"inlHeldArms":{"oneOf":[{"type":"object","properties":{"v":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}},"required":["v"]}]},` +
+			`{"inlHeldArms":{"oneOf":[{"type":"object","properties":{"v":{"type":["object","null"],"properties":{"v":{"type":["integer","null"],"format":"int64"}},"required":["v"]}},"required":["v"]}]},` +
 				`"inlHeldHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/inlHeldArms"}},"required":["a"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {

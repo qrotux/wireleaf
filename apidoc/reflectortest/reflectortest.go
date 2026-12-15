@@ -24,8 +24,8 @@
 //     {"type":["string","null"]}), as encoding/json writes a nil one.
 //   - omitempty means ABSENT, not null: the field drops out of required and its
 //     schema stays un-widened, except where apidoc.DefaultNullability says
-//     VerdictOptionalNull (omitempty on a pointer to a pointer, interface,
-//     slice or map), which is absent or null: it drops out of required and
+//     VerdictOptionalNull (omitempty on an interface, or on a pointer to a
+//     pointer, interface, slice or map), which is absent or null: it drops out of required and
 //     admits null in the same forms. omitempty on a struct such as time.Time
 //     omits nothing, so the field is required.
 //   - A field promoted through an embedded pointer is ABSENT when the pointer

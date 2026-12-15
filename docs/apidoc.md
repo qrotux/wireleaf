@@ -86,16 +86,18 @@ reflector. In precedence order:
 
 1. `omitzero`, or `omitempty` on a kind `encoding/json`'s emptiness covers
    (bool, ints, uints, floats, string, pointer, interface, slice, map, an array
-   of length 0): `VerdictOptional` (may be absent, never null), except on a
-   pointer to a pointer, interface, slice or map (`**T`, `*any`, `*[]T`,
-   `*map[K]V`, `*json.RawMessage`), which is `VerdictOptionalNull` (may be
-   absent, may be null: a nil pointer is omitted, a nil element written as
-   `null`) unless the pointer implements `encoding.TextMarshaler` and neither
+   of length 0): `VerdictOptional` (may be absent, never null), except on an
+   interface (`any`, `error`), whose non-nil value holding a nil pointer is
+   neither empty nor zero and is written as `null`, and on a pointer to a
+   pointer, interface, slice or map (`**T`, `*any`, `*[]T`, `*map[K]V`,
+   `*json.RawMessage`), whose nil pointer is omitted and nil element written
+   as `null`: both are `VerdictOptionalNull` (may be absent, may be null),
+   unless the pointer implements `encoding.TextMarshaler` and neither
    `json.Marshaler` nor a `MarshalJSONTo` method on a slice or map, whose text
    is never `null`.
 2. `omitempty` on a struct (`time.Time` included) or an array of positive
    length omits nothing, so it is ignored and the rules below apply.
-3. A pointer: `VerdictNull` (present, may be null).
+3. A pointer or an interface: `VerdictNull` (present, may be null).
 4. A slice or map (`[]byte` included) whose type has no `MarshalJSON`,
    `MarshalText`, `AppendText` or `MarshalJSONTo` on `T` or `*T`:
    `VerdictNull`, since `encoding/json` writes a nil one as `null`.
@@ -225,7 +227,10 @@ implementation must honor: nullable scalar fields emit as type-arrays
 (`{"type":["T","null"]}`); a non-omitempty pointer-to-struct field, and an
 omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null"}]`; a slice, map
 or `[]byte` field under `VerdictNull` widens to `["array","null"]`,
-`["object","null"]` or `["string","null"]`; an `omitempty` struct field (`time.Time`
+`["object","null"]` or `["string","null"]`; an interface field under either
+nullable verdict admits null on a typed schema (a `component` tag's
+`anyOf[$ref, {"type":"null"}]`, a live template value's type array) and keeps
+an opaque `{}` as it is; an `omitempty` struct field (`time.Time`
 included) is required; a field promoted through an embedded pointer is not
 required; auxiliary
 nested-struct components are emitted alongside the requested tops, deduped by
@@ -735,9 +740,9 @@ What is checked: pointer-without-omitempty widens a scalar to
 `nullable` keyword or a `$ref` with a sibling null type); a slice, map or
 `[]byte` without an omit option admits null in the same type-array form;
 `omitempty` means absent, not null, except where `DefaultNullability` says
-`VerdictOptionalNull` (omitempty on a pointer to a pointer, interface, slice or
-map), which is absent or null, and on a struct such as `time.Time`, which it
-never omits, so the field stays required; a field promoted through an embedded
+`VerdictOptionalNull` (omitempty on an interface, or on a pointer to a
+pointer, interface, slice or map), which is absent or null, and on a struct
+such as `time.Time`, which it never omits, so the field stays required; a field promoted through an embedded
 pointer is absent when the pointer is nil, so it is not required and keeps the
 null its verdict gives; default naming by Go type name with per-type overrides;
 untagged embedded structs flatten, tagged ones nest; nested named structs
