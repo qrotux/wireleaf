@@ -429,3 +429,138 @@ func TestEnumFlip(t *testing.T) {
 			`{"efPanicColorDeep":{"type":"object","properties":{"d":{"type":["integer","null"]}},"required":["d"]}}`, false},
 	})
 }
+
+type (
+	// sePlain has no codec, so it is written as its kind, which its Enum
+	// values do not fit.
+	sePlain       int
+	sePlainHolder struct {
+		V sePlain `json:"v"`
+	}
+	seNamed       int
+	seNamedHolder struct {
+		V seNamed `json:"v"`
+	}
+	// sePtrColor's pointer MarshalJSON is visible at a field and hidden at a
+	// map value, where encoding/json writes its kind.
+	sePtrColor      int
+	sePtrColorField struct {
+		V sePtrColor `json:"v"`
+	}
+	sePtrColorMap struct {
+		M map[string]sePtrColor `json:"m"`
+	}
+	sePtrColorBoth struct {
+		V sePtrColor            `json:"v"`
+		M map[string]sePtrColor `json:"m"`
+	}
+	seMixed       int
+	seMixedHolder struct {
+		V seMixed `json:"v"`
+	}
+	seMixedNum       string
+	seMixedNumHolder struct {
+		V seMixedNum `json:"v"`
+	}
+	seObject       int
+	seObjectHolder struct {
+		V seObject `json:"v"`
+	}
+	seArray       int
+	seArrayHolder struct {
+		V seArray `json:"v"`
+	}
+	// seLive's Enum reads its receiver: a zero one lists strings, a live one
+	// integers.
+	seLive    int
+	seLiveTpl struct {
+		V seLive `json:"v"`
+	}
+	seLiveArm    struct{}
+	seLiveHolder struct {
+		A seLiveArm `json:"a"`
+		V seLive    `json:"v"`
+	}
+	// sePlainLive lists integers on a zero receiver and a string on a live one.
+	sePlainLive    int
+	sePlainLiveTpl struct {
+		V sePlainLive `json:"v"`
+	}
+	sePlainLiveArm    struct{}
+	sePlainLiveHolder struct {
+		A sePlainLiveArm `json:"a"`
+	}
+)
+
+func (sePlain) Enum() []any { return []any{"red", "green"} }
+func (seNamed) NamedEnum() ([]any, []string) {
+	return []any{1, "red"}, []string{"One", "Red"}
+}
+func (*sePtrColor) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (sePtrColor) Enum() []any                   { return []any{"red", "green"} }
+func (seMixed) MarshalJSON() ([]byte, error)     { return []byte(`"a"`), nil }
+func (seMixed) Enum() []any                      { return []any{"a", nil, 1} }
+func (seMixedNum) MarshalJSON() ([]byte, error)  { return []byte(`1`), nil }
+func (seMixedNum) Enum() []any                   { return []any{1, true, 0.5, "x"} }
+func (seObject) Enum() []any                     { return []any{map[string]any{}} }
+func (seArray) MarshalJSON() ([]byte, error)     { return []byte(`[1]`), nil }
+func (seArray) Enum() []any                      { return []any{[]any{1}} }
+func (seLive) MarshalJSON() ([]byte, error)      { return []byte(`"red"`), nil }
+func (l seLive) Enum() []any {
+	if l != 0 {
+		return []any{1, 2}
+	}
+	return []any{"red", "green"}
+}
+func (seLiveArm) JSONSchemaOneOf() []any { return []any{seLiveTpl{V: 1}, true} }
+func (l sePlainLive) Enum() []any {
+	if l != 0 {
+		return []any{"x"}
+	}
+	return []any{1, 2}
+}
+func (sePlainLiveArm) JSONSchemaOneOf() []any { return []any{sePlainLiveTpl{V: 1}, true} }
+
+// TestEnumFlipScalarEnum pins the errors for a scalar whose Enum values its
+// node does not admit outside a flip: a value of another JSON type where no
+// MarshalJSON is visible, values of several JSON types beside one, and an
+// object or array value on a scalar. Already-flipped classes keep their
+// wording.
+func TestEnumFlipScalarEnum(t *testing.T) {
+	const tail = ", the JSON type the type is written as; return values of that type"
+	const several = "; a type with MarshalJSON takes its JSON type from its Enum values only when they share one"
+	checkReaches(t, []reachCase{
+		{"no codec", roots(reflect.TypeFor[sePlainHolder]()),
+			`reflector: sePlain: reflector_test.sePlain.Enum value "red" is not an integer` + tail, true},
+		{"named enum", roots(reflect.TypeFor[seNamedHolder]()),
+			`reflector: seNamed: reflector_test.seNamed.NamedEnum value "red" is not an integer` + tail, true},
+		// A pointer MarshalJSON visible at a field flips the node; hidden at a
+		// map value it leaves the kind, which the values do not fit.
+		{"pointer marshaler at a field", roots(reflect.TypeFor[sePtrColorField]()),
+			`{"sePtrColor":{"type":"string","enum":["red","green"]},` +
+				`"sePtrColorField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/sePtrColor"}},"required":["v"]}}`, false},
+		{"pointer marshaler at a map value", roots(reflect.TypeFor[sePtrColorMap]()),
+			`reflector: sePtrColorMap.m.additionalProperties: reflector_test.sePtrColor.Enum value "red" is not an integer` + tail, true},
+		{"pointer marshaler at a field and a map value", roots(reflect.TypeFor[sePtrColorBoth]()),
+			`reflector: sePtrColorBoth.m.additionalProperties: reflector_test.sePtrColor.Enum value "red" is not an integer` + tail, true},
+		{"pointer marshaler, two roots", roots(reflect.TypeFor[sePtrColorField](), reflect.TypeFor[sePtrColorMap]()),
+			`reflector: sePtrColorMap.m.additionalProperties: reflector_test.sePtrColor.Enum value "red" is not an integer` + tail, true},
+		// null counts for no type.
+		{"marshaler, several types", roots(reflect.TypeFor[seMixedHolder]()),
+			"reflector: seMixed: reflector_test.seMixed.Enum values are of several JSON types (a string, an integer)" + several, true},
+		{"marshaler, several types with a fraction", roots(reflect.TypeFor[seMixedNumHolder]()),
+			"reflector: seMixedNum: reflector_test.seMixedNum.Enum values are of several JSON types (a number, a boolean, a string)" + several, true},
+		{"object value", roots(reflect.TypeFor[seObjectHolder]()),
+			"reflector: seObject: reflector_test.seObject.Enum value {} is not an integer" + tail, true},
+		{"array value beside a marshaler", roots(reflect.TypeFor[seArrayHolder]()),
+			"reflector: seArray: reflector_test.seArray.Enum value [1] is not an integer" + tail, true},
+		// The node's type is read on a zero receiver; the live values the
+		// flipped node does not admit fail as for other flips.
+		{"live values beside a flip", roots(reflect.TypeFor[seLiveHolder]()),
+			"reflector: seLiveArm.oneOf[0].v: reflector_test.seLive.Enum value 1 constrains an integer but the type is written as a string", true},
+		{"live value without a flip", roots(reflect.TypeFor[sePlainLiveHolder]()),
+			`reflector: sePlainLiveArm.oneOf[0].v: reflector_test.sePlainLive.Enum value "x" is not an integer` + tail, true},
+		{"already flipped", roots(reflect.TypeFor[fcLevelIHolder]()),
+			"reflector: fcLevelI: reflector_test.fcLevelI.Enum value 0 constrains an integer but the type is written as a string", true},
+	})
+}

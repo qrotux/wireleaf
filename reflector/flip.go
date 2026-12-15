@@ -519,6 +519,63 @@ func flipEnum(t reflect.Type, n *apidoc.IRNode, vals []any, path string) error {
 	return nil
 }
 
+// scalarEnum refuses an Enum or NamedEnum value of t that the scalar node n,
+// t's walked shape at a reach, does not admit outside a flip. marshaler
+// reports a MarshalJSON visible at the reach: its values then take the node's
+// type only when they share one, so values of several JSON types are named.
+func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, path string) error {
+	typ := singleType(n.Types)
+	if n.Kind != apidoc.KindScalar || typ == "" {
+		return nil
+	}
+	method := enumMethod(t)
+	if marshaler {
+		var kinds []string
+		number := "integer"
+		for _, v := range vals {
+			b, err := json.Marshal(v)
+			if err != nil || len(b) == 0 {
+				continue
+			}
+			var k string
+			switch b[0] {
+			case 'n', '{', '[':
+				continue
+			case '"':
+				k = "string"
+			case 't', 'f':
+				k = "boolean"
+			default:
+				k = "number"
+				if _, ok := admits("integer", v); !ok {
+					number = "number"
+				}
+			}
+			if !slices.Contains(kinds, k) {
+				kinds = append(kinds, k)
+			}
+		}
+		if len(kinds) > 1 {
+			names := make([]string, len(kinds))
+			for i, k := range kinds {
+				if k == "number" {
+					k = number
+				}
+				names[i] = article(k)
+			}
+			return fmt.Errorf("reflector: %s: %v.%s values are of several JSON types (%s); a type with MarshalJSON takes its JSON type from its Enum values only when they share one",
+				path, methodOwner(t, method), method, strings.Join(names, ", "))
+		}
+	}
+	for _, v := range vals {
+		if b, ok := admits(typ, v); !ok {
+			return fmt.Errorf("reflector: %s: %v.%s value %s is not %s, the JSON type the type is written as; return values of that type",
+				path, methodOwner(t, method), method, b, article(typ))
+		}
+	}
+	return nil
+}
+
 // admits reports whether a node of JSON type typ admits the value v, and v's
 // JSON text. null is a matter of the node's nullability, not of its type.
 func admits(typ string, v any) ([]byte, bool) {

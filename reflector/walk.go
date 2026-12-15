@@ -899,6 +899,10 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if err := flipEnum(t, n, vals, path); err != nil {
 		return nil, err
 	}
+	codec, _ := visibleCodec(t, at.addressable)
+	if err := scalarEnum(t, n, vals, codec.MarshalJSON != jsonshape.NoMethod, path); err != nil {
+		return nil, err
+	}
 	if n.Kind == apidoc.KindRef && (len(armed) > 0 || len(vals) > 0) {
 		method := enumMethod(t)
 		if len(armed) > 0 {
