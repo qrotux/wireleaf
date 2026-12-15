@@ -560,9 +560,16 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 	if !at.fresh && !w.census() {
 		return nil, fail.reported(path, !at.val.IsValid())
 	}
+	// A retry's skip outlives this build: the reach's tags read t's enum
+	// after it, and must not read back a method the fallback left out.
+	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": true}
-	defer delete(w.skip, t)
-	return w.build(t, path, site, at, false)
+	n, err = w.build(t, path, site, at, false)
+	delete(w.skip, t)
+	if skipped {
+		w.skip[t] = skip
+	}
+	return n, err
 }
 
 // decide places t's definition by the census, once per pass. A definition

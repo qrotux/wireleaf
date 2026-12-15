@@ -690,6 +690,23 @@ type (
 	efInlineItemsEnumOld struct {
 		S []efInline `json:"s" items.enum:"1,2"`
 	}
+	// Behind two pointers a tag of the kind fails efInline's Enum, so the
+	// field falls back to its kind without methods, as efColor's does.
+	efInlineDeepMinimum struct {
+		D **efInline `json:"d" minimum:"1"`
+	}
+	efInlineDeepDefault struct {
+		D **efInline `json:"d" default:"1"`
+	}
+	efDeepMinimum struct {
+		D **efColor `json:"d" minimum:"1"`
+	}
+	efInlineDeepItems struct {
+		S []**efInline `json:"s" items.minimum:"1"`
+	}
+	efDeepItems struct {
+		S []**efColor `json:"s" items.minimum:"1"`
+	}
 )
 
 func (efInline) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
@@ -748,6 +765,16 @@ func TestEnumFlipTags(t *testing.T) {
 			"reflector: efInlineItemsMinimum.s: tag items.minimum constrains an integer but the field is written as a string", true},
 		{"inline items enum of the kind", roots(reflect.TypeFor[efInlineItemsEnumOld]()),
 			"reflector: efInlineItemsEnumOld.s: tag items.enum constrains an integer but the field is written as a string", true},
+		{"minimum behind two pointers", roots(reflect.TypeFor[efDeepMinimum]()),
+			`{` + prop("efDeepMinimum", "d", `{"type":["integer","null"],"minimum":1}`) + `}`, false},
+		{"inline minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepMinimum]()),
+			`{` + prop("efInlineDeepMinimum", "d", `{"type":["integer","null"],"minimum":1}`) + `}`, false},
+		{"inline default of the kind behind two pointers", roots(reflect.TypeFor[efInlineDeepDefault]()),
+			`{` + prop("efInlineDeepDefault", "d", `{"type":["integer","null"],"default":1}`) + `}`, false},
+		{"items minimum behind two pointers", roots(reflect.TypeFor[efDeepItems]()),
+			`{` + prop("efDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1}}`) + `}`, false},
+		{"inline items minimum behind two pointers", roots(reflect.TypeFor[efInlineDeepItems]()),
+			`{` + prop("efInlineDeepItems", "s", `{"type":"array","items":{"type":["integer","null"],"minimum":1}}`) + `}`, false},
 	})
 }
 
