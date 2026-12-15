@@ -9,6 +9,7 @@ require (
 )
 
 require (
+	github.com/qrotux/wireleaf/jsonshape v0.0.0-00010101000000-000000000000 // indirect
 	github.com/swaggest/jsonschema-go v0.3.79 // indirect
 	github.com/swaggest/refl v1.4.0 // indirect
 	golang.org/x/text v0.40.0 // indirect
@@ -22,3 +23,5 @@ replace github.com/qrotux/wireleaf => ../..
 // Tests drive the real reflector; production code of this module does not
 // import it.
 replace github.com/qrotux/wireleaf/reflector => ../../reflector
+
+replace github.com/qrotux/wireleaf/jsonshape => ../../jsonshape

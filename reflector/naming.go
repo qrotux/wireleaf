@@ -1,0 +1,91 @@
+package reflector
+
+import (
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/qrotux/wireleaf/apidoc"
+)
+
+// ComponentName returns the component name of t, after its pointers and
+// without an override: its Go type name, sanitised for a generic
+// instantiation (Page[pkg.Leaf] is PageLeaf), or "" for an unnamed type.
+func ComponentName(t reflect.Type) string {
+	t = apidoc.DerefType(t)
+	if t == nil {
+		return ""
+	}
+	name := t.Name()
+	if !strings.Contains(name, "[") {
+		return name
+	}
+	return sanitiseGenericName(name)
+}
+
+// sanitiseGenericName folds a generic instantiation's reflect name into the
+// component-name alphabet: every package qualifier goes, then each run of
+// [A-Za-z0-9_] becomes one piece with its first letter upper-cased.
+func sanitiseGenericName(name string) string {
+	var b strings.Builder
+	for _, tok := range strings.FieldsFunc(name, func(r rune) bool { return strings.ContainsRune("[],* ", r) }) {
+		// The qualifier ends at the last dot before an identifier, so the dots
+		// of a path such as gopkg.in/yaml.v3.Node all go with it.
+		for i := strings.LastIndexByte(tok, '.'); i >= 0; i = strings.LastIndexByte(tok[:i], '.') {
+			if r, _ := utf8.DecodeRuneInString(tok[i+1:]); r == '_' || unicode.IsLetter(r) {
+				tok = tok[i+1:]
+				break
+			}
+		}
+		for _, piece := range strings.FieldsFunc(tok, func(r rune) bool {
+			return r != '_' && (r < '0' || '9' < r) && (r < 'a' || 'z' < r) && (r < 'A' || 'Z' < r)
+		}) {
+			b.WriteString(strings.ToUpper(piece[:1]) + piece[1:])
+		}
+	}
+	return b.String()
+}
+
+// name is the component name of t in this call.
+func (w *walker) name(t reflect.Type) string {
+	if n, ok := w.overrides[t]; ok && n != "" {
+		return n
+	}
+	return ComponentName(t)
+}
+
+// checkNames refuses two different types claiming one component name, since
+// one component would silently stand for two shapes. Every emitted definition
+// claims its name, and so does every reached type with an override.
+func (w *walker) checkNames() error {
+	claims := map[string][]reflect.Type{}
+	claim := func(name string, t reflect.Type) {
+		if !slices.Contains(claims[name], t) {
+			claims[name] = append(claims[name], t)
+		}
+	}
+	for t, d := range w.defs {
+		if d.emitted() {
+			claim(w.name(t), t)
+		}
+	}
+	for t := range w.reached {
+		if n := w.overrides[t]; n != "" {
+			claim(n, t)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(claims)) {
+		ts := claims[name]
+		if len(ts) < 2 {
+			continue
+		}
+		key := func(t reflect.Type) string { return t.PkgPath() + "." + t.Name() }
+		slices.SortFunc(ts, func(a, b reflect.Type) int { return strings.Compare(key(a), key(b)) })
+		return fmt.Errorf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", name, ts[0], ts[1])
+	}
+	return nil
+}

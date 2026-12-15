@@ -46,6 +46,7 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 
 func Reflect[T any]() apidoc.Schema
 func ReflectType(t reflect.Type) apidoc.Schema
+func ComponentName(t reflect.Type) string
 ```
 
 - **`ReflectComponents`** is the `apidoc.Reflector` method and the primary
@@ -70,6 +71,10 @@ func ReflectType(t reflect.Type) apidoc.Schema
   Both **panic** on a non-struct `T` or a reflection failure: they are meant
   for registration and test time, never per-request. Reach for
   `ReflectComponents` when declaration order or exact numeric types matter.
+- **`ComponentName`** returns the component name of a type, after its
+  pointers, when no `overrides` entry applies (see "Naming and collisions"),
+  and `""` for an unnamed type. Code that keys components by Go type, such as
+  the huma bridge, uses it to find the name a type is emitted under.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
 calls; every `ReflectComponents` call builds its own engine. An Exposer that
@@ -177,6 +182,34 @@ not a wire element.
   the struct `JSONSchemaBytes` or `JSONSchema`, which wins over this rule; a
   Preparer on it is not applied. A struct that declares its own codec next to
   embeds without one keeps the marshaler rule of "Strict marshalers".
+- **The `embed` option** (`json:",embed"`) follows the linked
+  `encoding/json`. Go 1.27's default, backed by `encoding/json/v2`, writes the
+  field's members in place: a struct's fields become properties of the parent,
+  with the usual dominance, and a string-keyed map or a `json.RawMessage`
+  makes the parent's `additionalProperties` the map value's schema or `{}`.
+  `CloseObjects` leaves that `additionalProperties` as it is. The legacy
+  `encoding/json` (Go 1.26, or `GOEXPERIMENT=nojsonv2`) ignores the option and
+  nests the field under its Go name, so there a field that v2 would write in
+  place is an error: `reflector: <path>: option ,embed is not supported by
+  this encoding/json; build with Go 1.27 or drop the option`. That field is
+  exported, its tag has an empty name and the option spelled exactly `embed`,
+  and its type is, directly or behind one unnamed pointer, a struct, a map
+  whose key is of string kind with no codec method on the key or its pointer,
+  or `json.RawMessage`. The check follows the embedded structs legacy walks in
+  place, including one whose tag name legacy does not read (`json:"'x'"`).
+  An embedded field is refused only when the two implementations write it
+  differently: an embedded struct (or pointer to one) is walked in place by
+  both, and an embedded type whose `MarshalJSON` or `MarshalText` the parent
+  takes over (`json.RawMessage`) is written through that method by both, so
+  neither is refused; an embedded named map is. Every other field with the
+  option is an ordinary field on both: a name (`json:"in,embed"`,
+  `json:"-,embed"`), a slice, an interface, an integer- or codec-keyed map, a
+  named pointer type. An unexported field keeps the treatment it has without
+  the option. Three
+  spellings cannot be checked against v2 from the legacy implementation and
+  stay ordinary fields there, while Go 1.27 writes them in place: a name v2
+  does not read (`json:"'n',embed"`, `json:"\\,embed"`) and an option outside
+  the clean grammar (`json:",embed=1"`).
 - **Slices and arrays → array nodes** with an `items` schema for the element
   type.
 - **Maps → object nodes** with `additionalProperties` set to the value type's
@@ -309,6 +342,18 @@ same-named struct aside: the struct keeps the name. A scalar with an override do
 it is still inlined as `{"type":"string"}` rather than turned into a `$ref`.
 Two named collections (`type Labels []string` in two packages) or two structs
 with one name both become definitions, and remain an error.
+
+A **generic instantiation** is named by `ComponentName`'s rule, because its
+`reflect` name (`Page[example.com/app/sub.Leaf]`) lies outside the
+component-name alphabet: every package qualifier is dropped, the rest is split
+at every character outside `[A-Za-z0-9_]`, and the pieces are joined with
+their first letters upper-cased. `Page[main.Leaf]` is `PageLeaf`,
+`Pair[string,map[string]sub.Leaf]` is `PairStringMapStringLeaf`,
+`Page[struct { X int }]` is `PageStructXInt`. Slices and pointers leave no
+mark, so `Page[Leaf]`, `Page[*Leaf]` and `Page[[]Leaf]` reached in one call
+collide, as do `Page[a.Leaf]` and `Page[b.Leaf]`; give each one after the first
+an `overrides` entry. A non-generic name is kept as is, even outside the
+alphabet (`type Ünit` is `Ünit`).
 
 An **anonymous struct** has no type name, so it yields no definition: it is
 inlined where it appears, and as a root type it is simply absent from the

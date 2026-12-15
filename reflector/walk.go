@@ -1,0 +1,338 @@
+package reflector
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/jsonshape"
+)
+
+// walker is one walkComponents call: the definitions it builds and the types
+// it reaches.
+type walker struct {
+	policy    apidoc.NullabilityPolicy
+	overrides map[reflect.Type]string
+	defs      map[reflect.Type]*definition
+	// reached holds every definition candidate met, for the override claims.
+	reached map[reflect.Type]bool
+}
+
+// walkComponents is ReflectComponents on the own walk, which follows
+// encoding/json through jsonshape instead of the swaggest engine.
+func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	w := &walker{
+		policy:    r.policy(),
+		overrides: overrides,
+		defs:      map[reflect.Type]*definition{},
+		reached:   map[reflect.Type]bool{},
+	}
+	for _, t := range types {
+		st := apidoc.DerefType(t)
+		if st == nil || st.Kind() != reflect.Struct {
+			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
+		}
+		if !definable(st) {
+			// An unnamed root has no component; it is walked for its errors.
+			if _, err := w.build(st, st.String()); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		w.reached[st] = true
+		d, err := w.define(st)
+		if err != nil {
+			return nil, err
+		}
+		d.root = true
+	}
+	if err := w.checkNames(); err != nil {
+		return nil, err
+	}
+	// checkNames leaves one emitted type per name, so the names order them and
+	// the first validation error is the same in every run.
+	emitted := map[string]*definition{}
+	for t, d := range w.defs {
+		if d.emitted() {
+			emitted[w.name(t)] = d
+		}
+	}
+	out := make(map[string]*apidoc.IRNode, len(emitted))
+	for _, name := range slices.Sorted(maps.Keys(emitted)) {
+		n := component(emitted[name].node)
+		if r != nil && r.CloseObjects {
+			n = closeObjects(n)
+		}
+		if err := apidoc.ValidateComponent(name, n); err != nil {
+			return nil, fmt.Errorf("reflector: %w", err)
+		}
+		out[name] = n
+	}
+	return out, nil
+}
+
+// node is the schema of t at a reach: a $ref to t's definition, or an inline
+// schema. Pointers are transparent; the reach adds their null.
+func (w *walker) node(t reflect.Type, path string) (*apidoc.IRNode, error) {
+	t = apidoc.DerefType(t)
+	if !definable(t) {
+		return w.build(t, path)
+	}
+	w.reached[t] = true
+	d, err := w.define(t)
+	if err != nil {
+		return nil, err
+	}
+	if d.building || !d.inline {
+		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
+	}
+	c := *d.node
+	return &c, nil
+}
+
+// build is the schema of the non-pointer type t from its kind, or the fixed
+// schema of a well-known type. An interface type is never asked for methods:
+// its zero value is nil.
+func (w *walker) build(t reflect.Type, path string) (*apidoc.IRNode, error) {
+	switch {
+	case t.Kind() == reflect.Interface || t == rawMessageType:
+		return emptyOpaque(), nil
+	case t == timeType:
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date-time"}, nil
+	case isDate(t):
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date"}, nil
+	case t == byteSliceType:
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
+	case t == numberType:
+		// encoding/json writes a json.Number as a bare number literal.
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}, nil
+	case wellKnownUUID(t):
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "uuid",
+			Examples: []any{"248df4b7-aa70-47b8-a036-33ac447e668d"}}, nil
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		return w.object(t, path)
+	case reflect.Slice:
+		if base64Slice(t) {
+			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
+		}
+		return w.array(t, path)
+	case reflect.Array:
+		return w.array(t, path)
+	case reflect.Map:
+		if !encodableKey(t.Key()) {
+			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
+		}
+		ap, err := w.element(t.Elem(), path+".additionalProperties")
+		if err != nil {
+			return nil, err
+		}
+		return &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}, AdditionalProperties: ap}, nil
+	case reflect.Bool:
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"boolean"}}, nil
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}}, nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		zero := 0.0
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"integer"}, Minimum: &zero}, nil
+	case reflect.Float32, reflect.Float64:
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}, nil
+	case reflect.String:
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, nil
+	}
+	// uintptr is refused although encoding/json writes it as a number, as
+	// swaggest refuses it.
+	return nil, fmt.Errorf("reflector: %s: type %v is not supported by encoding/json", path, t)
+}
+
+func emptyOpaque() *apidoc.IRNode {
+	return &apidoc.IRNode{Kind: apidoc.KindOpaque, Opaque: json.RawMessage("{}")}
+}
+
+func wellKnownUUID(t reflect.Type) bool {
+	switch t.PkgPath() + "." + t.Name() {
+	case "github.com/google/uuid.UUID", "github.com/gofrs/uuid.UUID", "github.com/gofrs/uuid/v5.UUID":
+		return true
+	}
+	return false
+}
+
+// base64Slice reports a byte slice other than []byte itself that
+// encoding/json writes as a base64 string: a uint8 element with no write
+// method on it or its pointer, in a slice type that has none either.
+func base64Slice(t reflect.Type) bool {
+	if t.Elem().Kind() != reflect.Uint8 {
+		return false
+	}
+	e, s := jsonshape.CodecOf(t.Elem()), jsonshape.CodecOf(t)
+	return e.MarshalJSON == jsonshape.NoMethod && e.MarshalText == jsonshape.NoMethod &&
+		s.MarshalJSON == jsonshape.NoMethod && s.MarshalText == jsonshape.NoMethod
+}
+
+// encodableKey is legacy encoding/json's key set, plus AppendText where the
+// linked implementation calls it. A key is never addressable, so a pointer
+// method does not count.
+func encodableKey(k reflect.Type) bool {
+	switch k.Kind() {
+	case reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	}
+	c := jsonshape.CodecOf(k)
+	return c.MarshalText == jsonshape.ValueMethod || c.AppendText == jsonshape.ValueMethod && jsonshape.V2()
+}
+
+// object is a struct's object node, its properties the fields encoding/json
+// writes, in its order.
+func (w *walker) object(t reflect.Type, path string) (*apidoc.IRNode, error) {
+	if !jsonshape.V2() {
+		if err := legacyEmbed(t, path); err != nil {
+			return nil, err
+		}
+	}
+	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}}
+	for _, f := range jsonshape.Fields(t) {
+		if f.Embed {
+			ap, err := w.embedded(f.Type, path)
+			if err != nil {
+				return nil, err
+			}
+			n.AdditionalProperties = ap
+			continue
+		}
+		child, err := w.node(f.Type, path+"."+f.Name)
+		if err != nil {
+			return nil, err
+		}
+		verdict := w.policy(t.FieldByIndex(f.Index))
+		child = stripNull(child)
+		if verdict == apidoc.VerdictNull {
+			child = apidoc.Nullable(child)
+		}
+		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional})
+	}
+	return n, nil
+}
+
+// embedded is the additionalProperties of an object whose field of type ft
+// encoding/json writes in place under the embed option: a map's value at a
+// map-value reach, or anything for a json.RawMessage.
+func (w *walker) embedded(ft reflect.Type, path string) (*apidoc.IRNode, error) {
+	if ft.Name() == "" && ft.Kind() == reflect.Pointer {
+		ft = ft.Elem()
+	}
+	if ft == rawMessageType {
+		return emptyOpaque(), nil
+	}
+	return w.element(ft.Elem(), path+".additionalProperties")
+}
+
+func (w *walker) array(t reflect.Type, path string) (*apidoc.IRNode, error) {
+	items, err := w.element(t.Elem(), path+".items")
+	if err != nil {
+		return nil, err
+	}
+	return &apidoc.IRNode{Kind: apidoc.KindArray, Types: []string{"array"}, Items: items}, nil
+}
+
+// element is a slice, array or map element. encoding/json writes null for a
+// nil pointer element and no option omits it, so a pointer element admits
+// null.
+func (w *walker) element(et reflect.Type, path string) (*apidoc.IRNode, error) {
+	n, err := w.node(et, path)
+	if err != nil {
+		return nil, err
+	}
+	n = w.refNull(n, et)
+	if et.Kind() == reflect.Pointer {
+		n = apidoc.Nullable(n)
+	}
+	return n, nil
+}
+
+// legacyEmbed refuses a field that the v2-backed encoding/json writes in
+// place under the embed option while legacy writes it nested under its Go
+// name. It mirrors jsonshape's test statically: an exported field, an empty
+// tag name, the embed option spelled exactly, and a type the option applies
+// to. It follows the embeds legacy walks in place.
+func legacyEmbed(st reflect.Type, path string) error {
+	inProgress := map[reflect.Type]bool{}
+	var walk func(st reflect.Type, path string) error
+	walk = func(st reflect.Type, path string) error {
+		if inProgress[st] {
+			return nil
+		}
+		inProgress[st] = true
+		defer delete(inProgress, st)
+
+		for i := range st.NumField() {
+			f := st.Field(i)
+			tag := f.Tag.Get("json")
+			if tag == "-" {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			if name == "" && f.IsExported() && slices.Contains(strings.Split(opts, ","), "embed") &&
+				embedTakes(f.Type) && (!f.Anonymous || !embeddedAlike(f.Type)) {
+				return fmt.Errorf("reflector: %s.%s: option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option", path, f.Name)
+			}
+			ft := f.Type
+			if ft.Name() == "" && ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if f.Anonymous && ft.Kind() == reflect.Struct && !legacyValidTag(name) {
+				if err := walk(ft, path+"."+f.Name); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return walk(st, path)
+}
+
+// embeddedAlike reports an embedded field type that both implementations
+// write the same way with or without the embed option: a struct, whose
+// fields both walk in place, or a type whose MarshalJSON or MarshalText the
+// parent takes over, such as json.RawMessage.
+func embeddedAlike(ft reflect.Type) bool {
+	if ft.Name() == "" && ft.Kind() == reflect.Pointer {
+		ft = ft.Elem()
+	}
+	c := jsonshape.CodecOf(ft)
+	return ft.Kind() == reflect.Struct || c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod
+}
+
+// legacyValidTag is legacy encoding/json's isValidTag: a tag name it does not
+// read leaves an embedded struct walked in place, as an empty one does.
+func legacyValidTag(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", c):
+		case !unicode.IsLetter(c) && !unicode.IsDigit(c):
+			return false
+		}
+	}
+	return true
+}
+
+// embedTakes reports a type the embed option applies to, after at most one
+// unnamed pointer: a struct, json.RawMessage, or a map whose string-kind key
+// has no codec method.
+func embedTakes(ft reflect.Type) bool {
+	if ft.Name() == "" && ft.Kind() == reflect.Pointer {
+		ft = ft.Elem()
+	}
+	return ft.Kind() == reflect.Struct || ft == rawMessageType ||
+		ft.Kind() == reflect.Map && ft.Key().Kind() == reflect.String && jsonshape.CodecOf(ft.Key()) == (jsonshape.Codec{})
+}

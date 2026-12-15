@@ -1,0 +1,578 @@
+package reflector_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"unsafe"
+
+	"github.com/qrotux/wireleaf/internal/corpus"
+	"github.com/qrotux/wireleaf/jsonshape"
+	"github.com/qrotux/wireleaf/reflector"
+)
+
+func TestShadowingFieldKeepsItsType(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[corpus.DomFirst](), `{"DomFirst":{"type":"object","properties":{"x":{"type":"integer"},"k":{"type":"integer"}},"required":["x","k"]}}`},
+		{reflect.TypeFor[corpus.Dom](), `{"Dom":{"type":"object","properties":{"k":{"type":"integer"},"x":{"type":"integer"}},"required":["k","x"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}
+
+type (
+	wPort     uint16
+	wPortHold struct {
+		P *wPort `json:"p"`
+		I wPort2 `json:"i"`
+	}
+	wPort2 struct {
+		V wPort `json:"v"`
+	}
+)
+
+// A named unsigned type is inlined at a pointer reach and a value reach
+// alike, so the order of the roots that reach it changes nothing.
+func TestTrivialRootIsOrderIndependent(t *testing.T) {
+	hold, port2 := reflect.TypeFor[wPortHold](), reflect.TypeFor[wPort2]()
+	want := `{"wPort2":{"type":"object","properties":{"v":{"type":"integer","minimum":0}},"required":["v"]},` +
+		`"wPortHold":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0},"i":{"$ref":"#/components/schemas/wPort2"}},"required":["p","i"]}}`
+	if got := walkJSON(t, nil, hold, port2); got != want {
+		t.Errorf("[wPortHold, wPort2]:\n got  %s\n want %s", got, want)
+	}
+	if got := walkJSON(t, nil, port2, hold); got != want {
+		t.Errorf("[wPort2, wPortHold]:\n got  %s\n want %s", got, want)
+	}
+
+	want = `{"PtrPort":{"type":"object","properties":{"p":{"type":["integer","null"],"minimum":0},"v":{"type":"integer","minimum":0}},"required":["p","v"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[corpus.PtrPort]()); got != want {
+		t.Errorf("PtrPort:\n got  %s\n want %s", got, want)
+	}
+}
+
+type (
+	GLeaf struct {
+		A int `json:"a"`
+	}
+	GPage[T any] struct {
+		Items []T `json:"items"`
+	}
+	GPair[K comparable, V any] struct {
+		K K `json:"k"`
+		V V `json:"v"`
+	}
+	GTree[T any] struct {
+		V    T          `json:"v"`
+		Kids []GTree[T] `json:"kids"`
+	}
+	gPages struct {
+		A GPage[GLeaf]   `json:"a"`
+		B GPage[[]GLeaf] `json:"b"`
+	}
+	Ünit struct {
+		N int `json:"n"`
+	}
+)
+
+func TestGenericComponentNames(t *testing.T) {
+	for in, want := range map[string]string{
+		"Page[main.Leaf]":                                      "PageLeaf",
+		"Page[example.com/gen/v2/sub.Leaf]":                    "PageLeaf",
+		"Page[[]example.com/gen/v2/sub.Leaf]":                  "PageLeaf",
+		"Page[*example.com/gen/v2/sub.Leaf]":                   "PageLeaf",
+		"Pair[string,map[string]example.com/gen/v2/sub.Leaf]":  "PairStringMapStringLeaf",
+		"Page[main.Page[int]]":                                 "PagePageInt",
+		"Page[struct { X int }]":                               "PageStructXInt",
+		"Page[interface {}]":                                   "PageInterface",
+		"Page[github.com/go-chi/x.Leaf]":                       "PageLeaf",
+		"Page[gopkg.in/yaml.v3.Node]":                          "PageNode",
+		"Pair[example.com/a.Leaf,*gopkg.in/yaml.v3.Node]":      "PairLeafNode",
+		"Page[map[example.com/a.Key][]example.com/b/v2.Value]": "PageMapKeyValue",
+	} {
+		if got := reflector.SanitiseGenericName(in); got != want {
+			t.Errorf("SanitiseGenericName(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	for _, c := range []struct {
+		t    reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[GPage[GLeaf]](), "GPageGLeaf"},
+		{reflect.TypeFor[*GPage[GLeaf]](), "GPageGLeaf"},
+		{reflect.TypeFor[GPair[string, map[string]GLeaf]](), "GPairStringMapStringGLeaf"},
+		{reflect.TypeFor[GPage[GPage[int]]](), "GPageGPageInt"},
+		{reflect.TypeFor[GLeaf](), "GLeaf"},
+		{reflect.TypeFor[Ünit](), "Ünit"},
+		{reflect.TypeFor[GPage[Ünit]](), "GPageNit"},
+		{reflect.TypeFor[struct{ A int }](), ""},
+		{reflect.TypeFor[[]GLeaf](), ""},
+	} {
+		if got := reflector.ComponentName(c.t); got != c.want {
+			t.Errorf("ComponentName(%v) = %q, want %q", c.t, got, c.want)
+		}
+	}
+
+	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},` +
+		`"GPageGLeaf":{"type":"object","properties":{"items":{"type":"array","items":{"$ref":"#/components/schemas/GLeaf"}}},"required":["items"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[GPage[GLeaf]]()); got != want {
+		t.Errorf("GPage[GLeaf]:\n got  %s\n want %s", got, want)
+	}
+	want = `{"Ünit":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[Ünit]()); got != want {
+		t.Errorf("Ünit:\n got  %s\n want %s", got, want)
+	}
+
+	_, err := reflectWith(t, nil, reflect.TypeFor[gPages]())
+	a, b := reflect.TypeFor[GPage[GLeaf]](), reflect.TypeFor[GPage[[]GLeaf]]()
+	if a.Name() > b.Name() {
+		a, b = b, a
+	}
+	wantErr := fmt.Sprintf("reflector: component name %q claimed by both %v and %v; use ReflectComponents' overrides to give one of them a distinct component name", "GPageGLeaf", a, b)
+	if err == nil || err.Error() != wantErr {
+		t.Errorf("gPages: error %v, want %s", err, wantErr)
+	}
+}
+
+func TestGenericRecursiveName(t *testing.T) {
+	want := `{"GTreeInt":{"type":"object","properties":{"v":{"type":"integer"},"kids":{"type":"array","items":{"$ref":"#/components/schemas/GTreeInt"}}},"required":["v","kids"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[GTree[int]]()); got != want {
+		t.Errorf("GTree[int]:\n got  %s\n want %s", got, want)
+	}
+}
+
+type (
+	neBoolKey struct {
+		V map[bool]int `json:"v"`
+	}
+	neFloatKey struct {
+		V map[float64]int `json:"v"`
+	}
+	neStringKey struct {
+		V map[string]int `json:"v"`
+	}
+	neChan struct {
+		C chan int `json:"c"`
+	}
+	neFunc struct {
+		F func() `json:"f"`
+	}
+	neComplex struct {
+		X complex128 `json:"x"`
+	}
+	neUnsafe struct {
+		P unsafe.Pointer `json:"p"`
+	}
+	neUintptr struct {
+		U uintptr `json:"u"`
+	}
+	neNested struct {
+		L []map[string]chan int `json:"l"`
+	}
+	neFixed struct {
+		A int `json:"a"`
+	}
+)
+
+func TestNamedErrors(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[neBoolKey](), "reflector: neBoolKey.v: map key type bool is not encodable by encoding/json"},
+		{reflect.TypeFor[neFloatKey](), "reflector: neFloatKey.v: map key type float64 is not encodable by encoding/json"},
+		{reflect.TypeFor[neChan](), "reflector: neChan.c: type chan int is not supported by encoding/json"},
+		{reflect.TypeFor[neFunc](), "reflector: neFunc.f: type func() is not supported by encoding/json"},
+		{reflect.TypeFor[neComplex](), "reflector: neComplex.x: type complex128 is not supported by encoding/json"},
+		{reflect.TypeFor[neUnsafe](), "reflector: neUnsafe.p: type unsafe.Pointer is not supported by encoding/json"},
+		{reflect.TypeFor[neUintptr](), "reflector: neUintptr.u: type uintptr is not supported by encoding/json"},
+		{reflect.TypeFor[neNested](), "reflector: neNested.l.items.additionalProperties: type chan int is not supported by encoding/json"},
+	} {
+		_, err := reflectWith(t, nil, c.root)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%v: error %v, want %s", c.root, err, c.want)
+		}
+	}
+
+	// The caller fixes: a string key, and the field removed.
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[neStringKey](), `{"neStringKey":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["v"]}}`},
+		{reflect.TypeFor[neFixed](), `{"neFixed":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}
+
+type (
+	embIn struct {
+		Y int    `json:"y"`
+		Z string `json:"z"`
+	}
+	EmbAnonIn struct {
+		W int `json:"w"`
+	}
+	embInPtr   *embIn
+	embTextKey string
+
+	embStructHolder struct {
+		X  int   `json:"x"`
+		In embIn `json:",embed"`
+	}
+	embPtrStructHolder struct {
+		X  int    `json:"x"`
+		In *embIn `json:",embed"`
+	}
+	embAnonHolder struct {
+		EmbAnonIn `json:",embed"`
+		X         int `json:"x"`
+	}
+	embAnonPtrHolder struct {
+		*EmbAnonIn `json:",embed"`
+		X          int `json:"x"`
+	}
+	EmbAnonDict      map[string]int
+	embAnonMapHolder struct {
+		EmbAnonDict `json:",embed"`
+		X           int `json:"x"`
+	}
+	embAnonRawHolder struct {
+		json.RawMessage `json:",embed"`
+		X               int `json:"x"`
+	}
+	embDomIn struct {
+		X string `json:"x"`
+		Y int    `json:"y"`
+	}
+	embDom struct {
+		X  int      `json:"x"`
+		In embDomIn `json:",embed"`
+	}
+	embMid struct {
+		Y  int   `json:"y"`
+		In embIn `json:",embed"`
+	}
+	embNestHolder struct {
+		X   int    `json:"x"`
+		Mid embMid `json:",embed"`
+	}
+	embAnyHolder struct {
+		X int            `json:"x"`
+		M map[string]any `json:",embed"`
+	}
+	embKey       string
+	embKeyHolder struct {
+		X int            `json:"x"`
+		M map[embKey]int `json:",embed"`
+	}
+	embTwoMaps struct {
+		A map[string]int    `json:",embed"`
+		B map[string]string `json:",embed"`
+		X int               `json:"x"`
+	}
+	embOptsHolder struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed,omitempty,string"` //nolint:staticcheck // fixture: options the embed option drops
+	}
+	embUnexpHolder struct {
+		embIn `json:",embed"`
+		X     int `json:"x"`
+	}
+	EmbQuotedIn struct {
+		M map[string]int `json:",embed"`
+	}
+	embQuoted struct {
+		EmbQuotedIn `json:"'q'"` //nolint:staticcheck // fixture: a name legacy does not read
+		X           int          `json:"x"`
+	}
+	embMapHolder struct {
+		X int              `json:"x"`
+		M map[string]GLeaf `json:",embed"`
+	}
+	embStrMapHolder struct {
+		M map[string]string `json:",embed"`
+		X int               `json:"x"`
+	}
+	embMapPtrHolder struct {
+		X int             `json:"x"`
+		M *map[string]int `json:",embed"`
+	}
+	embRawHolder struct {
+		X int             `json:"x"`
+		R json.RawMessage `json:",embed"`
+	}
+	embRawPtrHolder struct {
+		X int              `json:"x"`
+		R *json.RawMessage `json:",embed"`
+	}
+	embIgnored struct {
+		In embIn              `json:"in,embed"`
+		D  map[string]int     `json:"-,embed"` //nolint:staticcheck // fixture: the key "-"
+		L  []int              `json:",embed"`
+		MI map[int]string     `json:",embed"`
+		MK map[embTextKey]int `json:",embed"`
+		P  embInPtr           `json:",embed"`
+		A  any                `json:",embed"`
+	}
+	embJunk struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed=1"` //nolint:staticcheck // fixture: an option outside the clean grammar
+	}
+)
+
+func (k embTextKey) MarshalText() ([]byte, error) { return []byte(k), nil }
+
+func TestEmbedOption(t *testing.T) {
+	const leaf = `"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}`
+	honoured := []struct {
+		root      reflect.Type
+		field, v2 string
+		close     bool
+	}{
+		{reflect.TypeFor[embStructHolder](), "In",
+			`{"embStructHolder":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+		{reflect.TypeFor[embPtrStructHolder](), "In",
+			`{"embPtrStructHolder":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+		{reflect.TypeFor[embDom](), "In",
+			`{"embDom":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"}},"required":["x","y"]}}`, false},
+		{reflect.TypeFor[embNestHolder](), "Mid",
+			`{"embNestHolder":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"z":{"type":"string"}},"required":["x","y","z"]}}`, false},
+		{reflect.TypeFor[embAnyHolder](), "M",
+			`{"embAnyHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
+		{reflect.TypeFor[embKeyHolder](), "M",
+			`{"embKeyHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+		// Two embedded maps at one depth cancel out: neither is written.
+		{reflect.TypeFor[embTwoMaps](), "A",
+			`{"embTwoMaps":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"]}}`, false},
+		// The other options do not keep the field from being written in place.
+		{reflect.TypeFor[embOptsHolder](), "M",
+			`{"embOptsHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+		{reflect.TypeFor[embAnonMapHolder](), "EmbAnonDict",
+			`{"embAnonMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+		{reflect.TypeFor[embMapHolder](), "M",
+			`{` + leaf + `,"embMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/GLeaf"}}}`, false},
+		{reflect.TypeFor[embMapHolder](), "M",
+			`{"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"],"additionalProperties":false},"embMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/GLeaf"}}}`, true},
+		{reflect.TypeFor[embStrMapHolder](), "M",
+			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, false},
+		{reflect.TypeFor[embStrMapHolder](), "M",
+			`{"embStrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string"}}}`, true},
+		{reflect.TypeFor[embMapPtrHolder](), "M",
+			`{"embMapPtrHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
+		{reflect.TypeFor[embRawHolder](), "R",
+			`{"embRawHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
+		{reflect.TypeFor[embRawPtrHolder](), "R",
+			`{"embRawPtrHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
+	}
+	for _, c := range honoured {
+		r := &reflector.Reflector{CloseObjects: c.close}
+		if jsonshape.V2() {
+			if got := walkJSON(t, r, c.root); got != c.v2 {
+				t.Errorf("%v (close %v):\n got  %s\n want %s", c.root, c.close, got, c.v2)
+			}
+			continue
+		}
+		_, err := reflectWith(t, r, c.root)
+		want := "reflector: " + c.root.Name() + "." + c.field + ": option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option"
+		if err == nil || err.Error() != want {
+			t.Errorf("%v: error %v, want %s", c.root, err, want)
+		}
+	}
+
+	// Legacy walks an embed whose tag name it does not read in place, so the
+	// embed option on a field inside it is refused there too.
+	want := `{"embQuoted":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`
+	if jsonshape.V2() {
+		if got := walkJSON(t, nil, reflect.TypeFor[embQuoted]()); got != want {
+			t.Errorf("embQuoted:\n got  %s\n want %s", got, want)
+		}
+	} else {
+		_, err := reflectWith(t, nil, reflect.TypeFor[embQuoted]())
+		want = "reflector: embQuoted.EmbQuotedIn.M: option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option"
+		if err == nil || err.Error() != want {
+			t.Errorf("embQuoted: error %v, want %s", err, want)
+		}
+	}
+
+	// An embedded struct is walked in place by both implementations, so the
+	// option changes nothing there.
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[embAnonHolder](), `{"embAnonHolder":{"type":"object","properties":{"w":{"type":"integer"},"x":{"type":"integer"}},"required":["w","x"]}}`},
+		{reflect.TypeFor[embAnonPtrHolder](), `{"embAnonPtrHolder":{"type":"object","properties":{"w":{"type":"integer"},"x":{"type":"integer"}},"required":["w","x"]}}`},
+		{reflect.TypeFor[embUnexpHolder](), `{"embUnexpHolder":{"type":"object","properties":{"y":{"type":"integer"},"z":{"type":"string"},"x":{"type":"integer"}},"required":["y","z","x"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+
+	// An unexported field is skipped by both implementations, option or not.
+	unexported := reflect.StructOf([]reflect.StructField{
+		{Name: "u", PkgPath: "github.com/qrotux/wireleaf/reflector_test", Type: reflect.TypeFor[map[string]int](), Tag: `json:",embed"`},
+		{Name: "X", Type: reflect.TypeFor[int](), Tag: `json:"x"`},
+	})
+	holder := reflect.StructOf([]reflect.StructField{{Name: "H", Type: unexported, Tag: `json:"h"`}})
+	if _, err := reflectWith(t, nil, holder); err != nil {
+		t.Errorf("unexported embed field: %v", err)
+	}
+	if got := reflect.New(unexported).Elem().Interface(); jsonOf(t, got) != `{"x":0}` {
+		t.Errorf("json.Marshal of the unexported embed field's struct = %s, want {\"x\":0}", jsonOf(t, got))
+	}
+
+	// Both implementations write a struct embedding json.RawMessage through
+	// its MarshalJSON, so the option is not refused there either.
+	if _, err := reflectWith(t, nil, reflect.TypeFor[embAnonRawHolder]()); err != nil {
+		t.Errorf("embAnonRawHolder: %v", err)
+	}
+
+	// Forms the v2-backed encoding/json does not honour are ordinary fields on
+	// both implementations.
+	want = `{"embIgnored":{"type":"object","properties":{` +
+		`"in":{"$ref":"#/components/schemas/embIn"},` +
+		`"-":{"type":"object","additionalProperties":{"type":"integer"}},` +
+		`"L":{"type":"array","items":{"type":"integer"}},` +
+		`"MI":{"type":"object","additionalProperties":{"type":"string"}},` +
+		`"MK":{"type":"object","additionalProperties":{"type":"integer"}},` +
+		`"P":{"anyOf":[{"$ref":"#/components/schemas/embIn"},{"type":"null"}]},` +
+		`"A":{}},"required":["in","-","L","MI","MK","P","A"]},` +
+		`"embIn":{"type":"object","properties":{"y":{"type":"integer"},"z":{"type":"string"}},"required":["y","z"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[embIgnored]()); got != want {
+		t.Errorf("embIgnored:\n got  %s\n want %s", got, want)
+	}
+
+	// An option outside the clean grammar is read as embed by the v2-backed
+	// encoding/json only, and legacy cannot ask it, so there it stays a field.
+	want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`
+	if !jsonshape.V2() {
+		want = `{"embJunk":{"type":"object","properties":{"x":{"type":"integer"},"M":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["x","M"]}}`
+	}
+	if got := walkJSON(t, nil, reflect.TypeFor[embJunk]()); got != want {
+		t.Errorf("embJunk:\n got  %s\n want %s", got, want)
+	}
+}
+
+type (
+	wRecA struct {
+		B *wRecB `json:"b"`
+	}
+	wRecB struct {
+		A []wRecA `json:"a"`
+	}
+	wRecMap struct {
+		Kids map[string]wRecMap `json:"kids"`
+	}
+	wRecList     []wRecList
+	wRecListHold struct {
+		L wRecList `json:"l"`
+	}
+)
+
+func TestRecursiveDefinitions(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[wRecA](), `{"wRecA":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/wRecB"},{"type":"null"}]}},"required":["b"]},"wRecB":{"type":"object","properties":{"a":{"type":"array","items":{"$ref":"#/components/schemas/wRecA"}}},"required":["a"]}}`},
+		{reflect.TypeFor[wRecMap](), `{"wRecMap":{"type":"object","properties":{"kids":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/wRecMap"}}},"required":["kids"]}}`},
+		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"$ref":"#/components/schemas/wRecList"}},"wRecListHold":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/wRecList"}},"required":["l"]}}`},
+		{reflect.TypeFor[corpus.Node](), `{"Node":{"type":"object","properties":{"kids":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null"}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}
+
+type (
+	GLeafAlias   = GLeaf
+	wAliasHolder struct {
+		A GLeaf      `json:"a"`
+		B GLeafAlias `json:"b"`
+	}
+)
+
+func TestAliasSharesComponent(t *testing.T) {
+	want := `{"GLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"wAliasHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/GLeaf"},"b":{"$ref":"#/components/schemas/GLeaf"}},"required":["a","b"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[wAliasHolder]()); got != want {
+		t.Errorf("wAliasHolder:\n got  %s\n want %s", got, want)
+	}
+}
+
+type (
+	wEmpty       struct{}
+	wEmptyHolder struct {
+		E  wEmpty            `json:"e"`
+		A  struct{}          `json:"a"`
+		L  []wEmpty          `json:"l"`
+		M  map[string]wEmpty `json:"m"`
+		P  *struct{}         `json:"p"`
+		AL []struct{}        `json:"al"`
+	}
+)
+
+// The expected bytes are the ones the swaggest engine gives.
+func TestEmptyStructs(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[wEmpty](), `{"wEmpty":{"type":"object"}}`},
+		{reflect.TypeFor[wEmptyHolder](), `{"wEmpty":{"type":"object"},"wEmptyHolder":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/wEmpty"},"a":{"type":"object"},"l":{"type":"array","items":{"$ref":"#/components/schemas/wEmpty"}},"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/wEmpty"}},"p":{"type":["object","null"]},"al":{"type":"array","items":{"type":"object"}}},"required":["e","a","l","m","p","al"]}}`},
+	} {
+		if got := walkJSON(t, nil, c.root); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}
+
+func TestReflectComponentsConcurrent(t *testing.T) {
+	roots := []reflect.Type{
+		reflect.TypeFor[corpus.Named](), reflect.TypeFor[corpus.Node](), reflect.TypeFor[wRecA](),
+		reflect.TypeFor[GTree[int]](), reflect.TypeFor[wEmptyHolder](), reflect.TypeFor[corpus.EmbPtr](),
+	}
+	want := walkJSON(t, nil, roots...)
+	var wg sync.WaitGroup
+	errs := make(chan string, 16)
+	for range 16 {
+		wg.Go(func() {
+			out, err := reflectWith(t, nil, roots...)
+			if err != nil {
+				errs <- err.Error()
+				return
+			}
+			b, _ := json.Marshal(out)
+			if string(b) != want {
+				errs <- string(b)
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for e := range errs {
+		t.Errorf("concurrent reflection differs: %s", strings.TrimSpace(e))
+	}
+}
+
+func jsonOf(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	return string(b)
+}
