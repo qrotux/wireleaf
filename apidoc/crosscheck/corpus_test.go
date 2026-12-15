@@ -77,11 +77,7 @@ func TestCorpusGolden(t *testing.T) {
 		if c.Name == "BadTag" {
 			continue
 		}
-		roots := c.Roots
-		if roots == nil {
-			roots = []reflect.Type{c.T}
-		}
-		b.WriteString(c.Name + "\t" + reflectLine(t, roots) + "\n")
+		b.WriteString(c.Name + "\t" + reflectLine(t, caseRoots(c)) + "\n")
 	}
 	checkGolden(t, "testdata/corpus.golden", b.String())
 }
