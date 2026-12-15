@@ -85,13 +85,17 @@ func fieldShape[B any](t *testing.T) string {
 }
 
 // checkBodyNull pins the served request schema of a top-level B body and that
-// its nulls, at every depth, are the reflector's for a B field.
+// its nulls, at every depth, are the reflector's for a B field, unless
+// wantShape is empty.
 func checkBodyNull[B any](t *testing.T, wantSchema, wantShape string) {
 	t.Helper()
 	_, api := humatest.New(t, NewConfig("t", "1"))
 	got := putBody[B](t, api, "/b")
 	if got != wantSchema {
 		t.Errorf("%v body schema = %s, want %s", reflect.TypeFor[B](), got, wantSchema)
+	}
+	if wantShape == "" {
+		return
 	}
 	var m any
 	if err := json.Unmarshal([]byte(got), &m); err != nil {
@@ -132,7 +136,57 @@ func TestNonStructBodyNullFollowsTheWire(t *testing.T) {
 			checkBodyNull[[2]int](t,
 				`{"items":{"format":"int64","type":"integer"},"maxItems":2,"minItems":2,"type":"array"}`,
 				"array[integer]")
+			checkBodyNull[[]*BodyNullSub](t,
+				`{"items":{"anyOf":[{"$ref":"#/components/schemas/BodyNullSub"},{"enum":[null],"type":"null"}]},"type":["array","null"]}`,
+				"array|null[ref|null]")
+			checkBodyNull[[]**BodyNullSub](t,
+				`{"items":{"anyOf":[{"$ref":"#/components/schemas/BodyNullSub"},{"enum":[null],"type":"null"}]},"type":["array","null"]}`,
+				"array|null[ref|null]")
+			checkBodyNull[map[string]*BodyNullSub](t,
+				`{"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/BodyNullSub"},{"enum":[null],"type":"null"}]},"type":["object","null"]}`,
+				"object|null{ref|null}")
+			checkBodyNull[[]*string](t,
+				`{"items":{"type":["string","null"]},"type":["array","null"]}`,
+				"array|null[string|null]")
+			checkBodyNull[[]*[2]int](t,
+				`{"items":{"items":{"format":"int64","type":"integer"},"maxItems":2,"minItems":2,"type":["array","null"]},"type":["array","null"]}`,
+				"array|null[array|null[integer]]")
+			// huma inlines a codec type the reflector makes a component, so
+			// only the nulls are compared.
+			checkBodyNull[[]*BodyNullCodec](t,
+				`{"items":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"type":["array","null"]}`,
+				"")
+			checkBodyNull[map[string]*BodyNullCodecMap](t,
+				`{"additionalProperties":{"additionalProperties":{"format":"int64","type":"integer"},"type":["object","null"]},"type":["object","null"]}`,
+				"")
 		})
+	}
+}
+
+// BodyNullCodec and BodyNullCodecMap write their own JSON, so only a nil
+// pointer to one is null.
+type (
+	BodyNullCodec    []int
+	BodyNullCodecMap map[string]int
+	BodyNullAttrs    map[string]string
+)
+
+func (BodyNullCodec) MarshalJSON() ([]byte, error)    { return []byte(`[]`), nil }
+func (BodyNullCodecMap) MarshalJSON() ([]byte, error) { return []byte(`{}`), nil }
+
+// TestBoundElementAdmitsNull pins that a codec-less map element huma answers
+// as a bound component's $ref admits null, as a nil one is written.
+func TestBoundElementAdmitsNull(t *testing.T) {
+	cfg := NewConfig("t", "1")
+	c := BridgeOf(cfg.OpenAPI).Components()
+	c.Add("BodyNullAttrs", apidoc.RawFragment(map[string]any{
+		"type": "object", "additionalProperties": map[string]any{"type": "string"},
+	}))
+	c.RegisterType(reflect.TypeFor[BodyNullAttrs](), "BodyNullAttrs")
+	_, api := humatest.New(t, cfg)
+	want := `{"items":{"anyOf":[{"$ref":"#/components/schemas/BodyNullAttrs"},{"enum":[null],"type":"null"}]},"type":["array","null"]}`
+	if got := putBody[[]BodyNullAttrs](t, api, "/attrs"); got != want {
+		t.Errorf("[]BodyNullAttrs body schema = %s, want %s", got, want)
 	}
 }
 
@@ -147,6 +201,8 @@ func TestNonStructBodyAcceptsNullElements(t *testing.T) {
 	registerBody[[][]string](api, "post-lists", "/lists")
 	registerBody[map[string][]int](api, "post-map", "/map")
 	registerBody[[]BodyNullSub](api, "post-subs", "/subs")
+	registerBody[[]*BodyNullSub](api, "post-ptr-subs", "/ptr-subs")
+	registerBody[map[string]*BodyNullSub](api, "post-ptr-map", "/ptr-map")
 	for _, c := range []struct {
 		path, body string
 		ok         bool
@@ -155,6 +211,9 @@ func TestNonStructBodyAcceptsNullElements(t *testing.T) {
 		{"/lists", `null`, true},
 		{"/map", `{"a":null,"b":[1]}`, true},
 		{"/subs", `[null]`, false},
+		{"/ptr-subs", `[null,{"a":1}]`, true},
+		{"/ptr-subs", `[{}]`, false},
+		{"/ptr-map", `{"x":null,"y":{"a":1}}`, true},
 	} {
 		r := api.Post(c.path, strings.NewReader(c.body))
 		if ok := r.Code < 300; ok != c.ok {

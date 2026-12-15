@@ -141,9 +141,10 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     DERIVED as an envelope — before any reflection, so the document describes
 //     the envelope rather than the Go field shape;
 //  6. a type wireleaf does not model as a component is generated inline by huma
-//     itself (see the boundary-idiom note at the top of this file), with null
-//     added to an element the reflector substitutes when its entry is Null or
-//     the element is a pointer;
+//     itself (see the boundary-idiom note at the top of this file), with the
+//     null encoding/json writes: a nil-able slice, map or []byte admits null,
+//     a fixed-length array does not, and an element admits null by the
+//     reflector's element rule (see elementNull);
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
@@ -447,9 +448,11 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 }
 
 // elementNull adds null to the element of s, huma's schema for the slice,
-// array or map t, when the reflector substitutes t's element and, as the
-// reflector does, the entry is Null or the element a pointer: Schema answers
-// the element by its As and drops the pointer huma would read null from.
+// array or map t, by the reflector's element rule: a pointer, an interface, a
+// slice or map the default policy makes VerdictNull as a field, or a
+// substitute with a Null entry. huma answers a component's $ref, and a
+// substitute's As, with no null of its own; an element huma already marks
+// nullable stays as it is.
 func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 	switch t.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
@@ -459,7 +462,9 @@ func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema 
 	if t.Implements(schemaProviderType) || reflect.PointerTo(t).Implements(schemaProviderType) {
 		return s // the provider's own schema, which may be shared
 	}
-	if sub, ok := b.substituteOf(t.Elem()); !ok || !sub.Null && t.Elem().Kind() != reflect.Pointer {
+	et := t.Elem()
+	if sub, ok := b.substituteOf(et); et.Kind() != reflect.Interface &&
+		apidoc.DefaultNullability(reflect.StructField{Type: et}) != apidoc.VerdictNull && (!ok || !sub.Null) {
 		return s
 	}
 	if s.Items != nil {

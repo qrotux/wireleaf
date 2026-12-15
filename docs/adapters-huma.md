@@ -296,7 +296,10 @@ component name; (5) the success-envelope derivation (before any reflection);
 `SchemaProvider`/`TextUnmarshaler` implementors) → huma's own `SchemaFromType`,
 recursing back through the bridge, with the null `encoding/json` writes: a
 slice, map or `[]byte` without a codec method of its own is nullable and a
-fixed-length array is not, whatever `huma.DefaultArrayNullable` says, so a
+fixed-length array is not, whatever `huma.DefaultArrayNullable` says, and an
+element admits `null` by the reflector's element rule (a pointer, an interface,
+or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
+`anyOf[$ref, {"type":"null"}]`), so a
 top-level body and its elements read as a struct field of the same type does in
 the reflector (a codec or `SchemaProvider` type keeps huma's answer, and the
 rule reaches parameter schemas huma builds through the registry too); (7) everything else → canonical reflector,
