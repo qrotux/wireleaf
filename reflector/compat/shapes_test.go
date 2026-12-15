@@ -2,35 +2,13 @@ package compat
 
 import (
 	"reflect"
+	"testing"
 
 	"github.com/google/uuid"
 	"github.com/swaggest/jsonschema-go"
 
-	"github.com/qrotux/wireleaf/internal/corpus"
+	"github.com/qrotux/wireleaf/reflector"
 )
-
-// compatCases are the differential's shapes that need swaggest's own types or
-// a uuid, which internal/corpus cannot import, and the template shapes.
-var compatCases = []corpus.Case{
-	{Name: "hk-X2", Group: "hook", T: reflect.TypeFor[HkX2]()},
-	{Name: "hk-X2P", Group: "hook", T: reflect.TypeFor[HkX2P]()},
-	{Name: "hk-P1", Group: "hook", T: reflect.TypeFor[HkP1]()},
-	{Name: "hk-P2", Group: "hook", T: reflect.TypeFor[HkP2]()},
-	{Name: "PrepRoundTripProps", Group: "prepare", T: reflect.TypeFor[PrepProps]()},
-	{Name: "PrepRoundTripRequired", Group: "prepare", T: reflect.TypeFor[PrepRequired]()},
-	{Name: "PrepRoundTripItems", Group: "prepare", T: reflect.TypeFor[PrepItemsHolder]()},
-	{Name: "PrepRoundTripExtra", Group: "prepare", T: reflect.TypeFor[PrepExtraHolder]()},
-	{Name: "PrepFlip", Group: "prepare", T: reflect.TypeFor[PrepFlipHolder]()},
-	{Name: "PrepFlipRoot", Group: "prepare", T: reflect.TypeFor[PrepFlipText]()},
-	{Name: "FmtNode", Group: "cycle", T: reflect.TypeFor[FmtHolder]()},
-	{Name: "TemplateIface", Group: "template", T: reflect.TypeFor[TemplateIface]()},
-	{Name: "DepInTemplate", Group: "template", T: reflect.TypeFor[DepInTemplate]()},
-	{Name: "NilTemplate", Group: "template", T: reflect.TypeFor[NilTemplate]()},
-	{Name: "SwDate", Group: "swaggest", T: reflect.TypeFor[SwDate]()},
-	{Name: "SwStruct", Group: "swaggest", T: reflect.TypeFor[SwStruct]()},
-	{Name: "SwStructEmbed", Group: "swaggest", T: reflect.TypeFor[SwStructEmbed]()},
-	{Name: "UUIDField", Group: "wellknown", T: reflect.TypeFor[UUIDField]()},
-}
 
 // XE declares a string through an Exposer and writes one through MarshalJSON,
 // so a reach that ignores the Exposer is a StrictMarshalers report.
@@ -56,14 +34,6 @@ func (*XEP) JSONSchema() (jsonschema.Schema, error) {
 }
 
 func (XEP) MarshalJSON() ([]byte, error) { return []byte(`"xep"`), nil }
-
-type HkX2 struct {
-	V []**XE `json:"v"`
-}
-
-type HkX2P struct {
-	V **XEP `json:"v"`
-}
 
 // PrepS adds a format and an enum through a Preparer and has no codec method.
 type PrepS string
@@ -257,4 +227,22 @@ type SwStructEmbed struct {
 
 type UUIDField struct {
 	ID uuid.UUID `json:"id"`
+}
+
+// TestSwaggestShapes pins the bytes of the swaggest-typed shapes no other test
+// reflects: Preparer edits read back into properties, items, map values and
+// required, templates holding a value, and swaggest's Date.
+func TestSwaggestShapes(t *testing.T) {
+	cases := []acCase{
+		{"preparer edits properties", types(reflect.TypeFor[PrepProps]()), `{"PrepProps":{"type":"object","properties":{"a":{"type":"integer","minimum":1,"description":"edited"},"b":{"type":"string"}},"required":["a"]}}`, false},
+		{"preparer marks required", types(reflect.TypeFor[PrepRequired]()), `{"PrepRequired":{"type":"object","properties":{"a":{"type":["integer","null"]},"b":{"type":"string"}},"required":["a"]}}`, false},
+		{"preparer edits items", types(reflect.TypeFor[PrepItemsHolder]()), `{"PrepItems":{"type":"array","minItems":1,"items":{"type":"string","minLength":2}},"PrepItemsHolder":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/PrepItems"},"s":{"type":"array","items":{"$ref":"#/components/schemas/PrepItems"}}},"required":["l","s"]}}`, false},
+		{"preparer edits map values", types(reflect.TypeFor[PrepExtraHolder]()), `{"PrepExtra":{"type":"object","additionalProperties":{"type":"integer","maximum":9},"x-prep":"map"},"PrepExtraHolder":{"type":"object","properties":{"m":{"$ref":"#/components/schemas/PrepExtra"}},"required":["m"]}}`, false},
+		{"template holding an interface value", types(reflect.TypeFor[TemplateIface]()), `{"IfaceArm":{"oneOf":[{"type":"object","properties":{"payload":{"$ref":"#/components/schemas/IfaceLeaf"}},"required":["payload"]},{"type":"string"}]},"IfaceLeaf":{"type":"object","properties":{"b":{"type":"string"}},"required":["b"]},"IfaceTmpl":{"type":"object","properties":{"payload":{}},"required":["payload"]},"TemplateIface":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/IfaceArm"},"w":{"$ref":"#/components/schemas/IfaceTmpl"},"l":{"$ref":"#/components/schemas/IfaceLeaf"}},"required":["a","w","l"]}}`, false},
+		{"populated template", types(reflect.TypeFor[DepInTemplate]()), `{"Dep":{"type":"string","format":"a"},"DepArm":{"oneOf":[{"$ref":"#/components/schemas/DepTmpl"},{"type":"integer"}]},"DepInTemplate":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/DepArm"}},"required":["a"]},"DepTmpl":{"type":"object","properties":{"d":{"$ref":"#/components/schemas/Dep"}},"required":["d"]}}`, false},
+		{"nil pointer template", types(reflect.TypeFor[NilTemplate]()), `{"NilArm":{"oneOf":[{"$ref":"#/components/schemas/NilLeaf"},{"type":"string"}]},"NilLeaf":{"type":"object","properties":{"b":{"type":"string"}},"required":["b"],"description":"nil template"},"NilTemplate":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/NilArm"}},"required":["a"]}}`, false},
+		{"swaggest Date", types(reflect.TypeFor[SwDate]()), `{"SwDate":{"type":"object","properties":{"d":{"type":"string","format":"date"},"pd":{"type":["string","null"],"format":"date"}},"required":["d","pd"]}}`, false},
+	}
+	checkAcceptance(t, &reflector.Reflector{}, cases)
+	checkAcceptance(t, &reflector.Reflector{StrictMarshalers: true}, cases)
 }
