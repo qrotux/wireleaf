@@ -453,14 +453,16 @@ error (see "Errors"): that nested map value has no component to refer to.
   another type, a `default`, `const`, `example`, `examples` or `enum` value of
   another type or a text no type of the node reads (`NaN` and `Inf` among
   them), or an integer value outside the Go kind's range or a number beyond a
-  `float32` is an error (see "Flipped nodes" for the table of keywords and
-  types). An `enum` tag that is a JSON array is taken as written, its values
+  `float32` or `float64` is an error (see "Flipped nodes" for the table of
+  keywords and types). An `enum` tag that is a JSON array is taken as written, its values
   checked so; otherwise each part of its comma list, untrimmed (`enum:"1, 2"`
   on an `int` refuses `" 2"`), is parsed by the node's JSON type: a string as
   written, an integer by `strconv.ParseInt`/`ParseUint` in the range of the Go
   kind (any integer where the Go type has no integer kind, such as `big.Int`,
   one beyond 64 bits kept exactly, as in the JSON array form), a number by
   `strconv.ParseFloat` at the kind's size, a boolean by `strconv.ParseBool`.
+  Two values JSON writes alike are an error in either form (`enum:"1,true"`
+  on a `*bool`, `enum:"1,01"` on an `int`).
   An array or object node takes only the JSON array form (`enum:"[[1,2]]"` on
   `[]int`); its error on a comma list points to `items.enum` /
   `additionalProperties.enum`. A pointer adds null to the values, so `*int`
@@ -571,7 +573,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `default`, `const` or `example` that reads as JSON `null` on a typed field whose verdict admits null (`*int` with `default:"null"`) | `tag <k> value null is not supported: a null default, const or example cannot be written; drop the tag` | drop the tag |
 | on an `,embed` field (Go 1.27), a dialect keyword or `enum`, `default`, `const`, `example`, `examples` or `doc` that names no node: without a prefix (`minProperties`, `description`), under `items.`, or on a `json.RawMessage` under `additionalProperties.` | `tag <k> reaches no schema: encoding/json writes an ,embed field's members in place of the field` | a map's values take `additionalProperties.<k>`; otherwise drop the tag |
 | on a blank `_` field, `default`, `const`, `enum`, `doc` or any key under `items.` or `additionalProperties.` | `tag <k> is not read on a blank _ field, which sets the object's own keywords` | drop the tag, or put it on the field it constrains |
-| an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| an `enum` tag, at any prefix, comma list or JSON array, listing two values JSON writes alike (`enum:"1,true"` on a `*bool`, `enum:"1,01"` on an `int`, `enum:"1,1.0"` on a `float64`, `items.enum:"t,true"` on a `[]bool`) | `tag <k> lists <v> twice`, `<v>` the value as JSON text | list each value once |
 | a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, judged on the `float64` the document writes (`maximum:"1000"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `maximum:"9223372036854775807"` on an `int64`, `2^63` as a `float64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |

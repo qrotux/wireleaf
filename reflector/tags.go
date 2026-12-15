@@ -222,21 +222,25 @@ func (w *walker) typeHint(n *apidoc.IRNode, t reflect.Type) []string {
 // checkInlineValue does: by the first JSON type of n that parses it, else as
 // JSON, else as a bracketed list of strings for an array of strings. A text
 // that none of n's types reads is refused at path; on a node with no type it
-// is the dialect's error, under field's path when field is set. A JSON null on
-// a typed node is refused too, as a value of another type unless nullable,
-// the field's verdict, admits null.
-func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.StructTag, key, field, path string, nullable bool) (any, bool, error) {
+// is the dialect's error, under field's path when field is set; a number
+// beyond float64 is out of range for t's float kind. A JSON null on a typed
+// node is refused too, as a value of another type unless nullable, the
+// field's verdict, admits null.
+func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, key, field, path string, nullable bool) (any, bool, error) {
 	raw, ok := tag.Lookup(key)
 	if !ok {
 		return nil, false, nil
 	}
-	has := func(t string) bool { return slices.Contains(types, t) }
+	has := func(typ string) bool { return slices.Contains(types, typ) }
+	wide := false
 	if has("number") {
 		// NaN and ±Inf, which JSON cannot write, are left to another type or
 		// refused as a text no type reads, as enumPart refuses them.
-		if v, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
+		v, err := strconv.ParseFloat(raw, 64)
+		if err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			return v, true, nil
 		}
+		wide = errors.Is(err, strconv.ErrRange)
 	}
 	if has("integer") {
 		v, err := strconv.ParseInt(raw, 10, 64)
@@ -285,6 +289,13 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.Struc
 		return strings.Split(raw[1:len(raw)-1], ","), true, nil
 	}
 	if checked := checkedTypes(types); checked != nil {
+		if wide {
+			kind := reflect.Float64
+			if t != nil && kindType(t) == "number" {
+				kind = t.Kind()
+			}
+			return nil, false, rangeErr(path, key, raw, kind.String())
+		}
 		return nil, false, notOfType(path, key, strconv.Quote(raw), checked)
 	}
 	err = fmt.Errorf("parsing %s as JSON: %w", key, err)
@@ -297,11 +308,15 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, tag reflect.Struc
 // enumValues reads the enum tag key by the node's JSON types: a JSON array
 // as written, its values checked, else a comma list each part of which one
 // of the types parses. t, the dereferenced Go type, sizes an integer or a
-// number where its kind is written as that type.
+// number where its kind is written as that type. Two values JSON writes
+// alike are refused.
 func enumValues(raw string, types []string, t reflect.Type, key, path string) ([]any, error) {
 	var out []any
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
-		return out, checkList(raw, out, types, t, key, path)
+		if err = checkList(raw, out, types, t, key, path); err != nil {
+			return nil, err
+		}
+		return out, distinct(out, key, path)
 	}
 	types = checkedTypes(types)
 	parts := strings.Split(raw, ",")
@@ -318,7 +333,21 @@ func enumValues(raw string, types []string, t reflect.Type, key, path string) ([
 		}
 		out = append(out, v)
 	}
-	return out, nil
+	return out, distinct(out, key, path)
+}
+
+// distinct refuses the first of vals whose JSON text an earlier one has:
+// a comma list reads 1 and true, or 1 and 1.0, as the same value.
+func distinct(vals []any, key, path string) error {
+	seen := make(map[string]bool, len(vals))
+	for _, v := range vals {
+		b, _ := json.Marshal(v)
+		if seen[string(b)] {
+			return fmt.Errorf("reflector: %s: tag %s lists %s twice", path, key, b)
+		}
+		seen[string(b)] = true
+	}
+	return nil
 }
 
 // enumPart parses s by the first of types that reads it, a node with no type
@@ -429,7 +458,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	types := w.typeHint(n, f.Type)
 	t := apidoc.DerefType(f.Type)
 	var none conversion
-	v, ok, err := w.inlineValue(n, types, f.Tag, "default", f.Name, path, nullable)
+	v, ok, err := w.inlineValue(n, types, t, f.Tag, "default", f.Name, path, nullable)
 	if err != nil {
 		return nil, none, err
 	}
@@ -441,7 +470,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
-	if v, ok, err = w.inlineValue(n, types, f.Tag, "const", "", path, nullable); err != nil {
+	if v, ok, err = w.inlineValue(n, types, t, f.Tag, "const", "", path, nullable); err != nil {
 		return nil, none, err
 	} else if ok {
 		if err = checkValue(types, t, "const", v, f.Tag.Get("const"), path); err != nil {
@@ -536,7 +565,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	if encode == nil {
 		encode = func(v any) any { return v }
 	}
-	v, ok, err := w.inlineValue(n, types, tag, "example", field, path, nullable)
+	v, ok, err := w.inlineValue(n, types, t, tag, "example", field, path, nullable)
 	if err != nil {
 		return nil, err
 	}
@@ -688,7 +717,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		if key == "default" {
 			field = f.Name
 		}
-		v, ok, err := w.inlineValue(kind, kind.Types, f.Tag, key, field, path, nullable)
+		v, ok, err := w.inlineValue(kind, kind.Types, t, f.Tag, key, field, path, nullable)
 		if err != nil {
 			return nil, none, err
 		}

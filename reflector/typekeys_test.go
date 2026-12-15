@@ -128,6 +128,18 @@ type (
 	tkFloat32Default struct {
 		V float32 `json:"v" default:"1e39"`
 	}
+	tkFloat64DefaultWide struct {
+		V float64 `json:"v" default:"1e400"`
+	}
+	tkFloat32ConstWide struct {
+		V float32 `json:"v" const:"1e400"`
+	}
+	tkFloat64ExampleWide struct {
+		V float64 `json:"v" example:"-1e400"`
+	}
+	tkFloat64StringDefaultWide struct {
+		V float64 `json:"v,string" default:"1e400"`
+	}
 	// tkStrInt is written as a string or an integer.
 	tkStrInt        int
 	tkStrIntMinimum struct {
@@ -221,6 +233,15 @@ func TestTypeKeys(t *testing.T) {
 			`reflector: tkFloatInf.v: tag example value "Inf" is not a number` + tail, true},
 		{"default out of float32", roots(reflect.TypeFor[tkFloat32Default]()),
 			"reflector: tkFloat32Default.v: tag default value 1e39 is out of range for float32", true},
+		// A text beyond float64 is named by the kind, as an enum part is.
+		{"default out of float64", roots(reflect.TypeFor[tkFloat64DefaultWide]()),
+			"reflector: tkFloat64DefaultWide.v: tag default value 1e400 is out of range for float64", true},
+		{"const out of float32", roots(reflect.TypeFor[tkFloat32ConstWide]()),
+			"reflector: tkFloat32ConstWide.v: tag const value 1e400 is out of range for float32", true},
+		{"example below float64", roots(reflect.TypeFor[tkFloat64ExampleWide]()),
+			"reflector: tkFloat64ExampleWide.v: tag example value -1e400 is out of range for float64", true},
+		{",string default out of float64", roots(reflect.TypeFor[tkFloat64StringDefaultWide]()),
+			"reflector: tkFloat64StringDefaultWide.v: tag default value 1e400 is out of range for float64", true},
 		// The article names the first type besides null.
 		{"maxLength on a pointer to an integer", roots(reflect.TypeFor[tkPtrIntMaxLength]()),
 			"reflector: tkPtrIntMaxLength.v: tag maxLength does not apply to an integer" + tail, true},
@@ -335,6 +356,27 @@ type (
 	teInt8Wide struct {
 		V int8 `json:"v" enum:"1,300"`
 	}
+	teFloat64Wide struct {
+		V float64 `json:"v" enum:"1,1e400"`
+	}
+	teBoolPtrTwice struct {
+		V *bool `json:"v" enum:"1,true"`
+	}
+	teIntTwice struct {
+		V int `json:"v" enum:"1,01"`
+	}
+	teFloatTwice struct {
+		V float64 `json:"v" enum:"1,1.0"`
+	}
+	teStringJSONTwice struct {
+		V string `json:"v" enum:"[\"a\",\"a\"]"`
+	}
+	teItemsBoolTwice struct {
+		V []bool `json:"v" items.enum:"t,true"`
+	}
+	teStringOptionTwice struct {
+		V int `json:"v,string" enum:"1,+1"`
+	}
 )
 
 // TestEnumByNodeType pins that an enum tag is read by the JSON type the field
@@ -402,6 +444,21 @@ func TestEnumByNodeType(t *testing.T) {
 			"reflector: teInt64Wide.v: tag enum value 99999999999999999999 is out of range for int64", true},
 		{"out of int8", roots(reflect.TypeFor[teInt8Wide]()),
 			"reflector: teInt8Wide.v: tag enum value 300 is out of range for int8", true},
+		{"out of float64", roots(reflect.TypeFor[teFloat64Wide]()),
+			"reflector: teFloat64Wide.v: tag enum value 1e400 is out of range for float64", true},
+		// Values are compared as JSON writes them, after each is parsed.
+		{"bool twice", roots(reflect.TypeFor[teBoolPtrTwice]()),
+			"reflector: teBoolPtrTwice.v: tag enum lists true twice", true},
+		{"integer twice", roots(reflect.TypeFor[teIntTwice]()),
+			"reflector: teIntTwice.v: tag enum lists 1 twice", true},
+		{"number twice", roots(reflect.TypeFor[teFloatTwice]()),
+			"reflector: teFloatTwice.v: tag enum lists 1 twice", true},
+		{"JSON string twice", roots(reflect.TypeFor[teStringJSONTwice]()),
+			`reflector: teStringJSONTwice.v: tag enum lists "a" twice`, true},
+		{"items bool twice", roots(reflect.TypeFor[teItemsBoolTwice]()),
+			"reflector: teItemsBoolTwice.v: tag items.enum lists true twice", true},
+		{",string integer twice", roots(reflect.TypeFor[teStringOptionTwice]()),
+			"reflector: teStringOptionTwice.v: tag enum lists 1 twice", true},
 	})
 }
 
