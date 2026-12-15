@@ -495,7 +495,7 @@ are not part of that check: the walk raises them where it meets them.
 | `T` and `*T` given with different entries | `given twice through pointers with different entries` | one entry; identical entries are accepted |
 | a key requested as a root | `a substituted type cannot be a requested root` | request the type that holds it |
 | a `,string` option `encoding/json` heeds, on a field whose type is a key | `<path>: the ,string option is decided by the key's own type; drop the option` | drop the option |
-| an `As` that reaches its own key again with no named type between (`As` `[]K`, `map[string]K`, an anonymous struct or an `InlineJSONSchema()` helper holding `K`) | `As <T> reaches the key again without a named type; name the recursive part` | give the recursive part a named type, which becomes a component and cuts the recursion with a `$ref` |
+| an `As` that reaches its own key again with no named type between (`As` `[]K`, `map[string]K`, an anonymous struct or an `InlineJSONSchema()` helper holding `K` with no cycle of its own) | `As <T> reaches the key again without a named type; name the recursive part` | give the recursive part a named type, which becomes a component and cuts the recursion with a `$ref` |
 
 The name check, the `component` tag's errors and the rejected constructs keep
 their wording.
@@ -590,8 +590,9 @@ An `InlineJSONSchema()` type that reaches itself again through types the walk
 inlines, such as `type Node struct{ Children []Node }`, is a component
 referenced at every reach, as if it had no marker. Every marked type on such a
 cycle is one, whichever the walk enters first, while a marked type the cycle
-only reaches stays inline; a cycle through a `Substitutes` key stays that
-key's error.
+only reaches stays inline. A cycle through a `Substitutes` key does not make
+a marked type a component, but one that is a component by its own cycle cuts
+the key's recursion as a named type does.
 
 A declaration is read from its JSON bytes, so the user's value is never edited.
 A Preparer receives `T`'s own schema with references as
@@ -829,7 +830,8 @@ type meant to stay inline declares `InlineJSONSchema()`. An unnamed `As`
 (`[]string`, `map[string]any`) is inline, and `As` `any` or `json.RawMessage`
 gives `{}`. An inline `As` has no `$ref` to cut a recursion, so it cannot hold
 its own key unless a named type stands between (`As` `[]Node`, where `Node`
-holds `K`, is accepted).
+holds `K`, is accepted), or an `InlineJSONSchema()` type on the way is a
+component by a cycle of its own (see "Schema methods").
 
 **Precedence.** For a type `K`, the first that applies describes it: its
 `Substitutes` entry; its own `JSONSchema` or `JSONSchemaBytes`; its row of the
@@ -957,6 +959,11 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   option, or embed by value.
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch.
+- **A dense cycle of inline types.** The first walk of a cycle of
+  `InlineJSONSchema()` types follows every path through them, so when many
+  such types nearly all reach each other its time grows factorially with
+  their number; a cycle where they reach each other through one hub type
+  stays linear.
 - **Compatibility strings.** Rule 6 keeps `big.Int`, `big.Float`, `decimal.Decimal`
   and text pairs as `{"type":"string"}`, as swaggest describes them, although
   `big.Int` writes a JSON number.
