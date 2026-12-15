@@ -1,0 +1,117 @@
+package reflector
+
+import (
+	"cmp"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/qrotux/wireleaf/jsonshape"
+)
+
+// strictLabel is why StrictMarshalers reports a type at a reach. A lower
+// label wins when one type's reaches give several.
+type strictLabel uint8
+
+const (
+	labelNone strictLabel = iota
+	// The schema is the kind walk or a compatibility string, neither of
+	// which describes what MarshalJSON writes.
+	labelMarshaler
+	// A field or root written by a pointer-receiver method only when
+	// json.Marshal is given a pointer: the schema assumes it is.
+	labelPointerCodec
+	// A map value written from its fields, which the schema describes, but
+	// read by an unmarshal method.
+	labelMapValue
+	// A struct root kept as an object although it writes text.
+	labelText
+)
+
+var strictLabelText = [...]string{
+	labelMarshaler:    "json.Marshaler",
+	labelPointerCodec: "pointer-receiver codec: written as its fields when marshalled through a value",
+	labelMapValue:     "pointer-receiver codec in a map value: written as its fields, read by its method",
+	labelText:         "encoding.TextMarshaler",
+}
+
+// strictReach is the label t gets at a reach through k pointers.
+func strictReach(t reflect.Type, k int, at reach) strictLabel {
+	c, lost := visibleCodec(t, k > 0 || at.addressable)
+	full := jsonshape.CodecOf(t)
+	switch {
+	case c.MarshalJSON != jsonshape.NoMethod:
+		return labelMarshaler
+	case at.kind == reachRoot && textRoot(t):
+		return labelText
+	case k == 0 && (at.kind == reachRoot || at.kind == reachField) &&
+		(full.MarshalJSON == jsonshape.PointerMethod || full.MarshalText == jsonshape.PointerMethod):
+		return labelPointerCodec
+	case k == 0 && at.kind == reachMapValue && lost &&
+		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
+		return labelMapValue
+	}
+	return labelNone
+}
+
+// report records the label of t at a reach through k pointers, in the
+// definition being built. A type with a fixed or opaque schema is never
+// reported, nor is anything under a `component` tag, which replaces the
+// value with a $ref.
+func (w *walker) report(t reflect.Type, k int, at reach) {
+	if w.reports == nil || w.untracked > 0 || fixedSchema(t) != nil || opaqueCodecStruct(t) {
+		return
+	}
+	l := strictReach(t, k, at)
+	if l == labelNone {
+		return
+	}
+	byType := w.reports[w.ctx]
+	if byType == nil {
+		byType = map[reflect.Type]strictLabel{}
+		w.reports[w.ctx] = byType
+	}
+	if prev, ok := byType[t]; !ok || l < prev {
+		byType[t] = l
+	}
+}
+
+// strictErr lists every type reported in a live context that acked does not
+// acknowledge, with its strongest label.
+func (w *walker) strictErr(acked map[reflect.Type]bool, live map[reflect.Type]bool) error {
+	merged := map[reflect.Type]strictLabel{}
+	for ctx, byType := range w.reports {
+		if ctx != nil && !live[ctx] {
+			continue
+		}
+		for t, l := range byType {
+			if prev, ok := merged[t]; !ok || l < prev {
+				merged[t] = l
+			}
+		}
+	}
+	type entry struct{ name, label string }
+	var entries []entry
+	for t, l := range merged {
+		if acked[t] {
+			continue
+		}
+		name := t.String()
+		if t.Name() != "" {
+			name = t.PkgPath() + "." + t.Name()
+		}
+		entries = append(entries, entry{name, strictLabelText[l]})
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	slices.SortFunc(entries, func(a, b entry) int {
+		return cmp.Or(strings.Compare(a.name, b.name), strings.Compare(a.label, b.label))
+	})
+	list := make([]string, len(entries))
+	for i, en := range entries {
+		list[i] = en.name + " (" + en.label + ")"
+	}
+	return fmt.Errorf("reflector: StrictMarshalers: %d type(s) write their own JSON but are reflected from their Go fields, which may not match the bytes they write; acknowledge each in Reflector.Marshalers and describe the difference with a Set delta: %s", len(entries), strings.Join(list, ", "))
+}

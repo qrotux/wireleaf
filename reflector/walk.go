@@ -26,6 +26,19 @@ type walker struct {
 	// from it; both name the errors the engine reports while walking.
 	root  reflect.Type
 	trail []string
+	// roots holds every requested type, known before any is walked, since a
+	// definition's form depends on whether its type is one.
+	roots map[reflect.Type]bool
+	// ctx is the type whose definition is being built, nil outside any.
+	// uses and reports are kept per ctx, so that a definition built only to
+	// be compared with a reach's own form adds no component and no report
+	// unless something references it.
+	ctx  reflect.Type
+	uses map[reflect.Type]map[reflect.Type]bool
+	// reports is nil unless StrictMarshalers is set.
+	reports map[reflect.Type]map[reflect.Type]strictLabel
+	// untracked counts the `component`-tagged fields being walked.
+	untracked int
 }
 
 // walkComponents is ReflectComponents on the own walk, which follows
@@ -36,6 +49,16 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		overrides: overrides,
 		defs:      map[reflect.Type]*definition{},
 		reached:   map[reflect.Type]bool{},
+		roots:     map[reflect.Type]bool{},
+		uses:      map[reflect.Type]map[reflect.Type]bool{},
+	}
+	if r != nil && r.StrictMarshalers {
+		w.reports = map[reflect.Type]map[reflect.Type]strictLabel{}
+	}
+	for _, t := range types {
+		if st := apidoc.DerefType(t); st != nil {
+			w.roots[st] = true
+		}
 	}
 	for _, t := range types {
 		st := apidoc.DerefType(t)
@@ -43,9 +66,10 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t)
 		}
 		w.root = st
+		w.report(st, pointers(t), reach{kind: reachRoot, addressable: true})
 		if !definable(st) {
 			// An unnamed root has no component; it is walked for its errors.
-			if _, err := w.build(st, st.String(), nil); err != nil {
+			if _, err := w.build(st, st.String(), nil, true, true); err != nil {
 				return nil, err
 			}
 			continue
@@ -57,8 +81,23 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		}
 		d.root = true
 	}
+	live := w.live()
+	for t, d := range w.defs {
+		d.live = live[t]
+	}
 	if err := w.checkNames(); err != nil {
 		return nil, err
+	}
+	if w.reports != nil {
+		acked := map[reflect.Type]bool{}
+		for t, ok := range r.Marshalers {
+			if ok {
+				acked[apidoc.DerefType(t)] = true
+			}
+		}
+		if err := w.strictErr(acked, live); err != nil {
+			return nil, err
+		}
 	}
 	// checkNames leaves one emitted type per name, so the names order them and
 	// the first validation error is the same in every run.
@@ -83,18 +122,40 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 }
 
 // node is the schema of t at a reach: a $ref to t's definition, or an inline
-// schema. Pointers are transparent; the reach adds their null. site carries
-// the tags of the field being walked, which never reach a definition.
-func (w *walker) node(t reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
+// schema. Pointers are transparent for the shape; the reach adds their null,
+// and they make pointer methods visible. site carries the tags of the field
+// being walked, which never reach a definition.
+func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	k := pointers(t)
 	t = apidoc.DerefType(t)
+	visible := k > 0 || at.addressable
+	w.report(t, k, at)
 	if !definable(t) {
-		return w.build(t, path, site)
+		return w.build(t, path, site, visible, false)
 	}
 	w.reached[t] = true
 	d, err := w.define(t)
 	if err != nil {
 		return nil, err
 	}
+	// A text-writing root's definition is the object while every other reach
+	// writes the string, also one met while that object is being built.
+	if d.building && w.roots[t] && textRoot(t) && textString(t, visible, false) {
+		return w.build(t, path, site, visible, false)
+	}
+	if !d.building && w.formDiffers(t, visible) {
+		own, err := w.build(t, path, nil, visible, false)
+		if err != nil {
+			return nil, err
+		}
+		if !sameSchema(own, d.node) {
+			if site == nil {
+				return own, nil
+			}
+			return w.build(t, path, site, visible, false)
+		}
+	}
+	w.use(t)
 	if d.building || !d.inline {
 		if err := w.sharedTags(t, site); err != nil {
 			return nil, err
@@ -105,25 +166,42 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite) (*apidoc.IRNod
 	return &c, nil
 }
 
-// build is the schema of the non-pointer type t from its kind, or the fixed
-// schema of a well-known type. An interface type is never asked for methods:
-// its zero value is nil.
-func (w *walker) build(t reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
+// fixedSchema is the schema of a well-known type, the same at every reach,
+// or nil. An interface type is never asked for methods: its zero value is
+// nil.
+func fixedSchema(t reflect.Type) *apidoc.IRNode {
 	switch {
 	case t.Kind() == reflect.Interface || t == rawMessageType:
-		return emptyOpaque(), nil
+		return emptyOpaque()
 	case t == timeType:
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date-time"}, nil
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date-time"}
 	case isDate(t):
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date"}, nil
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "date"}
 	case t == byteSliceType:
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}
 	case t == numberType:
 		// encoding/json writes a json.Number as a bare number literal.
-		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}, nil
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"number"}}
 	case wellKnownUUID(t):
 		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "uuid",
-			Examples: []any{"248df4b7-aa70-47b8-a036-33ac447e668d"}}, nil
+			Examples: []any{"248df4b7-aa70-47b8-a036-33ac447e668d"}}
+	}
+	return nil
+}
+
+// build is the schema of the non-pointer type t: a well-known type's fixed
+// schema, what its codec methods write, else its kind. visible reports that
+// encoding/json can call t's pointer methods here; asRoot that t is a
+// requested root's definition.
+func (w *walker) build(t reflect.Type, path string, site *tagSite, visible, asRoot bool) (*apidoc.IRNode, error) {
+	if n := fixedSchema(t); n != nil {
+		return n, nil
+	}
+	switch {
+	case opaqueCodecStruct(t):
+		return emptyOpaque(), nil
+	case textString(t, visible, asRoot):
+		return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}, nil
 	}
 	switch t.Kind() {
 	case reflect.Struct:
@@ -132,14 +210,14 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite) (*apidoc.IRNo
 		if base64Slice(t) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, Format: "base64"}, nil
 		}
-		return w.array(t, path, site)
+		return w.array(t, path, site, true)
 	case reflect.Array:
-		return w.array(t, path, site)
+		return w.array(t, path, site, visible)
 	case reflect.Map:
 		if !encodableKey(t.Key()) {
 			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
 		}
-		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}")
+		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}", reach{kind: reachMapValue})
 		if err != nil {
 			return nil, err
 		}
@@ -159,6 +237,15 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite) (*apidoc.IRNo
 	// uintptr is refused although encoding/json writes it as a number, as
 	// swaggest refuses it.
 	return nil, fmt.Errorf("reflector: %s: type %v is not supported by encoding/json", path, t)
+}
+
+// pointers is the number of pointers t is reached through.
+func pointers(t reflect.Type) int {
+	k := 0
+	for t.Kind() == reflect.Pointer {
+		t, k = t.Elem(), k+1
+	}
+	return k
 }
 
 func emptyOpaque() *apidoc.IRNode {
@@ -261,9 +348,16 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 	if f.AsString {
 		n, c, err = w.stringOption(sf, path)
 	} else {
+		_, tagged := f.Tag.Lookup("component")
+		if tagged {
+			w.untracked++
+		}
 		w.trail = append(w.trail, f.Name)
-		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path})
+		n, err = w.node(f.Type, path, &tagSite{tag: f.Tag, path: path}, reach{kind: reachField, addressable: true})
 		w.trail = w.trail[:len(w.trail)-1]
+		if tagged {
+			w.untracked--
+		}
 		if err == nil {
 			n, c, err = w.fieldTags(n, sf, path)
 		}
@@ -298,11 +392,12 @@ func (w *walker) embedded(ft reflect.Type, path string, site *tagSite) (*apidoc.
 	if ft == rawMessageType {
 		return emptyOpaque(), nil
 	}
-	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}")
+	return w.element(ft.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}", reach{kind: reachMapValue})
 }
 
-func (w *walker) array(t reflect.Type, path string, site *tagSite) (*apidoc.IRNode, error) {
-	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]")
+// array is a slice or array node; addressable is whether its elements are.
+func (w *walker) array(t reflect.Type, path string, site *tagSite, addressable bool) (*apidoc.IRNode, error) {
+	items, err := w.element(t.Elem(), path+".items", site.elem("items."), "[]", reach{kind: reachElem, addressable: addressable})
 	if err != nil {
 		return nil, err
 	}
@@ -313,9 +408,9 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite) (*apidoc.IRNo
 // site's prefix. encoding/json writes null for a nil pointer element and no
 // option omits it, so a pointer element admits null. step is the element's
 // segment of the engine's path.
-func (w *walker) element(et reflect.Type, path string, site *tagSite, step string) (*apidoc.IRNode, error) {
+func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
 	w.trail = append(w.trail, step)
-	n, err := w.node(et, path, site)
+	n, err := w.node(et, path, site, at)
 	w.trail = w.trail[:len(w.trail)-1]
 	if err != nil {
 		return nil, err

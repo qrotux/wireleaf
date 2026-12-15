@@ -453,7 +453,7 @@ func (w *walker) stringOption(f reflect.StructField, path string) (*apidoc.IRNod
 		}
 	}
 	t := apidoc.DerefType(f.Type)
-	kind, err := w.build(t, path, nil)
+	kind, err := w.build(t, path, nil, true, false)
 	if err != nil {
 		return nil, none, err
 	}

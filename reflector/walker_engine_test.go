@@ -14,14 +14,23 @@ import (
 )
 
 // walkerGroups are the corpus groups the walker already covers.
-var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey"}
+var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey", "codec", "text", "embcodec", "flip"}
 
 // walkerShapes are the corpus shapes outside walkerGroups the walker covers.
-var walkerShapes = []string{"BlankTags", "Stringly", "StringEnum", "Tg", "TgChan", "NestedElemTag", "AnonElemAnno"}
+var walkerShapes = []string{"BlankTags", "Tg", "TgChan", "NestedElemTag", "AnonElemAnno"}
 
 // walkerSkip holds the shapes of walkerGroups the walker does not cover yet.
 var walkerSkip = map[string]string{
-	"IfaceFields": "interface fields, not covered yet",
+	"IfaceFields":     "interface fields, not covered yet",
+	"EnumOldLevel":    "an Enum() of the old JSON type on a flipped node, not checked yet",
+	"EnumOldBlob":     "an Enum() of the old JSON type on a flipped node, not checked yet",
+	"EnumOldMixedMap": "an Enum() of the old JSON type on a flipped node, not checked yet",
+}
+
+// walkerConfigs are the manifest configurations the comparison runs.
+var walkerConfigs = map[string]*Reflector{
+	"default": {},
+	"strict":  {StrictMarshalers: true},
 }
 
 // manifests are the corpus manifests by name, read once.
@@ -38,16 +47,16 @@ var manifests = sync.OnceValues(func() (map[string][]corpus.ManifestLine, error)
 })
 
 // listedSlugs returns the slugs a difference between the walker and the
-// engine on shape in config is listed under: a newly failing input when only
-// the walker fails, a flip otherwise. None means the difference is a bug.
-func listedSlugs(t *testing.T, shape, config string, walkerErr, engineErr bool) []string {
+// engine on shape in config is listed under, in newly-failing-expected when
+// newly is set, else in flips-expected.
+func listedSlugs(t *testing.T, shape, config string, newly bool) []string {
 	t.Helper()
 	all, err := manifests()
 	if err != nil {
 		t.Fatalf("manifests: %v", err)
 	}
 	name := "flips-expected"
-	if walkerErr && !engineErr {
+	if newly {
 		name = "newly-failing-expected"
 	}
 	var slugs []string
@@ -59,9 +68,20 @@ func listedSlugs(t *testing.T, shape, config string, walkerErr, engineErr bool) 
 	return slugs
 }
 
-// componentsLine is the marshalled result, or the error.
+// strictPrefix starts the StrictMarshalers report, and strictList precedes
+// its entries.
+const (
+	strictPrefix = "reflector: StrictMarshalers: "
+	strictList   = "describe the difference with a Set delta: "
+)
+
+// componentsLine is the marshalled result, "strict: " and the entries of a
+// StrictMarshalers report, or "error: " and the error.
 func componentsLine(out map[string]*apidoc.IRNode, err error) string {
 	if err != nil {
+		if _, list, ok := strings.Cut(err.Error(), strictList); ok && strings.HasPrefix(err.Error(), strictPrefix) {
+			return "strict: " + list
+		}
 		return "error: " + err.Error()
 	}
 	b, err := json.Marshal(out)
@@ -69,6 +89,28 @@ func componentsLine(out map[string]*apidoc.IRNode, err error) string {
 		return "marshal error: " + err.Error()
 	}
 	return string(b)
+}
+
+// listed reports whether a difference between the walker's line and the
+// engine's is in the manifests for shape in config. A walker error, or a
+// report where the engine gives components, is a newly failing input; any
+// other difference is a flip, and only strict-report judges a report.
+func listed(t *testing.T, shape, config, walker, engine string) bool {
+	t.Helper()
+	isErr := func(l string) bool { return strings.HasPrefix(l, "error: ") }
+	isStrict := func(l string) bool { return strings.HasPrefix(l, "strict: ") }
+	isJSON := func(l string) bool { return !isErr(l) && !isStrict(l) }
+	if isErr(walker) && !isErr(engine) || isStrict(walker) && isJSON(engine) {
+		return len(listedSlugs(t, shape, config, true)) > 0
+	}
+	slugs := listedSlugs(t, shape, config, false)
+	switch {
+	case isStrict(walker) || isStrict(engine):
+		return slices.Contains(slugs, "strict-report")
+	case isJSON(walker) && isJSON(engine):
+		return slices.ContainsFunc(slugs, func(s string) bool { return s != "strict-report" })
+	}
+	return len(slugs) > 0
 }
 
 func TestWalkerMatchesEngine(t *testing.T) {
@@ -84,21 +126,34 @@ func TestWalkerMatchesEngine(t *testing.T) {
 			t.Errorf("no corpus shape %q", name)
 		}
 	}
-	var equal, listed int
+	for _, config := range slices.Sorted(maps.Keys(walkerConfigs)) {
+		t.Run(config, func(t *testing.T) { walkerMatchesEngine(t, config) })
+	}
+}
+
+// walkerMatchesEngine compares the walker with the engine on every covered
+// shape in config.
+func walkerMatchesEngine(t *testing.T, config string) {
+	r := walkerConfigs[config]
+	var equal, differing int
 	compare := func(t *testing.T, name string, roots []reflect.Type) string {
 		t.Helper()
-		r := &Reflector{}
 		engine := componentsLine(r.ReflectComponents(roots, nil))
+		// The engine reports after its walk, before converting, so a report
+		// may hide an error the default run shows.
+		if def := componentsLine((&Reflector{}).ReflectComponents(roots, nil)); strings.HasPrefix(def, "error: ") {
+			engine = def
+		}
 		walker := componentsLine(r.walkComponents(roots, nil))
 		if engine == walker {
 			equal++
 			return walker
 		}
-		if len(listedSlugs(t, name, "default", strings.HasPrefix(walker, "error: "), strings.HasPrefix(engine, "error: "))) == 0 {
+		if !listed(t, name, config, walker, engine) {
 			t.Errorf("walker differs from the engine:\n walker %s\n engine %s", walker, engine)
 			return walker
 		}
-		listed++
+		differing++
 		return walker
 	}
 	compared := 0
@@ -128,7 +183,7 @@ func TestWalkerMatchesEngine(t *testing.T) {
 		// The tags the engine writes into a named collection's definition
 		// are an error naming the tag and the definition.
 		var want string
-		if slices.Contains(listedSlugs(t, c.Name, "default", true, false), "err-items-named-collection") {
+		if slices.Contains(listedSlugs(t, c.Name, config, true), "err-items-named-collection") {
 			named++
 			key := "items." + strings.Split(c.Name, "_")[1]
 			coll := c.T.Field(0).Type.Name()
@@ -146,5 +201,5 @@ func TestWalkerMatchesEngine(t *testing.T) {
 	if compared == 0 {
 		t.Error("no corpus shape compared")
 	}
-	t.Logf("%d equal to the engine, %d differing and listed", equal, listed)
+	t.Logf("%s: %d equal to the engine, %d differing and listed", config, equal, differing)
 }

@@ -1,6 +1,7 @@
 package reflector
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -21,9 +22,11 @@ type definition struct {
 	// null: node's type lists null next to another type, so an element or map
 	// value reference to it admits null.
 	null bool
+	// live: a root, or used by a reach a root leads to.
+	live bool
 }
 
-func (d *definition) emitted() bool { return !d.inline || d.root }
+func (d *definition) emitted() bool { return d.live && (!d.inline || d.root) }
 
 var (
 	numberType    = reflect.TypeFor[json.Number]()
@@ -71,13 +74,60 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	}
 	d := &definition{building: true}
 	w.defs[t] = d
-	n, err := w.build(t, w.name(t), nil)
+	// A definition's own reaches are reported whatever reach builds it first;
+	// whether they count is decided by its liveness.
+	ctx, untracked := w.ctx, w.untracked
+	w.ctx, w.untracked = t, 0
+	n, err := w.build(t, w.name(t), nil, true, w.roots[t])
+	w.ctx, w.untracked = ctx, untracked
 	d.building = false
 	if err != nil {
 		return nil, err
 	}
 	d.node, d.inline, d.null = n, trivial(n, t), nullWithOtherType(n)
 	return d, nil
+}
+
+// use records that the definition being built, or the walk outside any, takes
+// t's definition.
+func (w *walker) use(t reflect.Type) {
+	used := w.uses[w.ctx]
+	if used == nil {
+		used = map[reflect.Type]bool{}
+		w.uses[w.ctx] = used
+	}
+	used[t] = true
+}
+
+// live is the set of definitions the roots lead to through their uses.
+func (w *walker) live() map[reflect.Type]bool {
+	live := map[reflect.Type]bool{}
+	var mark func(t reflect.Type)
+	mark = func(t reflect.Type) {
+		if live[t] {
+			return
+		}
+		live[t] = true
+		for u := range w.uses[t] {
+			mark(u)
+		}
+	}
+	for u := range w.uses[nil] {
+		mark(u)
+	}
+	for t, d := range w.defs {
+		if d.root {
+			mark(t)
+		}
+	}
+	return live
+}
+
+// sameSchema reports whether two nodes serialise to the same bytes.
+func sameSchema(a, b *apidoc.IRNode) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(x, y)
 }
 
 // trivial reports whether a type's own schema stays inline, by swaggest's
