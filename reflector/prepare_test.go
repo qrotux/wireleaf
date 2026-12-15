@@ -132,3 +132,49 @@ func TestPreparerOnFlippedNode(t *testing.T) {
 		}
 	}
 }
+
+type (
+	// pfStringPattern is an int written as text whose Preparer constrains
+	// only a string: the engine's integer took an enum tag, and its integers
+	// constrain the string the field is written as.
+	pfStringPattern      int
+	pfStringPatternField struct {
+		V pfStringPattern `json:"v" enum:"1,2"`
+	}
+	// pfIntMaximum's Preparer constrains only an integer, which made the
+	// engine's node a $ref that ignored the enum tag; it stays ignored.
+	pfIntMaximum      int
+	pfIntMaximumField struct {
+		V pfIntMaximum `json:"v" enum:"1,2"`
+	}
+)
+
+func (pfStringPattern) MarshalText() ([]byte, error) { return []byte("x"), nil }
+func (pfStringPattern) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if s.HasType(jsonschema.String) {
+		s.WithPattern("^x$")
+	}
+	return nil
+}
+func (pfIntMaximum) MarshalText() ([]byte, error) { return []byte("x"), nil }
+func (pfIntMaximum) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if s.HasType(jsonschema.Integer) {
+		s.WithMaximum(9)
+	}
+	return nil
+}
+
+// TestPreparerJudgesOldNode pins whether the engine wrote a Preparer type's
+// old node as a $ref, which its Preparer decides on the node the engine
+// handed it, not on the node the type is written as now.
+func TestPreparerJudgesOldNode(t *testing.T) {
+	_, err := reflectWith(t, nil, reflect.TypeFor[pfStringPatternField]())
+	want := "reflector: pfStringPatternField.v: tag enum constrains an integer but the field is written as a string"
+	if err == nil || err.Error() != want {
+		t.Errorf("string pattern: error %v, want %s", err, want)
+	}
+	got := walkJSON(t, nil, reflect.TypeFor[pfIntMaximumField]())
+	if want := `{"pfIntMaximumField":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`; got != want {
+		t.Errorf("integer maximum:\n got  %s\n want %s", got, want)
+	}
+}

@@ -148,11 +148,19 @@ type facts struct {
 	// mapForms: a map value of T reached whose form, written as T's fields
 	// because every write method of T needs a pointer, contains T again.
 	mapForms map[reflect.Type]bool
-	// dropped records each new reach of T whose field's tags rejected T's
-	// hook results, so T was built there without its user methods; hookless
-	// holds the types for which that is every reach.
-	dropped  []edge
-	hookless map[reflect.Type]bool
+	// rejected records each new reach of T whose field's tags rejected the
+	// result of a user method of T, which failed there. rejects holds the
+	// failure T's definition takes: a short-circuited method's, which falls
+	// back at every reach of T, or any when every reach of T is such a one.
+	rejected []rejection
+	rejects  map[reflect.Type]*methodFailure
+}
+
+// rejection is a new reach where the field's tags rejected a user method's
+// result.
+type rejection struct {
+	edge
+	fail *methodFailure
 }
 
 // reachClass is the class of a recorded reach.
@@ -188,7 +196,7 @@ func newFacts() *facts {
 		zero: map[reflect.Type]bool{}, fresh: map[reflect.Type]bool{}, hidden: map[reflect.Type]bool{}, plain: map[reflect.Type]bool{},
 		forms: map[reflect.Type]map[string]formRec{}, zeroFailed: map[reflect.Type]bool{},
 		failed: map[reflect.Type]bool{}, cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
-		hookless: map[reflect.Type]bool{},
+		rejects: map[reflect.Type]*methodFailure{},
 	}
 }
 
@@ -230,21 +238,29 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			f.forms[r.t][r.key] = r
 		}
 	}
-	// Each dropped reach is also one of the new reaches noted.
-	fresh, dropped := map[reflect.Type]int{}, map[reflect.Type]int{}
+	// Each rejected reach is also one of the new reaches noted. The least
+	// method name picks one failure, whatever the order of the reaches.
+	fresh, rejected := map[reflect.Type]int{}, map[reflect.Type]int{}
 	for _, e := range f.edges {
 		if walked[e.ctx] && e.class == classFresh {
 			fresh[e.t]++
 		}
 	}
-	for _, e := range f.dropped {
-		if walked[e.ctx] {
-			dropped[e.t]++
+	for _, r := range f.rejected {
+		if walked[r.ctx] {
+			rejected[r.t]++
 		}
 	}
-	for t, n := range dropped {
-		if n == fresh[t] && !f.zero[t] && !f.hidden[t] && len(f.forms[t]) == 0 {
-			f.hookless[t] = true
+	for _, r := range f.rejected {
+		if !walked[r.ctx] {
+			continue
+		}
+		every := rejected[r.t] == fresh[r.t] && !f.zero[r.t] && !f.hidden[r.t] && len(f.forms[r.t]) == 0
+		if !shortCircuited(r.fail.method) && !every {
+			continue
+		}
+		if prev := f.rejects[r.t]; prev == nil || r.fail.method < prev.method {
+			f.rejects[r.t] = r.fail
 		}
 	}
 }
@@ -253,7 +269,7 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 // type is placed by its zero receiver alone.
 func (f *facts) placed() bool {
 	return len(f.failed) > 0 || len(f.cut) > 0 || len(f.mapForms) > 0 || len(f.hidden) > 0 || len(f.forms) > 0 ||
-		len(f.dropped) > 0
+		len(f.rejected) > 0
 }
 
 // userMethods reports a type with any user schema method.
@@ -274,34 +290,68 @@ func userMethods(t reflect.Type) bool {
 	return false
 }
 
-// rejectsHooks reports a new reach of t, where the engine never called t's
+// rejectsHook reports a new reach of t, where the engine never called t's
 // user methods, whose node n the field's tags reject: applying them failed,
-// or n is a reference that drops the tags only an inline node takes. Such a
-// result is the hooks' failure at that reach, which falls back to t without
-// them.
-func (w *walker) rejectsHooks(t reflect.Type, fresh bool, n *apidoc.IRNode, err error, inlineTags bool) bool {
-	if !fresh || w.hookless != nil || t.Kind() == reflect.Interface || !userMethods(t) || w.skipped(t, "*") {
+// or n is a reference that drops the tags only an inline node takes.
+func (w *walker) rejectsHook(t reflect.Type, fresh bool, n *apidoc.IRNode, err error, inlineTags bool) bool {
+	if !fresh || w.failing != nil || t.Kind() == reflect.Interface || !userMethods(t) || w.skipped(t, "*") {
 		return false
 	}
 	return err != nil || inlineTags && n.Kind == apidoc.KindRef
 }
 
-// withoutHooks runs attempt again with t's user methods left out at its new
-// reach and wherever the attempt reads t's enum. The result stands when the
-// tags take it: without the error the first attempt had, or as an inline
-// node where the first was a reference. Otherwise what the second attempt
-// recorded is undone.
-func (w *walker) withoutHooks(t reflect.Type, failed bool, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool) {
+// rejectedHook is the failure of the user method of t whose result the
+// field's tags rejected: the declaration, else, for a refused tag, the
+// description, else the first method that makes t's node more than its
+// kind.
+func rejectedHook(t reflect.Type, err error) *methodFailure {
+	methods := []string{"Enum", "NamedEnum", "Description", "Title", "PrepareJSONSchema",
+		"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf", "JSONSchemaNot"}
+	if err != nil {
+		methods = slices.Insert(methods, 0, "Description")
+	}
+	if declares(t) {
+		methods = []string{declaredMethod(t)}
+	}
+	has := map[string]bool{
+		"Enum": enumer(t), "NamedEnum": namedEnumer(t), "Description": described(t), "Title": titled(t),
+		"PrepareJSONSchema": preparer(t), "JSONSchemaNot": valueExposer(t, "JSONSchemaNot"),
+		declaredMethod(t): declares(t),
+	}
+	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
+		has[m] = armsExposer(t, m)
+	}
+	if err == nil {
+		err = fmt.Errorf("reflector: %v: the result drops the field's tags", t)
+	}
+	for _, m := range methods {
+		if has[m] {
+			return &methodFailure{t: t, method: m, err: err}
+		}
+	}
+	return nil
+}
+
+// retryRejected runs attempt again with fail taken at t's new reach, so
+// that the reach falls back as at any failure of the method there. The
+// result stands when the tags take it: without the error the first attempt
+// had, or as an inline node where the first was a reference. Otherwise what
+// the second attempt recorded is undone.
+func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, failed bool, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool) {
+	if fail == nil {
+		return nil, conversion{}, false
+	}
 	uses := maps.Clone(w.uses[w.ctx])
 	var reports map[reflect.Type]strictLabel
 	if w.reports != nil {
 		reports = maps.Clone(w.reports[w.ctx])
 	}
+	// The reach's own reading of t's enum falls back too.
 	skip, skipped := w.skip[t]
-	w.skip[t] = map[string]bool{"*": true}
-	w.hookless = t
+	w.skip[t] = map[string]bool{"*": !shortCircuited(fail.method), fail.method: true}
+	w.failing = fail
 	n, c, err := attempt()
-	w.hookless = nil
+	w.failing = nil
 	delete(w.skip, t)
 	if skipped {
 		w.skip[t] = skip
@@ -314,40 +364,25 @@ func (w *walker) withoutHooks(t reflect.Type, failed bool, attempt func() (*apid
 		return nil, c, false
 	}
 	if w.census() {
-		w.facts.dropped = append(w.facts.dropped, edge{ctx: w.ctx, t: t, class: classFresh})
+		w.facts.rejected = append(w.facts.rejected, rejection{edge{ctx: w.ctx, t: t, class: classFresh}, fail})
 	}
 	return n, c, true
 }
 
-// hooklessReach is t's node at a new reach built without its user methods:
-// t's usual reference when its definition is that form, else the form
-// inline.
-func (w *walker) hooklessReach(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+// withoutMethods is t's form at the reach at with none of its user methods,
+// as the engine walks it where it never calls them. A reach of t inside
+// takes t's reference.
+func (w *walker) withoutMethods(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	skip, skipped := w.skip[t]
+	w.skip[t] = map[string]bool{"*": true}
 	w.forming[t]++
-	own, err := w.build(t, path, site, at, false)
+	n, err := w.build(t, path, site, at, false)
 	w.forming[t]--
-	if err != nil {
-		return nil, err
+	delete(w.skip, t)
+	if skipped {
+		w.skip[t] = skip
 	}
-	if !definable(t) {
-		return own, nil
-	}
-	if w.census() {
-		// As the placing pass gives it when every reach of t is such a one.
-		if trivial(own, t) {
-			return own, nil
-		}
-		w.use(t)
-		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
-	}
-	d, err := w.decide(t)
-	if err != nil {
-		return nil, err
-	}
-	if !d.building && d.node != nil && sameSchema(own, d.node) {
-		return w.usualRef(t, d, at, site)
-	}
-	return own, nil
+	return n, err
 }
 
 // prefixedKeys reports a tag key under site's prefix that the dialect reads
@@ -652,14 +687,18 @@ func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite
 	return &c, nil
 }
 
-// failedReach places a zero or new reach of t where a user method of t fails
-// on the zero receiver. A method the engine calls at every reach fails the
-// call except at a new reach, and a short-circuited one takes t's usual
-// reference when it works at a value reach or t has a new reach.
-func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reach, d *definition) (*apidoc.IRNode, error) {
-	fail := d.fail
+// failedReach places a zero or new reach of t where fail, a user method of
+// t, fails: on the zero receiver (t's definition's failure), or at this reach
+// alone. A method the engine calls at every reach fails the call except at a
+// new reach, which takes t without its user methods, and a short-circuited
+// one takes t's usual reference when it works at a value reach or t has a
+// new reach.
+func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, fail *methodFailure) (*apidoc.IRNode, error) {
 	if w.census() {
 		w.facts.plain[t] = true
+		if fail != d.fail {
+			return w.withoutMethods(t, path, site, at)
+		}
 		return w.usualRef(t, d, at, site)
 	}
 	p := w.prev
@@ -668,13 +707,24 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 			return nil, fail.reported(path, true)
 		}
 		w.facts.plain[t] = true
-		if d, err := w.decide(t); err != nil {
+		d, err := w.decide(t)
+		if err != nil {
 			return nil, err
-		} else if d.node == nil || !sameSchema(d.own, d.node) {
-			c := *d.own
-			return &c, nil
 		}
-		return w.usualRef(t, d, at, site)
+		own := d.own
+		if fail != d.fail {
+			if own, err = w.withoutMethods(t, path, nil, at); err != nil {
+				return nil, err
+			}
+		}
+		if d.node != nil && sameSchema(own, d.node) {
+			return w.usualRef(t, d, at, site)
+		}
+		if fail != d.fail && site != nil {
+			return w.withoutMethods(t, path, site, at)
+		}
+		c := *own
+		return &c, nil
 	}
 	if at.fresh || p.fresh[t] || p.hidden[t] || len(p.forms[t]) > 0 {
 		w.facts.plain[t] = true

@@ -3,7 +3,6 @@ package reflector
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -133,9 +132,13 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
 	w.forming, w.mapForming = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}
 	at := reach{addressable: true, typ: t}
-	skip, skipped := w.skip[t]
-	if skipped {
-		w.skip[t] = maps.Clone(skip)
+	if w.prev != nil && w.prev.rejects[t] != nil {
+		// The census met new reaches whose tags reject a method's result:
+		// the method fails as on the zero receiver.
+		fail := w.prev.rejects[t]
+		d.fail = fail
+		w.facts.failed[t] = true
+		w.skip[t] = map[string]bool{"*": !shortCircuited(fail.method), fail.method: true}
 	}
 	n, err := w.build(t, w.name(t), nil, at, w.roots[t])
 	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
@@ -154,9 +157,6 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		n, err = w.build(t, w.name(t), nil, at, w.roots[t])
 	}
 	delete(w.skip, t)
-	if skipped {
-		w.skip[t] = skip
-	}
 	w.forming, w.mapForming = forming, mapForming
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = ctx, untracked, bare, hidden, kids
 	d.building = building

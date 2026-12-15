@@ -73,9 +73,11 @@ type walker struct {
 	// hidden counts the tagged unexported embeds being walked, inside which
 	// every reach is new: the engine never walks them.
 	hidden int
-	// hookless is the type whose next new reach is built without its user
-	// methods, because the field's tags reject their result there.
-	hookless reflect.Type
+	// failing is a user method failure the next new reach of its type takes:
+	// the field's tags rejected the method's result there.
+	failing *methodFailure
+	// oldRefs caches baselineRef's verdict on a Preparer type.
+	oldRefs map[reflect.Type]bool
 }
 
 // newWalker is a pass of a call whose zero-receiver results are calls and
@@ -104,12 +106,6 @@ func (w *walker) reset() {
 	w.facts = newFacts()
 	w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{}
 	w.skip = map[reflect.Type]map[string]bool{}
-	if w.prev != nil {
-		// Every reach of such a type dropped its user methods in the census.
-		for t := range w.prev.hookless {
-			w.skip[t] = map[string]bool{"*": true}
-		}
-	}
 	w.pre = map[reflect.Type][]byte{}
 	w.mapRec = map[reflect.Type]bool{}
 }
@@ -163,7 +159,7 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 			return nil, err, true
 		}
 		if d.fail != nil {
-			if _, err := w.failedReach(st, w.name(st), nil, at, d); err != nil {
+			if _, err := w.failedReach(st, w.name(st), nil, at, d, d.fail); err != nil {
 				return nil, err, true
 			}
 		}
@@ -242,9 +238,17 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
 	}
 	w.report(t, k, at)
-	if w.hookless == t && at.fresh {
-		w.hookless = nil
-		return w.hooklessReach(t, path, site, at)
+	if f := w.failing; f != nil && f.t == t && at.fresh {
+		// A user method of t whose result the field's tags reject here.
+		w.failing = nil
+		if !definable(t) {
+			return w.settle(t, path, site, at, nil, f)
+		}
+		d, err := w.define(t)
+		if err != nil {
+			return nil, err
+		}
+		return w.failedReach(t, path, site, at, d, f)
 	}
 	if !definable(t) {
 		n, err := w.build(t, path, site, at, false)
@@ -268,7 +272,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return w.usualRef(t, d, at, site)
 	}
 	if d.fail != nil && !d.building {
-		return w.failedReach(t, path, site, at, d)
+		return w.failedReach(t, path, site, at, d, d.fail)
 	}
 	// A map value whose write methods all need a pointer is written as its
 	// kind or fields, which may hold the same map value again.
@@ -591,7 +595,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		if err != nil {
 			return nil, none, true, err
 		}
-		tag, enumAs, err := w.flipTags(n, f.Type, true, f.Tag, "", path, true, sf.Name)
+		tag, enumAs, err := w.flipTags(n, f.Type, true, f.Tag, "", path, true)
 		if err != nil {
 			return nil, none, false, err
 		}
@@ -613,8 +617,8 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		return nil, c, err
 	}
 	t := apidoc.DerefType(f.Type)
-	if w.rejectsHooks(t, pointers(f.Type) > 1 || hidden || w.hidden > 0, n, err, f.Tag.Get("enum") != "") {
-		m, mc, ok := w.withoutHooks(t, err != nil, func() (*apidoc.IRNode, conversion, error) {
+	if w.rejectsHook(t, pointers(f.Type) > 1 || hidden || w.hidden > 0, n, err, f.Tag.Get("enum") != "") {
+		m, mc, ok := w.retryRejected(t, rejectedHook(t, err), err != nil, func() (*apidoc.IRNode, conversion, error) {
 			m, c, _, err := attempt()
 			return m, c, err
 		})
@@ -680,7 +684,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		var enumAs reflect.Type
 		s := site
 		if site != nil {
-			tag, as, err := w.flipTags(n, et, at.addressable || pointers(et) > 0, site.tag, site.prefix, site.path, false, "")
+			tag, as, err := w.flipTags(n, et, at.addressable || pointers(et) > 0, site.tag, site.prefix, site.path, false)
 			if err != nil {
 				return nil, none, err
 			}
@@ -691,8 +695,8 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	}
 	n, _, err := attempt()
 	t := apidoc.DerefType(et)
-	if site != nil && w.rejectsHooks(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {
-		if m, _, ok := w.withoutHooks(t, err != nil, attempt); ok {
+	if site != nil && w.rejectsHook(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {
+		if m, _, ok := w.retryRejected(t, rejectedHook(t, err), err != nil, attempt); ok {
 			n, err = m, nil
 		}
 	}

@@ -238,6 +238,16 @@ type (
 	rcEnumPtr struct {
 		V *corpus.EnumS `json:"v" enum:"x,y"`
 	}
+	// The new reach rejects a short-circuited method, which falls back at
+	// the other reach too, in either field order.
+	rcDescMixed struct {
+		A **corpus.DescS `json:"a" doc:"x"`
+		B corpus.DescS   `json:"b"`
+	}
+	rcDescMixedRev struct {
+		B corpus.DescS   `json:"b"`
+		A **corpus.DescS `json:"a" doc:"x"`
+	}
 )
 
 func (rcIfDecl) JSONSchemaBytes() ([]byte, error) {
@@ -858,6 +868,13 @@ func TestNewReachTagConflict(t *testing.T) {
 			`reflector: reflecting reflector_test.rcIEnumPtr: reflector: v: doc and description tags disagree ("x" vs "e")`, true},
 		{"declared reference behind a pointer", roots(reflect.TypeFor[rcRefDescPtr]()),
 			`reflector: reflecting reflector_test.rcRefDescPtr: reflector: v: doc and description tags disagree ("x" vs "d")`, true},
+		// The engine's: Description falls back at b too. In the reverse field
+		// order the engine meets b first and gives the doc error; the result
+		// here does not depend on the order.
+		{"short-circuited method beside a plain reach", roots(reflect.TypeFor[rcDescMixed]()),
+			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string"}},"required":["a","b"]}}`, false},
+		{"short-circuited method beside a plain reach, reversed", roots(reflect.TypeFor[rcDescMixedRev]()),
+			`{"rcDescMixedRev":{"type":"object","properties":{"b":{"type":"string"},"a":{"type":["string","null"],"description":"x"}},"required":["b","a"]}}`, false},
 		{"enum behind a pointer", roots(reflect.TypeFor[rcEnumPtr]()),
 			`{"EnumS":{"type":"string","enum":["a","b"]},` +
 				`"rcEnumPtr":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/EnumS"},{"type":"null"}]}},"required":["v"]}}`, false},

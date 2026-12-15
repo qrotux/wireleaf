@@ -53,9 +53,13 @@ type (
 	fcMinLengthLevel struct {
 		V corpus.Level `json:"v" minLength:"1"`
 	}
-	// fcLevelWords lists the strings a Level is written as.
+	// fcLevelWords lists the strings a Level is written as, as a comma list
+	// and as JSON.
 	fcLevelWords struct {
 		V corpus.Level `json:"v" enum:"low,high"`
+	}
+	fcLevelWordsJSON struct {
+		V corpus.Level `json:"v" enum:"[\"low\",\"high\"]"`
 	}
 )
 
@@ -234,15 +238,18 @@ func TestFlipClassTags(t *testing.T) {
 			`{"fcLvpMap":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"type":"integer","enum":[1,2]}}},"required":["m"]}}`, false},
 		{"items tag on a named collection written as text", roots(reflect.TypeFor[fcLvListItems]()),
 			"reflector: fcLvListItems.v: tag items.minimum constrains an array but the field is written as a string", true},
-		// The engine's errors where it reads the tag by the old type.
+		// The engine's error for scalar values on an array stays.
 		{"scalar enum on a byte slice", roots(reflect.TypeFor[fcBytesEnum]()),
 			"reflector: fcBytesEnum.v: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", true},
-		{"default the old type does not parse", roots(reflect.TypeFor[fcDefaultLevel]()),
-			"reflector: reflecting reflector_test.fcDefaultLevel: V: parsing default as JSON: invalid character 'x' looking for beginning of value", true},
-		// An enum the engine could not read as integers is read as the strings
-		// the field is written as; Flip_text_enum_Level's integers are refused.
+		{"default of the new type", roots(reflect.TypeFor[fcDefaultLevel]()),
+			`{"fcDefaultLevel":{"type":"object","properties":{"v":{"type":"string","default":"x"}},"required":["v"]}}`, false},
+		// Value tags are checked by value: strings, which the engine could not
+		// read as integers or read as strings, stay on the string the field is
+		// written as; Flip_text_enum_Level's integers are refused.
 		{"enum of the new type", roots(reflect.TypeFor[fcLevelWords]()),
 			`{"fcLevelWords":{"type":"object","properties":{"v":{"type":"string","enum":["low","high"]}},"required":["v"]}}`, false},
+		{"enum of the new type as JSON", roots(reflect.TypeFor[fcLevelWordsJSON]()),
+			`{"fcLevelWordsJSON":{"type":"object","properties":{"v":{"type":"string","enum":["low","high"]}},"required":["v"]}}`, false},
 		// A string keyword was inert on the integer and constrains the string.
 		{"string keyword moves", roots(reflect.TypeFor[fcMinLengthLevel]()),
 			`{"fcMinLengthLevel":{"type":"object","properties":{"v":{"type":"string","minLength":1}},"required":["v"]}}`, false},

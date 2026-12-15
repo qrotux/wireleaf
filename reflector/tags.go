@@ -362,7 +362,14 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 // the node's own build already, which settled the node without it. The tag's
 // list is read by t, or by enumAs when set.
 func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value, enumAs reflect.Type) ([]any, []string) {
-	vals, names, _ := w.typeEnum(apidoc.DerefType(t), liveElem(val, pointers(t)))
+	var (
+		vals  []any
+		names []string
+	)
+	// A type whose methods other than a short-circuited one fail lends none.
+	if d := w.defs[apidoc.DerefType(t)]; d == nil || d.fail == nil || shortCircuited(d.fail.method) {
+		vals, names, _ = w.typeEnum(apidoc.DerefType(t), liveElem(val, pointers(t)))
+	}
 	if raw := tag.Get(prefix + "enum"); raw != "" {
 		as := t
 		if enumAs != nil {

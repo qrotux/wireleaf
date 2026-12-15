@@ -134,14 +134,43 @@ func (w *walker) baselineRef(t reflect.Type) bool {
 	switch baselineType(t) {
 	case "object", "array":
 		return true
+	case "":
+		return false
 	}
 	if enumer(t) || namedEnumer(t) {
 		return true
 	}
-	if d := w.defs[t]; preparer(t) && d != nil && d.own != nil {
-		return !trivial(d.own, t)
+	if preparer(t) {
+		return w.oldPrepared(t)
 	}
 	return false
+}
+
+// oldPrepared reports that t's Preparer, run on the scalar node the
+// reference engine handed it, made that node more than a scalar with
+// annotations. A Preparer that fails there leaves it scalar.
+func (w *walker) oldPrepared(t reflect.Type) bool {
+	if v, ok := w.oldRefs[t]; ok {
+		return v
+	}
+	stub := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{baselineType(t)}}
+	if isUnsigned(t.Kind()) {
+		zero := 0.0
+		stub.Minimum = &zero
+	}
+	v := false
+	if raw, err := json.Marshal(stub); err == nil {
+		if out, fail := w.prepared(t, raw, reflect.Value{}, t, nil); fail == nil {
+			if n, err := w.ingest(out, t, w.name(t), ingestion{prepared: true}); err == nil {
+				v = !trivial(n, t)
+			}
+		}
+	}
+	if w.oldRefs == nil {
+		w.oldRefs = map[reflect.Type]bool{}
+	}
+	w.oldRefs[t] = v
+	return v
 }
 
 // oldTypeKeys are the validation keys of each old JSON type that a tag, a
@@ -190,14 +219,15 @@ var jsonTypes = map[string]reflect.Type{
 }
 
 // flipTags checks the tag keys under prefix that reach t's node n at a reach
-// where its write methods are visible or not. When the node flips, a key the
-// reference engine applied to the old node that targets the old JSON type is
-// an error; a key the engine never read there is removed from the returned
-// tag, so it stays ignored. enumAs, when set, is the Go type the tag's enum
-// list is read by: the new node's, since the old one's no longer describes
-// the values. own marks the field's own node, whose value tags the dialect
-// reads, under field's name.
-func (w *walker) flipTags(n *apidoc.IRNode, t reflect.Type, visible bool, tag reflect.StructTag, prefix, path string, own bool, field string) (_ reflect.StructTag, enumAs reflect.Type, _ error) {
+// where its write methods are visible or not. When the node flips, a
+// constraint key of the old JSON type that the reference engine applied to
+// the old node is an error, and so is a value tag holding a value of a type
+// the new node does not admit, read as the engine read it; a key the engine
+// never read there is removed from the returned tag, so it stays ignored.
+// enumAs, when set, is the Go type the tag's enum list is read by: the new
+// node's, since the old one's no longer describes the values. own marks the
+// field's own node, whose value tags the dialect reads.
+func (w *walker) flipTags(n *apidoc.IRNode, t reflect.Type, visible bool, tag reflect.StructTag, prefix, path string, own bool) (_ reflect.StructTag, enumAs reflect.Type, _ error) {
 	t = apidoc.DerefType(t)
 	old, cur, ok := w.flipped(t, n, visible)
 	if !ok {
@@ -220,16 +250,21 @@ func (w *walker) flipTags(n *apidoc.IRNode, t reflect.Type, visible bool, tag re
 			}
 			continue
 		}
-		takes, err := w.oldNodeTakes(tag, t, k, rel, old, ref, own, field, path)
 		switch {
-		case err != nil:
-			return "", nil, err
-		case !takes:
-			if ignoredOn(rel, ref, own) && !annotationKey(rel) {
-				drop[k] = true
-			}
 		case annotationKey(rel):
-		case slices.Contains(oldTypeKeys[old], rel) || slices.Contains(valueKeys, rel):
+		case ignoredOn(rel, ref, own):
+			drop[k] = true
+		case slices.Contains(valueKeys, rel):
+			vals, err := oldValues(tag, t, k, rel, old, own, path)
+			if err != nil {
+				return "", nil, err
+			}
+			for _, v := range vals {
+				if _, ok := admits(cur, v); !ok {
+					return "", nil, flipTagError(path, k, old, cur)
+				}
+			}
+		case slices.Contains(oldTypeKeys[old], rel) && oldDialectTakes(tag.Get(k), rel):
 			return "", nil, flipTagError(path, k, old, cur)
 		}
 	}
@@ -257,33 +292,38 @@ func ignoredOn(key string, ref, own bool) bool {
 	})
 }
 
-// oldNodeTakes reports whether the reference engine's dialect wrote the tag
-// key k, rel under the node's prefix, onto t's old node of JSON type old,
-// written as a $ref when ref is set. A value it could not read by the old
-// type is its error, which stays the error.
-func (w *walker) oldNodeTakes(tag reflect.StructTag, t reflect.Type, k, rel, old string, ref, own bool, field, path string) (bool, error) {
-	if ignoredOn(rel, ref, own) {
-		return false, nil
-	}
-	raw := tag.Get(k)
+// oldDialectTakes reports whether the dialect's scalar key rel with the
+// value raw changed the node it was written onto: a value that does not
+// parse is the dialect's error, and a zero lower bound or a false flag
+// writes nothing.
+func oldDialectTakes(raw, rel string) bool {
 	for _, d := range dialectKeys {
 		if d.key != rel {
 			continue
 		}
 		switch d.kind {
 		case 's':
-			return raw != "", nil
+			return raw != ""
 		case 'f':
 			_, err := strconv.ParseFloat(raw, 64)
-			return err == nil, nil
+			return err == nil
 		case 'i':
 			v, err := strconv.ParseInt(raw, 10, 64)
-			return err == nil && (v != 0 || !strings.HasPrefix(rel, "min")), nil
+			return err == nil && (v != 0 || !strings.HasPrefix(rel, "min"))
 		case 'b':
 			v, err := strconv.ParseBool(raw)
-			return err == nil && v, nil
+			return err == nil && v
 		}
 	}
+	return false
+}
+
+// oldValues are the values the reference engine's dialect read from the
+// value tag k, rel under the node's prefix, by t's old JSON type old. A
+// value it could not read by that type is read later by the new one. A
+// scalar enum on an old array is the engine's own error, which stays.
+func oldValues(tag reflect.StructTag, t reflect.Type, k, rel, old string, own bool, path string) ([]any, error) {
+	raw := tag.Get(k)
 	stub := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{old}}
 	switch old {
 	case "array":
@@ -295,31 +335,24 @@ func (w *walker) oldNodeTakes(tag reflect.StructTag, t reflect.Type, k, rel, old
 	case rel == "enum":
 		vals := enumValues(raw, t)
 		if len(vals) > 0 && old == "array" {
-			// The engine's own refusal of scalar values on an array.
 			if _, err := enumify(stub, vals, path); err != nil {
-				return false, err
+				return nil, err
 			}
 		}
-		return len(vals) > 0, nil
+		return vals, nil
 	case !own:
-		return false, nil
+		return nil, nil
 	case rel == "examples":
 		var more []any
-		if err := json.Unmarshal([]byte(raw), &more); err != nil {
-			return false, w.dialectErr(fmt.Errorf("failed to parse examples in field %s: %w", field, err))
+		if json.Unmarshal([]byte(raw), &more) != nil {
+			return nil, nil
 		}
-		return len(more) > 0, nil
-	case rel == "default" || rel == "const" || rel == "example":
-		_, ok, err := inlineValue(stub, []string{old}, tag, rel)
-		switch {
-		case err != nil && rel == "const":
-			return false, w.dialectErr(err)
-		case err != nil:
-			return false, w.dialectErr(fmt.Errorf("%s: %w", w.trailPath(field), err))
-		}
-		return ok, nil
+		return more, nil
 	}
-	return false, nil
+	if v, ok, err := inlineValue(stub, []string{old}, tag, rel); err == nil && ok {
+		return []any{v}, nil
+	}
+	return nil, nil
 }
 
 // oldElementTakes reports whether the reference engine's dialect wrote the
