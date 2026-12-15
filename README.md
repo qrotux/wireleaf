@@ -484,7 +484,8 @@ A field promoted through an embedded pointer (`struct{ *Base; A int }`) is
 omitted with the rest of a nil one, so its verdict, a custom policy's
 included, turns optional: `VerdictPlain` becomes `VerdictOptional` and
 `VerdictNull` becomes `VerdictOptionalNull`.
-`reflector.Reflector.Nullability` swaps in a custom policy.
+`reflector.Reflector.Nullability` swaps in a custom policy; a `required` or
+`nullable` struct tag is an error.
 See [`docs/reflector.md`](docs/reflector.md#nullability).
 
 **Substitutes.** A type that writes its own JSON is reflected from its Go

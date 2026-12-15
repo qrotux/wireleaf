@@ -256,3 +256,30 @@ func elementKey(rel string) bool {
 		return d.key == last
 	})
 }
+
+// unreadKey refuses a required or nullable key below any chain of items. and
+// additionalProperties. prefixes, whatever its value: required-ness follows
+// encoding/json's omit options and null the Go type, both through the policy,
+// so a tag that decided either would let the schema disagree with the wire.
+func unreadKey(tag reflect.StructTag, path string) error {
+	for _, k := range tagKeys(tag) {
+		rest := k
+		for {
+			r, ok := strings.CutPrefix(rest, "items.")
+			if !ok {
+				r, ok = strings.CutPrefix(rest, "additionalProperties.")
+			}
+			if !ok {
+				break
+			}
+			rest = r
+		}
+		switch rest {
+		case "required":
+			return fmt.Errorf("reflector: %s: tag %s is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option", path, k)
+		case "nullable":
+			return fmt.Errorf("reflector: %s: tag %s is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy", path, k)
+		}
+	}
+	return nil
+}

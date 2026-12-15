@@ -755,6 +755,9 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 			if f.Name != "_" {
 				continue
 			}
+			if err := unreadKey(f.Tag, path+"."+f.Name); err != nil {
+				return err
+			}
 			var (
 				c   conversion
 				err error

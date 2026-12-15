@@ -646,12 +646,9 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 			verdict = liftOptional(verdict)
 		}
 		child = stripNull(child)
-		required := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
-		if w.bare {
-			// swaggest hands a Preparer the required list of the required tag
-			// only; the policy's comes after it.
-			required, _ = strconv.ParseBool(sf.Tag.Get("required"))
-		} else if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
+		// swaggest hands a Preparer no required list; the policy's comes after it.
+		required := !w.bare && verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
+		if !w.bare && (verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull) {
 			child = apidoc.Nullable(child)
 		}
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: required})
@@ -688,12 +685,8 @@ func liftOptional(v apidoc.Verdict) apidoc.Verdict {
 // applied in the dialect's order. val is the field's live value, if any, and
 // parent the object being built.
 func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
-	for _, key := range []string{"required", "nullable"} {
-		if raw, ok := f.Tag.Lookup(key); ok {
-			if _, err := strconv.ParseBool(raw); err != nil {
-				return nil, w.dialectErr(fmt.Errorf("failed to parse bool value %s in tag %s: %w", raw, key, err))
-			}
-		}
+	if err := unreadKey(f.Tag, path); err != nil {
+		return nil, err
 	}
 	var (
 		n   *apidoc.IRNode
@@ -811,6 +804,9 @@ func (w *walker) docTag(n *apidoc.IRNode, f jsonshape.Field) (*apidoc.IRNode, er
 // replaces its values, as on a map property; the embed has no property
 // name, so its Go name stands in on the error path.
 func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
+	if err := unreadKey(f.Tag, path+"."+sf.Name); err != nil {
+		return nil, err
+	}
 	_, tagged := f.Tag.Lookup("component")
 	if tagged {
 		w.untracked++

@@ -63,9 +63,9 @@ type (
 	rpSeen struct {
 		A int     `json:"a"`
 		B *string `json:"b,omitempty"`
-		R int     `json:"r" required:"true"`
+		R int     `json:"r"`
 		N struct {
-			X int `json:"x" required:"true"`
+			X int `json:"x"`
 			Y int `json:"y"`
 		} `json:"n"`
 	}
@@ -341,7 +341,8 @@ func TestPreparerSeesParentAsReached(t *testing.T) {
 }
 
 // TestPreparerInputMatchesEngine pins the schema a Preparer is handed:
-// required only from the required tag, and the walked shape beside the arms.
+// no required list, the policy's coming after it, and the walked shape beside
+// the arms.
 func TestPreparerInputMatchesEngine(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"input", roots(reflect.TypeFor[rpSeenHolder]()),
@@ -349,8 +350,8 @@ func TestPreparerInputMatchesEngine(t *testing.T) {
 				`"description":"{\"properties\":{\"a\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\",\"oneOf\":[{\"type\":\"string\"},{\"type\":\"integer\",\"format\":\"int64\"}]}"},` +
 				`"rpSeen":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"b":{"type":"string"},"r":{"type":"integer","format":"int64"},` +
 				`"n":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"y":{"type":"integer","format":"int64"}},"required":["x","y"]}},"required":["a","r","n"],` +
-				`"description":"{\"required\":[\"r\"],\"properties\":{\"a\":{\"type\":\"integer\",\"format\":\"int64\"},\"b\":{\"type\":\"string\"},` +
-				`\"n\":{\"required\":[\"x\"],\"properties\":{\"x\":{\"type\":\"integer\",\"format\":\"int64\"},\"y\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\"},` +
+				`"description":"{\"properties\":{\"a\":{\"type\":\"integer\",\"format\":\"int64\"},\"b\":{\"type\":\"string\"},` +
+				`\"n\":{\"properties\":{\"x\":{\"type\":\"integer\",\"format\":\"int64\"},\"y\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\"},` +
 				`\"r\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\"}"},` +
 				`"rpSeenHolder":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/rpSeen"},"a":{"$ref":"#/components/schemas/rpArmed"}},"required":["s","a"]}}`, false},
 	})

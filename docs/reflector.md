@@ -121,7 +121,7 @@ the same instance via `wfhuma.WithRegistry`.
 
 A field's nullability and required-ness are the **policy's** verdict, and an
 element's nullability follows its Go type (see "Elements" below). Neither comes
-from a `required` or `nullable` tag.
+from a tag: a `required` or `nullable` tag is an error (see "Errors").
 `Reflector.Nullability` is an `apidoc.NullabilityPolicy`
 (`func(reflect.StructField) apidoc.Verdict`); `nil` means
 `apidoc.DefaultNullability`:
@@ -450,8 +450,10 @@ error (see "Errors"): that nested map value has no component to refer to.
   wire types, bodies and input structs share one tag; both present with
   different text is a reflection error.
 
-A `required` or `nullable` tag must parse as a bool and decides nothing — the
-policy does.
+A `required` or `nullable` tag is refused at any prefix (`items.nullable`,
+`additionalProperties.required`) and with any value, on every field whose tags
+are read, a blank `_` field and an embed field included: the policy decides
+both.
 `additionalProperties: false` is never synthesized for structs unless
 `CloseObjects` is set (see "Closed objects" and the README "Boundaries"
 section).
@@ -540,6 +542,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
 | a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, also with the `,string` option, whose value is read by the kind before it is quoted; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or an `enum` number beyond a `float32` | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
+| a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
@@ -548,7 +552,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
-field), `<k>` the key as written (`items.pattern`), and `<int8>` the Go kind.
+field, `<Type>.<Field>` with the Go name for an embed field), `<k>` the key as
+written (`items.pattern`), and `<int8>` the Go kind.
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
 value's JSON text, or the tag's text quoted (`"abc"`) when no type of the node
 reads it, and the articles are those of "Flipped nodes". The `Enum()`
@@ -709,7 +714,7 @@ a marked type a component, but one that is a component by its own cycle cuts
 the key's recursion as a named type does.
 
 A declaration is read from its JSON bytes, so the user's value is never edited.
-A Preparer receives `T`'s own schema with references as
+A Preparer receives `T`'s own schema, with no `required` list and references as
 `#/definitions/<component name>`; its result is read back by `T`'s fields, so a
 property it adds that matches no field is dropped and `required` stays the
 policy's. On an integer kind that input already holds the kind's `format` and,

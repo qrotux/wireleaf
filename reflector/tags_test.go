@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -55,8 +56,42 @@ type (
 	tdBadBool struct {
 		V int `json:"v" readOnly:"maybe"`
 	}
-	tdBadRequired struct {
+	tdRequired struct {
+		V string `json:"v" required:"true"`
+	}
+	tdRequiredOmit struct {
+		S string `json:"s,omitempty" required:"false"`
+	}
+	tdRequiredJunk struct {
 		V int `json:"v" required:"maybe"`
+	}
+	tdNullable struct {
+		V *string `json:"v" nullable:"true"`
+	}
+	tdItemsNullable struct {
+		V []string `json:"v" items.nullable:"true"`
+	}
+	tdMapRequired struct {
+		V map[string]int `json:"v" additionalProperties.required:"true"`
+	}
+	tdDeepNullable struct {
+		V []map[string]int `json:"v" items.additionalProperties.nullable:"false"`
+	}
+	tdNoElement struct {
+		V string `json:"v" items.required:"true"`
+	}
+	tdPromoted struct {
+		tdNullable
+	}
+	tdStringOption struct {
+		V int `json:"v,string" nullable:"true"`
+	}
+	tdBlankNullable struct {
+		_ struct{} `nullable:"true"`
+		V int      `json:"v"`
+	}
+	tdEmbedNullable struct {
+		M map[string]int `json:",embed" additionalProperties.nullable:"true"`
 	}
 	tdBadExamples struct {
 		V int `json:"v" examples:"1"`
@@ -106,7 +141,6 @@ func TestTagDialectErrors(t *testing.T) {
 	}{
 		{reflect.TypeFor[tdBadNumber](), `reflector: reflecting reflector_test.tdBadNumber: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
 		{reflect.TypeFor[tdBadBool](), `reflector: reflecting reflector_test.tdBadBool: failed to parse bool value maybe in tag readOnly: strconv.ParseBool: parsing "maybe": invalid syntax`},
-		{reflect.TypeFor[tdBadRequired](), `reflector: reflecting reflector_test.tdBadRequired: failed to parse bool value maybe in tag required: strconv.ParseBool: parsing "maybe": invalid syntax`},
 		{reflect.TypeFor[tdBadExamples](), `reflector: reflecting reflector_test.tdBadExamples: failed to parse examples in field V: ` + examplesErr.Error()},
 		{reflect.TypeFor[tdBadItems](), `reflector: reflecting reflector_test.tdBadItems: failed to parse float value x in tag items.minimum: strconv.ParseFloat: parsing "x": invalid syntax`},
 		{reflect.TypeFor[tdDocConflict](), `reflector: reflecting reflector_test.tdDocConflict: reflector: v: doc and description tags disagree ("a" vs "b")`},
@@ -119,6 +153,44 @@ func TestTagDialectErrors(t *testing.T) {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
+		}
+	}
+}
+
+// TestRequiredNullableRefused pins the refusal of a required or nullable tag
+// at any prefix and with any value, on every field whose tags are read.
+func TestRequiredNullableRefused(t *testing.T) {
+	const (
+		required = ": tag %s is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option"
+		nullable = ": tag %s is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy"
+	)
+	for _, c := range []struct {
+		root reflect.Type
+		path string
+		text string
+		key  string
+	}{
+		{reflect.TypeFor[tdRequired](), "tdRequired.v", required, "required"},
+		{reflect.TypeFor[tdRequiredOmit](), "tdRequiredOmit.s", required, "required"},
+		{reflect.TypeFor[tdRequiredJunk](), "tdRequiredJunk.v", required, "required"},
+		{reflect.TypeFor[tdNullable](), "tdNullable.v", nullable, "nullable"},
+		{reflect.TypeFor[tdItemsNullable](), "tdItemsNullable.v", nullable, "items.nullable"},
+		{reflect.TypeFor[tdMapRequired](), "tdMapRequired.v", required, "additionalProperties.required"},
+		{reflect.TypeFor[tdDeepNullable](), "tdDeepNullable.v", nullable, "items.additionalProperties.nullable"},
+		// The refusal comes before the check that the element exists.
+		{reflect.TypeFor[tdNoElement](), "tdNoElement.v", required, "items.required"},
+		{reflect.TypeFor[tdPromoted](), "tdPromoted.v", nullable, "nullable"},
+		{reflect.TypeFor[tdStringOption](), "tdStringOption.v", nullable, "nullable"},
+		{reflect.TypeFor[tdBlankNullable](), "tdBlankNullable._", nullable, "nullable"},
+		{reflect.TypeFor[tdEmbedNullable](), "tdEmbedNullable.M", nullable, "additionalProperties.nullable"},
+	} {
+		if c.root == reflect.TypeFor[tdEmbedNullable]() && !jsonshape.V2() {
+			continue
+		}
+		want := "reflector: " + c.path + fmt.Sprintf(c.text, c.key)
+		_, err := reflectWith(t, nil, c.root)
+		if err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", c.root, err, want)
 		}
 	}
 }
