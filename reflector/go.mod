@@ -3,8 +3,8 @@ module github.com/qrotux/wireleaf/reflector
 go 1.26
 
 require (
-	github.com/qrotux/wireleaf v0.6.0
-	github.com/qrotux/wireleaf/jsonshape v0.0.0-00010101000000-000000000000
+	github.com/qrotux/wireleaf v0.7.0
+	github.com/qrotux/wireleaf/jsonshape v0.7.0
 )
 
 // Dev-time override: inside this repo the reflector always builds against the
