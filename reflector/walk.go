@@ -247,10 +247,9 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	if err != nil {
 		return nil, err
 	}
-	// A reach met while t's definition is being built takes its reference,
-	// whatever fails there.
 	// A reach inside t's own value form takes t's reference, whatever fails
-	// on its receiver; the census records it as a cut.
+	// on its receiver; the census records it as a cut. One met while t's
+	// definition is being built goes on to the reference below.
 	if w.forming[t] > 0 && !d.building {
 		w.facts.plain[t], w.facts.cut[t] = true, true
 		return w.usualRef(t, d, at, site)

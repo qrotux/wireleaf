@@ -440,14 +440,21 @@ func (w *walker) decide(t reflect.Type) (*definition, error) {
 // takes t's reference.
 func (w *walker) formOf(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 	d := w.defs[t]
+	d.building = true
+	n, err := w.valueForm(t, r)
+	d.building = false
+	return n, err
+}
+
+// valueForm builds the value-reach form r recorded, inside the forms it was
+// met in, under t's own context.
+func (w *walker) valueForm(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 	ctx, untracked, bare, hidden := w.ctx, w.untracked, w.bare, w.hidden
 	forming, mapForming := w.forming, w.mapForming
 	w.ctx, w.untracked, w.bare, w.hidden = t, 0, false, 0
 	w.forming, w.mapForming = maps.Clone(r.forming), maps.Clone(r.mapForming)
 	w.forming[t]++
-	d.building = true
 	n, err := w.build(t, r.path, nil, r.at, false)
-	d.building = false
 	w.forming, w.mapForming = forming, mapForming
 	w.ctx, w.untracked, w.bare, w.hidden = ctx, untracked, bare, hidden
 	if err != nil {
@@ -580,9 +587,9 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	}
 	node := d.node
 	if d.building {
-		// The reach is inside t's definition, which is not complete yet: its
-		// schema is the same definition built again, apart.
-		if node, err = w.zeroForm(t); err != nil {
+		// The reach is inside t's definition, which is not complete yet: the
+		// form t is placed from is built again, apart.
+		if node, err = w.placedForm(t); err != nil {
 			return nil, err
 		}
 	}
@@ -595,6 +602,19 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	w.forming[t]++
 	defer func() { w.forming[t]-- }()
 	return w.build(t, path, site, at, false)
+}
+
+// placedForm is the form t's component stands for, built apart from the
+// definition of t in progress: the zero receiver's or the value reach's t is
+// placed from, or nil when t has no component.
+func (w *walker) placedForm(t reflect.Type) (*apidoc.IRNode, error) {
+	switch kind, r, ok := w.prev.placement(t); {
+	case kind == fromZero:
+		return w.zeroForm(t)
+	case kind == fromValues && ok:
+		return w.valueForm(t, r)
+	}
+	return nil, nil
 }
 
 // zeroForm is t's form on a fresh zero receiver, built apart from the

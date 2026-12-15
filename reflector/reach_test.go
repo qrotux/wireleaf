@@ -512,8 +512,9 @@ func (qX3Arm) JSONSchemaOneOf() []any { return []any{qX3{V: "s"}, true} }
 
 type (
 	// qS, qS2, qF and qG title themselves through P, which a zero receiver
-	// does not have; their templates disagree, and each reaches itself
-	// inside its own value form.
+	// does not have, and each reaches itself inside its own value form. The
+	// working templates of qS, qS2 and qF disagree; qG has one working
+	// template and one whose title fails.
 	qS struct {
 		X    int  `json:"x"`
 		Next *qS  `json:"next"`
@@ -607,6 +608,36 @@ func (qMVArm) JSONSchemaOneOf() []any      { return []any{qMVWrap{M: map[string]
 func (qMVArm2) JSONSchemaOneOf() []any     { return []any{qMV{A: 3}, "s"} }
 func (qIfInnerArm) JSONSchemaOneOf() []any { return []any{qIfInner{B: 1}, true} }
 func (qIfArm) JSONSchemaOneOf() []any      { return []any{qIfOuter{V: qIfInnerArm{}}, 1} }
+
+type (
+	// rT's two templates agree, and rT has no zero reach, so it is placed
+	// from them; rU, reached through rT's nil pointer, holds one of them.
+	rT struct {
+		Y *rU `json:"y"`
+		V any `json:"v"`
+	}
+	rU      struct{}
+	rArm    struct{}
+	rHolder struct {
+		A rArm `json:"a"`
+	}
+	// rT2 is rT with a field reach, so it is placed from its zero receiver.
+	rT2 struct {
+		Y *rU2 `json:"y"`
+		V any  `json:"v"`
+	}
+	rU2      struct{}
+	rArm2    struct{}
+	rHolder2 struct {
+		A rArm2 `json:"a"`
+		F rT2   `json:"f"`
+	}
+)
+
+func (rU) JSONSchemaOneOf() []any    { return []any{rT{V: 1}, 1} }
+func (rArm) JSONSchemaOneOf() []any  { return []any{rT{V: 1}, true} }
+func (rU2) JSONSchemaOneOf() []any   { return []any{rT2{}, 1} }
+func (rArm2) JSONSchemaOneOf() []any { return []any{rT2{}, true} }
 
 // reachCase is a root set and the walker's expected result: the marshalled
 // components, or with err set the error's text.
@@ -998,11 +1029,12 @@ func TestTemplatePlacementIsOrderFree(t *testing.T) {
 	})
 }
 
-// TestDisagreeingTemplatesReachThemselves pins types whose templates disagree
-// and which reach themselves inside their own value form: the least form is
-// the component, the agreeing templates and the inner reaches take its
-// reference, and a template whose method fails takes it too. The engine
-// crashes on the zero receiver's title; these are the walker's bytes.
+// TestDisagreeingTemplatesReachThemselves pins types which reach themselves
+// inside their own value form: the least working form is the component, the
+// templates that agree with it and the inner reaches take its reference, and
+// a template whose method fails takes it too. These are the walker's bytes:
+// the engine crashes on qF and qG, and for qS and qS2 makes the first
+// template the component both arms reference.
 func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"pointer to itself", roots(reflect.TypeFor[qSHolder]()), `{"qS":{"type":"object","properties":{"x":{"type":"integer"},"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null"}]}},` +
@@ -1020,5 +1052,26 @@ func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
 		{"a failing and a working template", roots(reflect.TypeFor[qGHolder]()), `{"qG":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/qG"},{"type":"null"}]}},"required":["next"],"title":"1"},` +
 			`"qGArm":{"oneOf":[{"$ref":"#/components/schemas/qG"},{"$ref":"#/components/schemas/qG"}]},` +
 			`"qGHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qGArm"}},"required":["a"]}}`, false},
+	})
+}
+
+// TestTemplateInsideValueDefinition pins a template of a type met while that
+// type's definition, built from its agreeing templates, is in progress: it
+// takes the reference when it is that form, as the zero receiver's case does.
+// Every literal is the engine's.
+func TestTemplateInsideValueDefinition(t *testing.T) {
+	checkReaches(t, []reachCase{
+		{"placed from values", roots(reflect.TypeFor[rHolder](), reflect.TypeFor[rU]()), `{"rArm":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"boolean"}]},` +
+			`"rHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rArm"}},"required":["a"]},` +
+			`"rT":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU"},{"type":"null"}]},"v":{"type":"integer"}},"required":["y","v"]},` +
+			`"rU":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"integer"}]}}`, false},
+		{"placed from values, holder alone", roots(reflect.TypeFor[rHolder]()), `{"rArm":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"boolean"}]},` +
+			`"rHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rArm"}},"required":["a"]},` +
+			`"rT":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU"},{"type":"null"}]},"v":{"type":"integer"}},"required":["y","v"]},` +
+			`"rU":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"integer"}]}}`, false},
+		{"placed from the zero receiver", roots(reflect.TypeFor[rHolder2](), reflect.TypeFor[rU2]()), `{"rArm2":{"oneOf":[{"$ref":"#/components/schemas/rT2"},{"type":"boolean"}]},` +
+			`"rHolder2":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rArm2"},"f":{"$ref":"#/components/schemas/rT2"}},"required":["a","f"]},` +
+			`"rT2":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU2"},{"type":"null"}]},"v":{}},"required":["y","v"]},` +
+			`"rU2":{"oneOf":[{"$ref":"#/components/schemas/rT2"},{"type":"integer"}]}}`, false},
 	})
 }
