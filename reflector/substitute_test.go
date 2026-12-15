@@ -449,6 +449,49 @@ func TestSubstituteHooksNeverRun(t *testing.T) {
 	}
 }
 
+// subFlipK is an int whose MarshalJSON writes the strings its Enum lists, so
+// the walk types it by its Enum values.
+type subFlipK int
+
+var subFlipCalls int
+
+func (subFlipK) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+
+func (subFlipK) Enum() []any {
+	subFlipCalls++
+	return []any{"red", "green"}
+}
+
+type (
+	subFlipHolder struct {
+		V subFlipK            `json:"v"`
+		S []subFlipK          `json:"s"`
+		M map[string]subFlipK `json:"m"`
+	}
+	subFlipTwin struct {
+		V string            `json:"v"`
+		S []string          `json:"s"`
+		M map[string]string `json:"m"`
+	}
+)
+
+// TestSubstituteEnumTypedMarshaler pins that a key the walk would type by its
+// Enum values is described by As at a field and an element, its Enum never
+// called.
+func TestSubstituteEnumTypedMarshaler(t *testing.T) {
+	subFlipCalls = 0
+	plain := walkJSON(t, &reflector.Reflector{}, reflect.TypeFor[subFlipHolder]())
+	if !strings.Contains(plain, `"subFlipK":{"type":"string","enum":["red","green"]}`) || subFlipCalls == 0 {
+		t.Fatalf("without an entry subFlipK is not typed by its Enum values (%d calls): %s", subFlipCalls, plain)
+	}
+	subFlipCalls = 0
+	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subFlipK](): {As: reflect.TypeFor[string]()}}
+	checkTwin(t, subs, nil, reflect.TypeFor[subFlipHolder](), reflect.TypeFor[subFlipTwin]())
+	if subFlipCalls != 0 {
+		t.Errorf("the key's Enum ran %d times, want 0", subFlipCalls)
+	}
+}
+
 type (
 	subWireRenamed struct {
 		S string `json:"s"`
