@@ -113,8 +113,8 @@ func (w *walker) definable(t reflect.Type) bool {
 // the reach: only t met again in its layer at the same inlineKey closes a cycle,
 // while t's other form, a substituted key, whose refusal then reports the
 // cycle, or an interface's value ends it, and t is walked on there. A reach
-// with a live value or a pending failure of t is never cut as already walked,
-// its children depending on more than the key.
+// with a live value, or one met while a retry skips t's methods, is never cut
+// as already walked, its children depending on more than the key.
 func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}
 	for i, r := range w.inlined {
@@ -146,7 +146,7 @@ func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	} else {
 		layer = &inlineLayer{seen: map[inlineKey]*inlineVisit{}}
 	}
-	stored := !at.val.IsValid() && (w.failing == nil || w.failing.t != t || !at.fresh)
+	stored := !at.val.IsValid() && w.skip[t] == nil
 	if v := layer.seen[key]; stored && v != nil {
 		if v.open {
 			top := w.inlined[len(w.inlined)-1].v
