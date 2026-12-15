@@ -540,6 +540,14 @@ type (
 		X int             `json:"x"`
 		M *map[string]int `json:",embed"`
 	}
+	embCompMapHolder struct {
+		X int               `json:"x"`
+		M map[string]string `json:",embed" component:"EmbVal"`
+	}
+	embCompPtrMapHolder struct {
+		X int                 `json:"x"`
+		M *map[string]*string `json:",embed" component:"EmbVal" additionalProperties.description:"a value"`
+	}
 	embRawHolder struct {
 		X int             `json:"x"`
 		R json.RawMessage `json:",embed"`
@@ -604,6 +612,12 @@ func TestEmbedOption(t *testing.T) {
 			`{"embMapPtrHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"integer"}}}`, false},
 		{reflect.TypeFor[embTaggedMapHolder](), "M",
 			`{"embTaggedMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"type":"string","maxLength":3}}}`, false},
+		// A component tag replaces the map's values, as on a map property.
+		{reflect.TypeFor[embCompMapHolder](), "M",
+			`{"embCompMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/EmbVal"}}}`, false},
+		{reflect.TypeFor[embCompPtrMapHolder](), "M",
+			`{"embCompPtrMapHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],` +
+				`"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/EmbVal"},{"type":"null"}],"description":"a value"}}}`, false},
 		{reflect.TypeFor[embRawHolder](), "R",
 			`{"embRawHolder":{"type":"object","properties":{"x":{"type":"integer"}},"required":["x"],"additionalProperties":{}}}`, false},
 		{reflect.TypeFor[embRawPtrHolder](), "R",

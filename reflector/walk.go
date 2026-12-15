@@ -507,7 +507,7 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 	for _, f := range jsonshape.Fields(t) {
 		sf := t.FieldByIndex(f.Index)
 		if f.Embed {
-			ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name}, liveField(val, f.Index), n)
+			ap, err := w.embeddedField(f, sf, path, liveField(val, f.Index), n)
 			if err != nil {
 				return nil, err
 			}
@@ -642,6 +642,30 @@ func (w *walker) docTag(n *apidoc.IRNode, f jsonshape.Field) (*apidoc.IRNode, er
 		return nil, w.dialectErr(fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", w.trailPath(f.Name), doc, d))
 	}
 	return setKeywords(n, map[string]any{"description": doc})
+}
+
+// embeddedField is the additionalProperties the embed-option field f, whose
+// declaration is sf, gives the object parent. A `component` tag on a map
+// replaces its values, as on a map property; the embed has no property
+// name, so its Go name stands in on the error path.
+func (w *walker) embeddedField(f jsonshape.Field, sf reflect.StructField, path string, val reflect.Value, parent *apidoc.IRNode) (*apidoc.IRNode, error) {
+	_, tagged := f.Tag.Lookup("component")
+	if tagged {
+		w.untracked++
+	}
+	ap, err := w.embedded(f.Type, path, &tagSite{tag: f.Tag, path: path + "." + sf.Name}, val, parent)
+	if tagged {
+		w.untracked--
+	}
+	if err != nil || !tagged || apidoc.DerefType(f.Type).Kind() != reflect.Map {
+		return ap, err
+	}
+	holder := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, AdditionalProperties: ap}
+	n, err := w.applyComponentTag(holder, sf, w.trailPath(sf.Name))
+	if err != nil {
+		return nil, err
+	}
+	return n.AdditionalProperties.(*apidoc.IRNode), nil
 }
 
 // embedded is the additionalProperties of an object whose field of type ft

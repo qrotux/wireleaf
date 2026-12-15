@@ -250,7 +250,9 @@ with a pointer `MarshalJSON` and a value `MarshalText` an inline string.
   field's members in place: a struct's fields become properties of the parent,
   with the usual dominance, and a string-keyed map or a `json.RawMessage`
   makes the parent's `additionalProperties` the map value's schema or `{}`.
-  `CloseObjects` leaves that `additionalProperties` as it is. The legacy
+  `CloseObjects` leaves that `additionalProperties` as it is, and a
+  `component` tag on the map replaces it with the `$ref`, as it replaces a map
+  property's values. The legacy
   `encoding/json` (Go 1.26, or `GOEXPERIMENT=nojsonv2`) ignores the option and
   nests the field under its Go name, so there a field that v2 would write in
   place is an error: `reflector: <path>: option ,embed is not supported by
@@ -329,8 +331,9 @@ an unknown name or a typo surfaces in `Components.Verify`
 (`apidoc: 1 unresolved $ref(s): <Owner> -> <Name>`).
 
 **What is replaced** follows the field's schema, not only its Go kind: the
-items of a slice or array described as an array, else the values of a map,
-else the property itself. `json.RawMessage` and `[]byte` reflect without
+items of a slice or array described as an array, else the values of a map
+(of an embed-option map, the parent's `additionalProperties`), else the
+property itself. `json.RawMessage` and `[]byte` reflect without
 `items`, so they are replaced whole; pointers are transparent. Unprefixed container tags
 (`minItems`, `maxItems`, `uniqueItems`, `const`, …) stay on the array or map.
 
