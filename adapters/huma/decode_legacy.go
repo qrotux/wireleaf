@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/qrotux/wireleaf/jsonshape"
@@ -49,8 +50,7 @@ func (w *keyFilter) value(i int, t reflect.Type) int {
 		if t, ok := decodedType(t); ok {
 			switch c := w.data[i]; {
 			case c == '{' && t.Kind() == reflect.Struct:
-				fields := jsonshape.Fields(t)
-				return w.object(i, func(key string) (reflect.Type, bool) { return fieldFor(fields, key) })
+				return w.object(i, lookupOf(t).field)
 			case c == '{' && t.Kind() == reflect.Map:
 				return w.object(i, func(string) (reflect.Type, bool) { return t.Elem(), true })
 			case c == '[' && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array):
@@ -112,12 +112,14 @@ func (w *keyFilter) array(i int, elem reflect.Type) int {
 }
 
 // decodedType dereferences t and reports whether json.Unmarshal decodes into
-// it member by member: a struct, map, slice or array with no UnmarshalJSON or
-// UnmarshalText on any pointer level, since those take the bytes whole.
+// it member by member: a struct, map, slice or array with no UnmarshalJSON,
+// UnmarshalText or UnmarshalJSONFrom (read when encoding/json is v2-backed) on
+// any pointer level, since those take the bytes whole.
 func decodedType(t reflect.Type) (reflect.Type, bool) {
 	for {
 		c := jsonshape.CodecOf(t)
-		if c.UnmarshalJSON != jsonshape.NoMethod || c.UnmarshalText != jsonshape.NoMethod {
+		if c.UnmarshalJSON != jsonshape.NoMethod || c.UnmarshalText != jsonshape.NoMethod ||
+			c.UnmarshalJSONFrom != jsonshape.NoMethod {
 			return nil, false
 		}
 		if t.Kind() != reflect.Pointer {
@@ -132,25 +134,50 @@ func decodedType(t reflect.Type) (reflect.Type, bool) {
 	return nil, false
 }
 
-// fieldFor returns the type of the field that takes key, and whether one does.
-// An embed field takes every key, so it returns a nil type to stop there.
-func fieldFor(fields []jsonshape.Field, key string) (reflect.Type, bool) {
-	for _, f := range fields {
-		if f.Name == key && !f.Embed {
-			return f.Type, true
-		}
+// fieldLookup is the key matching of one struct type, built once from
+// jsonshape.Fields so the cost per key does not grow with the field count.
+type fieldLookup struct {
+	exact      map[string]reflect.Type
+	caseIgnore []jsonshape.Field
+	embed      bool
+}
+
+var fieldLookups sync.Map // map[reflect.Type]*fieldLookup
+
+func lookupOf(t reflect.Type) *fieldLookup {
+	if l, ok := fieldLookups.Load(t); ok {
+		return l.(*fieldLookup)
 	}
-	for _, f := range fields {
-		if caseIgnore(f) && strings.EqualFold(f.Name, key) {
-			return f.Type, true
-		}
-	}
+	fields := jsonshape.Fields(t)
+	l := &fieldLookup{exact: make(map[string]reflect.Type, len(fields))}
 	for _, f := range fields {
 		if f.Embed {
-			return nil, true
+			l.embed = true
+			continue
+		}
+		if _, dup := l.exact[f.Name]; !dup {
+			l.exact[f.Name] = f.Type
+		}
+		if caseIgnore(f) {
+			l.caseIgnore = append(l.caseIgnore, f)
 		}
 	}
-	return nil, false
+	cached, _ := fieldLookups.LoadOrStore(t, l)
+	return cached.(*fieldLookup)
+}
+
+// field returns the type of the field that takes key, and whether one does.
+// An embed field takes every key, so it returns a nil type to stop there.
+func (l *fieldLookup) field(key string) (reflect.Type, bool) {
+	if t, ok := l.exact[key]; ok {
+		return t, true
+	}
+	for _, f := range l.caseIgnore {
+		if strings.EqualFold(f.Name, key) {
+			return f.Type, true
+		}
+	}
+	return nil, l.embed
 }
 
 // caseIgnore reports whether f's json tag carries the case:ignore option, under

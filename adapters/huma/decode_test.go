@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -225,5 +226,60 @@ func TestUnmarshalBodyDeepRecursiveBodyIsLinear(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Error("decoded tree differs from json.Unmarshal's with the innermost key dropped")
+	}
+}
+
+// Pins that the cost per key of unmarshalBody does not grow with the number of
+// fields: a wide struct gets a body of unmatched keys, within a constant
+// factor of json.Unmarshal.
+func TestUnmarshalBodyWideStructIsLinear(t *testing.T) {
+	const width, keys = 60, 160000
+	fields := make([]reflect.StructField, width)
+	for i := range fields {
+		fields[i] = reflect.StructField{
+			Name: "F" + strconv.Itoa(i),
+			Type: reflect.TypeFor[int](),
+			Tag:  reflect.StructTag(`json:"f` + strconv.Itoa(i) + `"`),
+		}
+	}
+	wide := reflect.StructOf(fields)
+	last := `"f` + strconv.Itoa(width-1) + `":1`
+	body := []byte("{" + strings.Repeat(`"A":0,`, keys) + last + "}")
+	if len(body) > 1<<20 {
+		t.Fatalf("body is %d bytes, over huma's default 1 MB limit", len(body))
+	}
+
+	timed := func(decode func([]byte, any) error) (time.Duration, reflect.Value) {
+		v := reflect.New(wide)
+		start := time.Now()
+		if err := decode(body, v.Interface()); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(start), v.Elem()
+	}
+	base := time.Duration(1<<63 - 1)
+	for range 3 {
+		d, _ := timed(json.Unmarshal)
+		base = min(base, d)
+	}
+	limit := max(10*base, 50*time.Millisecond)
+	cost, got := timed(unmarshalBody)
+	for range 2 {
+		if cost <= limit {
+			break
+		}
+		d, _ := timed(unmarshalBody)
+		cost = min(cost, d)
+	}
+	if cost > limit {
+		t.Errorf("unmarshalBody took %v on %d unmatched keys into %d fields, json.Unmarshal %v", cost, keys, width, base)
+	}
+	for i := range width - 1 {
+		if got.Field(i).Int() != 0 {
+			t.Fatalf("field %d = %d, want 0", i, got.Field(i).Int())
+		}
+	}
+	if got.Field(width-1).Int() != 1 {
+		t.Errorf("exact key %s did not decode", last)
 	}
 }
