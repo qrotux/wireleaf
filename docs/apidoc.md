@@ -102,10 +102,13 @@ reflector. In precedence order:
 5. Anything else: `VerdictPlain`.
 
 Callers must filter `json:"-"` and unexported fields first. The codec check in
-rule 4 is conservative: a method on `T` or `*T` keeps the field non-null even
-where `encoding/json` still writes `null` (a pointer-receiver method when the
-enclosing struct is marshalled by value; `AppendText` under the v1
-implementation, or a `MarshalJSONTo` the encoder does not recognise). An
+rule 4 errs towards a non-null verdict: any such method on `T` or `*T` makes
+the field `VerdictPlain`, but `encoding/json` still writes `null` for a nil
+value whenever it does not call the method. That happens for a pointer-receiver
+method when the enclosing struct is marshalled by value (the field is not
+addressable), for `AppendText` under the v1 implementation, and for a
+`MarshalJSONTo` the encoder does not recognise; the document then lacks a
+`null` the wire carries. An
 `omitzero` slice or map type whose own `IsZero` reports false for nil is
 `VerdictOptional` though it is written as `null`.
 
@@ -220,7 +223,10 @@ The one seam through which struct reflection reaches the doc layer; the
 external `reflector` module is the canonical implementation. Contract every
 implementation must honor: nullable scalar fields emit as type-arrays
 (`{"type":["T","null"]}`); a non-omitempty pointer-to-struct field, and an
-omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null"}]`; auxiliary
+omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null"}]`; a slice, map
+or `[]byte` field under `VerdictNull` widens to `["array","null"]`,
+`["object","null"]` or `["string","null"]`; an `omitempty` struct field (`time.Time`
+included) is required; auxiliary
 nested-struct components are emitted alongside the requested tops, deduped by
 name; `overrides` forces the component name for the given types; `IRNode.Ref`
 carries the bare name, never `RefPrefix`. The canonical reflector also emits an element of a slice,

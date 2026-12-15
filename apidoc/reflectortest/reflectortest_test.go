@@ -236,6 +236,47 @@ func TestOrderAndInvariantChecksBite(t *testing.T) {
 	}
 }
 
+// omitemptyOptional is the naive stub that drops every field tagged omitempty
+// or omitzero from required, whatever its kind: the reflector that trusts the
+// tag on a struct encoding/json never omits.
+type omitemptyOptional struct{ stub }
+
+func (o omitemptyOptional) ReflectComponents(ts []reflect.Type, ov map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	got, err := o.stub.ReflectComponents(ts, ov)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range ts {
+		n := got[t.Name()]
+		for i := range t.NumField() {
+			name, opts, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+			if !strings.Contains(opts, "omit") {
+				continue
+			}
+			for j := range n.Props {
+				if n.Props[j].Name == name {
+					n.Props[j].Required = false
+				}
+			}
+		}
+	}
+	return got, nil
+}
+
+// TestOmitemptyStructMustBeRequired pins the violations for an omitempty
+// time.Time left optional: encoding/json writes it in the zero-value bytes.
+func TestOmitemptyStructMustBeRequired(t *testing.T) {
+	got := strings.Join(append(runArea(t, "nullability", omitemptyOptional{}), runArea(t, "nullability_bytes_parity", omitemptyOptional{})...), "\n")
+	for _, want := range []string{
+		`nullability: property "optTime" is required=false, but apidoc.DefaultNullability says VerdictPlain (want required=true)`,
+		`bytes-parity: field "optTime" is in the zero-value bytes but the document does not require it`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected a violation containing:\n  %s\ngot:\n  %s", want, strings.ReplaceAll(got, "\n", "\n  "))
+		}
+	}
+}
+
 // runArea runs the single named subtest of the contract table.
 func runArea(t *testing.T, name string, r apidoc.Reflector) []string {
 	t.Helper()

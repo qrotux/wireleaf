@@ -6,6 +6,9 @@ import "reflect"
 // every implementation must honor:
 //   - nullable scalar fields emit as type-arrays ({"type":["T","null"]});
 //   - a non-omitempty pointer-to-struct field emits anyOf[$ref, {"type":"null"}];
+//   - a slice, map or []byte field under VerdictNull widens to ["array","null"],
+//     ["object","null"] or ["string","null"], and an omitempty struct field is
+//     required;
 //   - auxiliary nested struct components are emitted alongside the requested
 //     tops and deduped by name;
 //   - overrides force the component name for the given struct types; other

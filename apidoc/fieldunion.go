@@ -249,21 +249,7 @@ func goOmits(d reflect.Type, name string) bool {
 	if slices.Contains(optList, "omitzero") {
 		return true
 	}
-	if !slices.Contains(optList, "omitempty") {
-		return false
-	}
-	// The kinds encoding/json's omitempty can find empty; an array only when it
-	// has no elements.
-	switch f.Type.Kind() {
-	case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Map, reflect.String, reflect.Bool,
-		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-		reflect.Float32, reflect.Float64:
-		return true
-	case reflect.Array:
-		return f.Type.Len() == 0
-	}
-	return false
+	return slices.Contains(optList, "omitempty") && emptiable(f.Type)
 }
 
 // ownKeywords lists, sorted, the keywords of top other than its object
