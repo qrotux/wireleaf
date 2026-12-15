@@ -406,8 +406,8 @@ type PTMapValue struct {
 	M map[string]PT `json:"m"`
 }
 
-// ArrPT's array elements are addressable only when json.Marshal is given a
-// pointer, which writes them as "pt".
+// ArrPT holds an array whose elements are addressable only when json.Marshal
+// is given a pointer, which writes them as "pt".
 type ArrPT struct {
 	A [2]PT `json:"a"`
 }
