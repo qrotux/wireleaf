@@ -122,6 +122,10 @@ func orderPairs(t *testing.T) []orderPair {
 	if !ok || len(wrap.Roots) != 2 {
 		t.Fatal("the Wrap corpus case has no two roots")
 	}
+	rd, ok := corpus.Find("RefDescRoot")
+	if !ok || len(rd.Roots) != 2 {
+		t.Fatal("the RefDescRoot corpus case has no two roots")
+	}
 	return []orderPair{
 		pair(reflect.TypeFor[roOne1](), reflect.TypeFor[roOne2]()),
 		pair(reflect.TypeFor[roRaw1](), reflect.TypeFor[roRaw2]()),
@@ -134,6 +138,7 @@ func orderPairs(t *testing.T) []orderPair {
 		pair(reflect.TypeFor[roNullEnumProp](), reflect.TypeFor[roNullEnumElem]()),
 		pair(reflect.TypeFor[roNullOnlyProp](), reflect.TypeFor[roNullOnlyElem]()),
 		pair(wrap.Roots[0], wrap.Roots[1]),
+		pair(rd.Roots[0], rd.Roots[1]),
 	}
 }
 
