@@ -43,12 +43,18 @@ func (t nilAsNullAppender) AppendText(b []byte) ([]byte, error) {
 	return append(b, strings.Join(t, ",")...), nil
 }
 
-// Kept out of the oracle: a nil value of either type marshals as null when the
+type nilAsNullJSONTo []string
+
+func (nilAsNullJSONTo) MarshalJSONTo() {}
+
+// Kept out of the oracle: a nil value of each type marshals as null when the
 // struct is not addressable (pointer receiver) or under the v1 encoder (which
-// ignores AppendText), yet NilAsNull leaves both to the base by design.
+// ignores AppendText and MarshalJSONTo), yet NilAsNull leaves them to the base
+// by design.
 type nilAsNullCodecFixture struct {
 	PtrJSON  nilAsNullPtrJSON  `json:"ptrJSON"`
 	Appender nilAsNullAppender `json:"appender"`
+	JSONTo   nilAsNullJSONTo   `json:"jsonTo"`
 }
 
 func nilAsNullField(t *testing.T, name string) reflect.StructField {
@@ -68,14 +74,14 @@ func TestNilAsNullVerdicts(t *testing.T) {
 		"Map": VerdictNull, "Bytes": VerdictNull, "PtrSlice": VerdictNull,
 		"Array": VerdictPlain, "JSON": VerdictPlain, "Text": VerdictPlain,
 		"Struct": VerdictPlain, "Tags": VerdictNull,
-		"PtrJSON": VerdictPlain, "Appender": VerdictPlain,
+		"PtrJSON": VerdictPlain, "Appender": VerdictPlain, "JSONTo": VerdictPlain,
 	}
 	overPlain := map[string]Verdict{
 		"Slice": VerdictNull, "OmitEmpty": VerdictPlain, "OmitZero": VerdictPlain,
 		"Map": VerdictNull, "Bytes": VerdictNull, "PtrSlice": VerdictPlain,
 		"Array": VerdictPlain, "JSON": VerdictPlain, "Text": VerdictPlain,
 		"Struct": VerdictPlain, "Tags": VerdictNull,
-		"PtrJSON": VerdictPlain, "Appender": VerdictPlain,
+		"PtrJSON": VerdictPlain, "Appender": VerdictPlain, "JSONTo": VerdictPlain,
 	}
 	allPlain := func(reflect.StructField) Verdict { return VerdictPlain }
 	sliceOptional := func(f reflect.StructField) Verdict {
@@ -92,7 +98,7 @@ func TestNilAsNullVerdicts(t *testing.T) {
 		{"default base", NilAsNull(DefaultNullability), overDefault},
 		{"nil base", NilAsNull(nil), overDefault},
 		{"all-plain base", NilAsNull(allPlain), overPlain},
-		{"optional base", NilAsNull(sliceOptional), map[string]Verdict{"Slice": VerdictOptional}},
+		{"optional base", NilAsNull(sliceOptional), map[string]Verdict{"Slice": VerdictOptional, "Map": VerdictNull}},
 	}
 	for _, p := range policies {
 		for name, want := range p.want {
