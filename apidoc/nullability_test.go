@@ -125,6 +125,14 @@ type jsonTextMap map[string]int
 func (jsonTextMap) MarshalJSON() ([]byte, error) { return []byte(`"j"`), nil }
 func (jsonTextMap) MarshalText() ([]byte, error) { return []byte("x"), nil }
 
+// jsonToTextSlice's MarshalJSONTo has the wrong signature, so every encoder
+// writes the text, yet the policy matches the method by name and documents null
+// as a superset; nullability_jsonv2_test.go pins one that writes null.
+type jsonToTextSlice []int
+
+func (jsonToTextSlice) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (jsonToTextSlice) MarshalJSONTo()               {}
+
 type ptrNilableFixture struct {
 	SliceE  *[]int           `json:"sliceE,omitempty"`
 	SliceZ  *[]int           `json:"sliceZ,omitzero"`
@@ -147,6 +155,7 @@ type ptrNilableFixture struct {
 	TextE   *textSlice       `json:"textE,omitempty"`
 	PtrText *ptrTextSlice    `json:"ptrText,omitempty"`
 	JSONMap *jsonTextMap     `json:"jsonMap,omitzero"`
+	JSONTo  *jsonToTextSlice `json:"jsonTo,omitempty"`
 }
 
 // ptrNilableCases holds each field's verdict and the bytes encoding/json writes
@@ -181,6 +190,7 @@ var ptrNilableCases = []struct {
 	// A json.Marshaler may write null, so the policy documents it nullable; this
 	// one never does, which the document permits as a superset.
 	{"JSONMap", VerdictOptionalNull, `"j"`, true},
+	{"JSONTo", VerdictOptionalNull, `"t"`, true},
 }
 
 func TestNullabilityPointerToNilable(t *testing.T) {

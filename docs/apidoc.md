@@ -87,9 +87,9 @@ be null); `omitempty`/`omitzero` on a pointer to a pointer, interface, slice
 or map (`**T`, `*any`, `*[]T`, `*map[K]V`, `*json.RawMessage`) →
 `VerdictOptionalNull` (may be absent, may be null: a nil pointer is omitted, a
 nil element written as `null`), unless the pointer implements
-`encoding.TextMarshaler` and not `json.Marshaler` on a slice or map, whose
-text is never `null`; any other `omitempty`/`omitzero` →
-`VerdictOptional` (may be absent, never null); else `VerdictPlain`. Callers
+`encoding.TextMarshaler` and neither `json.Marshaler` nor a `MarshalJSONTo`
+method on a slice or map, whose text is never `null`; any other
+`omitempty`/`omitzero` → `VerdictOptional` (may be absent, never null); else `VerdictPlain`. Callers
 must filter `json:"-"` and unexported fields first. Known approximation: `omitempty` on a non-omittable kind (e.g.
 `time.Time`) is documented as optional though the encoder always emits it.
 

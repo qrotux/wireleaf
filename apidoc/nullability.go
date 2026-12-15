@@ -35,8 +35,9 @@ type NullabilityPolicy func(f reflect.StructField) Verdict
 // DefaultNullability is the policy: a pointer without omitempty/omitzero
 // => Null; omitempty or omitzero on a pointer to a pointer, interface, slice
 // or map => OptionalNull (a nil pointer is omitted, a nil element written as
-// null), except a slice or map whose pointer marshals as text and not as JSON;
-// any other omitempty or omitzero => Optional (absent, never null); else Plain.
+// null), except a slice or map whose pointer has MarshalText and neither
+// MarshalJSON nor MarshalJSONTo; any other omitempty or omitzero => Optional
+// (absent, never null); else Plain.
 func DefaultNullability(f reflect.StructField) Verdict {
 	tag := f.Tag.Get("json")
 	omit := false
@@ -54,8 +55,11 @@ func DefaultNullability(f reflect.StructField) Verdict {
 				return VerdictOptionalNull
 			case reflect.Slice, reflect.Map:
 				// encoding/json writes MarshalText's string for a nil slice or
-				// map, never null, unless MarshalJSON takes precedence.
-				if !f.Type.Implements(textMarshalerType) || f.Type.Implements(jsonMarshalerType) {
+				// map, never null, unless MarshalJSON or MarshalJSONTo takes
+				// precedence. MarshalJSONTo is matched by name because
+				// encoding/json/jsontext builds only under goexperiment.jsonv2.
+				_, jsonTo := f.Type.MethodByName("MarshalJSONTo")
+				if jsonTo || !f.Type.Implements(textMarshalerType) || f.Type.Implements(jsonMarshalerType) {
 					return VerdictOptionalNull
 				}
 			}
