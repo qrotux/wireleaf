@@ -291,11 +291,20 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 	if !componentName.MatchString(name) {
 		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag %q is not a component name (want ^[A-Za-z0-9._-]+$)", propPath, name))
 	}
+	// The engine's schema has items or a map's values only for a slice, an
+	// array or a map: a struct's embed-option map is unknown to it, so the
+	// whole struct is the target there.
 	target, prefix := n, ""
-	if n.Kind == apidoc.KindArray && n.Items != nil {
-		target, prefix = n.Items, "items."
-	} else if ap, ok := n.AdditionalProperties.(*apidoc.IRNode); ok {
-		target, prefix = ap, "additionalProperties."
+	ft := apidoc.DerefType(f.Type)
+	switch ft.Kind() {
+	case reflect.Slice, reflect.Array:
+		if n.Kind == apidoc.KindArray && n.Items != nil {
+			target, prefix = n.Items, "items."
+		}
+	case reflect.Map:
+		if ap, ok := n.AdditionalProperties.(*apidoc.IRNode); ok {
+			target, prefix = ap, "additionalProperties."
+		}
 	}
 	if conflicts := componentConflicts(f.Tag, prefix); len(conflicts) > 0 {
 		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag cannot combine with %s: the $ref replaces the value they constrain", propPath, strings.Join(conflicts, ", ")))
@@ -309,7 +318,7 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 	}
 	meta := target
 	if target.Kind == apidoc.KindOpaque {
-		if meta, err = opaqueMeta(target); err != nil {
+		if meta, err = opaqueAnnotations(target); err != nil {
 			return nil, err
 		}
 	}
@@ -323,7 +332,7 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 	}
 	// An element keeps the null its own node admits: a pointer element's, or
 	// a declared one.
-	if apidoc.DerefType(f.Type).Elem().Kind() == reflect.Pointer || admitsNull(target) {
+	if ft.Elem().Kind() == reflect.Pointer || admitsNull(target) {
 		repl = apidoc.Nullable(repl)
 	}
 	c := *n
@@ -342,23 +351,45 @@ func admitsNull(n *apidoc.IRNode) bool {
 	return slices.ContainsFunc(n.AnyOf, isNullArm) || slices.ContainsFunc(n.OneOf, isNullArm)
 }
 
-// opaqueMeta reads the annotations a $ref keeps from the bytes of an Opaque
-// node.
-func opaqueMeta(n *apidoc.IRNode) (*apidoc.IRNode, error) {
+// opaqueAnnotations reads the annotations an Opaque node holds in its bytes
+// onto a node of their own, as the engine's typed fields carry them.
+func opaqueAnnotations(n *apidoc.IRNode) (*apidoc.IRNode, error) {
 	var m struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Deprecated  bool   `json:"deprecated"`
-		ReadOnly    bool   `json:"readOnly"`
-		WriteOnly   bool   `json:"writeOnly"`
-		Default     any    `json:"default"`
-		Examples    []any  `json:"examples"`
+		Minimum          *float64 `json:"minimum"`
+		Maximum          *float64 `json:"maximum"`
+		ExclusiveMinimum *float64 `json:"exclusiveMinimum"`
+		ExclusiveMaximum *float64 `json:"exclusiveMaximum"`
+		MultipleOf       *float64 `json:"multipleOf"`
+		MinLength        *int     `json:"minLength"`
+		MaxLength        *int     `json:"maxLength"`
+		MinItems         *int     `json:"minItems"`
+		MaxItems         *int     `json:"maxItems"`
+		MinProperties    *int     `json:"minProperties"`
+		MaxProperties    *int     `json:"maxProperties"`
+		UniqueItems      bool     `json:"uniqueItems"`
+		Pattern          string   `json:"pattern"`
+		Format           string   `json:"format"`
+		Description      string   `json:"description"`
+		Title            string   `json:"title"`
+		ContentEncoding  string   `json:"contentEncoding"`
+		ContentMediaType string   `json:"contentMediaType"`
+		Const            any      `json:"const"`
+		Default          any      `json:"default"`
+		Examples         []any    `json:"examples"`
+		ReadOnly         bool     `json:"readOnly"`
+		WriteOnly        bool     `json:"writeOnly"`
+		Deprecated       bool     `json:"deprecated"`
 	}
 	if err := json.Unmarshal(n.Opaque, &m); err != nil {
 		return nil, err
 	}
 	return &apidoc.IRNode{
-		Title: m.Title, Description: m.Description, Deprecated: m.Deprecated,
-		ReadOnly: m.ReadOnly, WriteOnly: m.WriteOnly, Default: m.Default, Examples: m.Examples,
+		Minimum: m.Minimum, Maximum: m.Maximum, ExclusiveMinimum: m.ExclusiveMinimum, ExclusiveMaximum: m.ExclusiveMaximum,
+		MultipleOf: m.MultipleOf, MinLength: m.MinLength, MaxLength: m.MaxLength, MinItems: m.MinItems, MaxItems: m.MaxItems,
+		MinProperties: m.MinProperties, MaxProperties: m.MaxProperties, UniqueItems: m.UniqueItems,
+		Pattern: m.Pattern, Format: m.Format, Description: m.Description, Title: m.Title,
+		ContentEncoding: m.ContentEncoding, ContentMediaType: m.ContentMediaType,
+		Const: m.Const, Default: m.Default, Examples: m.Examples,
+		ReadOnly: m.ReadOnly, WriteOnly: m.WriteOnly, Deprecated: m.Deprecated,
 	}, nil
 }

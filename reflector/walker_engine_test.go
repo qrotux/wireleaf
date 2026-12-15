@@ -17,7 +17,7 @@ import (
 var walkerGroups = []string{"ptr", "embcoll", "embstruct", "named", "mapkey"}
 
 // walkerShapes are the corpus shapes outside walkerGroups the walker covers.
-var walkerShapes = []string{"BlankTags", "Stringly", "StringEnum", "Tg", "TgChan"}
+var walkerShapes = []string{"BlankTags", "Stringly", "StringEnum", "Tg", "TgChan", "NestedElemTag", "AnonElemAnno"}
 
 // walkerSkip holds the shapes of walkerGroups the walker does not cover yet.
 var walkerSkip = map[string]string{

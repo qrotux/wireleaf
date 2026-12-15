@@ -199,6 +199,9 @@ type (
 	neValuesLeaf struct {
 		V map[string]neLeaf `json:"v" additionalProperties.minItems:"1"`
 	}
+	neItemsMapLeaf struct {
+		V map[string]neLeaf `json:"v" items.minItems:"1"`
+	}
 	neValuesLeafFixed struct {
 		V map[string]neLeaf `json:"v"`
 	}
@@ -269,6 +272,8 @@ func TestNamedErrors(t *testing.T) {
 		// element.
 		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/neTags","minItems":1}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
 		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
+		// An items tag on a map has no element to reach, as on the engine.
+		{reflect.TypeFor[neItemsMapLeaf](), `{"neItemsMapLeaf":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`},
 		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
 		// Without the string option the constraint stays; without the
 		// constraint the string option stays.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/swaggest/jsonschema-go"
 
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -134,6 +135,20 @@ func TestTagDialectCoversEngineTags(t *testing.T) {
 	}
 }
 
+type (
+	refAnyFirst struct {
+		F any `json:"f" ref:"#/definitions/X" description:"d"`
+	}
+	refAnyLast struct {
+		F any `json:"f" description:"d" ref:"#/definitions/X"`
+	}
+	compEmbedTarget struct {
+		F struct {
+			M map[string]int `json:",embed"`
+		} `json:"f" component:"X"`
+	}
+)
+
 // TestWalkerComponentTag pins the `component` tag on the walker to the
 // engine's bytes and errors.
 func TestWalkerComponentTag(t *testing.T) {
@@ -149,10 +164,23 @@ func TestWalkerComponentTag(t *testing.T) {
 		{compRaw{}, `{"compRaw":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/DecisionInput"},"pr":{"anyOf":[{"$ref":"#/components/schemas/DecisionInput"},{"type":"null"}]}},"required":["r","pr"]}}`},
 		{compPromoted{}, `{"compPromoted":{"type":"object","properties":{"a":{"type":"string"},"e":{"$ref":"#/components/schemas/EK"},"z":{"type":"string"}},"required":["a","e","z"]}}`},
 		{compTypeless{}, `{"compTypeless":{"type":"object","properties":{"r":{"type":"array","items":{"$ref":"#/components/schemas/Raw"}},"a":{"type":"array","items":{"$ref":"#/components/schemas/Raw"}},"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/Raw"}}},"required":["r","a","m"]}}`},
+		// A ref tag replaces a typeless value and keeps its annotations, in
+		// either tag order.
+		{refAnyFirst{}, `{"refAnyFirst":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","description":"d"}},"required":["f"]}}`},
+		{refAnyLast{}, `{"refAnyLast":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","description":"d"}},"required":["f"]}}`},
 		{compAnnotated{}, `{"compAnnotated":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/X","description":"d","title":"t","default":"z","readOnly":true,"deprecated":true},"w":{"$ref":"#/components/schemas/X","examples":["a","b"],"writeOnly":true},"l":{"type":"array","items":{"$ref":"#/components/schemas/X","description":"e"}},"lp":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"e"}},"p":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["s","w","l","lp","p"]}}`},
 	} {
 		if got := walkJSON(t, nil, reflect.TypeOf(c.holder)); got != c.want {
 			t.Errorf("%T:\n got  %s\n want %s", c.holder, got, c.want)
+		}
+	}
+
+	// The embed option's map is no target: the engine does not know it, so
+	// the tag replaces the whole struct.
+	if jsonshape.V2() {
+		want := `{"compEmbedTarget":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X"}},"required":["f"]}}`
+		if got := walkJSON(t, nil, reflect.TypeFor[compEmbedTarget]()); got != want {
+			t.Errorf("compEmbedTarget:\n got  %s\n want %s", got, want)
 		}
 	}
 

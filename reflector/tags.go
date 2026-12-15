@@ -156,13 +156,21 @@ func (w *walker) applyTags(n *apidoc.IRNode, tag reflect.StructTag, prefix strin
 	return n, c, err
 }
 
-// toRef turns n into a reference to ref, keeping its annotations, as the
-// engine converts a schema whose ref tag is set.
+// toRef turns n into a reference to ref, keeping its annotations, those of
+// an Opaque node read from its bytes, as the engine converts a schema whose
+// ref tag is set.
 func toRef(n *apidoc.IRNode, ref, path string) (*apidoc.IRNode, error) {
 	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
 		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
 	}
 	c := *n
+	if n.Kind == apidoc.KindOpaque {
+		a, err := opaqueAnnotations(n)
+		if err != nil {
+			return nil, err
+		}
+		c = *a
+	}
 	c.Kind, c.Ref = apidoc.KindRef, strings.TrimPrefix(ref, defPrefix)
 	c.Types, c.Props, c.AdditionalProperties, c.Opaque = nil, nil, nil, nil
 	return &c, nil
