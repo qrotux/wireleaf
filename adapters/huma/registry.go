@@ -413,26 +413,42 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 	return reflector.Substitute{}, false
 }
 
-// elementNull adds null to the items of s, huma's schema for the slice or
-// array t, when the reflector substitutes t's element with Null, as the
-// reflector does for such an element. The null arm of a $ref carries
-// "enum":[null] for the reason toHuma gives.
+// elementNull adds null to the element of s, huma's schema for the slice,
+// array or map t, when the reflector substitutes t's element with Null, as the
+// reflector does for such an element.
 func (b *Registry) elementNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
-	if (t.Kind() != reflect.Slice && t.Kind() != reflect.Array) || s.Items == nil {
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+	default:
 		return s
 	}
 	if sub, ok := b.substituteOf(t.Elem()); !ok || !sub.Null {
 		return s
 	}
-	switch {
-	case s.Items.Ref != "":
-		s.Items = &humav2.Schema{AnyOf: []*humav2.Schema{s.Items, {Type: "null", Enum: []any{nil}}}}
-	case s.Items.Type != "":
-		items := *s.Items
-		items.Nullable = true
-		s.Items = &items
+	if s.Items != nil {
+		s.Items = nullable(s.Items)
+	}
+	if v, ok := s.AdditionalProperties.(*humav2.Schema); ok {
+		// huma precomputes messages through Items but not AdditionalProperties.
+		v = nullable(v)
+		v.PrecomputeMessages()
+		s.AdditionalProperties = v
 	}
 	return s
+}
+
+// nullable is e admitting null; the null arm of a $ref carries "enum":[null]
+// for the reason toHuma gives.
+func nullable(e *humav2.Schema) *humav2.Schema {
+	switch {
+	case e.Ref != "":
+		return &humav2.Schema{AnyOf: []*humav2.Schema{e, {Type: "null", Enum: []any{nil}}}}
+	case e.Type != "":
+		c := *e
+		c.Nullable = true
+		return &c
+	}
+	return e
 }
 
 // auxTypes walks t's wire shape and indexes the struct types it reaches under

@@ -294,3 +294,32 @@ func TestAuxTypesKeepsEmbeddedTypes(t *testing.T) {
 		t.Fatalf("embedded and field: candidates = %v, want one SubEmbedded and one SubTarget", got)
 	}
 }
+
+func TestSubstitutedMapValueAdmitsNull(t *testing.T) {
+	subs := map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[SubNullText](): {As: reflect.TypeFor[string](), Null: true},
+		reflect.TypeFor[SubRef]():      {As: reflect.TypeFor[SubTarget](), Null: true},
+	}
+	api, _ := substitutesAPI(t, subs)
+	if got, want := putBody[map[string]SubNullText](t, api, "/texts"), `{"additionalProperties":{"type":["string","null"]},"type":"object"}`; got != want {
+		t.Fatalf("/texts request schema = %s, want %s", got, want)
+	}
+	if r := api.Put("/texts", strings.NewReader(`{"a":null,"b":"x"}`)); r.Code >= 300 {
+		t.Fatalf(`{"a":null,"b":"x"} = %d: %s`, r.Code, r.Body.String())
+	}
+	if r := api.Put("/texts", strings.NewReader(`{"a":1}`)); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf(`{"a":1} = %d (must be 422): %s`, r.Code, r.Body.String())
+	}
+
+	api, _ = substitutesAPI(t, subs)
+	want := `{"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/SubTarget"},{"enum":[null],"type":"null"}]},"type":"object"}`
+	if got := putBody[map[string]SubRef](t, api, "/refs"); got != want {
+		t.Fatalf("/refs request schema = %s, want %s", got, want)
+	}
+	if r := api.Put("/refs", strings.NewReader(`{"a":null,"b":{"name":"x"}}`)); r.Code >= 300 {
+		t.Fatalf(`{"a":null,"b":{"name":"x"}} = %d: %s`, r.Code, r.Body.String())
+	}
+	if r := api.Put("/refs", strings.NewReader(`{"a":{}}`)); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf(`{"a":{}} = %d (must be 422): %s`, r.Code, r.Body.String())
+	}
+}
