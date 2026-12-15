@@ -209,6 +209,38 @@ func TestSubstituteOf(t *testing.T) {
 	}
 }
 
+type (
+	subRowDeclared struct{ V int }
+	subRowPlain    struct{ V int }
+	subRowHolder   struct {
+		D subRowDeclared `json:"d"`
+		P subRowPlain    `json:"p"`
+	}
+)
+
+func (subRowDeclared) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"string"}`), nil }
+
+// TestTableRowYieldsToDeclaredSchema pins the precedence of a type's own
+// declared schema over its built-in row, beside a row that applies.
+func TestTableRowYieldsToDeclaredSchema(t *testing.T) {
+	declared, plain := reflect.TypeFor[subRowDeclared](), reflect.TypeFor[subRowPlain]()
+	row := reflector.Substitute{As: reflect.TypeFor[int64](), Null: true}
+	reflector.AddTableRow(t, subPkg+"subRowDeclared", row)
+	reflector.AddTableRow(t, subPkg+"subRowPlain", row)
+
+	r := &reflector.Reflector{}
+	if got, ok := r.SubstituteOf(declared); ok {
+		t.Errorf("SubstituteOf(subRowDeclared) = %+v, true; want false", got)
+	}
+	if got, ok := r.SubstituteOf(plain); !ok || got != row {
+		t.Errorf("SubstituteOf(subRowPlain) = %+v, %v; want %+v, true", got, ok, row)
+	}
+	want := `{"subRowHolder":{"type":"object","properties":{"d":{"type":"string"},"p":{"type":["integer","null"]}},"required":["d","p"]}}`
+	if got := walkJSON(t, r, reflect.TypeFor[subRowHolder]()); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
 // subK writes itself as subAs; its own field is not on the wire.
 type subK struct{ Hidden int }
 
