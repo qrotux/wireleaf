@@ -590,7 +590,8 @@ An `InlineJSONSchema()` type that reaches itself again through types the walk
 inlines, such as `type Node struct{ Children []Node }`, is a component
 referenced at every reach, as if it had no marker. Every marked type on such a
 cycle is one, whichever the walk enters first, while a marked type the cycle
-only reaches stays inline. A cycle through a `Substitutes` key does not make
+only reaches stays inline; a reach inside an interface's value, which ends
+with the value, does not count. A cycle through a `Substitutes` key does not make
 a marked type a component, but one that is a component by its own cycle cuts
 the key's recursion as a named type does.
 
@@ -960,10 +961,11 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch.
 - **A dense cycle of inline types.** The first walk of a cycle of
-  `InlineJSONSchema()` types follows every path through them, so when many
-  such types nearly all reach each other its time grows factorially with
-  their number; a cycle where they reach each other through one hub type
-  stays linear.
+  `InlineJSONSchema()` types follows every path through them, so its time and
+  memory grow with the number of paths: factorially when nearly all of them
+  reach each other, exponentially in sparser shapes such as a chain of pairs
+  where each pair reaches both members of the next. A cycle where they reach
+  each other through one hub type stays linear.
 - **Compatibility strings.** Rule 6 keeps `big.Int`, `big.Float`, `decimal.Decimal`
   and text pairs as `{"type":"string"}`, as swaggest describes them, although
   `big.Int` writes a JSON number.
