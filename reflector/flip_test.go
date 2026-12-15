@@ -623,3 +623,160 @@ func TestEnumFlipScalarEnumBounds(t *testing.T) {
 		{"several types behind two pointers", roots(reflect.TypeFor[seMixedDeep]()), "reflector: seMixed: reflector_test.seMixed.Enum values are of several JSON types (a string, an integer)" + several, true},
 	})
 }
+
+type (
+	efDefault struct {
+		V efColor `json:"v" default:"red"`
+	}
+	efDefaultOld struct {
+		V efColor `json:"v" default:"1"`
+	}
+	efMinimum struct {
+		V efColor `json:"v" minimum:"1"`
+	}
+	efEnumTag struct {
+		V efColor `json:"v" enum:"red,green"`
+	}
+	efAnnotated struct {
+		V efColor `json:"v" title:"T" description:"D"`
+	}
+	efItemsDefault struct {
+		S []efColor `json:"s" items.default:"red"`
+	}
+	efItemsMinimum struct {
+		S []efColor `json:"s" items.minimum:"1"`
+	}
+	efItemsEnum struct {
+		S []efColor `json:"s" items.enum:"red,green"`
+	}
+	efItemsTitle struct {
+		S []efColor `json:"s" items.title:"T"`
+	}
+	// efInline is efColor written inline, where the dialect reads a field's
+	// enum tag.
+	efInline        int
+	efInlineDefault struct {
+		V efInline `json:"v" default:"red"`
+	}
+	efInlineDefaultOld struct {
+		V efInline `json:"v" default:"1"`
+	}
+	efInlineMinimum struct {
+		V efInline `json:"v" minimum:"1"`
+	}
+	efInlineEnum struct {
+		V efInline `json:"v" enum:"red"`
+	}
+	efInlineEnumOld struct {
+		V efInline `json:"v" enum:"1,2"`
+	}
+	efInlineAnnotated struct {
+		V efInline `json:"v" title:"T" description:"D"`
+	}
+	efInlineItems struct {
+		S []efInline `json:"s" items.enum:"red" items.default:"green" items.title:"T"`
+	}
+	efInlineItemsMinimum struct {
+		S []efInline `json:"s" items.minimum:"1"`
+	}
+	efInlineItemsEnumOld struct {
+		S []efInline `json:"s" items.enum:"1,2"`
+	}
+)
+
+func (efInline) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
+func (efInline) Enum() []any                  { return []any{"red", "green"} }
+func (efInline) InlineJSONSchema()            {}
+
+// TestEnumFlipTags pins the tags on a field of a scalar typed by its Enum
+// values: a value tag is judged by value and read by the definition's new
+// type, a constraint of the kind is refused, an annotation moves, and an enum
+// tag the dialect reads keeps its strings.
+func TestEnumFlipTags(t *testing.T) {
+	const colorDef = `"efColor":{"type":"string","enum":["red","green"]}`
+	const colorRef = `"#/components/schemas/efColor"`
+	prop := func(holder, key, node string) string {
+		return `"` + holder + `":{"type":"object","properties":{"` + key + `":` + node + `},"required":["` + key + `"]}`
+	}
+	const inline = `"type":"string","enum":["red","green"]`
+	checkReaches(t, []reachCase{
+		{"default of the new type", roots(reflect.TypeFor[efDefault]()),
+			`{` + colorDef + `,` + prop("efDefault", "v", `{"$ref":`+colorRef+`,"default":"red"}`) + `}`, false},
+		{"default of the kind", roots(reflect.TypeFor[efDefaultOld]()),
+			"reflector: efDefaultOld.v: tag default constrains an integer but the field is written as a string", true},
+		{"minimum", roots(reflect.TypeFor[efMinimum]()),
+			"reflector: efMinimum.v: tag minimum constrains an integer but the field is written as a string", true},
+		// A field's $ref takes no enum tag; the definition lists the values.
+		{"enum on a reference", roots(reflect.TypeFor[efEnumTag]()),
+			`{` + colorDef + `,` + prop("efEnumTag", "v", `{"$ref":`+colorRef+`}`) + `}`, false},
+		{"annotations", roots(reflect.TypeFor[efAnnotated]()),
+			`{` + prop("efAnnotated", "v", `{"$ref":`+colorRef+`,"description":"D","title":"T"}`) + `,` + colorDef + `}`, false},
+		// The dialect reads no value tag below a field, and writes its other
+		// element keys into the shared definition, as for any element written
+		// as a $ref.
+		{"items default", roots(reflect.TypeFor[efItemsDefault]()),
+			`{` + colorDef + `,` + prop("efItemsDefault", "s", `{"type":"array","items":{"$ref":`+colorRef+`}}`) + `}`, false},
+		{"items minimum", roots(reflect.TypeFor[efItemsMinimum]()),
+			"reflector: efItemsMinimum.s: tag items.minimum would constrain the shared definition efColor; put the constraint on efColor itself", true},
+		{"items enum", roots(reflect.TypeFor[efItemsEnum]()),
+			"reflector: efItemsEnum.s: tag items.enum would constrain the shared definition efColor; put the constraint on efColor itself", true},
+		{"items title", roots(reflect.TypeFor[efItemsTitle]()),
+			"reflector: efItemsTitle.s: tag items.title would constrain the shared definition efColor; put the constraint on efColor itself", true},
+		{"inline default of the new type", roots(reflect.TypeFor[efInlineDefault]()),
+			`{` + prop("efInlineDefault", "v", `{`+inline+`,"default":"red"}`) + `}`, false},
+		{"inline default of the kind", roots(reflect.TypeFor[efInlineDefaultOld]()),
+			"reflector: efInlineDefaultOld.v: tag default constrains an integer but the field is written as a string", true},
+		{"inline minimum", roots(reflect.TypeFor[efInlineMinimum]()),
+			"reflector: efInlineMinimum.v: tag minimum constrains an integer but the field is written as a string", true},
+		{"inline enum of the new type", roots(reflect.TypeFor[efInlineEnum]()),
+			`{` + prop("efInlineEnum", "v", `{"type":"string","enum":["red"]}`) + `}`, false},
+		{"inline enum of the kind", roots(reflect.TypeFor[efInlineEnumOld]()),
+			"reflector: efInlineEnumOld.v: tag enum constrains an integer but the field is written as a string", true},
+		{"inline annotations", roots(reflect.TypeFor[efInlineAnnotated]()),
+			`{` + prop("efInlineAnnotated", "v", `{`+inline+`,"description":"D","title":"T"}`) + `}`, false},
+		{"inline items", roots(reflect.TypeFor[efInlineItems]()),
+			`{` + prop("efInlineItems", "s", `{"type":"array","items":{"type":"string","enum":["red"],"title":"T"}}`) + `}`, false},
+		{"inline items minimum", roots(reflect.TypeFor[efInlineItemsMinimum]()),
+			"reflector: efInlineItemsMinimum.s: tag items.minimum constrains an integer but the field is written as a string", true},
+		{"inline items enum of the kind", roots(reflect.TypeFor[efInlineItemsEnumOld]()),
+			"reflector: efInlineItemsEnumOld.s: tag items.enum constrains an integer but the field is written as a string", true},
+	})
+}
+
+type (
+	efQuoted struct {
+		C efColor `json:"c,string"`
+	}
+	efQuotedPtr struct {
+		C sePtrColor `json:"c,string"`
+	}
+)
+
+// TestEnumFlipStringOption pins that the string option leaves a field typed by
+// its Enum values to its MarshalJSON under the linked encoding/json, so the
+// field's node is the flipped type's, not a quoted string.
+func TestEnumFlipStringOption(t *testing.T) {
+	for _, c := range []struct {
+		v    any
+		want string
+	}{
+		{efQuoted{}, `{"c":"red"}`},
+		{&efQuotedPtr{}, `{"c":"red"}`},
+	} {
+		b, err := json.Marshal(c.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != c.want {
+			t.Errorf("json.Marshal(%T) = %s, want %s", c.v, b, c.want)
+		}
+	}
+	checkReaches(t, []reachCase{
+		{"value marshaler", roots(reflect.TypeFor[efQuoted]()),
+			`{"efColor":{"type":"string","enum":["red","green"]},` +
+				`"efQuoted":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/efColor"}},"required":["c"]}}`, false},
+		{"pointer marshaler", roots(reflect.TypeFor[efQuotedPtr]()),
+			`{"efQuotedPtr":{"type":"object","properties":{"c":{"$ref":"#/components/schemas/sePtrColor"}},"required":["c"]},` +
+				`"sePtrColor":{"type":"string","enum":["red","green"]}}`, false},
+	})
+}
