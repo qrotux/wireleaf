@@ -55,7 +55,8 @@ var strictCasingOnce sync.Once
 // is accepted by the 2020-12 validator and REJECTED by huma, which case-folds
 // "A" onto "a" and validates it against the wrong subschema. wireleaf's
 // documents are the contract, so the runtime is made to agree with them, and
-// jsonFormat decodes bodies with the same byte-for-byte key matching.
+// jsonFormat decodes bodies with the same byte-for-byte key matching, except
+// for a field tagged case:ignore, which takes its key in any case.
 //
 // NOTE — the effect is PROCESS-GLOBAL: huma keeps the flag in a package
 // variable, not in Config, so this changes validation for every huma API in the

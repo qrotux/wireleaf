@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/qrotux/wireleaf/jsonshape"
 )
@@ -17,34 +18,97 @@ import (
 // the members no field takes exactly are dropped before it decodes.
 func unmarshalBody(data []byte, v any) error {
 	rv := reflect.ValueOf(v)
-	if rv.Kind() != reflect.Pointer || rv.IsNil() || !json.Valid(data) {
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return json.Unmarshal(data, v)
 	}
-	if out, dropped := dropMiscased(data, rv.Type().Elem()); dropped {
-		data = out
+	t, ok := decodedType(rv.Type().Elem())
+	if !ok || !json.Valid(data) {
+		return json.Unmarshal(data, v)
+	}
+	w := keyFilter{data: data}
+	w.value(skipSpace(data, 0), t)
+	if w.dropped {
+		data = w.out.Bytes()
 	}
 	return json.Unmarshal(data, v)
 }
 
-// dropMiscased follows t through data the way json.Unmarshal does and reports
-// whether it dropped a member somewhere; it returns data itself otherwise.
-func dropMiscased(data []byte, t reflect.Type) ([]byte, bool) {
-	t, ok := decodedType(t)
-	if !ok {
-		return data, false
+// keyFilter copies valid JSON to out in one pass, following the Go type each
+// value decodes into and leaving out the members no struct field takes. Each
+// byte of data is scanned once: breaks if a value it descends into is also
+// skipped whole, which makes a deep recursive body quadratic.
+type keyFilter struct {
+	data    []byte
+	out     bytes.Buffer
+	dropped bool
+}
+
+// value copies the value starting at data[i] and returns the index after it.
+func (w *keyFilter) value(i int, t reflect.Type) int {
+	if t != nil {
+		if t, ok := decodedType(t); ok {
+			switch c := w.data[i]; {
+			case c == '{' && t.Kind() == reflect.Struct:
+				fields := jsonshape.Fields(t)
+				return w.object(i, func(key string) (reflect.Type, bool) { return fieldFor(fields, key) })
+			case c == '{' && t.Kind() == reflect.Map:
+				return w.object(i, func(string) (reflect.Type, bool) { return t.Elem(), true })
+			case c == '[' && (t.Kind() == reflect.Slice || t.Kind() == reflect.Array):
+				return w.array(i, t.Elem())
+			}
+		}
 	}
-	if t.Kind() == reflect.Struct {
-		fields := jsonshape.Fields(t)
-		return dropMembers(data, func(key string) (reflect.Type, bool) { return fieldFor(fields, key) })
+	end := skipValue(w.data, i)
+	w.out.Write(w.data[i:end])
+	return end
+}
+
+// object copies the object at data[i], keeping the members member keeps and
+// walking each kept value with the type member returns.
+func (w *keyFilter) object(i int, member func(key string) (reflect.Type, bool)) int {
+	w.out.WriteByte('{')
+	i = skipSpace(w.data, i+1)
+	first := true
+	for w.data[i] != '}' {
+		end := skipString(w.data, i)
+		key := w.data[i:end]
+		i = skipSpace(w.data, skipSpace(w.data, end)+1) // past the colon
+		if t, keep := member(decodeKey(key)); keep {
+			if !first {
+				w.out.WriteByte(',')
+			}
+			first = false
+			w.out.Write(key)
+			w.out.WriteByte(':')
+			i = w.value(i, t)
+		} else {
+			w.dropped = true
+			i = skipValue(w.data, i)
+		}
+		if i = skipSpace(w.data, i); w.data[i] == ',' {
+			i = skipSpace(w.data, i+1)
+		}
 	}
-	elem := t.Elem()
-	if _, ok := decodedType(elem); !ok {
-		return data, false
+	w.out.WriteByte('}')
+	return i + 1
+}
+
+// array copies the array at data[i], walking each element as elem.
+func (w *keyFilter) array(i int, elem reflect.Type) int {
+	w.out.WriteByte('[')
+	i = skipSpace(w.data, i+1)
+	first := true
+	for w.data[i] != ']' {
+		if !first {
+			w.out.WriteByte(',')
+		}
+		first = false
+		if i = skipSpace(w.data, w.value(i, elem)); w.data[i] == ',' {
+			i = skipSpace(w.data, i+1)
+		}
 	}
-	if t.Kind() == reflect.Map {
-		return dropMembers(data, func(string) (reflect.Type, bool) { return elem, true })
-	}
-	return dropInElements(data, elem)
+	w.out.WriteByte(']')
+	return i + 1
 }
 
 // decodedType dereferences t and reports whether json.Unmarshal decodes into
@@ -103,80 +167,74 @@ func caseIgnore(f jsonshape.Field) bool {
 	return false
 }
 
-// dropMembers rebuilds the object data without the members member does not
-// keep, recursing into each kept value with the type member returns.
-func dropMembers(data []byte, member func(key string) (reflect.Type, bool)) ([]byte, bool) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return data, false
+// decodeKey returns the string the quoted key decodes to, invalid UTF-8
+// replaced as json.Unmarshal replaces it.
+func decodeKey(quoted []byte) string {
+	inner := quoted[1 : len(quoted)-1]
+	if bytes.IndexByte(inner, '\\') < 0 && utf8.Valid(inner) {
+		return string(inner)
 	}
-	var out bytes.Buffer
-	out.WriteByte('{')
-	dropped := false
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return data, false
-		}
-		key, _ := tok.(string)
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return data, false
-		}
-		t, keep := member(key)
-		if !keep {
-			dropped = true
-			continue
-		}
-		if t != nil {
-			if v, ok := dropMiscased(value, t); ok {
-				value, dropped = v, true
-			}
-		}
-		k, err := json.Marshal(key)
-		if err != nil {
-			return data, false
-		}
-		if out.Len() > 1 {
-			out.WriteByte(',')
-		}
-		out.Write(k)
-		out.WriteByte(':')
-		out.Write(value)
+	var s string
+	if err := json.Unmarshal(quoted, &s); err != nil {
+		return ""
 	}
-	if !dropped {
-		return data, false
-	}
-	out.WriteByte('}')
-	return out.Bytes(), true
+	return s
 }
 
-// dropInElements rebuilds the array data with each element passed through
-// dropMiscased for elem.
-func dropInElements(data []byte, elem reflect.Type) ([]byte, bool) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
-		return data, false
-	}
-	var out bytes.Buffer
-	out.WriteByte('[')
-	dropped := false
-	for dec.More() {
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return data, false
+func skipSpace(data []byte, i int) int {
+	for i < len(data) {
+		switch data[i] {
+		case ' ', '\t', '\n', '\r':
+			i++
+		default:
+			return i
 		}
-		if v, ok := dropMiscased(value, elem); ok {
-			value, dropped = v, true
-		}
-		if out.Len() > 1 {
-			out.WriteByte(',')
-		}
-		out.Write(value)
 	}
-	if !dropped {
-		return data, false
+	return i
+}
+
+// skipString returns the index after the string whose opening quote is at data[i].
+func skipString(data []byte, i int) int {
+	for i++; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			i++
+		case '"':
+			return i + 1
+		}
 	}
-	out.WriteByte(']')
-	return out.Bytes(), true
+	return i
+}
+
+// skipValue returns the index after the valid JSON value starting at data[i].
+func skipValue(data []byte, i int) int {
+	switch data[i] {
+	case '"':
+		return skipString(data, i)
+	case '{', '[':
+		depth := 0
+		for i < len(data) {
+			switch data[i] {
+			case '"':
+				i = skipString(data, i)
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				if depth--; depth == 0 {
+					return i + 1
+				}
+			}
+			i++
+		}
+		return i
+	}
+	for i < len(data) {
+		switch data[i] {
+		case ',', '}', ']', ' ', '\t', '\n', '\r':
+			return i
+		}
+		i++
+	}
+	return i
 }

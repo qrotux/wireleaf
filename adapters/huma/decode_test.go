@@ -3,7 +3,10 @@ package huma
 import (
 	"encoding/json"
 	"reflect"
+	"runtime/debug"
+	"strings"
 	"testing"
+	"time"
 )
 
 type decodeName struct {
@@ -39,6 +42,25 @@ type decodeOpaqueHolder struct {
 	Raw    json.RawMessage `json:"raw"`
 	Any    any             `json:"any"`
 	Name   string          `json:"name"`
+}
+
+type decodeTree struct {
+	Kids []decodeTree `json:"kids"`
+	Pad  string       `json:"pad"`
+}
+
+// deepTreeBody nests depth decodeTree objects, with innerKey on the innermost.
+func deepTreeBody(depth int, innerKey string) []byte {
+	pad := strings.Repeat("p", 200)
+	var b strings.Builder
+	for range depth {
+		b.WriteString(`{"pad":"` + pad + `","kids":[`)
+	}
+	b.WriteString(`{"` + innerKey + `":"x"}`)
+	for range depth {
+		b.WriteString(`]}`)
+	}
+	return []byte(b.String())
 }
 
 func decodeInto[T any](t *testing.T, in string) T {
@@ -79,10 +101,10 @@ func TestUnmarshalBodyNested(t *testing.T) {
 }
 
 func TestUnmarshalBodyEscapedKey(t *testing.T) {
-	if got := decodeInto[decodeName](t, `{"name":"x"}`); got.Name != "x" {
+	if got := decodeInto[decodeName](t, `{"\u006eame":"x"}`); got.Name != "x" {
 		t.Errorf(`escaped "name": Name = %q, want "x"`, got.Name)
 	}
-	if got := decodeInto[decodeName](t, `{"NAME":"x"}`); got.Name != "" {
+	if got := decodeInto[decodeName](t, `{"\u004eAME":"x"}`); got.Name != "" {
 		t.Errorf(`escaped "NAME": Name = %q, want ""`, got.Name)
 	}
 }
@@ -152,5 +174,56 @@ func TestUnmarshalBodyAny(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %#v, want %#v", got, want)
+	}
+}
+
+// Pins that the cost of unmarshalBody stays within a constant factor of
+// json.Unmarshal on a body whose nesting depth the client chooses; a walk that
+// rescans each nested value grows with size times depth.
+func TestUnmarshalBodyDeepRecursiveBodyIsLinear(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	const depth = 4000
+	body := deepTreeBody(depth, "PAD")
+	if len(body) > 1<<20 {
+		t.Fatalf("body is %d bytes, over huma's default 1 MB limit", len(body))
+	}
+
+	var want decodeTree
+	if err := json.Unmarshal(deepTreeBody(depth, "pad"), &want); err != nil {
+		t.Fatal(err)
+	}
+	inner := &want
+	for len(inner.Kids) > 0 {
+		inner = &inner.Kids[0]
+	}
+	inner.Pad = ""
+
+	timed := func(decode func([]byte, any) error) time.Duration {
+		start := time.Now()
+		var got decodeTree
+		if err := decode(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		return time.Since(start)
+	}
+	base := min(timed(json.Unmarshal), timed(json.Unmarshal), timed(json.Unmarshal))
+	limit := max(50*base, 500*time.Millisecond)
+	cost := timed(unmarshalBody)
+	for range 2 {
+		if cost <= limit {
+			break
+		}
+		cost = min(cost, timed(unmarshalBody))
+	}
+	if cost > limit {
+		t.Errorf("unmarshalBody took %v on a %d-byte body nested %d deep, json.Unmarshal %v", cost, len(body), depth, base)
+	}
+
+	var got decodeTree
+	if err := unmarshalBody(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Error("decoded tree differs from json.Unmarshal's with the innermost key dropped")
 	}
 }

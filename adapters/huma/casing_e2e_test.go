@@ -119,7 +119,8 @@ func TestMultipartJSONFieldMiscasedKey(t *testing.T) {
 
 // Pins one outcome for both encoding/json implementations: a mis-cased key is
 // an unknown property, accepted and never decoded into a field when objects
-// are open, rejected under CloseObjects. A case:ignore field takes any case.
+// are open, rejected under CloseObjects. A case:ignore field takes any case,
+// so with open objects a mis-cased key fills it past its maxLength.
 func TestBodyMiscasedKeyMatrix(t *testing.T) {
 	cases := []struct {
 		name string
@@ -133,7 +134,7 @@ func TestBodyMiscasedKeyMatrix(t *testing.T) {
 		{"map value", `{"map":{"k":{"NAME":"toolong"}}}`, CasingMatrixBody{Map: map[string]CasingItem{"k": {}}}},
 		{"pointer", `{"ptr":{"NAME":"toolong"}}`, CasingMatrixBody{Ptr: &CasingItem{}}},
 		{"embedded promoted field", `{"INNER":"toolong"}`, CasingMatrixBody{}},
-		{"case:ignore field", `{"IGN":"y"}`, CasingMatrixBody{Ign: "y"}},
+		{"case:ignore field", `{"IGN":"toolong"}`, CasingMatrixBody{Ign: "toolong"}},
 	}
 	for _, closed := range []bool{false, true} {
 		api, _, got, _ := casingAPI(t, WithReflector(&reflector.Reflector{CloseObjects: closed}))
