@@ -1,9 +1,13 @@
 package compat
 
 import (
+	"bytes"
 	"encoding/json"
+	"maps"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
@@ -52,8 +56,8 @@ func nullPolicy(f reflect.StructField) apidoc.Verdict {
 type reflectFunc func([]reflect.Type) (map[string]*apidoc.IRNode, error)
 
 // runBoth reflects roots with both engines of c. In "order" each engine also
-// reflects the reversed roots, and its output is the two results joined by a
-// space when they differ; a single root runs once, so it equals "default".
+// reflects the reversed roots (a single root runs once, so it equals
+// "default"); see bothOrders for how the two results combine.
 func runBoth(c config, roots []reflect.Type) (cur, ref string) {
 	r, l := c.New()
 	strict := r.StrictMarshalers
@@ -65,6 +69,9 @@ func runBoth(c config, roots []reflect.Type) (cur, ref string) {
 	return output(strict)(curRun(roots)), output(strict)(refRun(roots))
 }
 
+// bothOrders is the result shared by both orders, else "error" when either
+// order fails, so routing sees a one-sided failure, else the two results
+// joined by a space.
 func bothOrders(run reflectFunc, roots []reflect.Type) string {
 	fwd := output(false)(run(roots))
 	if len(roots) < 2 {
@@ -73,8 +80,11 @@ func bothOrders(run reflectFunc, roots []reflect.Type) string {
 	reversed := slices.Clone(roots)
 	slices.Reverse(reversed)
 	rev := output(false)(run(reversed))
-	if rev == fwd {
+	switch {
+	case rev == fwd:
 		return fwd
+	case fwd == "error" || rev == "error":
+		return "error"
 	}
 	return fwd + " " + rev
 }
@@ -96,8 +106,74 @@ func output(strict bool) func(map[string]*apidoc.IRNode, error) string {
 		if err != nil {
 			panic("marshal components: " + err.Error())
 		}
-		return string(b)
+		return string(renumberStructs(b))
 	}
+}
+
+var (
+	structName = regexp.MustCompile(`^struct[0-9]+$`)
+	structRef  = regexp.MustCompile(`"#/components/schemas/(struct[0-9]+)"`)
+)
+
+// renumberStructs renames the struct<N> components, and their references, to
+// struct1, struct2, … by first appearance, because jsonschema-go numbers an
+// unnamed jsonschema.Struct from a process-global counter.
+func renumberStructs(b []byte) []byte {
+	first := map[string]int{}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if _, err := dec.Token(); err != nil {
+		panic("read components: " + err.Error())
+	}
+	comps := map[string]json.RawMessage{}
+	for dec.More() {
+		at := int(dec.InputOffset())
+		tok, err := dec.Token()
+		if err != nil {
+			panic("read components: " + err.Error())
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			panic("read components: " + err.Error())
+		}
+		name := tok.(string)
+		comps[name] = raw
+		if structName.MatchString(name) {
+			first[name] = at
+		}
+	}
+	if len(first) == 0 {
+		return b
+	}
+	for _, m := range structRef.FindAllSubmatchIndex(b, -1) {
+		name := string(b[m[2]:m[3]])
+		if at, ok := first[name]; ok && m[0] < at {
+			first[name] = m[0]
+		}
+	}
+	names := slices.SortedFunc(maps.Keys(first), func(x, y string) int { return first[x] - first[y] })
+	rename := make(map[string]string, len(names))
+	for i, n := range names {
+		rename[n] = "struct" + strconv.Itoa(i+1)
+	}
+	out := make(map[string]json.RawMessage, len(comps))
+	for name, raw := range comps {
+		raw = structRef.ReplaceAllFunc(raw, func(ref []byte) []byte {
+			n := structRef.FindSubmatch(ref)[1]
+			if to, ok := rename[string(n)]; ok {
+				return []byte(`"#/components/schemas/` + to + `"`)
+			}
+			return ref
+		})
+		if to, ok := rename[name]; ok {
+			name = to
+		}
+		out[name] = raw
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		panic("marshal components: " + err.Error())
+	}
+	return b
 }
 
 // strictEntries parses the type list of a StrictMarshalers error. Entries are

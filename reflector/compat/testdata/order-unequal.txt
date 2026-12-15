@@ -1,0 +1,1 @@
+# Root pairs whose two orders reflect to different bytes: <A>\t<B>, A listed first.

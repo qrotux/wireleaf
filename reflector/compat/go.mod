@@ -3,6 +3,7 @@ module github.com/qrotux/wireleaf/reflector/compat
 go 1.26
 
 require (
+	github.com/google/uuid v1.6.0
 	github.com/qrotux/wireleaf v0.6.0
 	github.com/qrotux/wireleaf/reflector v0.6.0
 	github.com/swaggest/jsonschema-go v0.3.79
