@@ -3,8 +3,10 @@ package corpus
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -63,8 +65,9 @@ func TestCasesHaveNever(t *testing.T) {
 		if len(c.NeverClosed) > 0 && !slices.Contains(c.Never, `[]`) {
 			t.Errorf("%s: the root writes an object, but [] is not a Never", c.Name)
 		}
-		// A by-value sample is also marshalled through a pointer, which reaches
-		// pointer-receiver codecs, so a Never cannot hide one of their forms.
+		// Every sample is marshalled both by value and through a pointer, which
+		// write differently for pointer-receiver codecs; a Never equal to either
+		// form is rejected.
 		var written [][]byte
 		for _, s := range c.Samples {
 			forms := []any{s}
@@ -72,6 +75,8 @@ func TestCasesHaveNever(t *testing.T) {
 				p := reflect.New(c.T)
 				p.Elem().Set(v)
 				forms = append(forms, p.Interface())
+			} else {
+				forms = append(forms, v.Elem().Interface())
 			}
 			for _, f := range forms {
 				b, err := json.Marshal(f)
@@ -145,6 +150,86 @@ func TestAddedShapesPresent(t *testing.T) {
 	} {
 		if _, ok := Find(name); !ok {
 			t.Errorf("Find(%q): no such case", name)
+		}
+	}
+}
+
+// flipAndBlankCases are the tag-matrix additions after the numbered cases;
+// manifests key on these exact names.
+var flipAndBlankCases = []string{
+	"Blank_additionalProperties_Embed", "Blank_additionalProperties_Plain",
+	"Blank_maxProperties_Embed", "Blank_maxProperties_Plain",
+	"Blank_minProperties_Embed", "Blank_minProperties_Plain",
+
+	"Flip_bytes_const_Blob", "Flip_bytes_default_Blob", "Flip_bytes_enum_Blob",
+	"Flip_bytes_example_Blob", "Flip_bytes_examples_Blob", "Flip_bytes_itemsMinimum_Blob",
+	"Flip_bytes_maxItems_Blob", "Flip_bytes_minItems_Blob", "Flip_bytes_none_Blob",
+	"Flip_bytes_title_Blob", "Flip_bytes_uniqueItems_Blob",
+
+	"Flip_bytes_const_MyBytes", "Flip_bytes_default_MyBytes", "Flip_bytes_enum_MyBytes",
+	"Flip_bytes_example_MyBytes", "Flip_bytes_examples_MyBytes", "Flip_bytes_itemsMinimum_MyBytes",
+	"Flip_bytes_maxItems_MyBytes", "Flip_bytes_minItems_MyBytes", "Flip_bytes_none_MyBytes",
+	"Flip_bytes_title_MyBytes", "Flip_bytes_uniqueItems_MyBytes",
+
+	"Flip_mapvalue_aConst_BigIntMap", "Flip_mapvalue_aDefault_BigIntMap", "Flip_mapvalue_aEnum_BigIntMap",
+	"Flip_mapvalue_aExample_BigIntMap", "Flip_mapvalue_aExamples_BigIntMap", "Flip_mapvalue_aFormat_BigIntMap",
+	"Flip_mapvalue_aMaxLength_BigIntMap", "Flip_mapvalue_aMinLength_BigIntMap", "Flip_mapvalue_aPattern_BigIntMap",
+	"Flip_mapvalue_aTitle_BigIntMap", "Flip_mapvalue_none_BigIntMap",
+
+	"Flip_mapvalue_aConst_MixedMap", "Flip_mapvalue_aDefault_MixedMap", "Flip_mapvalue_aEnum_MixedMap",
+	"Flip_mapvalue_aExample_MixedMap", "Flip_mapvalue_aExamples_MixedMap", "Flip_mapvalue_aMaxProperties_MixedMap",
+	"Flip_mapvalue_aMinProperties_MixedMap", "Flip_mapvalue_aTitle_MixedMap", "Flip_mapvalue_aaMinimum_MixedMap",
+	"Flip_mapvalue_none_MixedMap",
+
+	"Flip_mapvalue_aConst_PTUMap", "Flip_mapvalue_aDefault_PTUMap", "Flip_mapvalue_aEnum_PTUMap",
+	"Flip_mapvalue_aExample_PTUMap", "Flip_mapvalue_aExamples_PTUMap", "Flip_mapvalue_aFormat_PTUMap",
+	"Flip_mapvalue_aMaxLength_PTUMap", "Flip_mapvalue_aMinLength_PTUMap", "Flip_mapvalue_aPattern_PTUMap",
+	"Flip_mapvalue_aTitle_PTUMap", "Flip_mapvalue_none_PTUMap",
+
+	"Flip_number_const_Number", "Flip_number_default_Number", "Flip_number_enum_Number",
+	"Flip_number_example_Number", "Flip_number_examples_Number", "Flip_number_format_Number",
+	"Flip_number_maxLength_Number", "Flip_number_minLength_Number", "Flip_number_none_Number",
+	"Flip_number_pattern_Number", "Flip_number_title_Number",
+
+	"Flip_text_const_Level", "Flip_text_default_Level", "Flip_text_enum_Level",
+	"Flip_text_example_Level", "Flip_text_examples_Level", "Flip_text_exclusiveMaximum_Level",
+	"Flip_text_exclusiveMinimum_Level", "Flip_text_maximum_Level", "Flip_text_minimum_Level",
+	"Flip_text_multipleOf_Level", "Flip_text_none_Level", "Flip_text_title_Level",
+
+	"Flip_text_aMinimum_VT", "Flip_text_const_VT", "Flip_text_default_VT",
+	"Flip_text_enum_VT", "Flip_text_example_VT", "Flip_text_examples_VT",
+	"Flip_text_maxProperties_VT", "Flip_text_minProperties_VT", "Flip_text_none_VT",
+	"Flip_text_title_VT",
+}
+
+// The numbered cases come first in their order, then the additions sorted by
+// name; a case's type carries its name, which the goldens key on.
+func TestTagMatrixShape(t *testing.T) {
+	const numbered = 450
+	if got, want := len(TagMatrix), numbered+len(flipAndBlankCases); got != want {
+		t.Fatalf("len(TagMatrix) = %d, want %d", got, want)
+	}
+	additions := slices.Sorted(slices.Values(flipAndBlankCases))
+	seen := map[string]bool{}
+	for i, c := range TagMatrix {
+		if seen[c.Name] {
+			t.Errorf("duplicate name %q", c.Name)
+		}
+		seen[c.Name] = true
+		if c.T == nil || c.T.Name() != c.Name {
+			t.Errorf("%s: type %v does not carry the case name", c.Name, c.T)
+		}
+		if i < numbered {
+			if prefix := fmt.Sprintf("T%d_", i+1); !strings.HasPrefix(c.Name, prefix) {
+				t.Errorf("case %d: %q does not start with %q", i, c.Name, prefix)
+			}
+		} else if want := additions[i-numbered]; c.Name != want {
+			t.Errorf("case %d: %q, want %q", i, c.Name, want)
+		}
+	}
+	for _, name := range []string{"T1_minimum_Str_", "T450_xext_Tm_"} {
+		if !seen[name] {
+			t.Errorf("no case %q", name)
 		}
 	}
 }

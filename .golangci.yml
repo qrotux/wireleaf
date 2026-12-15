@@ -16,3 +16,8 @@ linters:
       - path: include/errors\.go
         linters: [staticcheck]
         text: "ST1003"
+      # Tag-matrix type names are the case names, which key the golden lines;
+      # the underscores keep the tag key and the field shape readable in them.
+      - path: internal/corpus/tagmatrix.*\.go
+        linters: [staticcheck]
+        text: "ST1003"
