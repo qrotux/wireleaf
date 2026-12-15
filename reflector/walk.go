@@ -90,6 +90,9 @@ type walker struct {
 	// promoted holds the InlineJSONSchema types a previous census found on a
 	// cycle of inline types, and cycles those this walk finds.
 	promoted, cycles map[reflect.Type]bool
+	// refused is the first key refusal the census met, raised once no further
+	// census promotes a type that cuts it.
+	refused error
 }
 
 // inlineReach is an InlineJSONSchema type being built inline, with the size
@@ -150,6 +153,9 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		census = r.newWalker(overrides, calls, nil, subs)
 		census.promoted = promoted
 		out, err, final = census.run(r, types)
+	}
+	if census.refused != nil {
+		return nil, census.refused
 	}
 	if final {
 		return out, err
@@ -274,6 +280,9 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		leave, err := w.enter(at.val.Elem().Type())
 		if err != nil {
 			return nil, err
+		}
+		if leave == nil {
+			return emptyOpaque(), nil
 		}
 		defer leave()
 		held, val, _, _ := w.substituted(at.val.Elem().Type(), at.val.Elem())
@@ -636,6 +645,9 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		if leave, err = w.enter(f.Type); err != nil {
 			return nil, err
 		}
+		if leave == nil {
+			return emptyOpaque(), nil
+		}
 		defer leave()
 		// Every later reading of the field's type, the component tag's
 		// included, reads As.
@@ -789,6 +801,9 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	leave, err := w.enter(et)
 	if err != nil {
 		return nil, err
+	}
+	if leave == nil {
+		return emptyOpaque(), nil
 	}
 	defer leave()
 	var sub Substitute
@@ -1073,6 +1088,9 @@ func (w *walker) arm(v any, path string, parent *apidoc.IRNode) (*apidoc.IRNode,
 	leave, err := w.enter(rv.Type())
 	if err != nil {
 		return nil, err
+	}
+	if leave == nil {
+		return emptyOpaque(), nil
 	}
 	defer leave()
 	t, val, _, _ := w.substituted(rv.Type(), rv)

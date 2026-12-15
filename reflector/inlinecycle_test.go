@@ -103,7 +103,11 @@ func TestInlineSelfReachIsComponent(t *testing.T) {
 				}
 			}
 			// The type requested alone is its component alone.
-			want := c.want[:strings.Index(c.want, `,"`+c.roots[0].Name()+`":`)] + `}`
+			i := strings.Index(c.want, `,"`+c.roots[0].Name()+`":`)
+			if i < 0 {
+				t.Fatalf("want has no %s component", c.roots[0].Name())
+			}
+			want := c.want[:i] + `}`
 			if got := walkJSON(t, nil, c.roots[1]); got != want {
 				t.Errorf("%v:\n got  %s\n want %s", c.roots[1], got, want)
 			}
@@ -316,6 +320,58 @@ func TestInlineCycleThroughSubstitute(t *testing.T) {
 			want := "reflector: Substitutes[" + subPkg + "subLoopK]: As reflector_test.subLoopInline reaches the key again without a named type; name the recursive part"
 			if err == nil || err.Error() != want {
 				t.Errorf("%v:\n got  %v\n want %s", rs, err, want)
+			}
+		}
+	}
+}
+
+type (
+	// inlSubSelfFirst and inlSubKeyFirst are an inline As holding its key and,
+	// in either field order, a cycle of their own that makes them components.
+	inlSubSelfFirst struct {
+		Self []inlSubSelfFirst `json:"self"`
+		K    subLoopK          `json:"k"`
+	}
+	inlSubKeyFirst struct {
+		K    subLoopK         `json:"k"`
+		Self []inlSubKeyFirst `json:"self"`
+	}
+	inlSubSelfHolder struct {
+		X inlSubSelfFirst `json:"x"`
+	}
+	inlSubKeyHolder struct {
+		X inlSubKeyFirst `json:"x"`
+	}
+)
+
+func (inlSubSelfFirst) InlineJSONSchema() {}
+func (inlSubKeyFirst) InlineJSONSchema()  {}
+
+// TestInlineCycleCutsSubstitute pins that an inline As that is a component by
+// a cycle of its own cuts its key's recursion with its $ref, whichever field
+// the walk meets first and whichever root reaches it first.
+func TestInlineCycleCutsSubstitute(t *testing.T) {
+	limitStack(t)
+	key := reflect.TypeFor[subLoopK]()
+	ref := func(name string) string { return `{"$ref":"#/components/schemas/` + name + `"}` }
+	for _, c := range []struct {
+		as     reflect.Type
+		holder reflect.Type
+		want   string
+	}{
+		{reflect.TypeFor[inlSubSelfFirst](), reflect.TypeFor[inlSubSelfHolder](),
+			`{"inlSubSelfFirst":{"type":"object","properties":{"self":{"type":"array","items":` + ref("inlSubSelfFirst") + `},"k":` + ref("inlSubSelfFirst") + `},"required":["self","k"]},` +
+				`"inlSubSelfHolder":{"type":"object","properties":{"x":` + ref("inlSubSelfFirst") + `},"required":["x"]},` +
+				`"subLoopHolder":{"type":"object","properties":{"f":` + ref("inlSubSelfFirst") + `},"required":["f"]}}`},
+		{reflect.TypeFor[inlSubKeyFirst](), reflect.TypeFor[inlSubKeyHolder](),
+			`{"inlSubKeyFirst":{"type":"object","properties":{"k":` + ref("inlSubKeyFirst") + `,"self":{"type":"array","items":` + ref("inlSubKeyFirst") + `}},"required":["k","self"]},` +
+				`"inlSubKeyHolder":{"type":"object","properties":{"x":` + ref("inlSubKeyFirst") + `},"required":["x"]},` +
+				`"subLoopHolder":{"type":"object","properties":{"f":` + ref("inlSubKeyFirst") + `},"required":["f"]}}`},
+	} {
+		r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: {As: c.as}}}
+		for _, roots := range permutations([]reflect.Type{reflect.TypeFor[subLoopHolder](), c.holder}) {
+			if got := walkJSON(t, r, roots...); got != c.want {
+				t.Errorf("%v:\n got  %s\n want %s", roots, got, c.want)
 			}
 		}
 	}

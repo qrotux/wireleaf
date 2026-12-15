@@ -112,7 +112,9 @@ func (w *walker) substituted(t reflect.Type, val reflect.Value) (reflect.Type, r
 
 // enter marks t's As, when t is substituted, as walked inline until leave
 // runs. Met there again with no definition built between, t is refused: an
-// inline As holding its own key has no $ref to cut the recursion.
+// inline As holding its own key has no $ref to cut the recursion. The census
+// records the refusal and cuts the reach with a nil leave, walking on, since
+// a cycle it finds later may make a type on the way a definition.
 func (w *walker) enter(t reflect.Type) (leave func(), err error) {
 	k := apidoc.DerefType(t)
 	s, ok := w.substituteOf(k)
@@ -120,7 +122,14 @@ func (w *walker) enter(t reflect.Type) (leave func(), err error) {
 		return func() {}, nil
 	}
 	if w.inlining[k] {
-		return nil, fmt.Errorf("reflector: Substitutes[%s]: As %s reaches the key again without a named type; name the recursive part", substituteName(k), s.As)
+		err := fmt.Errorf("reflector: Substitutes[%s]: As %s reaches the key again without a named type; name the recursive part", substituteName(k), s.As)
+		if !w.census() {
+			return nil, err
+		}
+		if w.refused == nil {
+			w.refused = err
+		}
+		return nil, nil
 	}
 	if w.inlining == nil {
 		w.inlining = map[reflect.Type]bool{}

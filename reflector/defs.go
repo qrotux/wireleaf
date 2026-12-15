@@ -120,8 +120,8 @@ func (w *walker) inline(t reflect.Type) (leave func(), err error) {
 		if !w.census() {
 			return nil, fmt.Errorf("reflector: internal error: %v reaches itself inline after the census", t)
 		}
-		for _, r := range w.inlined[i:] {
-			w.cycles[r.t] = true
+		for _, on := range w.inlined[i:] {
+			w.cycles[on.t] = true
 		}
 		return nil, nil
 	}
@@ -335,6 +335,9 @@ func (w *walker) admitsNull(t reflect.Type) bool {
 		x.reset()
 		x.cycles = w.cycles
 		d, err := x.define(t)
+		if w.refused == nil {
+			w.refused = x.refused
+		}
 		v := err == nil && d.fail == nil && nullWithOtherType(d.own)
 		w.nullFacts[t] = v
 		return v
