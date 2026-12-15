@@ -53,6 +53,9 @@ func (w *walker) ingest(raw []byte, t reflect.Type, path string, in ingestion) (
 }
 
 func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ingestion) (*apidoc.IRNode, error) {
+	if err := checkShapes(m, path); err != nil {
+		return nil, err
+	}
 	if err := rejectKeywords(m, path); err != nil {
 		return nil, err
 	}
@@ -172,6 +175,61 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	return n, nil
 }
 
+// checkShapes refuses a structural keyword whose value has a JSON type
+// swaggest's decoder does not read, which would otherwise drop the keyword.
+// A null reads as absent.
+func checkShapes(m map[string]any, path string) error {
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		v := m[k]
+		if v == nil {
+			continue
+		}
+		_, isMap := v.(map[string]any)
+		_, isList := v.([]any)
+		_, isBool := v.(bool)
+		_, isString := v.(string)
+		var want string
+		switch k {
+		case "$ref", "$id", "$schema", "$comment":
+			if !isString {
+				want = "a string"
+			}
+		case "enum", "examples", "required", "allOf", "anyOf", "oneOf":
+			if !isList {
+				want = "an array"
+			}
+		case "definitions", "patternProperties", "dependencies":
+			if !isMap {
+				want = "an object"
+			}
+		case "properties":
+			if !isMap {
+				want = "an object"
+				break
+			}
+			for _, p := range v.(map[string]any) {
+				if _, ok := p.(map[string]any); !ok && p != nil {
+					if _, ok := p.(bool); !ok {
+						want = "an object of schemas"
+					}
+				}
+			}
+		case "additionalProperties", "additionalItems", "contains", "propertyNames", "if", "then", "else", "not":
+			if !isMap && !isBool {
+				want = "a schema"
+			}
+		case "items":
+			if !isMap && !isBool && !isList {
+				want = "a schema or an array"
+			}
+		}
+		if want != "" {
+			return fmt.Errorf("reflector: %s: keyword %q is not %s", path, k, want)
+		}
+	}
+	return nil
+}
+
 // rejectKeywords refuses the standard keywords the IR does not model, in the
 // order the engine checks them.
 func rejectKeywords(m map[string]any, path string) error {
@@ -242,8 +300,10 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 		out := make([]*apidoc.IRNode, 0, len(arms))
 		for i, a := range arms {
 			am, ok := a.(map[string]any)
-			if !ok {
+			if _, isBool := a.(bool); isBool {
 				return nil, fmt.Errorf("reflector: %s: boolean %s arm is not representable", path, g.label)
+			} else if !ok {
+				return nil, fmt.Errorf("reflector: %s: keyword %q lists a value that is not a schema", path, g.label)
 			}
 			arm, err := w.ingestMap(am, nil, fmt.Sprintf("%s.%s[%d]", path, g.label, i), in)
 			if err != nil {
@@ -345,8 +405,8 @@ func (w *walker) refNullByName(n *apidoc.IRNode) *apidoc.IRNode {
 	if n.Kind != apidoc.KindRef {
 		return n
 	}
-	for t, d := range w.defs {
-		if d.null && w.name(t) == n.Ref {
+	for t := range w.defs {
+		if w.name(t) == n.Ref && w.admitsNull(t) {
 			return apidoc.Nullable(n)
 		}
 	}
@@ -363,7 +423,7 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 		case float64:
 			return &v
 		}
-		errs = append(errs, fmt.Sprintf("keyword %s is not a number", k))
+		errs = append(errs, fmt.Sprintf("keyword %q is not a number", k))
 		return nil
 	}
 	count := func(k string, zeroAbsent bool) *int {
@@ -372,7 +432,7 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 			return nil
 		}
 		if *f != math.Trunc(*f) {
-			errs = append(errs, fmt.Sprintf("keyword %s is not an integer", k))
+			errs = append(errs, fmt.Sprintf("keyword %q is not an integer", k))
 			return nil
 		}
 		i := int(*f)
@@ -388,7 +448,7 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 		case string:
 			return v
 		}
-		errs = append(errs, fmt.Sprintf("keyword %s is not a string", k))
+		errs = append(errs, fmt.Sprintf("keyword %q is not a string", k))
 		return ""
 	}
 	flag := func(k string) bool {
@@ -398,7 +458,7 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 		case bool:
 			return v
 		}
-		errs = append(errs, fmt.Sprintf("keyword %s is not a boolean", k))
+		errs = append(errs, fmt.Sprintf("keyword %q is not a boolean", k))
 		return false
 	}
 	n.Minimum, n.Maximum = num("minimum"), num("maximum")
@@ -417,7 +477,7 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 	}
 	n.ReadOnly, n.WriteOnly, n.Deprecated = flag("readOnly"), flag("writeOnly"), flag("deprecated")
 	if len(errs) > 0 {
-		return w.dialectErr(fmt.Errorf("%s: %s", path, strings.Join(errs, ", ")))
+		return fmt.Errorf("reflector: %s: %s", path, strings.Join(errs, ", "))
 	}
 	if not, ok := m["not"].(map[string]any); ok {
 		sub, err := w.ingestMap(not, nil, path+".not", in)

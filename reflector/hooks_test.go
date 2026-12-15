@@ -140,3 +140,39 @@ func TestInterfaceKindNeverReceiver(t *testing.T) {
 		t.Errorf("hkIfaces:\n got  %s\n want %s", got, want)
 	}
 }
+
+type (
+	hkBadEnum      string
+	hkBadItems     []string
+	hkBadRef       string
+	hkBadArms      string
+	hkBadEnumHold  struct{ V hkBadEnum }
+	hkBadItemsHold struct{ V hkBadItems }
+	hkBadRefHold   struct{ V hkBadRef }
+	hkBadArmsHold  struct{ V hkBadArms }
+)
+
+func (hkBadEnum) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"string","enum":"x"}`), nil
+}
+func (hkBadItems) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"array","items":5}`), nil }
+func (hkBadRef) JSONSchemaBytes() ([]byte, error)   { return []byte(`{"$ref":5}`), nil }
+func (hkBadArms) JSONSchemaBytes() ([]byte, error)  { return []byte(`{"oneOf":5}`), nil }
+
+// TestMistypedDeclarationIsRefused pins a declared structural keyword whose
+// value has the wrong JSON type: an error, never a dropped keyword.
+func TestMistypedDeclarationIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[hkBadEnumHold](), `reflector: hkBadEnum: keyword "enum" is not an array`},
+		{reflect.TypeFor[hkBadItemsHold](), `reflector: hkBadItems: keyword "items" is not a schema or an array`},
+		{reflect.TypeFor[hkBadRefHold](), `reflector: hkBadRef: keyword "$ref" is not a string`},
+		{reflect.TypeFor[hkBadArmsHold](), `reflector: hkBadArms: keyword "oneOf" is not an array`},
+	} {
+		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
+			t.Errorf("%v: error %v, want %s", c.root, err, c.want)
+		}
+	}
+}

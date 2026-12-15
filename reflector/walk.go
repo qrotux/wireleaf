@@ -39,6 +39,14 @@ type walker struct {
 	reports map[reflect.Type]map[reflect.Type]strictLabel
 	// untracked counts the `component`-tagged fields being walked.
 	untracked int
+	// bare: the schema being built is a Preparer's input, which carries no
+	// null a reach adds, neither the policy's nor an element's.
+	bare bool
+	// nullFacts caches whether a Preparer type's own schema admits null.
+	nullFacts map[reflect.Type]bool
+	// isolated: this walk only reads a Preparer type's own schema, where no
+	// reference is widened, so it needs no such fact itself.
+	isolated bool
 }
 
 // walkComponents is ReflectComponents on the own walk, which follows
@@ -51,6 +59,7 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		reached:   map[reflect.Type]bool{},
 		roots:     map[reflect.Type]bool{},
 		uses:      map[reflect.Type]map[reflect.Type]bool{},
+		nullFacts: map[reflect.Type]bool{},
 	}
 	if r != nil && r.StrictMarshalers {
 		w.reports = map[reflect.Type]map[reflect.Type]strictLabel{}
@@ -151,7 +160,11 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		return w.build(t, path, site, at, false)
 	}
 	if !d.building && w.formDiffers(t, visible) {
+		// The comparison is with the definition, which has its nulls.
+		bare := w.bare
+		w.bare = false
 		own, err := w.build(t, path, nil, at, false)
+		w.bare = bare
 		if err != nil {
 			return nil, err
 		}
@@ -217,6 +230,9 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach, asR
 	if opaqueCodecStruct(t) {
 		return emptyOpaque(), nil
 	}
+	bare := w.bare
+	w.bare = bare || preparer(t)
+	defer func() { w.bare = bare }()
 	n, err := w.shape(t, path, site, at, asRoot)
 	if err != nil {
 		return nil, err
@@ -352,7 +368,7 @@ func (w *walker) object(t reflect.Type, path string) (*apidoc.IRNode, error) {
 		}
 		verdict := w.policy(sf)
 		child = stripNull(child)
-		if verdict == apidoc.VerdictNull {
+		if verdict == apidoc.VerdictNull && !w.bare {
 			child = apidoc.Nullable(child)
 		}
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional})
@@ -447,6 +463,9 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	}
 	if n, err = w.elementTags(n, et, site, path); err != nil {
 		return nil, err
+	}
+	if w.bare {
+		return n, nil
 	}
 	n = w.refNull(n, et)
 	if et.Kind() == reflect.Pointer {
@@ -544,10 +563,12 @@ func (w *walker) declared(t reflect.Type, path string) (*apidoc.IRNode, error) {
 	return w.ingest(raw, t, path, ingestion{raw: fromBytes})
 }
 
-// hooks applies t's one-level schema methods to n, t's walked schema, as
-// swaggest does: the enum, the description and title, the arms and not, then
-// the Preparer. Arms replace the walked shape and an enum beside them; a
-// description or title from a blank field's tags wins over the method's.
+// hooks applies t's one-level schema methods to n, t's walked schema. It
+// reflects the arm and not templates, refuses an If, Then or Else exposer and
+// reads the enum; then it sets the description and title, turns n into the
+// combinator or the enum, and runs the Preparer last. As in swaggest, arms
+// replace the walked shape and an enum beside them, and a description or
+// title from a blank field's tags wins over the method's.
 func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.IRNode, error) {
 	groups := []struct {
 		label, method string
@@ -576,7 +597,10 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.I
 		if err != nil {
 			return nil, err
 		}
-		not = w.refNullByName(a)
+		not = a
+		if !w.bare {
+			not = w.refNullByName(a)
+		}
 	}
 	for _, k := range []string{"If", "Then", "Else"} {
 		if valueExposer(t, "JSONSchema"+k) {
@@ -603,9 +627,9 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string) (*apidoc.I
 	switch {
 	case armed == 1:
 		n.Kind, n.Types, n.Props, n.Items, n.AdditionalProperties, n.Enum = apidoc.KindCombinator, nil, nil, nil, nil, nil
-		n.OneOf = w.armsNull(groups[0].arms, ingestion{})
-		n.AnyOf = w.armsNull(groups[1].arms, ingestion{})
-		n.AllOf = w.armsNull(groups[2].arms, ingestion{})
+		n.OneOf = w.armsNull(groups[0].arms, ingestion{declared: w.bare})
+		n.AnyOf = w.armsNull(groups[1].arms, ingestion{declared: w.bare})
+		n.AllOf = w.armsNull(groups[2].arms, ingestion{declared: w.bare})
 	case len(vals) > 0:
 		if n, err = enumify(n, vals, path); err != nil {
 			return nil, err

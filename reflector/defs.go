@@ -79,10 +79,10 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	w.defs[t] = d
 	// A definition's own reaches are reported whatever reach builds it first;
 	// whether they count is decided by its liveness.
-	ctx, untracked := w.ctx, w.untracked
-	w.ctx, w.untracked = t, 0
+	ctx, untracked, bare := w.ctx, w.untracked, w.bare
+	w.ctx, w.untracked, w.bare = t, 0, false
 	n, err := w.build(t, w.name(t), nil, reach{addressable: true}, w.roots[t])
-	w.ctx, w.untracked = ctx, untracked
+	w.ctx, w.untracked, w.bare = ctx, untracked, bare
 	d.building = false
 	if err != nil {
 		return nil, err
@@ -186,11 +186,33 @@ func component(n *apidoc.IRNode) *apidoc.IRNode {
 // names lists null in its own type. A property's null is the policy's
 // instead.
 func (w *walker) refNull(n *apidoc.IRNode, t reflect.Type) *apidoc.IRNode {
-	if n.Kind != apidoc.KindRef {
+	if n.Kind != apidoc.KindRef || !w.admitsNull(apidoc.DerefType(t)) {
 		return n
 	}
-	if d := w.defs[apidoc.DerefType(t)]; d != nil && d.null {
-		return apidoc.Nullable(n)
+	return apidoc.Nullable(n)
+}
+
+// admitsNull reports that t's definition lists null in its own type. A
+// Preparer type's fact comes from its own schema, built by a walk of its own,
+// so a reference met while t is still being built knows it too, and the
+// result does not depend on which root reaches t first.
+func (w *walker) admitsNull(t reflect.Type) bool {
+	if preparer(t) && !declares(t) {
+		if w.isolated {
+			return false
+		}
+		if v, ok := w.nullFacts[t]; ok {
+			return v
+		}
+		x := &walker{
+			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
+			defs: map[reflect.Type]*definition{}, reached: map[reflect.Type]bool{}, uses: map[reflect.Type]map[reflect.Type]bool{},
+		}
+		d, err := x.define(t)
+		v := err == nil && nullWithOtherType(d.node)
+		w.nullFacts[t] = v
+		return v
 	}
-	return n
+	d := w.defs[t]
+	return d != nil && d.null
 }
