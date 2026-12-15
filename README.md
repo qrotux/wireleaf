@@ -471,7 +471,10 @@ optional and never null (`VerdictOptional`), except on a `**T`, whose nil
 outer pointer is omitted and nil inner pointer written as `null`, so it is
 optional and nullable (`VerdictOptionalNull`); any other field is required and
 never null (`VerdictPlain`). `reflector.Reflector.Nullability` swaps in a custom
-policy. See [`docs/reflector.md`](docs/reflector.md#nullability).
+policy. `apidoc.NilAsNull(base)` is an opt-in decorator that marks a slice or
+map field without an omit option as nullable, matching the `null`
+`encoding/json` writes for a nil slice or map; the default leaves them non-null.
+See [`docs/reflector.md`](docs/reflector.md#nullability).
 
 **Harnesses.** `graph/loadertest` turns the fetcher contract above into
 subtests you add to your own suite (`RunFetchByParents`, `RunFetchIDs`; run

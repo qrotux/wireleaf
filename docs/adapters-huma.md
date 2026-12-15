@@ -157,6 +157,10 @@ wfhuma.ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/notes/raw", reflect
 huma answers an extra request key with 422. The runnable version is
 `TestGraphlessServiceOnServeMux`.
 
+`wfhuma.WithReflector(&reflector.Reflector{Nullability: apidoc.NilAsNull(nil)})`
+documents nil slices and maps as `null`; `apidoc.NilAsNull(optionalByTag)`
+layers it over a custom policy.
+
 huma marks a `RawBody []byte` request body required, so an empty body answers
 400 until `ApplyRequestBodyDoc` writes `Required: false`. That write reaches
 the handler only for an operation registered on the API itself: under a

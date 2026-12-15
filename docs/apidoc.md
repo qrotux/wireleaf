@@ -90,6 +90,20 @@ omitted, a nil inner one written as `null`); any other `omitempty`/`omitzero` �
 must filter `json:"-"` and unexported fields first. Known approximation: `omitempty` on a non-omittable kind (e.g.
 `time.Time`) is documented as optional though the encoder always emits it.
 
+`NilAsNull(base NullabilityPolicy) NullabilityPolicy` is an opt-in decorator
+(nil base means `DefaultNullability`): a slice or map field without
+`omitempty`/`omitzero` whose base verdict is `VerdictPlain` becomes
+`VerdictNull`, since `encoding/json` writes a nil slice or map as `null`. Every
+other field keeps the base verdict: one with an omit option (`VerdictOptional`
+under the default), an array or any other kind, a slice or map type with its
+own `MarshalJSON`, `MarshalText`, `AppendText` or `MarshalJSONTo`, and any
+non-Plain base verdict. The codec check is conservative: a method on `T` or
+`*T` keeps the base verdict even where `encoding/json` still writes `null` (a
+pointer-receiver method when the enclosing struct is marshalled by value;
+`AppendText` or `MarshalJSONTo` under the v1 implementation). An `omitzero`
+slice or map type whose own `IsZero` reports false for nil also keeps the base
+verdict though it is written as `null`.
+
 A nullable reference with annotations (`title`, `description`, `default`,
 `examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them
 on the wrapper: `{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`.

@@ -109,6 +109,10 @@ from a `required` or `nullable` tag.
 | pointer without an omit option | `VerdictNull` | in `required`, admits null |
 | `omitempty` / `omitzero` on a `**T` | `VerdictOptionalNull` | not in `required`, admits null |
 
+`apidoc.NilAsNull(nil)` is the ready-made policy that also documents a slice or
+map field without an omit option as nullable, as `encoding/json` writes a nil
+one as `null` (see [`docs/apidoc.md`](apidoc.md#nullability-of-wire-fields)).
+
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
 `{"type":["T","null"]}`; a nullable component reference becomes
