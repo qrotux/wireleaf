@@ -259,3 +259,60 @@ func TestUnionSchemaMessagesUnchanged(t *testing.T) {
 		})
 	}
 }
+
+type unionGenItem struct {
+	ID string `json:"id"`
+}
+
+type unionGenPage[T any] struct {
+	Items T      `json:"items"`
+	Next  string `json:"next"`
+}
+
+type unionPlainPage struct {
+	Items unionGenItem `json:"items"`
+	Next  string       `json:"next"`
+}
+
+type unionÜnit unionPlainPage
+
+// The top fragment of a variant is inlined, so a Go name outside the
+// component-name alphabet (a generic instantiation, a non-ASCII identifier)
+// must not reach the reflector as a component name.
+func TestUnionSchemaInlinesVariantWithoutComponentName(t *testing.T) {
+	u := UnionOf("k",
+		Variant[unionGenPage[unionGenItem]]{Status: 200},
+		Variant[unionÜnit]{Status: 201},
+		Variant[unionPlainPage]{Status: 202},
+	)
+	c := NewComponents()
+	s, err := u.Schema(validatingReflector{stubReflector{}}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arms := s.IR().OneOf
+	want := irJSON(t, arms[2])
+	for i, arm := range arms[:2] {
+		if got := irJSON(t, arm); got != want {
+			t.Errorf("arm %d = %s, want %s", i, got, want)
+		}
+	}
+	if got := slices.Sorted(maps.Keys(c.entries)); !slices.Equal(got, []string{"unionGenItem"}) {
+		t.Fatalf("components = %v, want only the auxiliary unionGenItem", got)
+	}
+}
+
+// The placeholder skips every name the set uses (registered, bound to a type,
+// whitelisted external), or the reflector would see two types under one name.
+func TestInlineTopNameSkipsNamesInUse(t *testing.T) {
+	c := NewComponents()
+	if got := c.inlineTopName(); got != "apidoc.inline" {
+		t.Fatalf("empty set: %q, want apidoc.inline", got)
+	}
+	c.Add("apidoc.inline", RawFragment(map[string]any{"type": "object"}))
+	c.RegisterType(reflect.TypeFor[unionGenItem](), "apidoc.inline-2")
+	c.ExternalRefs("apidoc.inline-3")
+	if got := c.inlineTopName(); got != "apidoc.inline-4" {
+		t.Fatalf("got %q, want apidoc.inline-4", got)
+	}
+}

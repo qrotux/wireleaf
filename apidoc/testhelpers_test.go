@@ -341,3 +341,21 @@ func envelopeOf(target map[string]any) map[string]any {
 		"required": []any{"items", "hasMore"},
 	})
 }
+
+// validatingReflector runs ValidateComponent over every component r emits, as
+// the canonical reflector does, so a name apidoc hands in as an override is
+// checked against the component-name alphabet.
+type validatingReflector struct{ r Reflector }
+
+func (v validatingReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*IRNode, error) {
+	out, err := v.r.ReflectComponents(types, overrides)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range slices.Sorted(maps.Keys(out)) {
+		if err := ValidateComponent(name, out[name]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}

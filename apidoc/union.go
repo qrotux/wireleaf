@@ -93,14 +93,15 @@ func variantSchema(r Reflector, c *Components, t reflect.Type) (Schema, error) {
 }
 
 // reflectInline reflects struct d as a standalone object: every binding c holds
-// goes in as a name override, d itself is named after its Go type, and every
+// goes in as a name override, d itself under a placeholder name, and every
 // auxiliary the reflector emits is registered into c unless c already binds its name.
 // label prefixes every error it returns.
 func reflectInline(r Reflector, c *Components, d reflect.Type, label string) (*IRNode, error) {
-	// Naming d after its Go type picks the top fragment out of the result
-	// regardless of the implementation's default naming, and outranks a binding
-	// c may hold for d itself.
-	name := d.Name()
+	// The placeholder picks the top fragment out of the result regardless of
+	// the implementation's default naming, and outranks a binding c may hold
+	// for d itself. d's Go name cannot serve: a generic instantiation or a
+	// non-ASCII identifier is refused by ValidateComponentName.
+	name := c.inlineTopName()
 	overrides := c.TypeNames()
 	overrides[d] = name
 	out, err := r.ReflectComponents([]reflect.Type{d}, overrides)
@@ -123,4 +124,23 @@ func reflectInline(r Reflector, c *Components, d reflect.Type, label string) (*I
 		}
 	}
 	return top, nil
+}
+
+// inlineTopName returns a component name for reflectInline's top fragment that
+// no Go type can be named after (generated names hold no '.') and that c does
+// not use. It never reaches the document: the fragment is inlined.
+func (c *Components) inlineTopName() string {
+	name := "apidoc.inline"
+	for i := 2; c.nameInUse(name); i++ {
+		name = fmt.Sprintf("apidoc.inline-%d", i)
+	}
+	return name
+}
+
+// nameInUse reports whether name is registered, bound to a type, or whitelisted
+// as external in c.
+func (c *Components) nameInUse(name string) bool {
+	_, entry := c.entries[name]
+	_, bound := c.byName[name]
+	return entry || bound || c.external[name]
 }

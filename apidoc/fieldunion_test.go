@@ -631,3 +631,28 @@ func TestFieldUnionClosedTopWithNonEmptyArrayArmField(t *testing.T) {
 		t.Fatalf("err = %v\nwant %q", err, want)
 	}
 }
+
+type fuGenEvent[T any] struct {
+	Type string  `json:"type"`
+	Rev  int64   `json:"rev,omitempty"`
+	Item *T      `json:"item,omitempty"`
+	Note *fuNote `json:"note,omitempty"`
+}
+
+// T is inlined, so a generic T's Go name must not reach the reflector as a
+// component name.
+func TestFieldUnionOverGenericType(t *testing.T) {
+	r := validatingReflector{fixedReflector{top: fuDefaultTop(), aux: fuItemAux()}}
+	plain, err := fuUnion().Schema(r, NewComponents())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen := FieldUnionOf[fuGenEvent[fuItem]]("type", Arm("item", "item"), Arm("note", "note"))
+	got, err := gen.Schema(r, NewComponents())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, w := irJSON(t, got.IR()), irJSON(t, plain.IR()); g != w {
+		t.Fatalf("generic = %s\nwant      %s", g, w)
+	}
+}

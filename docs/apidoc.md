@@ -427,7 +427,10 @@ whose type `c` binds is a `$ref` to that component; otherwise the arm is
 reflected inline with every binding of `c` as a name override, so a nested
 struct `c` binds (a graph node's wire type) is `$ref`'d under its bound name,
 and every other auxiliary is registered into `c` (no owner type) so no `$ref`
-is left dangling.
+is left dangling. The variant itself goes to the reflector under the
+placeholder override `apidoc.inline` (suffixed `-2`, `-3`, … while `c` uses
+the name), never its Go name: the arm is inlined, so a generic or non-ASCII
+variant type needs no valid component name.
 
 ## Field unions
 
