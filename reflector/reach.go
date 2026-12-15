@@ -16,11 +16,9 @@ import (
 )
 
 // A type's definition depends on the set of its reaches in a call, never on
-// their order, so a call walks its roots again until a pass gathers the
-// facts the previous pass placed its reaches by. maxPasses bounds that: the
-// facts change between passes only inside template values, which settle in a
-// pass or two, and the last pass is the result if they have not.
-const maxPasses = 4
+// their order, so a call walks its roots twice: a census that renders every
+// value reach inline and records what it meets, then a pass that places each
+// reach by that census.
 
 // methodFailure is a user schema method that failed at a reach: it panicked,
 // returned an error, or its result was rejected.
@@ -127,80 +125,144 @@ func promotedFrom(st reflect.Type, name string) reflect.Type {
 	return nil
 }
 
-// facts are the reaches one pass meets, which the next pass places by.
+// facts are what the census meets. Nothing in them depends on placement: a
+// value reach is recorded by its census form, in which every value reach is
+// inline, every zero reach is its zero-receiver reference and every reach of
+// a type inside that type's own form is its $ref.
 type facts struct {
-	// zero, fresh: T has a zero reach, a new reach behind two pointers.
-	// hidden: T has a reach inside a tagged unexported embed. plain: a reach
-	// takes T's usual reference, not the form of a map value whose write
-	// methods need a pointer.
+	edges []edge
+	recs  []formRec
+	// zero, fresh, hidden: T has a zero reach, a new reach behind two
+	// pointers, a reach the engine never walks (inside a tagged unexported
+	// embed, or inside a definition only such reaches lead to). plain: a
+	// reach takes T's usual reference, not the form of a map value whose
+	// write methods need a pointer.
 	zero, fresh, hidden, plain map[reflect.Type]bool
-	// forms holds T's working value-reach forms by their bytes.
-	forms map[reflect.Type]map[string]*apidoc.IRNode
-	// failed: a user method of T failed at some reach.
-	failed map[reflect.Type]bool
-	// cut: a value reach of T was met inside T's own value form.
-	cut map[reflect.Type]bool
+	// forms holds T's working value-reach forms the engine walks, by census
+	// bytes.
+	forms map[reflect.Type]map[string]formRec
+	// zeroKey is the census bytes of T's zero-receiver form, or of the form
+	// without the methods that fail there (zeroFailed).
+	zeroKey    map[reflect.Type]string
+	zeroFailed map[reflect.Type]bool
+	// failed: a user method of T failed at some reach. cut: a value reach of
+	// T was met inside T's own form.
+	failed, cut map[reflect.Type]bool
 	// mapForms: a map value of T reached whose form, written as T's fields
 	// because every write method of T needs a pointer, contains T again.
 	mapForms map[reflect.Type]bool
 }
 
+// reachClass is the class of a recorded reach.
+type reachClass uint8
+
+const (
+	classZero reachClass = iota
+	classFresh
+	classHidden
+	classValue
+)
+
+// edge is a reach of t met while ctx's definition is built.
+type edge struct {
+	ctx, t reflect.Type
+	class  reachClass
+}
+
+// formRec is a working value reach of t: its census bytes, and what builds
+// its form again.
+type formRec struct {
+	t, ctx reflect.Type
+	key    string
+	val    reflect.Value
+	at     reach
+	path   string
+}
+
 func newFacts() *facts {
 	return &facts{
 		zero: map[reflect.Type]bool{}, fresh: map[reflect.Type]bool{}, hidden: map[reflect.Type]bool{}, plain: map[reflect.Type]bool{},
-		forms: map[reflect.Type]map[string]*apidoc.IRNode{}, failed: map[reflect.Type]bool{},
-		cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
+		forms: map[reflect.Type]map[string]formRec{}, zeroKey: map[reflect.Type]string{}, zeroFailed: map[reflect.Type]bool{},
+		failed: map[reflect.Type]bool{}, cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
 	}
 }
 
-// placed lists the types whose placement depends on the facts: every other
-// type is placed by its zero receiver alone, whatever the other reaches.
-func (f *facts) placed() []reflect.Type {
-	set := map[reflect.Type]bool{}
-	for _, m := range []map[reflect.Type]bool{f.failed, f.cut, f.mapForms, f.hidden} {
-		for t := range m {
-			set[t] = true
+// settle derives the reach classes from the edges. A definition is walked by
+// the engine when a root, or a reach the engine walks inside a walked
+// definition, leads to it; every reach inside any other definition is one the
+// engine never walks.
+func (f *facts) settle(roots map[reflect.Type]bool) {
+	walked := map[reflect.Type]bool{nil: true}
+	for t := range roots {
+		walked[t] = true
+	}
+	for grown := true; grown; {
+		grown = false
+		for _, e := range f.edges {
+			if walked[e.ctx] && e.class != classHidden && !walked[e.t] {
+				walked[e.t], grown = true, true
+			}
 		}
 	}
-	for t := range f.forms {
-		set[t] = true
-	}
-	return slices.SortedFunc(maps.Keys(set), func(a, b reflect.Type) int { return strings.Compare(a.String(), b.String()) })
-}
-
-// key is the facts the placement reads, in a canonical form.
-func (f *facts) key() string {
-	var b strings.Builder
-	for _, t := range f.placed() {
-		fmt.Fprintf(&b, "%v %t %t %t %t %t %t %t", t, f.zero[t], f.fresh[t], f.hidden[t], f.plain[t], f.failed[t], f.cut[t], f.mapForms[t])
-		for _, form := range slices.Sorted(maps.Keys(f.forms[t])) {
-			b.WriteString(" " + form)
+	for _, e := range f.edges {
+		switch {
+		case !walked[e.ctx] || e.class == classHidden:
+			f.hidden[e.t] = true
+		case e.class == classZero:
+			f.zero[e.t] = true
+		case e.class == classFresh:
+			f.fresh[e.t] = true
 		}
-		b.WriteByte('\n')
 	}
-	return b.String()
+	for _, r := range f.recs {
+		if !walked[r.ctx] {
+			continue
+		}
+		if f.forms[r.t] == nil {
+			f.forms[r.t] = map[string]formRec{}
+		}
+		if _, ok := f.forms[r.t][r.key]; !ok {
+			f.forms[r.t][r.key] = r
+		}
+	}
 }
 
-// noteForm records a working value-reach form of t.
-func (f *facts) noteForm(t reflect.Type, n *apidoc.IRNode) {
-	b, err := json.Marshal(n)
-	if err != nil {
-		return
-	}
-	if f.forms[t] == nil {
-		f.forms[t] = map[string]*apidoc.IRNode{}
-	}
-	f.forms[t][string(b)] = n
+// placed reports a type whose placement depends on the census: every other
+// type is placed by its zero receiver alone.
+func (f *facts) placed() bool {
+	return len(f.failed) > 0 || len(f.cut) > 0 || len(f.mapForms) > 0 || len(f.hidden) > 0 || len(f.forms) > 0
 }
 
-// leastForm is t's working value-reach form with the least bytes, and how
-// many distinct forms there are.
-func (f *facts) leastForm(t reflect.Type) (*apidoc.IRNode, int) {
-	forms := f.forms[t]
-	if len(forms) == 0 {
-		return nil, 0
+// placing is where t's definition comes from.
+type placing uint8
+
+const (
+	fromZero placing = iota
+	fromValues
+	fromFallback
+	noComponent
+)
+
+// placement is where t's definition comes from, in this order: a working
+// zero receiver at a zero or new reach, agreeing value reaches (the least
+// when one is met inside t's own form), the zero receiver without its failing
+// methods at a new reach. Otherwise t has no component, and key is its least
+// value-reach form.
+func (f *facts) placement(t reflect.Type) (placing, string) {
+	reached := f.zero[t] || f.fresh[t] || f.hidden[t]
+	if reached && !f.zeroFailed[t] {
+		return fromZero, f.zeroKey[t]
 	}
-	return forms[slices.Min(slices.Collect(maps.Keys(forms)))], len(forms)
+	keys := slices.Sorted(maps.Keys(f.forms[t]))
+	switch {
+	case len(keys) == 1 || len(keys) > 1 && f.cut[t]:
+		return fromValues, keys[0]
+	case len(keys) > 1:
+		return noComponent, keys[0]
+	case reached:
+		return fromFallback, f.zeroKey[t]
+	}
+	return noComponent, ""
 }
 
 // liveElem derefs the live value v through k pointers. A nil pointer, or a
@@ -333,7 +395,7 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 	if fail == nil {
 		return n, err
 	}
-	if !at.fresh {
+	if !at.fresh && !w.canon {
 		return nil, fail.reported(path, !at.val.IsValid())
 	}
 	w.skip[t] = map[string]bool{"*": true}
@@ -341,29 +403,21 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 	return w.build(t, path, site, at, false)
 }
 
-// decide places t's definition by the facts of the previous pass:
-//   - a working zero or new reach defines t from the zero receiver;
-//   - otherwise its working value reaches do when they agree, or when one is
-//     met inside t's own value form, by the least of them;
-//   - otherwise a new reach defines t without the methods that fail on the
-//     zero receiver;
-//   - otherwise t has no component, and a failing reach takes the least
-//     working value-reach form.
+// decide places t's definition by the census, once per pass. A definition
+// still being built is returned as it is: a reach met inside it takes its
+// reference.
 func (w *walker) decide(t reflect.Type) (*definition, error) {
-	if d := w.defs[t]; d != nil && d.decided {
+	if d := w.defs[t]; d != nil && (d.decided || d.building) {
 		return d, nil
 	}
-	p := w.prev
-	plainZero := p == nil || p.zero[t] || p.fresh[t] || p.hidden[t]
-	if plainZero {
+	kind, key := w.prev.placement(t)
+	if kind == fromZero || kind == fromFallback {
 		d, err := w.define(t)
-		if err != nil {
-			return nil, err
+		if err != nil || d.building {
+			return d, err
 		}
-		if d.fail == nil {
-			d.decided = true
-			return d, nil
-		}
+		d.decided = true
+		return d, nil
 	}
 	d := w.defs[t]
 	if d == nil {
@@ -371,24 +425,44 @@ func (w *walker) decide(t reflect.Type) (*definition, error) {
 		w.defs[t] = d
 	}
 	d.decided = true
-	var (
-		least *apidoc.IRNode
-		forms int
-	)
-	if p != nil {
-		least, forms = p.leastForm(t)
+	if key == "" {
+		return d, nil
 	}
-	switch {
-	case forms == 1 || forms > 1 && p.cut[t]:
-		d.node, d.inline, d.fromValues = least, trivial(least, t), true
-	case forms > 1:
-		d.node, d.least = nil, least
-	case d.own != nil:
-		d.node, d.inline = d.own, trivial(d.own, t)
-	default:
-		d.node = nil
+	n, err := w.formOf(t, w.prev.forms[t][key])
+	if err != nil {
+		return nil, err
+	}
+	if kind == fromValues {
+		d.node, d.inline = n, trivial(n, t)
+	} else {
+		d.least = n
 	}
 	return d, nil
+}
+
+// formOf builds the value-reach form r recorded, as t's own definition: its
+// references are t's, and a reach of t inside takes t's reference.
+func (w *walker) formOf(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
+	d := w.defs[t]
+	ctx, untracked, bare, hidden, canon := w.ctx, w.untracked, w.bare, w.hidden, w.canon
+	w.ctx, w.untracked, w.bare, w.hidden, w.canon = t, 0, false, 0, false
+	d.building = true
+	w.forming[t]++
+	n, err := w.build(t, r.path, nil, r.at, false)
+	w.forming[t]--
+	d.building = false
+	w.ctx, w.untracked, w.bare, w.hidden, w.canon = ctx, untracked, bare, hidden, canon
+	if err != nil {
+		return nil, err
+	}
+	return n, nil
+}
+
+// placedKey is the census bytes of the form t's component stands for, when
+// t has one.
+func (w *walker) placedKey(t reflect.Type) (string, bool) {
+	kind, key := w.prev.placement(t)
+	return key, kind != noComponent
 }
 
 // zeroNull is t's declared null, read from a fresh zero receiver: a
@@ -413,17 +487,22 @@ func (w *walker) zeroNull(t reflect.Type) bool {
 
 // usualRef is the node a reach that takes t's definition gets: its $ref, or
 // a copy of its form when t is trivially inlined, or the least working
-// value-reach form when t has no component.
+// value-reach form when t has no component. The census renders the zero
+// receiver's form.
 func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite) (*apidoc.IRNode, error) {
-	if !d.building && w.prev != nil {
+	if !d.building && !w.canon {
 		var err error
 		if d, err = w.decide(t); err != nil {
 			return nil, err
 		}
 	}
-	if d.node == nil && !d.building {
+	node, inline := d.node, d.inline
+	if w.canon {
+		node, inline = d.own, d.own != nil && trivial(d.own, t)
+	}
+	if !d.building && node == nil {
 		if d.least == nil {
-			return emptyOpaque(), nil
+			return nil, fmt.Errorf("reflector: internal error: %v has no form at a reach that takes its definition", t)
 		}
 		c := *d.least
 		return &c, nil
@@ -432,32 +511,32 @@ func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite
 	if at.assumed {
 		w.reportArrayElems(t)
 	}
-	if d.building || !d.inline {
+	if d.building || !inline {
 		if err := w.sharedTags(t, site); err != nil {
 			return nil, err
 		}
 		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
 	}
-	c := *d.node
+	c := *node
 	return &c, nil
 }
 
 // failedReach places a zero or new reach of t where a user method of t fails
-// on the zero receiver:
-//   - a method the engine calls at every reach fails the call,
-//     except at a new reach, which describes t without its user methods;
-//   - a short-circuited method takes t's usual reference when it works
-//     elsewhere, at a value reach, or t has a new reach.
+// on the zero receiver. A method the engine calls at every reach fails the
+// call except at a new reach, and a short-circuited one takes t's usual
+// reference when it works at a value reach or t has a new reach.
 func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reach, d *definition) (*apidoc.IRNode, error) {
 	fail := d.fail
+	if w.canon {
+		w.facts.plain[t] = true
+		return w.usualRef(t, d, at, site)
+	}
+	p := w.prev
 	if !shortCircuited(fail.method) {
 		if !at.fresh {
 			return nil, fail.reported(path, true)
 		}
 		w.facts.plain[t] = true
-		if w.prev == nil {
-			return w.usualRef(t, d, at, site)
-		}
 		if d, err := w.decide(t); err != nil {
 			return nil, err
 		} else if d.node == nil || !sameSchema(d.own, d.node) {
@@ -466,7 +545,7 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 		}
 		return w.usualRef(t, d, at, site)
 	}
-	if w.prev == nil || at.fresh || w.prev.fresh[t] || w.prev.hidden[t] || len(w.prev.forms[t]) > 0 {
+	if at.fresh || p.fresh[t] || p.hidden[t] || len(p.forms[t]) > 0 {
 		w.facts.plain[t] = true
 		return w.usualRef(t, d, at, site)
 	}
@@ -474,22 +553,17 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 	return emptyOpaque(), nil
 }
 
-// valueReach is the node of a reach of t that holds a live value: t's own
-// form built on it, or t's reference when that form is t's definition. A
-// reach met inside t's own value form takes t's reference.
+// valueReach is the node of a reach of t that holds a live value. The census
+// renders t's own form on it; the placing pass gives t's reference when that
+// form's census bytes are those of t's component, else the form inline. A
+// reach met inside t's own form takes t's reference.
 func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
 	if w.forming[t] > 0 {
 		w.facts.cut[t] = true
 		w.use(t)
 		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
 	}
-	// The form is compared with definitions, which have their nulls.
-	bare := w.bare
-	w.bare = false
-	w.forming[t]++
-	own, err := w.build(t, path, nil, at, false)
-	w.forming[t]--
-	w.bare = bare
+	own, err := w.censusForm(t, path, at)
 	if fail := asFailure(err, t); fail != nil {
 		w.facts.failed[t] = true
 		return w.failedValue(t, path, site, at, fail)
@@ -497,43 +571,55 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	if err != nil {
 		return nil, err
 	}
-	w.facts.noteForm(t, own)
-	if w.prev != nil {
+	if w.canon {
+		if w.prev == nil {
+			if key, err := json.Marshal(own); err == nil {
+				w.facts.recs = append(w.facts.recs, formRec{t: t, ctx: w.ctx, key: string(key), val: at.val, at: at, path: path})
+			}
+		}
+		return own, nil
+	}
+	key, err := json.Marshal(own)
+	if err != nil {
+		return nil, err
+	}
+	if pk, ok := w.placedKey(t); ok && pk == string(key) {
 		d, err := w.decide(t)
 		if err != nil {
 			return nil, err
 		}
-		if d.node != nil && sameSchema(own, d.node) {
-			return w.usualRef(t, d, at, site)
-		}
-	}
-	if site == nil && !bare {
-		return own, nil
+		return w.usualRef(t, d, at, site)
 	}
 	w.forming[t]++
 	defer func() { w.forming[t]-- }()
 	return w.build(t, path, site, at, false)
 }
 
+// censusForm is t's own form at the value reach at, as the census renders
+// it, with its nulls, and recording neither uses nor reports outside the
+// census.
+func (w *walker) censusForm(t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+	bare, canon := w.bare, w.canon
+	w.bare, w.canon = false, true
+	w.forming[t]++
+	n, err := w.build(t, path, nil, at, false)
+	w.forming[t]--
+	w.bare, w.canon = bare, canon
+	return n, err
+}
+
 // failedValue places a value reach of t whose own form fails: a
 // short-circuited method takes t's usual reference when t has a reach where
 // it works or a new reach; anything else fails the call.
 func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reach, fail *methodFailure) (*apidoc.IRNode, error) {
+	if w.canon {
+		return emptyOpaque(), nil
+	}
 	if !shortCircuited(fail.method) {
 		return nil, fail.reported(path, false)
 	}
 	p := w.prev
-	if p == nil {
-		return emptyOpaque(), nil
-	}
-	works := p.fresh[t] || p.hidden[t] || len(p.forms[t]) > 0
-	if !works && p.zero[t] {
-		d, err := w.define(t)
-		if err != nil {
-			return nil, err
-		}
-		works = d.fail == nil
-	}
+	works := p.fresh[t] || p.hidden[t] || len(p.forms[t]) > 0 || p.zero[t] && !p.zeroFailed[t]
 	if !works {
 		w.fail(fail.reported(path, false))
 		return emptyOpaque(), nil
@@ -553,7 +639,7 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 // form inline. Either way the form is built once per reach outside it.
 func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition) (*apidoc.IRNode, error) {
 	w.facts.mapForms[t] = true
-	other := w.prev != nil && w.prev.plain[t] && (w.roots[t] || !d.inline)
+	other := !w.canon && w.prev.plain[t] && (w.roots[t] || !d.inline)
 	ref := func() (*apidoc.IRNode, error) {
 		w.use(t)
 		if err := w.sharedTags(t, site); err != nil {
@@ -588,7 +674,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		}
 		return w.build(t, path, site, at, false)
 	}
-	if d.mapNode == nil {
+	if d.mapNode == nil && (!w.canon || w.prev == nil) {
 		d.mapNode = own
 	}
 	return ref()
@@ -614,46 +700,40 @@ func (w *walker) prepareAt(t reflect.Type, d *definition, path string, at reach)
 	return w.prepareRaw(d.pre, t, path, reach{typ: at.typ, parent: at.parent})
 }
 
-// formUses records the references inside a definition the walk did not
-// build under its own type: a value reach's form, or a map-value form.
+// formUses records the references inside a map-value form that became a
+// definition, which the walk built under the type of the reach it met.
 func (w *walker) formUses() {
 	byName := map[string]reflect.Type{}
 	for t := range w.defs {
 		byName[w.name(t)] = t
 	}
 	for t, d := range w.defs {
-		forms := []*apidoc.IRNode{d.mapNode}
-		if d.fromValues {
-			forms = append(forms, d.node)
+		if d.mapNode == nil {
+			continue
 		}
-		for _, n := range forms {
-			if n == nil {
-				continue
-			}
-			m, err := swaggestJSON(n)
-			if err != nil {
-				continue
-			}
-			refsIn(m, func(ref string) string {
-				if u, ok := byName[strings.TrimPrefix(ref, defPrefix)]; ok {
-					if w.uses[t] == nil {
-						w.uses[t] = map[reflect.Type]bool{}
-					}
-					w.uses[t][u] = true
+		m, err := swaggestJSON(d.mapNode)
+		if err != nil {
+			continue
+		}
+		refsIn(m, func(ref string) string {
+			if u, ok := byName[strings.TrimPrefix(ref, defPrefix)]; ok {
+				if w.uses[t] == nil {
+					w.uses[t] = map[reflect.Type]bool{}
 				}
-				return ref
-			})
-		}
+				w.uses[t][u] = true
+			}
+			return ref
+		})
 	}
 }
 
 // hiddenOnly is the hidden count t's definition is built under: inside a
-// tagged unexported embed when t has no other reach, so that the reaches its
-// definition leads to are new too. The first pass keeps the count it meets.
+// tagged unexported embed when the census met t only where the engine never
+// walks, so that the reaches its definition leads to are new too.
 func (w *walker) hiddenOnly(t reflect.Type) int {
 	p := w.prev
 	if p == nil {
-		return w.hidden
+		return 0
 	}
 	if p.hidden[t] && !p.zero[t] && !p.fresh[t] && len(p.forms[t]) == 0 {
 		return 1

@@ -34,11 +34,10 @@ type definition struct {
 	// there (fail), the form without it.
 	own  *apidoc.IRNode
 	fail *methodFailure
-	// decided: node is placed by the facts of the previous pass; fromValues:
-	// node is a value reach's form. least is the value-reach form a failing
-	// reach takes when node is nil.
-	decided, fromValues bool
-	least               *apidoc.IRNode
+	// decided: node is placed by the census. least is the value-reach form a
+	// failing reach takes when node is nil.
+	decided bool
+	least   *apidoc.IRNode
 	// mapNode is t's form as a map value without a usable write method,
 	// when it closes a cycle and t has no definition of another form: then it
 	// is the component.
@@ -123,8 +122,10 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	d.defined, d.building = true, true
 	// A definition's own reaches are reported whatever reach builds it first;
 	// whether they count is decided by its liveness.
-	ctx, untracked, bare, hidden := w.ctx, w.untracked, w.bare, w.hidden
-	w.ctx, w.untracked, w.bare, w.hidden = t, 0, false, w.hiddenOnly(t)
+	// A value reach of t inside its own definition takes its reference.
+	ctx, untracked, bare, hidden, canon := w.ctx, w.untracked, w.bare, w.hidden, w.canon
+	w.ctx, w.untracked, w.bare, w.hidden, w.canon = t, 0, false, w.hiddenOnly(t), w.prev == nil
+	w.forming[t]++
 	at := reach{addressable: true, typ: t}
 	n, err := w.build(t, w.name(t), nil, at, w.roots[t])
 	for fail := asFailure(err, t); fail != nil; fail = asFailure(err, t) {
@@ -143,7 +144,8 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		n, err = w.build(t, w.name(t), nil, at, w.roots[t])
 	}
 	delete(w.skip, t)
-	w.ctx, w.untracked, w.bare, w.hidden = ctx, untracked, bare, hidden
+	w.forming[t]--
+	w.ctx, w.untracked, w.bare, w.hidden, w.canon = ctx, untracked, bare, hidden, canon
 	d.building = false
 	if err != nil {
 		return nil, err
@@ -153,12 +155,21 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		d.node, d.inline = n, trivial(n, t)
 	}
 	d.null = d.fail == nil && nullWithOtherType(n)
+	if w.prev == nil {
+		if key, err := json.Marshal(n); err == nil {
+			w.facts.zeroKey[t] = string(key)
+		}
+		w.facts.zeroFailed[t] = d.fail != nil
+	}
 	return d, nil
 }
 
 // use records that the definition being built, or the walk outside any, takes
 // t's definition.
 func (w *walker) use(t reflect.Type) {
+	if w.counting() {
+		return
+	}
 	used := w.uses[w.ctx]
 	if used == nil {
 		used = map[reflect.Type]bool{}
@@ -166,6 +177,10 @@ func (w *walker) use(t reflect.Type) {
 	}
 	used[t] = true
 }
+
+// counting reports a census form built in the placing pass only for its
+// bytes, which no output holds.
+func (w *walker) counting() bool { return w.canon && w.prev != nil }
 
 // live is the set of definitions the roots lead to through their uses.
 func (w *walker) live() map[reflect.Type]bool {
@@ -271,7 +286,7 @@ func (w *walker) admitsNull(t reflect.Type) bool {
 		}
 		x := &walker{
 			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
-			calls: w.calls, prev: w.prev,
+			calls: w.calls, prev: w.prev, canon: w.prev == nil,
 		}
 		x.reset()
 		d, err := x.define(t)

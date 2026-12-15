@@ -50,9 +50,12 @@ type walker struct {
 
 	// calls caches user-method results on zero receivers for the whole call.
 	calls map[callKey]callResult
-	// prev holds the facts the previous pass gathered, nil on the first pass,
-	// and facts those of this pass.
+	// prev holds the census's facts, nil in the census itself, and facts
+	// those this walk records.
 	prev, facts *facts
+	// canon: the walk renders reaches as the census does, in the census or
+	// for a value reach's census bytes in the placing pass.
+	canon bool
 	// forming and mapForming count, per type, its own reach form and its form
 	// as a map value without a usable write method being built: a reach of
 	// the type met inside one takes its reference instead of building the
@@ -82,6 +85,7 @@ func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callK
 		nullFacts: map[reflect.Type]bool{},
 		calls:     calls,
 		prev:      prev,
+		canon:     prev == nil,
 	}
 	w.reset()
 	if r != nil && r.StrictMarshalers {
@@ -106,20 +110,21 @@ func (w *walker) reset() {
 // encoding/json through jsonshape instead of the swaggest engine.
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	calls := map[callKey]callResult{}
-	var prev *facts
-	for pass := 1; ; pass++ {
-		w := r.newWalker(overrides, calls, prev)
-		out, err, final := w.run(r, types)
-		settled := prev == nil && len(w.facts.placed()) == 0 || prev != nil && w.facts.key() == prev.key()
-		if final || settled || pass == maxPasses {
-			return out, err
-		}
-		prev = w.facts
+	census := r.newWalker(overrides, calls, nil)
+	out, err, final := census.run(r, types)
+	if final {
+		return out, err
 	}
+	census.facts.settle(census.roots)
+	if !census.facts.placed() {
+		return out, err
+	}
+	out, err, _ = r.newWalker(overrides, calls, census.facts).run(r, types)
+	return out, err
 }
 
 // run walks the roots once. final reports an error of the walk itself, which
-// no other pass avoids.
+// the placing pass meets too.
 func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.IRNode, _ error, final bool) {
 	for _, t := range types {
 		if st := apidoc.DerefType(t); st != nil {
@@ -143,7 +148,8 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 			continue
 		}
 		w.reached[st] = true
-		w.facts.zero[st], w.facts.plain[st] = true, true
+		w.facts.edges = append(w.facts.edges, edge{t: st})
+		w.facts.plain[st] = true
 		d, err := w.define(st)
 		if err != nil {
 			return nil, err, true
@@ -234,16 +240,10 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	}
 	w.reached[t] = true
 	if at.val.IsValid() {
+		w.facts.edges = append(w.facts.edges, edge{ctx: w.ctx, t: t, class: classValue})
 		return w.valueReach(t, path, site, at)
 	}
-	switch {
-	case w.hidden > 0:
-		w.facts.hidden[t] = true
-	case at.fresh:
-		w.facts.fresh[t] = true
-	default:
-		w.facts.zero[t] = true
-	}
+	w.note(t, at)
 	d, err := w.define(t)
 	if err != nil {
 		return nil, err
@@ -253,7 +253,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	if d.fail != nil && !d.building {
 		return w.failedReach(t, path, site, at, d)
 	}
-	if w.forming[t] > 0 {
+	if w.forming[t] > 0 && !d.building {
 		w.facts.plain[t] = true
 		return w.usualRef(t, d, at, site)
 	}
@@ -300,6 +300,18 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		}
 	}
 	return w.usualRef(t, d, at, site)
+}
+
+// note records a zero or new reach of t.
+func (w *walker) note(t reflect.Type, at reach) {
+	class := classZero
+	switch {
+	case w.hidden > 0:
+		class = classHidden
+	case at.fresh:
+		class = classFresh
+	}
+	w.facts.edges = append(w.facts.edges, edge{ctx: w.ctx, t: t, class: class})
 }
 
 // fixedSchema is the schema of a well-known type, the same at every reach,

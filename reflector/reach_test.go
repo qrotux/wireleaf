@@ -359,6 +359,68 @@ func (rsReq) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"object","required":[5]}`), nil
 }
 
+type (
+	// chL to ch6 nest plain structs inside a template, one level each.
+	chL struct {
+		A int `json:"a"`
+	}
+	ch1 struct {
+		L chL `json:"l"`
+	}
+	ch2 struct {
+		T ch1 `json:"t"`
+	}
+	ch3 struct {
+		T ch2 `json:"t"`
+	}
+	ch4 struct {
+		T ch3 `json:"t"`
+	}
+	ch5 struct {
+		T ch4 `json:"t"`
+	}
+	ch6 struct {
+		T ch5 `json:"t"`
+	}
+	ch4Arm    struct{}
+	ch6Arm    struct{}
+	ch4Holder struct {
+		A ch4Arm `json:"a"`
+	}
+	ch6Holder struct {
+		A ch6Arm `json:"a"`
+	}
+)
+
+func (ch4Arm) JSONSchemaOneOf() []any { return []any{ch4{}, 1} }
+func (ch6Arm) JSONSchemaOneOf() []any { return []any{ch6{}, 1} }
+
+type (
+	// exExpr's arguments are templates of exExpr itself or a literal, so
+	// exExpr is a template value inside its own definition.
+	exExpr struct {
+		Op   string  `json:"op"`
+		Args []exArg `json:"args"`
+	}
+	exLit struct {
+		V int `json:"v"`
+	}
+	exArg    struct{}
+	exHolder struct {
+		E exExpr `json:"e"`
+	}
+	// selfArm's template is itself.
+	selfArm struct {
+		X int `json:"x"`
+	}
+	selfHolder struct {
+		S selfArm `json:"s"`
+	}
+)
+
+func (exArg) JSONSchemaOneOf() []any   { return []any{exExpr{}, exLit{}} }
+func (selfArm) JSONSchemaOneOf() []any { return []any{selfArm{X: 1}, 1} }
+
 // reachCase is a root set and the walker's expected result: the marshalled
 // components, or with err set the error's text.
 type reachCase struct {
@@ -626,5 +688,45 @@ func TestPreparerInputMatchesEngine(t *testing.T) {
 func TestMistypedRequiredIsRefused(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"required", roots(reflect.TypeFor[rsReqHolder]()), `reflector: rsReq: keyword "required" is not an array of strings`, true},
+	})
+}
+
+// TestTemplateChains pins plain structs nested inside a template, four and
+// six deep: each level is its own component, as the engine gives. The census
+// records every value reach whatever its depth, so the depth needs no more
+// walks. Every literal is the engine's.
+func TestTemplateChains(t *testing.T) {
+	chain := `"ch1":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/chL"}},"required":["l"]},` +
+		`"ch2":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch1"}},"required":["t"]},` +
+		`"ch3":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch2"}},"required":["t"]},` +
+		`"ch4":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch3"}},"required":["t"]},`
+	leaf := `"chL":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}`
+	checkReaches(t, []reachCase{
+		{"four deep", roots(reflect.TypeFor[ch4Holder]()),
+			`{` + chain + `"ch4Arm":{"oneOf":[{"$ref":"#/components/schemas/ch4"},{"type":"integer"}]},` +
+				`"ch4Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/ch4Arm"}},"required":["a"]},` + leaf, false},
+		{"six deep", roots(reflect.TypeFor[ch6Holder]()),
+			`{` + chain + `"ch5":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch4"}},"required":["t"]},` +
+				`"ch6":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/ch5"}},"required":["t"]},` +
+				`"ch6Arm":{"oneOf":[{"$ref":"#/components/schemas/ch6"},{"type":"integer"}]},` +
+				`"ch6Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/ch6Arm"}},"required":["a"]},` + leaf, false},
+	})
+}
+
+// TestSelfReachedDefinitions pins a type that is a template value inside its
+// own definition: the template takes the definition's reference, in both
+// root orders. Every literal is the engine's.
+func TestSelfReachedDefinitions(t *testing.T) {
+	ex := `"exArg":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"$ref":"#/components/schemas/exLit"}]},` +
+		`"exExpr":{"type":"object","properties":{"op":{"type":"string"},"args":{"type":"array","items":{"$ref":"#/components/schemas/exArg"}}},"required":["op","args"]},`
+	lit := `"exLit":{"type":"object","properties":{"v":{"type":"integer"}},"required":["v"]}}`
+	checkReaches(t, []reachCase{
+		{"root", roots(reflect.TypeFor[exExpr]()), `{` + ex + lit, false},
+		{"field", roots(reflect.TypeFor[exHolder]()),
+			`{` + ex + `"exHolder":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/exExpr"}},"required":["e"]},` + lit, false},
+		{"arm and root", roots(reflect.TypeFor[exArg](), reflect.TypeFor[exExpr]()), `{` + ex + lit, false},
+		{"own template", roots(reflect.TypeFor[selfHolder]()),
+			`{"selfArm":{"oneOf":[{"$ref":"#/components/schemas/selfArm"},{"type":"integer"}]},` +
+				`"selfHolder":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/selfArm"}},"required":["s"]}}`, false},
 	})
 }
