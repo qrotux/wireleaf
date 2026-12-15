@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sync"
 
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -36,10 +37,13 @@ var intRules = sync.OnceValue(func() map[reflect.Kind]intRule {
 	if err != nil {
 		panic(fmt.Sprintf("adapters/huma: reflecting the integer kinds: %v", err))
 	}
+	kinds := map[string]reflect.Kind{}
+	for _, f := range jsonshape.Fields(t) {
+		kinds[f.Name] = f.Type.Kind()
+	}
 	out := map[reflect.Kind]intRule{}
 	for _, p := range comps["intKinds"].Props {
-		f, _ := t.FieldByName(p.Name)
-		out[f.Type.Kind()] = intRule{p.Schema.Format, p.Schema.Minimum, p.Schema.Maximum}
+		out[kinds[p.Name]] = intRule{p.Schema.Format, p.Schema.Minimum, p.Schema.Maximum}
 	}
 	return out
 })
