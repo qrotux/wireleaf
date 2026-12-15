@@ -4,6 +4,7 @@ Anon	{"Anon":{"type":"object","properties":{"v":{"type":"object","properties":{"
 AnonElemAnno	{"AnonElemAnno":{"type":"object","properties":{"v":{"type":"array","items":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]}}},"required":["v"]}}
 Any	{"Any":{"type":"object","properties":{"v":{}},"required":["v"]}}
 AppendOnly	{"AppendOnly":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Appender"}},"required":["v"]},"Appender":{"type":"object","properties":{"n":{"type":"integer"}},"required":["n"]}}
+ArrPT	{"ArrPT":{"type":"object","properties":{"a":{"type":"array","items":{"$ref":"#/components/schemas/PT"}}},"required":["a"]},"PT":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]}}
 BigIntForms	{"BigIntForms":{"type":"object","properties":{"f":{"type":"string"},"s":{"type":"array","items":{"type":"string"}},"p":{"type":["string","null"]},"m":{"type":"object","additionalProperties":{"type":"string"}}},"required":["f","s","p","m"]}}
 BigN	{"BigN":{"type":"object","properties":{"n":{"type":["string","null"]}},"required":["n"]}}
 BlankTags	{"BlankTags":{"type":"object","properties":{"a":{"type":"integer"},"b":{"type":"integer"}},"required":["a","b"],"additionalProperties":false,"description":"from the embed","title":"blank"}}
@@ -45,6 +46,7 @@ MOEmb	{"MOEmb":{}}
 MPLeaf	{"Leaf":{"type":"object","properties":{"a":{"type":"integer"}},"required":["a"]},"MPLeaf":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Leaf"},{"type":"null"}]}}},"required":["v"]}}
 MPStr	{"MPStr":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":["string","null"]}}},"required":["v"]}}
 MapInt	{"MapInt":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"string"}}},"required":["v"]}}
+MapPtrBytes	{"MapPtrBytes":{"type":"object","properties":{"m":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/prBytes"}}},"required":["m"]},"prBytes":{"type":"array","items":{"type":"integer","minimum":0}}}
 MapTK	{"MapTK":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"integer"}}},"required":["v"]}}
 MapU8	{"MapU8":{"type":"object","properties":{"v":{"type":"object","additionalProperties":{"type":"boolean"}}},"required":["v"]}}
 MixedField	{"Mixed":{"type":"object","properties":{"N":{"type":"integer"}},"required":["N"]},"MixedField":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/Mixed"}},"required":["f"]}}

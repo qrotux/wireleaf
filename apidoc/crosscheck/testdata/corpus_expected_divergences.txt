@@ -1,4 +1,5 @@
 # Corpus shapes whose reflected schema disagrees with what encoding/json writes.
+ArrPT	an array element with a pointer MarshalText, in a field marshalled through a pointer, writes a string, while the schema references the object component.
 BigIntForms	big.Int is described as a string for compatibility, while it writes a number, or {} where marshalled by value.
 BigN	*big.Int is described as a string for compatibility, while it writes a number.
 Bytes	a nil byte slice writes null, which the default nullability policy does not admit; a documented boundary.
@@ -13,6 +14,7 @@ GenericHolder	the generic component name keeps the type argument's import path, 
 InlineEnum	nil slices and maps write null, which the default nullability policy does not admit; a documented boundary.
 Lv	a value MarshalText writes a string, while the schema keeps the integer kind.
 MOEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.
+MapPtrBytes	a map value of a named byte slice whose MarshalJSON has a pointer receiver writes a base64 string, while the schema keeps an array of integers.
 MixedField	a field marshalled by value writes its value MarshalText string, while the schema describes the Go fields, as for any MarshalJSON type.
 MixedMapValue	a map value whose type has a pointer MarshalJSON and a value MarshalText writes the text string, while the schema keeps the Go fields.
 MoneyEmb	a struct with an embedded codec is described as {}, which also accepts forms encoding/json never writes; kept for compatibility.

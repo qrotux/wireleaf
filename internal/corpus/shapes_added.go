@@ -58,6 +58,7 @@ var addedCases = []Case{
 	{Name: "PTField", Group: "text", T: reflect.TypeFor[PTField](), Samples: []any{&PTField{PT{1}}}, Never: []string{`[]`, `{"f":1}`}},
 	{Name: "PTElem", Group: "text", T: reflect.TypeFor[PTElem](), Samples: []any{PTElem{[]PT{{1}}}}, Never: []string{`[]`, `{"s":[{"N":1}]}`}},
 	{Name: "PTMapValue", Group: "text", T: reflect.TypeFor[PTMapValue](), Samples: []any{PTMapValue{map[string]PT{"k": {1}}}}, Never: []string{`[]`, `{"m":{"k":"pt"}}`}},
+	{Name: "ArrPT", Group: "text", T: reflect.TypeFor[ArrPT](), Samples: []any{&ArrPT{}}, Never: []string{`[]`, `{"a":1}`}},
 	{Name: "PTRoot", Group: "text", T: reflect.TypeFor[PT](), Samples: []any{PT{1}}, Never: []string{`[]`, `{"N":"x"}`}},
 	{Name: "PTUField", Group: "text", T: reflect.TypeFor[PTUField](), Samples: []any{&PTUField{PTU{1}}}, Never: []string{`[]`, `{"f":1}`}},
 	{Name: "PTUMapValue", Group: "text", T: reflect.TypeFor[PTUMapValue](), Samples: []any{PTUMapValue{map[string]PTU{"k": {1}}}}, Never: []string{`[]`, `{"m":{"k":"ptu"}}`}},
@@ -70,6 +71,7 @@ var addedCases = []Case{
 
 	{Name: "StringEnum", Group: "flip", T: reflect.TypeFor[StringEnum](), Samples: []any{StringEnum{1}}, Never: []string{`[]`, `{"e":1}`}},
 	{Name: "NamedBytes", Group: "flip", T: reflect.TypeFor[NamedBytes](), Samples: []any{NamedBytes{[]MyByte{1, 2}, Blob{3}}}, Never: []string{`[]`, `{"b":[1],"l":"Aw=="}`}},
+	{Name: "MapPtrBytes", Group: "flip", T: reflect.TypeFor[MapPtrBytes](), Samples: []any{MapPtrBytes{M: map[string]prBytes{"k": {1, 2}}}}, Never: []string{`[]`, `{"m":1}`}},
 	{Name: "NumField", Group: "flip", T: reflect.TypeFor[NumField](), Samples: []any{NumField{ptr(json.Number("1.5")), []json.Number{"2"}}}, Never: []string{`[]`, `{"p":"1.5","s":[2]}`}},
 	{Name: "EnumOldLevel", Group: "flip", T: reflect.TypeFor[EnumOldLevel](), Samples: []any{EnumOldLevel{1}}, Never: []string{`[]`, `{"l":1}`}},
 	{Name: "EnumOldBlob", Group: "flip", T: reflect.TypeFor[EnumOldBlob](), Samples: []any{EnumOldBlob{BlobEnum{1, 2}}}, Never: []string{`[]`, `{"b":[1,2]}`}},
@@ -404,6 +406,12 @@ type PTMapValue struct {
 	M map[string]PT `json:"m"`
 }
 
+// ArrPT's array elements are addressable only when json.Marshal is given a
+// pointer, which writes them as "pt".
+type ArrPT struct {
+	A [2]PT `json:"a"`
+}
+
 type PTU struct{ N int }
 
 func (*PTU) MarshalText() ([]byte, error) { return []byte("ptu"), nil }
@@ -500,6 +508,16 @@ type Blob []byte
 type NamedBytes struct {
 	B []MyByte `json:"b"`
 	L Blob     `json:"l"`
+}
+
+// prBytes has a pointer-receiver MarshalJSON, which a map value cannot
+// reach, so encoding/json writes it there as base64.
+type prBytes []byte
+
+func (*prBytes) MarshalJSON() ([]byte, error) { return []byte(`"pr"`), nil }
+
+type MapPtrBytes struct {
+	M map[string]prBytes `json:"m"`
 }
 
 type NumField struct {

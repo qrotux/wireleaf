@@ -4,6 +4,11 @@ AnonElemAnno	default	anonymous-element-annotation
 AnonElemAnno	nullpolicy	anonymous-element-annotation
 AnonElemAnno	order	anonymous-element-annotation
 AnonElemAnno	strict	anonymous-element-annotation
+ArrPT	close	text-marshaler-string
+ArrPT	default	text-marshaler-string
+ArrPT	nullpolicy	text-marshaler-string
+ArrPT	order	text-marshaler-string
+ArrPT	strict	strict-report
 BigIntForms	close	map-value-pointer-only
 BigIntForms	default	map-value-pointer-only
 BigIntForms	nullpolicy	map-value-pointer-only
@@ -163,6 +168,11 @@ Lv	default	text-marshaler-string
 Lv	nullpolicy	text-marshaler-string
 Lv	order	text-marshaler-string
 Lv	strict	strict-report
+MapPtrBytes	close	byte-slice-base64
+MapPtrBytes	default	byte-slice-base64
+MapPtrBytes	nullpolicy	byte-slice-base64
+MapPtrBytes	order	byte-slice-base64
+MapPtrBytes	strict	strict-report
 MixedMapValue	close	map-value-mixed-receiver
 MixedMapValue	default	map-value-mixed-receiver
 MixedMapValue	nullpolicy	map-value-mixed-receiver
