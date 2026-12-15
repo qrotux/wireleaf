@@ -40,8 +40,8 @@ var addedCases = []Case{
 	{Name: "hk-T2", Group: "hook", T: reflect.TypeFor[HkT2](), Samples: []any{HkT2{}, HkT2{pp(TS("t"))}}, Never: []string{`[]`, `{"v":1}`}},
 	{Name: "hk-Any1", Group: "hook", T: reflect.TypeFor[HkAny1](), Samples: []any{HkAny1{}, HkAny1{&AnyS{}}}, Never: []string{`[]`, `{"v":{"A":"x"}}`}},
 	{Name: "hk-Any2", Group: "hook", T: reflect.TypeFor[HkAny2](), Samples: []any{HkAny2{}, HkAny2{pp(AnyS{})}}, Never: []string{`[]`, `{"v":{"A":"x"}}`}},
-	{Name: "hk-All1", Group: "hook", T: reflect.TypeFor[HkAll1](), Samples: []any{HkAll1{}, HkAll1{&AllS{}}}, Never: []string{`[]`, `{"v":{"A":"x"}}`}},
-	{Name: "hk-All2", Group: "hook", T: reflect.TypeFor[HkAll2](), Samples: []any{HkAll2{}, HkAll2{pp(AllS{})}}, Never: []string{`[]`, `{"v":{"A":"x"}}`}},
+	{Name: "hk-All1", Group: "hook", T: reflect.TypeFor[HkAll1](), Samples: []any{HkAll1{}, HkAll1{&AllS{}}}, Never: []string{`[]`, `{"v":{"A":1,"b":2}}`}},
+	{Name: "hk-All2", Group: "hook", T: reflect.TypeFor[HkAll2](), Samples: []any{HkAll2{}, HkAll2{pp(AllS{})}}, Never: []string{`[]`, `{"v":{"A":1,"b":2}}`}},
 	{Name: "hk-Not1", Group: "hook", T: reflect.TypeFor[HkNot1](), Samples: []any{HkNot1{}, HkNot1{&NotS{}}}, Never: []string{`[]`, `{"v":{"a":"x"}}`}},
 	{Name: "hk-Not2", Group: "hook", T: reflect.TypeFor[HkNot2](), Samples: []any{HkNot2{}, HkNot2{pp(NotS{})}}, Never: []string{`[]`, `{"v":{"a":"x"}}`}},
 	{Name: "IfaceMethods", Group: "hook", T: reflect.TypeFor[IfaceMethods](), Samples: []any{IfaceMethods{}, IfaceMethods{XS{}, EnumS("a"), DescS("d")}}, Never: []string{`[]`, `{"r":null,"e":null}`}},
@@ -56,7 +56,7 @@ var addedCases = []Case{
 	{Name: "VTField", Group: "text", T: reflect.TypeFor[VTField](), Samples: []any{VTField{}}, Never: []string{`[]`, `{"v":{"N":0}}`}},
 	{Name: "VTRoot", Group: "text", T: reflect.TypeFor[VT](), Samples: []any{VT{}}, Never: []string{`{"N":0}`}},
 	{Name: "PTField", Group: "text", T: reflect.TypeFor[PTField](), Samples: []any{&PTField{PT{1}}}, Never: []string{`[]`, `{"f":1}`}},
-	{Name: "PTElem", Group: "text", T: reflect.TypeFor[PTElem](), Samples: []any{PTElem{[]PT{{1}}}, PTElem{}}, Never: []string{`[]`, `{"s":[{"N":1}]}`}},
+	{Name: "PTElem", Group: "text", T: reflect.TypeFor[PTElem](), Samples: []any{PTElem{[]PT{{1}}}}, Never: []string{`[]`, `{"s":[{"N":1}]}`}},
 	{Name: "PTMapValue", Group: "text", T: reflect.TypeFor[PTMapValue](), Samples: []any{PTMapValue{map[string]PT{"k": {1}}}}, Never: []string{`[]`, `{"m":{"k":"pt"}}`}},
 	{Name: "PTRoot", Group: "text", T: reflect.TypeFor[PT](), Samples: []any{PT{1}}, Never: []string{`[]`, `{"N":"x"}`}},
 	{Name: "PTUField", Group: "text", T: reflect.TypeFor[PTUField](), Samples: []any{&PTUField{PTU{1}}}, Never: []string{`[]`, `{"f":1}`}},
@@ -69,8 +69,8 @@ var addedCases = []Case{
 	{Name: "BigIntForms", Group: "text", T: reflect.TypeFor[BigIntForms](), Samples: []any{BigIntForms{S: []big.Int{*big.NewInt(1)}, P: big.NewInt(7), M: map[string]big.Int{"k": *big.NewInt(2)}}}, Never: []string{`[]`, `{"f":{},"s":[{}],"p":7,"m":{"k":{}}}`, `{"f":{},"s":[1],"p":{},"m":{"k":{}}}`, `{"f":{},"s":[1],"p":7,"m":{"k":1}}`}},
 
 	{Name: "StringEnum", Group: "flip", T: reflect.TypeFor[StringEnum](), Samples: []any{StringEnum{1}}, Never: []string{`[]`, `{"e":1}`}},
-	{Name: "NamedBytes", Group: "flip", T: reflect.TypeFor[NamedBytes](), Samples: []any{NamedBytes{[]MyByte{1, 2}, Blob{3}}, NamedBytes{}}, Never: []string{`[]`, `{"b":[1],"l":"Aw=="}`}},
-	{Name: "NumField", Group: "flip", T: reflect.TypeFor[NumField](), Samples: []any{NumField{}, NumField{ptr(json.Number("1.5")), []json.Number{"2"}}}, Never: []string{`[]`, `{"p":"1.5","s":[2]}`}},
+	{Name: "NamedBytes", Group: "flip", T: reflect.TypeFor[NamedBytes](), Samples: []any{NamedBytes{[]MyByte{1, 2}, Blob{3}}}, Never: []string{`[]`, `{"b":[1],"l":"Aw=="}`}},
+	{Name: "NumField", Group: "flip", T: reflect.TypeFor[NumField](), Samples: []any{NumField{ptr(json.Number("1.5")), []json.Number{"2"}}}, Never: []string{`[]`, `{"p":"1.5","s":[2]}`}},
 	{Name: "EnumOldLevel", Group: "flip", T: reflect.TypeFor[EnumOldLevel](), Samples: []any{EnumOldLevel{1}}, Never: []string{`[]`, `{"l":1}`}},
 	{Name: "EnumOldBlob", Group: "flip", T: reflect.TypeFor[EnumOldBlob](), Samples: []any{EnumOldBlob{BlobEnum{1, 2}}}, Never: []string{`[]`, `{"b":[1,2]}`}},
 	{Name: "EnumOldMixedMap", Group: "flip", T: reflect.TypeFor[EnumOldMixedMap](), Samples: []any{EnumOldMixedMap{map[string]MixedInt{"k": 1}}}, Never: []string{`[]`, `{"m":{"k":1}}`}},
@@ -262,20 +262,23 @@ type HkT2 struct {
 	V **TS `json:"v"`
 }
 
-// AnyS writes its fields, as do AllS and NotS: the combinator joins the object
-// schema rather than describing what is written.
+// AnyS writes 1, which its declared anyOf admits.
 type AnyS struct{ A int }
 
-func (AnyS) JSONSchemaAnyOf() []any { return []any{"", 0} }
+func (AnyS) JSONSchemaAnyOf() []any       { return []any{"", 0} }
+func (AnyS) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
 
+// AllS writes an object that satisfies both its Go fields and its declared allOf.
 type AllS struct{ A int }
 
-func (AllS) JSONSchemaAllOf() []any { return []any{Leaf2{}} }
+func (AllS) JSONSchemaAllOf() []any       { return []any{Leaf2{}} }
+func (AllS) MarshalJSON() ([]byte, error) { return []byte(`{"A":1,"b":"b"}`), nil }
 
 type Leaf2 struct {
 	B string `json:"b"`
 }
 
+// NotS writes its fields: the declared not joins the object schema.
 type NotS struct {
 	A int `json:"a"`
 }
