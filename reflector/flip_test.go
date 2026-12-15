@@ -665,7 +665,11 @@ type (
 		V efInline `json:"v" minimum:"1"`
 	}
 	efInlineEnum struct {
-		V efInline `json:"v" enum:"red"`
+		V efInline `json:"v" enum:"red,green"`
+	}
+	// The reversed list cannot pass for efInline's own Enum.
+	efInlineEnumReversed struct {
+		V efInline `json:"v" enum:"green,red"`
 	}
 	efInlineEnumOld struct {
 		V efInline `json:"v" enum:"1,2"`
@@ -674,7 +678,7 @@ type (
 		V efInline `json:"v" title:"T" description:"D"`
 	}
 	efInlineItems struct {
-		S []efInline `json:"s" items.enum:"red" items.default:"green" items.title:"T"`
+		S []efInline `json:"s" items.enum:"green,red" items.default:"green" items.title:"T"`
 	}
 	efInlineItemsMinimum struct {
 		S []efInline `json:"s" items.minimum:"1"`
@@ -688,10 +692,8 @@ func (efInline) MarshalJSON() ([]byte, error) { return []byte(`"red"`), nil }
 func (efInline) Enum() []any                  { return []any{"red", "green"} }
 func (efInline) InlineJSONSchema()            {}
 
-// TestEnumFlipTags pins the tags on a field of a scalar typed by its Enum
-// values: a value tag is judged by value and read by the definition's new
-// type, a constraint of the kind is refused, an annotation moves, and an enum
-// tag the dialect reads keeps its strings.
+// TestEnumFlipTags pins that tags on a field typed by its Enum values are read
+// by the new type even where the field is a $ref, whose definition supplies it.
 func TestEnumFlipTags(t *testing.T) {
 	const colorDef = `"efColor":{"type":"string","enum":["red","green"]}`
 	const colorRef = `"#/components/schemas/efColor"`
@@ -729,13 +731,15 @@ func TestEnumFlipTags(t *testing.T) {
 		{"inline minimum", roots(reflect.TypeFor[efInlineMinimum]()),
 			"reflector: efInlineMinimum.v: tag minimum constrains an integer but the field is written as a string", true},
 		{"inline enum of the new type", roots(reflect.TypeFor[efInlineEnum]()),
-			`{` + prop("efInlineEnum", "v", `{"type":"string","enum":["red"]}`) + `}`, false},
+			`{` + prop("efInlineEnum", "v", `{"type":"string","enum":["red","green"]}`) + `}`, false},
+		{"inline enum of the new type, reversed", roots(reflect.TypeFor[efInlineEnumReversed]()),
+			`{` + prop("efInlineEnumReversed", "v", `{"type":"string","enum":["green","red"]}`) + `}`, false},
 		{"inline enum of the kind", roots(reflect.TypeFor[efInlineEnumOld]()),
 			"reflector: efInlineEnumOld.v: tag enum constrains an integer but the field is written as a string", true},
 		{"inline annotations", roots(reflect.TypeFor[efInlineAnnotated]()),
 			`{` + prop("efInlineAnnotated", "v", `{`+inline+`,"description":"D","title":"T"}`) + `}`, false},
 		{"inline items", roots(reflect.TypeFor[efInlineItems]()),
-			`{` + prop("efInlineItems", "s", `{"type":"array","items":{"type":"string","enum":["red"],"title":"T"}}`) + `}`, false},
+			`{` + prop("efInlineItems", "s", `{"type":"array","items":{"type":"string","enum":["green","red"],"title":"T"}}`) + `}`, false},
 		{"inline items minimum", roots(reflect.TypeFor[efInlineItemsMinimum]()),
 			"reflector: efInlineItemsMinimum.s: tag items.minimum constrains an integer but the field is written as a string", true},
 		{"inline items enum of the kind", roots(reflect.TypeFor[efInlineItemsEnumOld]()),
@@ -763,6 +767,8 @@ func TestEnumFlipStringOption(t *testing.T) {
 		{efQuoted{}, `{"c":"red"}`},
 		{&efQuotedPtr{}, `{"c":"red"}`},
 	} {
+		// Only the addressable reach is pinned: the walker assumes it for a
+		// field, as for every pointer marshaler.
 		b, err := json.Marshal(c.v)
 		if err != nil {
 			t.Fatal(err)
