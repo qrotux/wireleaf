@@ -22,9 +22,10 @@ import (
 type Verdict int
 
 const (
-	VerdictPlain    Verdict = iota // always present, never null
-	VerdictOptional                // omitempty: may be absent, never null
-	VerdictNull                    // pointer w/o omitempty: present, may be null
+	VerdictPlain        Verdict = iota // always present, never null
+	VerdictOptional                    // omitempty: may be absent, never null
+	VerdictNull                        // pointer w/o omitempty: present, may be null
+	VerdictOptionalNull                // omitempty **T: may be absent, may be null
 )
 
 // NullabilityPolicy decides a field's verdict; the type exists so tests can
@@ -32,7 +33,9 @@ const (
 type NullabilityPolicy func(f reflect.StructField) Verdict
 
 // DefaultNullability is the policy: a pointer without omitempty/omitzero
-// => Null; omitempty or omitzero => Optional (absent, never null); else Plain.
+// => Null; omitempty or omitzero on a pointer to a pointer => OptionalNull
+// (a nil outer pointer is omitted, a nil inner one written as null); any other
+// omitempty or omitzero => Optional (absent, never null); else Plain.
 func DefaultNullability(f reflect.StructField) Verdict {
 	tag := f.Tag.Get("json")
 	omit := false
@@ -44,6 +47,9 @@ func DefaultNullability(f reflect.StructField) Verdict {
 		}
 	}
 	if omit {
+		if f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.Pointer {
+			return VerdictOptionalNull
+		}
 		return VerdictOptional
 	}
 	if f.Type.Kind() == reflect.Pointer {

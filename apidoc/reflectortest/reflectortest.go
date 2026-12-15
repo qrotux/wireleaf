@@ -213,19 +213,24 @@ func checkNullability(got map[string]*apidoc.IRNode) []string {
 			v = append(v, fmt.Sprintf("nullability: component %q has no property %q (properties: %s)", "Nullability", name, propNames(top)))
 			continue
 		}
-		wantRequired := verdict != apidoc.VerdictOptional
+		wantRequired := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if p.Required != wantRequired {
 			v = append(v, fmt.Sprintf("nullability: property %q is required=%v, but apidoc.DefaultNullability says %s (want required=%v)", name, p.Required, verdictName(verdict), wantRequired))
 		}
 		isStruct := apidoc.DerefType(f.Type) != nil && apidoc.DerefType(f.Type).Kind() == reflect.Struct
+		nullable := verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull
+		shape := "a non-omitempty pointer"
+		if verdict == apidoc.VerdictOptionalNull {
+			shape = "an omitempty pointer-to-pointer"
+		}
 		switch {
-		case verdict == apidoc.VerdictNull && isStruct:
+		case nullable && isStruct:
 			if !isCanonicalNullableRef(p.Schema, "NullabilitySub") {
-				v = append(v, fmt.Sprintf("nullability: property %q is a non-omitempty pointer-to-struct, so it must be the canonical anyOf[$ref NullabilitySub, {\"type\":\"null\"}]; got %s", name, describe(p.Schema)))
+				v = append(v, fmt.Sprintf("nullability: property %q is %s-to-struct, so it must be the canonical anyOf[$ref NullabilitySub, {\"type\":\"null\"}]; got %s", name, shape, describe(p.Schema)))
 			}
-		case verdict == apidoc.VerdictNull:
+		case nullable:
 			if p.Schema.Kind != apidoc.KindScalar || !typesEqual(p.Schema.Types, "string", "null") {
-				v = append(v, fmt.Sprintf("nullability: property %q is a non-omitempty pointer scalar, so it must be a scalar with Types [\"string\",\"null\"]; got %s", name, describe(p.Schema)))
+				v = append(v, fmt.Sprintf("nullability: property %q is %s scalar, so it must be a scalar with Types [\"string\",\"null\"]; got %s", name, shape, describe(p.Schema)))
 			}
 		default:
 			if admitsNull(p.Schema) {
@@ -274,9 +279,9 @@ func checkBytesParity(got map[string]*apidoc.IRNode) []string {
 
 		// bytes ↔ policy
 		switch verdict {
-		case apidoc.VerdictOptional:
+		case apidoc.VerdictOptional, apidoc.VerdictOptionalNull:
 			if present {
-				v = append(v, fmt.Sprintf("bytes-parity: field %q: policy says Optional (absent) but encoding/json emitted %s", name, raw))
+				v = append(v, fmt.Sprintf("bytes-parity: field %q: policy says %s (absent) but encoding/json emitted %s", name, strings.TrimPrefix(verdictName(verdict), "Verdict"), raw))
 			}
 		case apidoc.VerdictNull:
 			if !present {
@@ -313,6 +318,8 @@ func verdictName(v apidoc.Verdict) string {
 		return "VerdictOptional"
 	case apidoc.VerdictNull:
 		return "VerdictNull"
+	case apidoc.VerdictOptionalNull:
+		return "VerdictOptionalNull"
 	default:
 		return fmt.Sprintf("Verdict(%d)", int(v))
 	}
@@ -547,9 +554,10 @@ func enumEquals(enum []any, want ...string) bool {
 
 // checkRequired pins the required rule in isolation. Like checkNullability it
 // DERIVES its expectation from apidoc.DefaultNullability rather than restating
-// it: required == the policy did not say VerdictOptional. Whatever the policy
-// counts as an omit option (today omitempty and omitzero) is therefore covered
-// the moment the fixture carries a field tagged with it.
+// it: required == the policy said neither VerdictOptional nor
+// VerdictOptionalNull. Whatever the policy counts as an omit option (today
+// omitempty and omitzero) is therefore covered the moment the fixture carries
+// a field tagged with it.
 func checkRequired(got map[string]*apidoc.IRNode) []string {
 	v := requireComponents(got, "RequiredRules")
 	top, ok := got["RequiredRules"]
@@ -561,7 +569,7 @@ func checkRequired(got map[string]*apidoc.IRNode) []string {
 		f := rt.Field(i)
 		name := jsonName(f)
 		verdict := apidoc.DefaultNullability(f)
-		want := verdict != apidoc.VerdictOptional
+		want := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		p, found := propOf(top, name)
 		if !found {
 			v = append(v, fmt.Sprintf("required: component %q has no property %q (properties: %s)", "RequiredRules", name, propNames(top)))

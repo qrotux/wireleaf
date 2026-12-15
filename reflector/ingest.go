@@ -353,10 +353,10 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			}
 			verdict := w.policy(sf)
 			child = stripNull(child)
-			if verdict == apidoc.VerdictNull {
+			if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
 				child = apidoc.Nullable(child)
 			}
-			n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional})
+			n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull})
 		}
 	} else if len(props) > 0 {
 		return nil, fmt.Errorf("reflector: %s: properties without a struct type to order them by", path)

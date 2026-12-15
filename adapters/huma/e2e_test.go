@@ -160,6 +160,51 @@ func TestBridgeNullableRefIsEnforced(t *testing.T) {
 	}
 }
 
+type E2ETriState struct {
+	Due **int    `json:"due,omitempty"`
+	Aux **E2EAux `json:"aux,omitzero"`
+}
+
+type e2eTriStateInput struct {
+	Body E2ETriState
+}
+
+// An omitempty or omitzero **T body field is served optional and nullable, and
+// huma enforces it that way.
+func TestBridgeOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
+	api, _, bridge, _ := newE2EAPI(t)
+	humav2.Register(api, humav2.Operation{
+		OperationID: "put-tristate",
+		Method:      http.MethodPut,
+		Path:        "/tristate",
+	}, func(ctx context.Context, in *e2eTriStateInput) (*struct{}, error) {
+		return nil, nil
+	})
+
+	s := bridge.SchemaFromRef(apidoc.RefPrefix + "E2ETriState")
+	if s == nil {
+		t.Fatal("E2ETriState component missing")
+	}
+	if len(s.Required) != 0 {
+		t.Fatalf("required = %v, want none", s.Required)
+	}
+	if due := s.Properties["due"]; due == nil || due.Type != "integer" || !due.Nullable {
+		t.Fatalf("due = %#v, want a nullable integer", due)
+	}
+	if aux := s.Properties["aux"]; aux == nil || len(aux.AnyOf) != 2 || aux.AnyOf[0].Ref != apidoc.RefPrefix+"E2EAux" || aux.AnyOf[1].Type != "null" {
+		t.Fatalf("aux = %#v, want anyOf[$ref E2EAux, null]", aux)
+	}
+
+	for _, body := range []map[string]any{{}, {"due": nil, "aux": nil}, {"due": 1, "aux": map[string]any{"label": "l"}}} {
+		if r := api.Put("/tristate", body); r.Code != http.StatusNoContent {
+			t.Fatalf("%v = %d: %s", body, r.Code, r.Body.String())
+		}
+	}
+	if r := api.Put("/tristate", map[string]any{"due": "x"}); r.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("string due = %d (must be 422): %s", r.Code, r.Body.String())
+	}
+}
+
 // An empty struct body under DefaultConfig: the SchemaLinkTransformer writes
 // "$schema" into the served object's property map, which panics on a nil map.
 func TestBridgeEmptyObjectBodyUnderDefaultConfig(t *testing.T) {

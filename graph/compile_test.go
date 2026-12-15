@@ -661,6 +661,29 @@ func TestCompileDerivesShapeFromWireTags(t *testing.T) {
 	}
 }
 
+type triStateWire struct {
+	ID   string   `json:"id"`
+	Note **string `json:"note,omitempty"`
+}
+
+func TestCompileVerdictsOmittedDoublePointerOptionalNull(t *testing.T) {
+	b := NewBuilder()
+	Node[shapeRow, triStateWire](b, "TriState").
+		Wire(func(r shapeRow, c *include.Ctx) triStateWire { return triStateWire{ID: r.ID} }).
+		PrimaryKey(func(r shapeRow) string { return r.ID })
+	g, err := b.Compile()
+	if err != nil {
+		t.Fatalf("Compile: %v", err)
+	}
+	got := g.Resource("TriState").(interface {
+		FieldVerdicts() map[string]apidoc.Verdict
+	}).FieldVerdicts()
+	want := map[string]apidoc.Verdict{"id": apidoc.VerdictPlain, "note": apidoc.VerdictOptionalNull}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("FieldVerdicts() = %v, want %v", got, want)
+	}
+}
+
 type embInner struct {
 	A string `json:"a" sortCol:"a_col"`
 	B string `json:"b"`

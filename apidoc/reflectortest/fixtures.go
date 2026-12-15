@@ -23,23 +23,27 @@ type NullabilitySub struct {
 // Nullability carries one field per apidoc.DefaultNullability verdict, in both
 // the scalar and the struct-reference flavour:
 //
-//	Plain      -> VerdictPlain:    required, never null
-//	Null       -> VerdictNull:     required, {"type":["string","null"]}
-//	Opt        -> VerdictOptional: NOT required, NOT null
-//	OptZero    -> VerdictOptional: omitzero is omitempty's equal in the policy
-//	NullStruct -> VerdictNull:     required, anyOf[$ref, {"type":"null"}]
-//	OptStruct  -> VerdictOptional: NOT required, a BARE $ref
+//	Plain         -> VerdictPlain:        required, never null
+//	Null          -> VerdictNull:         required, {"type":["string","null"]}
+//	Opt           -> VerdictOptional:     NOT required, NOT null
+//	OptZero       -> VerdictOptional:     omitzero is omitempty's equal in the policy
+//	NullStruct    -> VerdictNull:         required, anyOf[$ref, {"type":"null"}]
+//	OptStruct     -> VerdictOptional:     NOT required, a BARE $ref
+//	OptNull       -> VerdictOptionalNull: NOT required, {"type":["string","null"]}
+//	OptNullStruct -> VerdictOptionalNull: NOT required, anyOf[$ref, {"type":"null"}]
 //
 // The expectations are not hard-coded in the suite: checkNullability calls
 // apidoc.DefaultNullability on these very fields, so the harness and the policy
 // cannot drift apart.
 type Nullability struct {
-	Plain      string          `json:"plain"`
-	Null       *string         `json:"null"`
-	Opt        *string         `json:"opt,omitempty"`
-	OptZero    *string         `json:"optZero,omitzero"`
-	NullStruct *NullabilitySub `json:"nullStruct"`
-	OptStruct  *NullabilitySub `json:"optStruct,omitempty"`
+	Plain         string           `json:"plain"`
+	Null          *string          `json:"null"`
+	Opt           *string          `json:"opt,omitempty"`
+	OptZero       *string          `json:"optZero,omitzero"`
+	NullStruct    *NullabilitySub  `json:"nullStruct"`
+	OptStruct     *NullabilitySub  `json:"optStruct,omitempty"`
+	OptNull       **string         `json:"optNull,omitempty"`
+	OptNullStruct **NullabilitySub `json:"optNullStruct,omitzero"`
 }
 
 // ---------------------------------------------------------------------------
@@ -192,7 +196,7 @@ func FixtureTypes() []reflect.Type {
 // Embedding is checked by the embedding area, where the flattened order is part
 // of the embedding rule itself.
 var propertyOrder = map[string][]string{
-	"Nullability":      {"plain", "null", "opt", "optZero", "nullStruct", "optStruct"},
+	"Nullability":      {"plain", "null", "opt", "optZero", "nullStruct", "optStruct", "optNull", "optNullStruct"},
 	"NullabilitySub":   {"id"},
 	NamingOverrideName: {"shared", "a"},
 	"NamingTopB":       {"shared", "b"},

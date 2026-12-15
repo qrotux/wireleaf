@@ -595,7 +595,9 @@ func TestReflectPanicsOnNonStruct(t *testing.T) {
 //   - Plain       → always emitted, never null;
 //   - Null        → a pointer WITHOUT omitempty: the key is emitted, as null
 //     when the pointer is nil;
-//   - Optional    → omitempty / omitzero: the key VANISHES at its zero value.
+//   - Optional    → omitempty / omitzero: the key VANISHES at its zero value;
+//   - OptionalNull → omitempty / omitzero on a **T: the key vanishes when the
+//     outer pointer is nil and is null when only the inner one is.
 //
 // The point of the test below is that it does not ask the policy what the
 // document should say and then check the document against the policy — that
@@ -616,6 +618,10 @@ type bytesParityFixture struct {
 	// Optional: absent at the zero value.
 	OmitEmpty string `json:"omitEmpty,omitempty"`
 	OmitZero  int    `json:"omitZero,omitzero"`
+
+	// OptionalNull: absent or null. Both states appear in the first case.
+	OptNull    **string `json:"optNull,omitempty"`
+	OptNullAux **pAux   `json:"optNullAux,omitzero"`
 
 	// Nested struct and slice, to prove the walk reaches composites. Tags stays
 	// non-nil in every case: a NIL slice marshals to JSON null while the policy
@@ -644,6 +650,7 @@ type pAux struct {
 // cannot pass by agreeing with itself.
 func TestReflectedSchemaAgreesWithMarshalledBytes(t *testing.T) {
 	set := "v"
+	setPtr, setAux := &set, &pAux{Label: "o"}
 	for _, tc := range []struct {
 		name  string
 		value bytesParityFixture
@@ -652,7 +659,7 @@ func TestReflectedSchemaAgreesWithMarshalledBytes(t *testing.T) {
 			// The interesting case: nil pointers (emitted as null) AND
 			// omitempty/omitzero fields at their zero value (absent).
 			name:  "nil pointers, zero optionals",
-			value: bytesParityFixture{ID: "a", Aux: pAux{Label: "l"}, Tags: []string{}},
+			value: bytesParityFixture{ID: "a", OptNullAux: new(*pAux), Aux: pAux{Label: "l"}, Tags: []string{}},
 		},
 		{
 			name: "everything populated",
@@ -660,6 +667,7 @@ func TestReflectedSchemaAgreesWithMarshalledBytes(t *testing.T) {
 				ID: "a", Count: 3,
 				SetPtr: &set, SetAux: &pAux{Label: "s"},
 				OmitEmpty: "x", OmitZero: 7,
+				OptNull: &setPtr, OptNullAux: &setAux,
 				Aux: pAux{Label: "l"}, Tags: []string{"t"},
 			},
 		},
@@ -723,6 +731,65 @@ func TestReflectedSchemaAgreesWithMarshalledBytes(t *testing.T) {
 // isNullOnly reports whether n admits nothing but JSON null.
 func isNullOnly(n *apidoc.IRNode) bool {
 	return n != nil && len(n.Types) == 1 && n.Types[0] == "null"
+}
+
+type omitDoublePtrHolder struct {
+	P **int  `json:"p,omitempty"`
+	S **pAux `json:"s,omitzero"`
+}
+
+// TestOmittedDoublePointerIsOptionalAndNullable pins an omitempty or omitzero
+// **T field as optional and nullable, a reference in the canonical
+// anyOf[$ref, null] form, against the bytes encoding/json writes for it.
+func TestOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
+	comps, err := (&reflector.Reflector{}).ReflectComponents(
+		[]reflect.Type{reflect.TypeOf(omitDoublePtrHolder{})}, nil)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	top := comps["omitDoublePtrHolder"]
+	if top == nil {
+		t.Fatalf("no component for the holder: %v", comps)
+	}
+	b, err := top.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"object","properties":{"p":{"type":["integer","null"]},"s":{"anyOf":[{"$ref":"#/components/schemas/pAux"},{"type":"null"}]}}}`
+	if string(b) != want {
+		t.Fatalf("got  %s\nwant %s", b, want)
+	}
+
+	for _, tc := range []struct {
+		value omitDoublePtrHolder
+		want  string
+	}{
+		{omitDoublePtrHolder{}, `{}`},
+		{omitDoublePtrHolder{P: new(*int), S: new(*pAux)}, `{"p":null,"s":null}`},
+	} {
+		raw, err := json.Marshal(tc.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(raw) != tc.want {
+			t.Fatalf("encoding/json wrote %s, want %s", raw, tc.want)
+		}
+	}
+}
+
+// omitDoublePtrDeclared declares its own schema: the policy still decides its
+// properties' null and required-ness.
+type omitDoublePtrDeclared struct {
+	P **int `json:"p,omitempty"`
+}
+
+func (omitDoublePtrDeclared) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"object","properties":{"p":{"type":"integer"}}}`), nil
+}
+
+func TestDeclaredOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
+	wantComponent(t, reflectComp(t, omitDoublePtrDeclared{}), "omitDoublePtrDeclared",
+		`{"type":"object","properties":{"p":{"type":["integer","null"]}}}`)
 }
 
 type docTagHolder struct {

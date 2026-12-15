@@ -520,12 +520,12 @@ func (w *walker) object(t reflect.Type, path string, val reflect.Value) (*apidoc
 		}
 		verdict := w.policy(sf)
 		child = stripNull(child)
-		required := verdict != apidoc.VerdictOptional
+		required := verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if w.bare {
 			// swaggest hands a Preparer the required list of the required tag
 			// only; the policy's comes after it.
 			required, _ = strconv.ParseBool(sf.Tag.Get("required"))
-		} else if verdict == apidoc.VerdictNull {
+		} else if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
 			child = apidoc.Nullable(child)
 		}
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: required})

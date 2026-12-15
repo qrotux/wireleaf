@@ -83,9 +83,11 @@ holding named IR fragments plus the type indexes the huma bridge needs.
 `Verdict` / `NullabilityPolicy` / `DefaultNullability(f reflect.StructField) Verdict`
 is the one field-nullability policy shared by `graph.Compile` and the
 reflector: pointer without `omitempty`/`omitzero` → `VerdictNull` (present, may
-be null); `omitempty`/`omitzero` → `VerdictOptional` (may be absent, never
-null); else `VerdictPlain`. Callers must filter `json:"-"` and unexported
-fields first. Known approximation: `omitempty` on a non-omittable kind (e.g.
+be null); `omitempty`/`omitzero` on a pointer to a pointer (`**T`) →
+`VerdictOptionalNull` (may be absent, may be null: a nil outer pointer is
+omitted, a nil inner one written as `null`); any other `omitempty`/`omitzero` →
+`VerdictOptional` (may be absent, never null); else `VerdictPlain`. Callers
+must filter `json:"-"` and unexported fields first. Known approximation: `omitempty` on a non-omittable kind (e.g.
 `time.Time`) is documented as optional though the encoder always emits it.
 
 A nullable reference with annotations (`title`, `description`, `default`,
@@ -198,11 +200,11 @@ type Reflector interface {
 The one seam through which struct reflection reaches the doc layer; the
 external `reflector` module is the canonical implementation. Contract every
 implementation must honor: nullable scalar fields emit as type-arrays
-(`{"type":["T","null"]}`); a non-omitempty pointer-to-struct field emits
-`anyOf[$ref, {"type":"null"}]`; auxiliary nested-struct components are emitted
-alongside the requested tops, deduped by name; `overrides` forces the
-component name for the given types; `IRNode.Ref` carries the bare name, never
-`RefPrefix`. The canonical reflector also emits a pointer element of a slice,
+(`{"type":["T","null"]}`); a non-omitempty pointer-to-struct field, and an
+omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null"}]`; auxiliary
+nested-struct components are emitted alongside the requested tops, deduped by
+name; `overrides` forces the component name for the given types; `IRNode.Ref`
+carries the bare name, never `RefPrefix`. The canonical reflector also emits a pointer element of a slice,
 array or map in the `Nullable` form (`[]*string` items
 `{"type":["string","null"]}`, `[]*Leaf` items `anyOf[$ref, {"type":"null"}]`);
 `reflectortest` does not check this. Returning IR rather than maps is what
@@ -667,7 +669,7 @@ func TestMyReflector(t *testing.T) { reflectortest.Run(t, myreflector.New()) }
 What is checked: pointer-without-omitempty widens a scalar to
 `{"type":["T","null"]}` and a struct ref to `anyOf[$ref, null]` (never a
 `nullable` keyword or a `$ref` with a sibling null type); `omitempty` means
-absent, not null; default naming by Go type name with per-type overrides;
+absent, not null, except on a `**T`, which is absent or null; default naming by Go type name with per-type overrides;
 untagged embedded structs flatten, tagged ones nest; nested named structs
 become deduped auxiliary components (`time.Time` stays
 `{"type":"string","format":"date-time"}`); constraint tags land in typed

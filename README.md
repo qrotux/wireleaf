@@ -463,6 +463,16 @@ and `ResolveInputs` judges the request against the same value, so an
 `?sort=`/`?limit=`/`?page=`/`?where=` the document does not describe is a
 `400`, whatever the adapter's own query binding accepted.
 
+**Nullability.** One policy, `apidoc.DefaultNullability`, decides each wire
+field's `required` and null for the graph compiler and the reflector alike,
+following what `encoding/json` writes: a pointer without an omit option is
+required and nullable (`VerdictNull`); `omitempty` or `omitzero` makes a field
+optional and never null (`VerdictOptional`), except on a `**T`, whose nil
+outer pointer is omitted and nil inner pointer written as `null`, so it is
+optional and nullable (`VerdictOptionalNull`); any other field is required and
+never null (`VerdictPlain`). `reflector.Reflector.Nullability` swaps in a custom
+policy. See [`docs/reflector.md`](docs/reflector.md#nullability).
+
 **Harnesses.** `graph/loadertest` turns the fetcher contract above into
 subtests you add to your own suite (`RunFetchByParents`, `RunFetchIDs`; run
 them with `-race`). `apidoc/reflectortest` does the same for a custom

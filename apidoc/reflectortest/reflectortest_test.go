@@ -147,12 +147,16 @@ func TestSuiteAgainstNaiveStub(t *testing.T) {
 func TestExpectedViolationText(t *testing.T) {
 	all := strings.Join(check(stub{}), "\n")
 	for _, want := range []string{
-		// nullability: pointer scalars, pointer structs, omitempty
+		// nullability: pointer scalars, pointer structs, omitempty, omitempty **T
 		`nullability: property "null" is a non-omitempty pointer scalar, so it must be a scalar with Types ["string","null"]`,
 		`nullability: property "nullStruct" is a non-omitempty pointer-to-struct, so it must be the canonical anyOf[$ref NullabilitySub, {"type":"null"}]`,
 		`nullability: property "opt" is required=true, but apidoc.DefaultNullability says VerdictOptional (want required=false)`,
 		`nullability: property "optStruct" is required=true, but apidoc.DefaultNullability says VerdictOptional (want required=false)`,
 		`nullability: property "optZero" is required=true, but apidoc.DefaultNullability says VerdictOptional (want required=false)`,
+		`nullability: property "optNull" is an omitempty pointer-to-pointer scalar, so it must be a scalar with Types ["string","null"]`,
+		`nullability: property "optNull" is required=true, but apidoc.DefaultNullability says VerdictOptionalNull (want required=false)`,
+		`nullability: property "optNullStruct" is an omitempty pointer-to-pointer-to-struct, so it must be the canonical anyOf[$ref NullabilitySub, {"type":"null"}]`,
+		`bytes-parity: field "optNull" is absent from the zero-value bytes but the document requires it`,
 		// embedding: the plain embed must flatten, the tagged one must nest
 		`embedded: an embedded struct WITHOUT a json tag must be flattened, so component "Embedding" needs the promoted property "baseField"`,
 		`embedded: component "Embedding" carries a property "EmbeddedBase"`,

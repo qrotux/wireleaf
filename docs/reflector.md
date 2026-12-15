@@ -106,6 +106,7 @@ from a `required` or `nullable` tag.
 | plain value, no omit option | `VerdictPlain` | in `required`, no null |
 | `omitempty` / `omitzero` in the json tag | `VerdictOptional` | not in `required`, no null |
 | pointer without an omit option | `VerdictNull` | in `required`, admits null |
+| `omitempty` / `omitzero` on a `**T` | `VerdictOptionalNull` | not in `required`, admits null |
 
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
@@ -136,7 +137,8 @@ an enum — the definition carries no null, in every reach order. An item, a map
 value, a combinator arm or a `not` that references it becomes
 `anyOf[$ref, {"type":"null"}]`, while a property follows the policy: return
 `apidoc.VerdictNull` from a custom policy to carry the declared null on a
-field, which also makes it required. A trivial declarer is inlined and keeps
+field, which also makes it required (`apidoc.VerdictOptionalNull` carries it
+without). A trivial declarer is inlined and keeps
 its null as an element; a null-only declaration keeps its definition, and its
 references are not wrapped; a null declared through `anyOf` stays in the
 definition. Two references are not wrapped: one written inside a type's own
