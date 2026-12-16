@@ -305,6 +305,7 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 		panic("adapters/huma: Register before Attach")
 	}
 	a.checkBound(reflect.TypeFor[O]())
+	hop := Op(op, opts...)
 	// huma applies a parameter field's tags after Registry.Schema, which sees
 	// only the type, so they are checked here, before huma serves them.
 	if c := a.huma.OpenAPI().Components; c != nil {
@@ -315,11 +316,11 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			b.checkResponseBody(reflect.TypeFor[O]())
 			// huma's Schema call cannot tell a request body from a response
 			// body, so the registry is told which is which for this operation.
-			b.reqBody, b.respBody = bodyType(reflect.TypeFor[I]()), bodyType(reflect.TypeFor[O]())
+			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), bodyType(reflect.TypeFor[O]())
 			defer func() { b.reqBody, b.respBody = nil, nil }()
 		}
 	}
-	humav2.Register(a.huma, Op(op, opts...), handler)
+	humav2.Register(a.huma, hop, handler)
 }
 
 // bodyType is the type of t's Body field as huma finds it, or nil.
@@ -331,6 +332,25 @@ func bodyType(t reflect.Type) reflect.Type {
 		return f.Type
 	}
 	return nil
+}
+
+// requestBodyType is bodyType of in, or nil when op already holds a schema
+// for the body's content type: huma then never asks for the body, so the next
+// ask for its type is not the request body's.
+func requestBodyType(in reflect.Type, op humav2.Operation) reflect.Type {
+	t := bodyType(in)
+	if t == nil || op.RequestBody == nil {
+		return t
+	}
+	f, _ := in.FieldByName("Body")
+	contentType := "application/json"
+	if c := f.Tag.Get("contentType"); c != "" {
+		contentType = c
+	}
+	if m := op.RequestBody.Content[contentType]; m != nil && m.Schema != nil {
+		return nil
+	}
+	return t
 }
 
 // checkResponseBody panics on a struct the Body field of out holds where

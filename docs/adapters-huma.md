@@ -672,7 +672,8 @@ loudly:
   registers the operation, so `I`'s body is described where `encoding/json`
   reads it, addressable at every depth, and panics when one type is both
   bodies and the two forms differ (see step 6 of the Registry bridge's
-  resolution order).
+  resolution order). An operation that already holds a request body schema
+  for the body's content type keeps it, and huma never asks for `I`'s body.
 - `Register` reflects each parameter field of `I` (a `path`, `query`,
   `header`, `form` or `cookie` tag, found as huma finds them) through the
   bridge's reflector as a one-field struct, and panics with

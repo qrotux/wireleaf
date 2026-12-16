@@ -795,6 +795,40 @@ func TestRequestBodyReadMethod(t *testing.T) {
 	}
 }
 
+// docSchema is the schema the served document holds at the keys along path.
+func docSchema(t *testing.T, api humatest.TestAPI, path ...string) string {
+	t.Helper()
+	var node any = servedDoc(t, api)
+	for _, k := range path {
+		m, ok := node.(map[string]any)
+		if !ok {
+			t.Fatalf("served document has no %q on the way along %v", k, path)
+		}
+		node = m[k]
+	}
+	return schemaJSON(t, node)
+}
+
+// TestPresetRequestSchemaKeepsResponseRule pins that a request body schema
+// the operation already holds, for which huma never asks the registry, leaves
+// the request rule unused, so the response body of the same type keeps the
+// response rule and the shared type does not panic.
+func TestPresetRequestSchemaKeepsResponseRule(t *testing.T) {
+	a, h := ptrCodecAPI(t, false)
+	op := humav2.Operation{OperationID: "post-p", Method: http.MethodPost, Path: "/p", RequestBody: &humav2.RequestBody{
+		Content: map[string]*humav2.MediaType{"application/json": {Schema: &humav2.Schema{Type: humav2.TypeString}}},
+	}}
+	Register(a, op, func(_ context.Context, in *struct{ Body CodecPE }) (*struct{ Body CodecPE }, error) {
+		return &struct{ Body CodecPE }{Body: in.Body}, nil
+	})
+	if r := h.Post("/p", strings.NewReader(`"eee"`)); !isSuccess(r.Code) || r.Body.String() != `3` {
+		t.Errorf(`POST /p "eee" = %d writing %s, want 2xx writing 3`, r.Code, r.Body.String())
+	}
+	if s := docSchema(t, h, "paths", "/p", "post", "responses", "200", "content", "application/json", "schema"); s != uint8Rule {
+		t.Errorf("CodecPE response body = %s, want %s", s, uint8Rule)
+	}
+}
+
 // TestSharedBodyPointerMethodPanics pins that Register refuses one type as
 // both the request and the response body when encoding/json reads the one and
 // writes the other in different forms, and that the request body rule ends
