@@ -14,8 +14,12 @@ import (
 
 // ComponentName returns the component name of t, after its pointers and
 // without an override: its Go type name, sanitised for a generic
-// instantiation (Page[pkg.Leaf] is PageLeaf), or "" for an unnamed type.
+// instantiation (Page[pkg.Leaf] is PageLeaf), or "" for an unnamed type or a
+// pointer cycle such as type P *P.
 func ComponentName(t reflect.Type) string {
+	if cyclePointer(t) {
+		return ""
+	}
 	t = apidoc.DerefType(t)
 	if t == nil {
 		return ""

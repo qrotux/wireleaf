@@ -33,7 +33,8 @@ type Reflector struct {
     Nullability apidoc.NullabilityPolicy
 
     // Marshalers acknowledges types the marshaler check reports, whatever the
-    // report's label; keys are normalized through apidoc.DerefType. Without
+    // report's label; keys are normalized through apidoc.DerefType, and a
+    // pointer cycle such as type P *P, which no walk reaches, is skipped. Without
     // an acknowledgement, ReflectComponents fails on every reachable type
     // whose schema may not match the bytes its codec methods write or read.
     Marshalers map[reflect.Type]bool
@@ -91,14 +92,15 @@ func ComponentName(t reflect.Type) string
   name is checked as usual.
 - **`ComponentName`** returns the component name of a type, after its
   pointers, when no `overrides` entry applies (see "Naming and collisions"),
-  and `""` for an unnamed type. It does not check the name: `type Ünit` gives
+  and `""` for an unnamed type or a pointer cycle (`type P *P`). It does not check the name: `type Ünit` gives
   `Ünit`, which `ReflectComponents` refuses. Code that keys components by Go
   type, such as the huma bridge, uses it to find the name a type is emitted
   under.
 - **`SubstituteOf`** returns the substitute that describes `t` after its
   pointers: its `Substitutes` entry, else its row of the built-in table unless
   `t` declares its own schema (see "Substitutes"). It does not validate
-  `Substitutes`, and a nil receiver has the built-in table only. The huma bridge
+  `Substitutes`, and a nil receiver has the built-in table only; a pointer
+  cycle (`type P *P`) is looked up as given, not dereferenced. The huma bridge
   calls it to follow the reflector's substitutes.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
@@ -752,6 +754,7 @@ are not part of that check: the walk raises them where it meets them. The
 
 | Input | Error | Fix |
 | --- | --- | --- |
+| a key that is a pointer cycle (`type P *P`, `*P`, `type Q *[]Q`), which `apidoc.DerefType` cannot normalize; `<C>` is the first named type on the cycle, named as `<K>` is | `the key reaches <C>, which reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type` | key a named, non-pointer type |
 | a key that is unnamed (`[]string`) or an interface | `the key must be a named, non-interface type` | key a named, non-interface type |
 | a nil `As` | `As is nil` | set `As` |
 | `As` equal to the key | `As is the key itself` | drop the entry |
@@ -1186,7 +1189,9 @@ reflector: unacknowledged marshalers: N type(s) are reflected from their Go fiel
 described (a `Set` delta on the component, or a hand-built schema). Keys are
 normalized through `apidoc.DerefType`, so acknowledging `*T` covers `T`; only
 `true` entries acknowledge, whatever the label. An entry for a type that is not
-reported or is never reached is not an error.
+reported or is never reached is not an error; a key that is a pointer cycle
+(`type P *P`, `type Q *[]Q`), which the walk refuses wherever it meets one, is
+skipped.
 
 **Not reported:**
 

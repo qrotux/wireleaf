@@ -50,7 +50,8 @@ type Reflector struct {
 	Nullability apidoc.NullabilityPolicy
 
 	// Marshalers acknowledges types the marshaler check reports, whatever the
-	// report's label; keys are normalized through apidoc.DerefType. Without
+	// report's label; keys are normalized through apidoc.DerefType, and a
+	// pointer cycle such as type P *P, which no walk reaches, is skipped. Without
 	// an acknowledgement, ReflectComponents fails on every reachable type
 	// whose schema may not match the bytes its codec methods write or read.
 	Marshalers map[reflect.Type]bool

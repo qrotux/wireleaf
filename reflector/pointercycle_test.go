@@ -215,3 +215,93 @@ func TestPointerCycleIgnoredField(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", raw, want)
 	}
 }
+
+// TestPointerCycleSubstitutes pins that a Substitutes key or As that is a
+// pointer cycle is refused by the entry check, and that SubstituteOf answers
+// for one without dereferencing it.
+func TestPointerCycleSubstitutes(t *testing.T) {
+	limitStack(t)
+	const pkg = "github.com/qrotux/wireleaf/reflector_test."
+	reaches := func(name string) string {
+		return "the key reaches " + name + ", which reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type"
+	}
+	cases := []struct {
+		name    string
+		key, as reflect.Type
+		want    string
+	}{
+		{"PKey", reflect.TypeFor[pcP](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcP]: " + reaches(pkg+"pcP")},
+		{"PtrPKey", reflect.TypeFor[*pcP](), reflect.TypeFor[string](), "reflector: Substitutes[*reflector_test.pcP]: " + reaches(pkg+"pcP")},
+		{"QKey", reflect.TypeFor[pcQ](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcQ]: " + reaches(pkg+"pcQ")},
+		{"PAs", reflect.TypeFor[pcKey](), reflect.TypeFor[pcP](), "reflector: Substitutes[" + pkg + "pcKey]: As " + pkg + "pcP is a pointer; describe a null with Null"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{c.key: {As: c.as}}}
+			_, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[pcIgnored]()}, nil)
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("err = %v, want %s", err, c.want)
+			}
+		})
+	}
+	entry := reflector.Substitute{As: reflect.TypeFor[string]()}
+	for _, key := range []reflect.Type{reflect.TypeFor[pcP](), reflect.TypeFor[*pcP]()} {
+		if s, ok := (&reflector.Reflector{}).SubstituteOf(key); ok {
+			t.Errorf("SubstituteOf(%v) with no entry = %+v, true", key, s)
+		}
+		r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: entry}}
+		if s, ok := r.SubstituteOf(key); !ok || s != entry {
+			t.Errorf("SubstituteOf(%v) = %+v, %t, want its entry", key, s, ok)
+		}
+	}
+}
+
+// TestPointerCycleMarshalers pins that a Marshalers key that is a pointer
+// cycle, which no walk reaches, is skipped.
+func TestPointerCycleMarshalers(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[pcP](): true, reflect.TypeFor[*pcP](): true, reflect.TypeFor[pcQ](): true,
+	}}
+	out, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[pcIgnored]()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := out["pcIgnored"]; !ok {
+		t.Fatalf("pcIgnored missing from %v", out)
+	}
+}
+
+// TestPointerCycleComponentName pins that a pointer cycle has no component
+// name.
+func TestPointerCycleComponentName(t *testing.T) {
+	for _, typ := range []reflect.Type{reflect.TypeFor[pcP](), reflect.TypeFor[*pcP](), reflect.TypeFor[pcQ]()} {
+		if got := reflector.ComponentName(typ); got != "" {
+			t.Errorf("ComponentName(%v) = %q, want \"\"", typ, got)
+		}
+	}
+}
+
+type (
+	pcMT struct {
+		V pcP             `json:"v"`
+		K map[string]pcMT `json:"k"`
+	}
+	pcMTHolder struct {
+		M map[string]pcMT `json:"m"`
+	}
+)
+
+func (*pcMT) MarshalText() ([]byte, error) { return nil, nil }
+func (*pcMT) UnmarshalText([]byte) error   { return nil }
+
+// TestPointerCycleMapForm pins the refusal of such a field in a type whose
+// map-value form is searched for itself before its fields are walked.
+func TestPointerCycleMapForm(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[pcMT](): true}}
+	_, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[pcMTHolder]()}, nil)
+	if want := pcCycleErr("pcMTHolder.m.additionalProperties.v", "pcP"); err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+}

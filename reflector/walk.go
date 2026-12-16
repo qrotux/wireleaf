@@ -322,7 +322,8 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 	acked := map[reflect.Type]bool{}
 	if r != nil {
 		for t, ok := range r.Marshalers {
-			if ok {
+			// A cycle key names no type the walk can reach.
+			if ok && !cyclePointer(t) {
 				acked[apidoc.DerefType(t)] = true
 			}
 		}
@@ -694,15 +695,23 @@ func pointerCycleErr(path string, t reflect.Type) error {
 	return pathErrorf(path, "%v reaches itself through pointers and unnamed slices, arrays or maps only, so no component cuts its recursion; hold the recursive part in a named struct type, such as type T struct{ Items []T }, or make a named slice or map the recursive element", t)
 }
 
-// rootCycle refuses a requested root pointerCycle finds, which nothing may
-// dereference: on type P *P that never ends.
-func rootCycle(t reflect.Type) error {
-	if t != nil && t.Kind() == reflect.Pointer {
-		if c, ok := pointerCycle(t); ok {
-			return pointerCycleErr(fmt.Sprint(t), c)
-		}
+// cyclePointer reports a pointer pointerCycle finds, which a caller's input
+// may hold and nothing may dereference: on type P *P that never ends.
+func cyclePointer(t reflect.Type) bool {
+	if t == nil || t.Kind() != reflect.Pointer {
+		return false
 	}
-	return nil
+	_, ok := pointerCycle(t)
+	return ok
+}
+
+// rootCycle refuses a requested root cyclePointer reports.
+func rootCycle(t reflect.Type) error {
+	if !cyclePointer(t) {
+		return nil
+	}
+	c, _ := pointerCycle(t)
+	return pointerCycleErr(fmt.Sprint(t), c)
 }
 
 func emptyOpaque() *apidoc.IRNode {
