@@ -251,7 +251,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	// The definition is built outside every form the reach that meets it is
 	// in, and a value reach of t inside it takes its reference.
 	ctx, untracked, bare, hidden, kids := w.ctx, w.untracked, w.bare, w.hidden, w.kids
-	forming, mapForming, apart := w.forming, w.mapForming, w.apart
+	forming, mapForming, apart, misCuts := w.forming, w.mapForming, w.apart, w.misCuts[t]
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
 	w.forming, w.mapForming, w.apart = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0
 	at := reach{addressable: true, typ: t}
@@ -280,6 +280,11 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		}
 		d.mapForm = nil
 		n, err = w.build(t, w.name(t), nil, at)
+	}
+	if err == nil && w.misCuts[t] > misCuts {
+		// A template value inside holds t again where t's reference stands
+		// for another form.
+		err = w.heldFormError(t)
 	}
 	if err == nil {
 		// A map value inside took t's reference, which stands for a value

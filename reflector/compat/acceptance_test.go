@@ -580,3 +580,189 @@ func TestTemplateValueBesideFieldWire(t *testing.T) {
 		}
 	}
 }
+
+// acEP writes no text and has no pointer-receiver write method, so the
+// acE types write one form wherever they are.
+type acEP struct{ X int }
+
+type (
+	acEA struct {
+		P acEP            `json:"p"`
+		M map[string]acEB `json:"m"`
+	}
+	acEB struct {
+		A acEA `json:"a"`
+	}
+	acEX struct {
+		P acEP `json:"p"`
+		X any  `json:"x"`
+	}
+	acES struct {
+		P acEP    `json:"p"`
+		K acESArm `json:"k"`
+	}
+	acEArmA struct {
+		V any `json:"v"`
+	}
+	acEArmB struct {
+		V any `json:"v"`
+	}
+	acEArmX struct {
+		V any `json:"v"`
+	}
+	acESArm struct {
+		V any `json:"v"`
+	}
+	// acEMapHold is acTHold's shape, acEXHold holds a template value that
+	// holds its type again, and acES's inline arm holds acES inside its own
+	// definition.
+	acEMapHold struct {
+		A acEA    `json:"a"`
+		K acEArmB `json:"k"`
+		G acEArmA `json:"g"`
+	}
+	acEXHold struct {
+		A acEX    `json:"a"`
+		G acEArmX `json:"g"`
+	}
+)
+
+func (acEArmA) JSONSchemaOneOf() []any { return []any{acTTpl{V: acEA{M: map[string]acEB{"k": {}}}}} }
+func (acEArmB) JSONSchemaOneOf() []any { return []any{acTTpl{V: acEB{}}} }
+func (acEArmX) JSONSchemaOneOf() []any { return []any{acTTpl{V: acEX{X: acEX{}}}} }
+func (acESArm) InlineJSONSchema()      {}
+func (acESArm) JSONSchemaOneOf() []any {
+	return []any{struct {
+		V any `json:"v"`
+	}{V: acES{}}}
+}
+
+// acHX, acHW and acHVC write p as text only through a pointer; their
+// templates hold them again the way the held-form error's fix names.
+type (
+	acHX struct {
+		P acTP `json:"p"`
+		X any  `json:"x"`
+	}
+	acHW struct {
+		P acTP `json:"p"`
+		Y any  `json:"y"`
+	}
+	acHWB struct {
+		A acHW `json:"a"`
+	}
+	acHVC struct {
+		P acTP `json:"p"`
+		Y any  `json:"y"`
+	}
+	acHVD struct {
+		C acHVC `json:"c"`
+	}
+	acHS struct {
+		P acTP    `json:"p"`
+		K acHSArm `json:"k"`
+	}
+	acHXArm struct {
+		V any `json:"v"`
+	}
+	acHWArm struct {
+		V any `json:"v"`
+	}
+	acHXVArm struct {
+		V any `json:"v"`
+	}
+	acHVArm struct {
+		V any `json:"v"`
+	}
+	acHSArm struct {
+		V any `json:"v"`
+	}
+	// The field holders make each component the addressable form; the
+	// template-only holders make it the form of the template value.
+	acHXHold struct {
+		A acHX    `json:"a"`
+		G acHXArm `json:"g"`
+	}
+	acHWHold struct {
+		A acHW    `json:"a"`
+		G acHWArm `json:"g"`
+	}
+	acHXVHold struct {
+		G acHXVArm `json:"g"`
+	}
+	acHVHold struct {
+		G acHVArm `json:"g"`
+	}
+)
+
+func (acHXArm) JSONSchemaOneOf() []any  { return []any{acTTpl{V: acHX{X: &acHX{}}}} }
+func (acHWArm) JSONSchemaOneOf() []any  { return []any{acTTpl{V: acHW{Y: &acHWB{}}}} }
+func (acHXVArm) JSONSchemaOneOf() []any { return []any{acTTpl{V: acHX{X: acHX{}}}} }
+func (acHVArm) JSONSchemaOneOf() []any  { return []any{acTTpl{V: acHVC{Y: acHVD{}}}} }
+func (acHSArm) InlineJSONSchema()       {}
+func (acHSArm) JSONSchemaOneOf() []any {
+	return []any{struct {
+		V any `json:"v"`
+	}{V: &acHS{}}}
+}
+
+// TestTemplateValueOneFormWire pins that a template value holding its type
+// again, through a map value of another type, by value in an interface, or
+// inside its own definition through an inline arm, gives a document the wire
+// validates against when the type writes one form wherever it is; and that
+// each fix the held-form error names gives one too. Every template value is
+// validated as it sits at its arm in a sample of its root.
+func TestTemplateValueOneFormWire(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[acTP](): true}}
+	// splice is root's sample with the value at key replaced by tpl, both as
+	// json.Marshal writes them.
+	splice := func(root any, key string, tpl any) (string, string) {
+		t.Helper()
+		b, err := json.Marshal(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(b, &fields); err != nil {
+			t.Fatal(err)
+		}
+		v, err := json.Marshal(tpl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields[key] = v
+		doc, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(v), string(doc)
+	}
+	for _, c := range []struct {
+		name string
+		root any
+		key  string
+		tpl  any
+		wire string
+	}{
+		{"map value of another type", &acEMapHold{A: acEA{M: map[string]acEB{"k": {}}}}, "g", acEArmA{}.JSONSchemaOneOf()[0],
+			`{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`},
+		{"map value of another type, its template", &acEMapHold{}, "k", acEArmB{}.JSONSchemaOneOf()[0], `{"v":{"a":{"p":{"X":0},"m":null}}}`},
+		{"by value in an interface", &acEXHold{}, "g", acEArmX{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":{"X":0},"x":null}}}`},
+		{"inside its own definition", &acES{}, "k", acESArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"k":{"v":null}}}`},
+		{"fix: through a pointer", &acHXHold{}, "g", acHXArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":"p","x":null}}}`},
+		{"fix: its holder through a pointer", &acHWHold{}, "g", acHWArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"y":{"a":{"p":"p","y":null}}}}`},
+		{"fix: by value", &acHXVHold{}, "g", acHXVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":{"X":0},"x":null}}}`},
+		{"fix: its holder by value", &acHVHold{}, "g", acHVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"y":{"c":{"p":{"X":0},"y":null}}}}`},
+		{"fix: inside its own definition through a pointer", &acHS{}, "k", acHSArm{}.JSONSchemaOneOf()[0], `{"v":{"p":"p","k":{"v":null}}}`},
+	} {
+		root := reflect.TypeOf(c.root).Elem()
+		got, doc := splice(c.root, c.key, c.tpl)
+		if got != c.wire {
+			t.Errorf("%s wire:\n got  %s\n want %s", c.name, got, c.wire)
+		}
+		if err := validateDoc(r, root, []byte(doc)); err != nil {
+			t.Errorf("%s %s: %v", c.name, doc, err)
+		}
+	}
+}

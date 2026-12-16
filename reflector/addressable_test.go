@@ -1308,7 +1308,7 @@ func (adXArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adXA{X: adXA{}}}
 func TestCutInsideLazyDefinition(t *testing.T) {
 	limitStack(t)
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
-	want := heldFormWant("adXArm.oneOf[0].v", "reflector_test.adXA", "adXA")
+	want := heldFormWant("adXArm.oneOf[0].v.x", "reflector_test.adXA")
 	check := func(t *testing.T) {
 		t.Helper()
 		for _, rs := range permutations([]reflect.Type{reflect.TypeFor[adXL](), reflect.TypeFor[adXHold]()}) {
@@ -1324,19 +1324,19 @@ func TestCutInsideLazyDefinition(t *testing.T) {
 	})
 }
 
-// heldFormWant is the error for a template value of typ at path whose form
-// holds typ again while typ's component is its addressable form;
-// heldAddressableWant is the one for a component of its other form.
-func heldFormWant(path, typ, name string) string {
-	return "reflector: " + path + ": " + typ + " has another form inside a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, " +
-		"and that form holds it again; its component is the form it has where it is addressable, so the nested value has no component to refer to; " +
-		"hold it through a pointer inside the template value, such as &" + name + "{}"
+// heldFormWant is the error for typ held at path inside its own form in a
+// template value where it is not addressable while its component is its
+// addressable form; heldAddressableWant is the one for the reverse.
+func heldFormWant(path, typ string) string {
+	return "reflector: " + path + ": " + typ + " is held here inside its own form in a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, " +
+		"so it has another form than its component, the form it has where it is addressable, and the value has no component to refer to; " +
+		"make it addressable here: hold it, or the value that holds it here by value, through a pointer"
 }
 
-func heldAddressableWant(path, typ, name string) string {
-	return "reflector: " + path + ": " + typ + " has another form inside a template value, where it is addressable and encoding/json calls its pointer-receiver write methods, " +
-		"and that form holds it again; its component is the form it has where it is not addressable, so the nested value has no component to refer to; " +
-		"hold it by value inside the template value, such as " + name + "{} in an interface"
+func heldAddressableWant(path, typ string) string {
+	return "reflector: " + path + ": " + typ + " is held here inside its own form in a template value, where it is addressable and encoding/json calls pointer-receiver write methods on it or on what it holds by value, " +
+		"so it has another form than its component, the form it has where it is not addressable, and the value has no component to refer to; " +
+		"hold it by value, with no pointer or slice element between it and the interface that holds it"
 }
 
 type (
@@ -1351,8 +1351,30 @@ type (
 func (adXPArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: &adXA{X: adXA{}}}} }
 func (adXVArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adXA{X: &adXA{}}}} }
 
-// TestTemplateValueHoldsItselfOtherWay pins both ways a template value placed
-// as adXA's component can hold adXA again in the other form.
+type (
+	// adXWArm holds adXA again through adXW, by value; adXDArm holds it
+	// again through a pointer to adXD. The error names the inner adXA.
+	adXW struct {
+		A adXA `json:"a"`
+	}
+	adXD struct {
+		C adXA `json:"c"`
+	}
+	adXWArm  struct{}
+	adXWHold struct {
+		A adXA    `json:"a"`
+		G adXWArm `json:"g"`
+	}
+	adXDArm struct{}
+)
+
+func (adXWArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adXA{X: adXW{}}}} }
+func (adXDArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adXA{X: &adXD{}}}} }
+
+// TestTemplateValueHoldsItselfOtherWay pins both ways a template value can
+// hold adXA again in another form than adXA's component, directly or through
+// another type; the error names the inner value. The fixes it names are
+// pinned against the wire in reflector/compat.
 func TestTemplateValueHoldsItselfOtherWay(t *testing.T) {
 	limitStack(t)
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
@@ -1362,9 +1384,13 @@ func TestTemplateValueHoldsItselfOtherWay(t *testing.T) {
 		wire, want string
 	}{
 		{reflect.TypeFor[adXPArm](), adXPArm{}.JSONSchemaOneOf()[0], `{"v":{"p":"p","x":{"p":{"X":0},"x":null}}}`,
-			heldFormWant("adXPArm.oneOf[0].v", "reflector_test.adXA", "adXA")},
+			heldFormWant("adXPArm.oneOf[0].v.x", "reflector_test.adXA")},
 		{reflect.TypeFor[adXVArm](), adXVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":"p","x":null}}}`,
-			heldAddressableWant("adXVArm.oneOf[0].v", "reflector_test.adXA", "adXA")},
+			heldAddressableWant("adXVArm.oneOf[0].v.x", "reflector_test.adXA")},
+		{reflect.TypeFor[adXWHold](), adXWArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"a":{"p":{"X":0},"x":null}}}}`,
+			heldFormWant("adXWArm.oneOf[0].v.x.a", "reflector_test.adXA")},
+		{reflect.TypeFor[adXDArm](), adXDArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"c":{"p":"p","x":null}}}}`,
+			heldAddressableWant("adXDArm.oneOf[0].v.x.c", "reflector_test.adXA")},
 	} {
 		if got := jsonOf(t, c.tpl); got != c.wire {
 			t.Errorf("%v wire:\n got  %s\n want %s", c.arm, got, c.wire)
@@ -1385,13 +1411,69 @@ func TestTemplateValueHoldsItself(t *testing.T) {
 		t.Fatalf("wire:\n got  %s\n want %s", got, want)
 	}
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
-	want := heldFormWant("adXArm.oneOf[0].v", "reflector_test.adXA", "adXA")
+	want := heldFormWant("adXArm.oneOf[0].v.x", "reflector_test.adXA")
 	check := func(t *testing.T) {
 		t.Helper()
 		for _, rs := range append(permutations([]reflect.Type{reflect.TypeFor[adXA](), reflect.TypeFor[adXArm]()}), roots(reflect.TypeFor[adXHold]())) {
 			_, err := reflectWith(t, r, rs...)
 			var pe *reflector.PathError
 			if err == nil || err.Error() != want || !errors.As(err, &pe) {
+				t.Errorf("%v:\n got  %v\n want %s", rs, err, want)
+			}
+		}
+	}
+	check(t)
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		check(t)
+	})
+}
+
+type (
+	// adZS's arm is inline, so its template, which holds adZS by value in an
+	// interface, is built inside adZS's own definition.
+	adZS struct {
+		P adP    `json:"p"`
+		K adZArm `json:"k"`
+	}
+	adZArm struct {
+		V any `json:"v"`
+	}
+	// adZL builds adZS's definition inside adZB's map-value form when it is
+	// walked first.
+	adZL struct {
+		P adP             `json:"p"`
+		M map[string]adZB `json:"m"`
+		U *adZS           `json:"u"`
+	}
+	adZB struct {
+		A adZL `json:"a"`
+	}
+)
+
+func (adZArm) InlineJSONSchema() {}
+func (adZArm) JSONSchemaOneOf() []any {
+	return []any{struct {
+		V any `json:"v"`
+	}{V: adZS{}}}
+}
+
+// TestTemplateValueInsideOwnDefinition pins adZS, whose inline arm's
+// template holds adZS by value inside adZS's own definition: the value
+// writes p as an object, which adZS's component, the string form, does not
+// describe, so the walk refuses it in every root order, also when adZS's
+// definition is first built inside adZB's map-value form.
+func TestTemplateValueInsideOwnDefinition(t *testing.T) {
+	limitStack(t)
+	if got, want := jsonOf(t, adZArm{}.JSONSchemaOneOf()[0]), `{"v":{"p":{"X":0},"k":{"v":null}}}`; got != want {
+		t.Fatalf("wire:\n got  %s\n want %s", got, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	want := heldFormWant("adZS.k.oneOf[0].v", "reflector_test.adZS")
+	check := func(t *testing.T) {
+		t.Helper()
+		for _, rs := range append(permutations([]reflect.Type{reflect.TypeFor[adZL](), reflect.TypeFor[adZS]()}), roots(reflect.TypeFor[adZS]()), roots(reflect.TypeFor[adZL]())) {
+			if _, err := reflectWith(t, r, rs...); err == nil || err.Error() != want {
 				t.Errorf("%v:\n got  %v\n want %s", rs, err, want)
 			}
 		}

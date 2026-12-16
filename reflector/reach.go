@@ -911,7 +911,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	ref := &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}
 	if w.forming[t] > 0 {
 		w.facts.cut[t] = true
-		w.noteCut(t, at)
+		w.noteCut(t, path, at)
 		if w.kids != nil {
 			*w.kids = append(*w.kids, "^"+ref.Ref)
 		}
@@ -940,8 +940,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	}
 	if w.misCuts[t] > misCuts {
 		// The form holds t again where t's reference stands for another form.
-		addressable, _ := w.placedAddressable(t)
-		return nil, heldFormError(t, path, addressable)
+		return nil, w.heldFormError(t)
 	}
 	node := d.node
 	if d.building {
@@ -962,11 +961,12 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	return w.build(t, path, site, at)
 }
 
-// noteCut counts a reference of t taken at the reach at inside t's own form
-// in progress when it stands for a definition of another form.
-func (w *walker) noteCut(t reflect.Type, at reach) {
+// noteCut counts a reference of t taken at the reach at, at path, inside t's
+// own form in progress when it stands for a definition of another form.
+func (w *walker) noteCut(t reflect.Type, path string, at reach) {
 	if w.otherForm(t, at.addressable) {
 		w.misCuts[t]++
+		w.cutPath[t] = path
 	}
 }
 
@@ -1259,20 +1259,18 @@ func nestedMapFormError(t reflect.Type, path string) error {
 		t, t.Name())
 }
 
-// heldFormError refuses a template value of t whose form holds t again where
-// t's addressability is the opposite of the reach its component is placed
-// from, given by placed.
-func heldFormError(t reflect.Type, path string, placed bool) error {
-	if placed {
-		return pathErrorf(path, "%s has another form inside a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
-			"and that form holds it again; its component is the form it has where it is addressable, so the nested value has no component to refer to; "+
-			"hold it through a pointer inside the template value, such as &%s{}",
-			t, t.Name())
+// heldFormError refuses the last reference of t taken inside t's own form
+// that stands for another form: t is held there, inside a template value,
+// with the opposite addressability of the reach its component is placed from.
+func (w *walker) heldFormError(t reflect.Type) error {
+	if placed, _ := w.placedAddressable(t); placed {
+		return pathErrorf(w.cutPath[t], "%s is held here inside its own form in a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
+			"so it has another form than its component, the form it has where it is addressable, and the value has no component to refer to; "+
+			"make it addressable here: hold it, or the value that holds it here by value, through a pointer", t)
 	}
-	return pathErrorf(path, "%s has another form inside a template value, where it is addressable and encoding/json calls its pointer-receiver write methods, "+
-		"and that form holds it again; its component is the form it has where it is not addressable, so the nested value has no component to refer to; "+
-		"hold it by value inside the template value, such as %s{} in an interface",
-		t, t.Name())
+	return pathErrorf(w.cutPath[t], "%s is held here inside its own form in a template value, where it is addressable and encoding/json calls pointer-receiver write methods on it or on what it holds by value, "+
+		"so it has another form than its component, the form it has where it is not addressable, and the value has no component to refer to; "+
+		"hold it by value, with no pointer or slice element between it and the interface that holds it", t)
 }
 
 // apartForm is t's definition built apart while t's definition is in

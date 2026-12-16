@@ -56,8 +56,10 @@ type walker struct {
 	prev, facts *facts
 	// misCuts counts, per type, the references of the type taken inside its
 	// own form in progress that stand for a definition of another form than
-	// the reach writes: a form holding one is not written inline.
+	// the reach writes: a form holding one is not written inline. cutPath is
+	// where the last one was taken.
 	misCuts map[reflect.Type]int
+	cutPath map[reflect.Type]string
 	// forming and mapForming count, per type, its own reach form and its form
 	// as a map value without a usable write method being built: a reach of
 	// the type met inside one takes its reference instead of building the
@@ -160,7 +162,7 @@ func (w *walker) reset() {
 	w.uses = map[reflect.Type]map[reflect.Type]bool{}
 	w.facts = newFacts()
 	w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{}
-	w.misCuts = map[reflect.Type]int{}
+	w.misCuts, w.cutPath = map[reflect.Type]int{}, map[reflect.Type]string{}
 	w.skip = map[reflect.Type]map[string]bool{}
 	w.pre = map[reflect.Type][]byte{}
 	w.mapRec = map[reflect.Type]bool{}
@@ -445,7 +447,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	if w.forming[t] > 0 && !d.building {
 		w.noteRef(t)
 		w.facts.cut[t] = true
-		w.noteCut(t, at)
+		w.noteCut(t, path, at)
 		return w.usualRef(t, d, at, site)
 	}
 	if d.fail != nil && !d.building {
