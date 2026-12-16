@@ -73,7 +73,7 @@ func TestCalledKeepsReadMethods(t *testing.T) {
 		MarshalText: PointerMethod, UnmarshalText: PointerMethod,
 		AppendText: PointerMethod, MarshalJSONTo: PointerMethod, UnmarshalJSONFrom: PointerMethod,
 	}
-	got := c.Called(false)
+	got := c.called(false)
 	if got.MarshalJSON != NoMethod || got.MarshalText != NoMethod || got.AppendText != NoMethod || got.MarshalJSONTo != NoMethod {
 		t.Fatalf("write methods survive a non-addressable position: %+v", got)
 	}
@@ -81,7 +81,7 @@ func TestCalledKeepsReadMethods(t *testing.T) {
 		t.Fatalf("read methods changed: %+v", got)
 	}
 	if !V2() {
-		got = c.Called(true)
+		got = c.called(true)
 		if got.AppendText != NoMethod || got.MarshalJSONTo != NoMethod || got.MarshalJSON != PointerMethod {
 			t.Fatalf("legacy build keeps v2-only write methods: %+v", got)
 		}

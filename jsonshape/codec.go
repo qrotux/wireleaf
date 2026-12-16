@@ -114,9 +114,9 @@ const (
 	TextWriter               // AppendText or MarshalText
 )
 
-// Called returns c without the write methods the linked encoding/json does not
+// called returns c without the write methods the linked encoding/json does not
 // call at a position, leaving the read methods as they are.
-func (c Codec) Called(addressable bool) Codec {
+func (c Codec) called(addressable bool) Codec {
 	if !addressable {
 		c.MarshalJSON = visibleValue(c.MarshalJSON)
 		c.MarshalText = visibleValue(c.MarshalText)
@@ -142,7 +142,7 @@ func visibleValue(m Method) Method {
 // Writer returns the write method encoding/json calls at a position, by the
 // precedence MarshalJSONTo, MarshalJSON, AppendText, MarshalText.
 func (c Codec) Writer(addressable bool) Writer {
-	c = c.Called(addressable)
+	c = c.called(addressable)
 	switch {
 	case c.MarshalJSONTo != NoMethod, c.MarshalJSON != NoMethod:
 		return JSONWriter
