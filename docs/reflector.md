@@ -521,9 +521,9 @@ addressable reach is checked in both forms.
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
   re-encoded as the JSON text of the value (`1` becomes `"1"`). The type's
   `Enum()`/`NamedEnum()` values are left out when the type has sub-schema arms
-  or a Preparer, whose definition does not write them; an `enum` tag on the
-  field still applies. A named type that would otherwise be a definition is
-  inlined there. A validation tag
+  or a Preparer, which may replace them, so the type's definition does not
+  settle them; an `enum` tag on the field still applies. A named type that
+  would otherwise be a definition is inlined there. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
   On a type with a `MarshalJSON` or `MarshalText` `encoding/json` ignores the
@@ -685,7 +685,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 | Input | Error | Fix |
 | --- | --- | --- |
-| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers, or inside a tagged unexported embed, the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error); the inline element keeps the type's `Enum()`/`NamedEnum()` values, null added where the element admits it, unless an `enum` tag under its prefix replaces them, the type has sub-schema arms (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`) or a Preparer, whose definition does not write them, or the type is flipped (see "Flipped nodes"), and a tag beside them is written, not judged by them (`[]**E` with `items.maximum:"1"`, `E`'s `Enum()` returning `1` and `2`, writes `"enum":[1,2,null]` and `"maximum":1`) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
+| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers, or inside a tagged unexported embed, the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error); the inline element keeps the type's `Enum()`/`NamedEnum()` values, null added where the element admits it, unless an `enum` tag under its prefix replaces them, the type has sub-schema arms (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`) or a Preparer, which may replace them, so the type's definition does not settle them, or the type is flipped (see "Flipped nodes"), and a tag beside them is written, not judged by them (`[]**E` with `items.maximum:"1"`, `E`'s `Enum()` returning `1` and `2`, writes `"enum":[1,2,null]` and `"maximum":1`) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
 | a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
 | a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
 | swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
@@ -1011,13 +1011,17 @@ Also rejected, with the same philosophy:
 
 - **tuple-form `items`** (an array of schemas) — explicitly not representable;
 - `$ref` combined with a structural keyword: `properties`, `items`,
-  `additionalProperties` (its boolean form too), `type`, `enum`, `anyOf`/`oneOf`/`allOf`;
-  the error names the first of them in that order and the fix, listing the `$ref`
-  and the keyword as `allOf` arms (`{"allOf":[{"$ref":"#/definitions/X"},{"type":"object"}]}`);
+  `additionalProperties` (its boolean form too), `type`, `enum`, `anyOf`/`oneOf`/`allOf`.
+  When they sit in a declared schema beside its own `$ref`, the error names the
+  first of them in that order and the fix, listing the `$ref` and the keyword
+  as `allOf` arms (`{"allOf":[{"$ref":"#/definitions/X"},{"type":"object"}]}`);
   when the `type` lists `"null"` the error also gives the nullable reference,
   `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since beside a `$ref`
-  the `null` would still have to satisfy the target. Annotations and
-  constraint keywords beside a `$ref` (`description`, `maxLength`) are kept;
+  the `null` would still have to satisfy the target. A declared `$ref` beside
+  the type's `Enum()`/`NamedEnum()` or sub-schema arms methods, and a `ref` tag
+  on a node with properties, items, an enum or arms, give the bare
+  `$ref combined with a structural keyword is not representable`. Annotations
+  and constraint keywords beside a `$ref` (`description`, `maxLength`) are kept;
 - a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
   a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
   `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, a bare `X`, an absolute URI, another

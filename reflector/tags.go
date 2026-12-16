@@ -813,8 +813,8 @@ func (w *walker) rejected(t reflect.Type, retried bool) bool {
 	return retried
 }
 
-// valuesReplaced reports whether t's definition leaves out its Enum and
-// NamedEnum values: sub-schema arms or a Preparer replace them.
+// valuesReplaced reports whether t's definition does not settle its Enum and
+// NamedEnum values: sub-schema arms or a Preparer may replace them.
 func valuesReplaced(t reflect.Type) bool {
 	if preparer(t) {
 		return true
@@ -831,7 +831,7 @@ func valuesReplaced(t reflect.Type) bool {
 // inside a tagged unexported embed, whose $ref the field's tags rejected: the
 // methods work, so the values stand, as t's definition has already judged
 // them. A type whose definition the values do not settle keeps its kind
-// without them: sub-schema arms or a Preparer replace them, and a MarshalJSON
+// without them: sub-schema arms or a Preparer may replace them, and a MarshalJSON
 // writes them as their own JSON type (see "Flipped nodes" in docs/reflector.md).
 func (w *walker) rejectedEnum(t reflect.Type) ([]any, []string) {
 	if valuesReplaced(t) {
@@ -918,7 +918,8 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 // stringOption is a ,string field's node: a JSON string, its value tags and
 // its type's own enum read by the node of its kind, then quoted as
 // encoding/json writes them. The type is not walked: the string form is not
-// its definition, so a type whose arms or Preparer replace its enum gives none.
+// its definition, so a type whose arms or Preparer may replace its enum gives
+// none.
 func (w *walker) stringOption(f reflect.StructField, path string, nullable bool) (*apidoc.IRNode, conversion, error) {
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
