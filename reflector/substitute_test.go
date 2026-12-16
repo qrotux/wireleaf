@@ -704,7 +704,7 @@ func TestSubstituteStringOption(t *testing.T) {
 		reflect.TypeFor[subCode]():  {As: reflect.TypeFor[int64]()},
 	}
 	_, err := (&reflector.Reflector{Substitutes: subs}).ReflectComponents([]reflect.Type{reflect.TypeFor[subStringOption]()}, nil)
-	want := "reflector: Substitutes[" + subPkg + "subCount]: subStringOption.n: the ,string option is decided by the key's own type; drop the option"
+	want := "reflector: subStringOption.n: Substitutes[" + subPkg + "subCount]: the ,string option is decided by the key's own type; drop the option"
 	if err == nil || err.Error() != want {
 		t.Errorf("error:\n got %v\nwant %s", err, want)
 	}

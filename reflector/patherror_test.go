@@ -62,6 +62,10 @@ type (
 	peKeyHint struct {
 		M map[string]int `json:"m" minimum:"1"`
 	}
+	peCount     int
+	peSubString struct {
+		N peCount `json:"n,string"`
+	}
 )
 
 func (pePanic) Enum() []any { panic("no values") }
@@ -117,11 +121,17 @@ func TestPathError(t *testing.T) {
 			`tag enum value "a" is not an array, the JSON type the field is written as; put the values on the elements with items.enum`, nil},
 		{"keyword hint", reflect.TypeFor[peKeyHint](), "peKeyHint.m",
 			"tag minimum does not apply to an object, the JSON type the field is written as; put it on the elements with additionalProperties.minimum", nil},
+		{"string option on a substituted key", reflect.TypeFor[peSubString](), "peSubString.n",
+			"Substitutes[" + subPkg + "peCount]: the ,string option is decided by the key's own type; drop the option", nil},
 		{"non-struct root", reflect.TypeFor[peScalar](), "reflector_test.peScalar",
 			"only struct types can be reflected into components", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+			// Only peCount is substituted, which no other row reaches.
+			r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+				reflect.TypeFor[peCount](): {As: reflect.TypeFor[int64]()},
+			}}
+			_, err := r.ReflectComponents([]reflect.Type{c.root}, nil)
 			var pe *reflector.PathError
 			if !errors.As(err, &pe) {
 				t.Fatalf("err = %v, want a *reflector.PathError", err)

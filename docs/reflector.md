@@ -727,7 +727,9 @@ Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
 after its pointers, named as in "Marshaler check"; when several entries are
 refused, the error names the first by that name. The last three rows, a key
 requested as a root, a `,string` option and an inline `As` holding its key,
-are not part of that check: the walk raises them where it meets them.
+are not part of that check: the walk raises them where it meets them. The
+`,string` option's error is `reflector: <path>: Substitutes[<K>]: …`, a
+`*reflector.PathError` at the field.
 
 | Input | Error | Fix |
 | --- | --- | --- |
@@ -738,7 +740,7 @@ are not part of that check: the walk raises them where it meets them.
 | an `As` that is itself a `Substitutes` key or a built-in table type | `As <T> is itself substituted; chains are not supported` | `As` the final type |
 | `T` and `*T` given with different entries | `given twice through pointers with different entries` | one entry; identical entries are accepted |
 | a key requested as a root | `a substituted type cannot be a requested root` | request the type that holds it |
-| a `,string` option `encoding/json` heeds, on a field whose type is a key | `<path>: the ,string option is decided by the key's own type; drop the option` | drop the option |
+| a `,string` option `encoding/json` heeds, on a field whose type is a key | `the ,string option is decided by the key's own type; drop the option` | drop the option |
 | an `As` that reaches its own key again with no named type between (`As` `[]K`, `map[string]K`, an anonymous struct or an `InlineJSONSchema()` helper holding `K` with no cycle of its own) | `As <T> reaches the key again without a named type; name the recursive part` | give the recursive part a named type, which becomes a component and cuts the recursion with a `$ref` |
 
 The name check, the `component` tag's errors and the rejected constructs keep

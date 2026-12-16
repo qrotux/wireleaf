@@ -784,7 +784,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		// jsonshape decides the option by the key's own type, which As may
 		// not share.
 		if k := apidoc.DerefType(f.Type); w.subs[k].As != nil {
-			return nil, fmt.Errorf("reflector: Substitutes[%s]: %s: the ,string option is decided by the key's own type; drop the option", substituteName(k), path)
+			return nil, pathErrorf(path, "Substitutes[%s]: the ,string option is decided by the key's own type; drop the option", substituteName(k))
 		}
 		if n, c, err = w.stringOption(sf, path, nullable); err == nil {
 			n, err = w.docTag(n, f.Tag, "", w.trailPath(f.Name))
