@@ -362,44 +362,62 @@ func TestParamTagsPanicText(t *testing.T) {
 	}
 }
 
-// wrappingReflector is the default reflector with each PathError it returns
-// wrapped as the reflector wraps a tag error read under the root.
-type wrappingReflector struct{ inner reflector.Reflector }
-
-func (w *wrappingReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
-	out, err := w.inner.ReflectComponents(types, overrides)
-	if pe := (*reflector.PathError)(nil); errors.As(err, &pe) {
-		err = fmt.Errorf("reflector: reflecting %v: %w", types[0], err)
-	}
-	return out, err
+// ParamTagsMapInput is a named input struct whose object parameter carries a
+// scalar keyword, which the reflector refuses with an element hint.
+type ParamTagsMapInput struct {
+	F map[string]int `query:"f,deepObject" minimum:"1"`
 }
 
-// TestParamTagsLocation pins that the panic names the parameter in place of
-// the holder path of the reflector's PathError, also under the "reflecting
-// <holder>" wrapper, which the default reflector adds to no tag the bridge
-// forwards.
+// registerIn registers a no-op GET operation with input I through Register.
+func registerIn[I any](a *API) {
+	Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+		func(context.Context, *I) (*struct{}, error) { return nil, nil })
+}
+
+// TestParamTagsLocation pins the exact text Register panics with and
+// CheckParams returns for real refusals: the parameter's name replaces the
+// holder path of the reflector's PathError, the rest of its message kept, and
+// an error without that location keeps the reflector's full text.
 func TestParamTagsLocation(t *testing.T) {
-	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[struct {
-		X int8 `json:"x" maximum:"1000"`
-	}]()}, nil)
-	var pe *reflector.PathError
-	if !errors.As(err, &pe) {
-		t.Fatalf("the reflector refuses maximum:\"1000\" on an int8 with %v, want a *reflector.PathError", err)
+	bindCodec := func(a *API) {
+		a.Components().Add("ParamTagsCodec", apidoc.RawFragment(map[string]any{"type": "string"}))
+		a.Components().RegisterType(reflect.TypeFor[ParamTagsCodec](), "ParamTagsCodec")
 	}
-	want := "adapters/huma: parameter x (field Loose of huma.ParamTagsNamedInput): " + pe.Err.Error()
-	for name, r := range map[string]apidoc.Reflector{"plain": &reflector.Reflector{}, "wrapped": &wrappingReflector{}} {
-		t.Run(name, func(t *testing.T) {
-			a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(r)))
-			_, h := humatest.New(t, a.Config())
-			a.Attach(h)
+	for _, tc := range []struct {
+		name     string
+		in       reflect.Type
+		register func(*API)
+		setup    func(*API)
+		want     string
+	}{
+		{"tag", reflect.TypeFor[ParamTagsNamedInput](), registerIn[ParamTagsNamedInput], nil,
+			"adapters/huma: parameter x (field Loose of huma.ParamTagsNamedInput): tag maximum value 1000 is out of range for int8"},
+		{"tag parse", reflect.TypeFor[ParamTagsParseInput](), registerIn[ParamTagsParseInput], nil,
+			`adapters/huma: parameter limit (field Limit of huma.ParamTagsParseInput): failed to parse int value abc in tag maxLength: strconv.ParseInt: parsing "abc": invalid syntax`},
+		{"element hint", reflect.TypeFor[ParamTagsMapInput](), registerIn[ParamTagsMapInput], nil,
+			"adapters/huma: parameter f (field F of huma.ParamTagsMapInput): tag minimum does not apply to an object, the JSON type the field is written as; " +
+				"put it on the elements with additionalProperties.minimum"},
+		{"marshaler check", reflect.TypeFor[ParamTagsCodecInput](), registerIn[ParamTagsCodecInput], bindCodec,
+			"adapters/huma: parameter c (field C of huma.ParamTagsCodecInput): reflector: unacknowledged marshalers: " +
+				"1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; " +
+				"acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: " +
+				"github.com/qrotux/wireleaf/adapters/huma.ParamTagsCodec (json.Marshaler)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, h := paramTagAPI(t)
+			if tc.setup != nil {
+				tc.setup(a)
+			}
+			if err := BridgeOf(h.OpenAPI()).CheckParams(tc.in); err == nil || err.Error() != tc.want {
+				t.Errorf("CheckParams = %v, want %q", err, tc.want)
+			}
 			got := func() (msg string) {
 				defer func() { msg = fmt.Sprint(recover()) }()
-				Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
-					func(context.Context, *ParamTagsNamedInput) (*struct{}, error) { return nil, nil })
+				tc.register(a)
 				return ""
 			}()
-			if got != want {
-				t.Fatalf("panic = %q, want %q", got, want)
+			if got != tc.want {
+				t.Errorf("panic = %q, want %q", got, tc.want)
 			}
 		})
 	}
