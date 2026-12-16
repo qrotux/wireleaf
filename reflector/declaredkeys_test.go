@@ -95,6 +95,27 @@ func TestDeclaredKeyRefused(t *testing.T) {
 	}
 }
 
+// TestTypelessDeclarationEmptyListRefused pins that an empty arms or type
+// list anywhere inside a typeless declaration, which is carried verbatim, is
+// refused with the typed path's text, as JSON Schema 2020-12 requires one
+// element.
+func TestTypelessDeclarationEmptyListRefused(t *testing.T) {
+	const tail = `, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
+	t.Cleanup(func() { drSchema = "" })
+	for schema, want := range map[string]string{
+		`{"minLength":1,"not":{"anyOf":[]}}`:       `keyword "anyOf" lists no schemas`,
+		`{"not":{"items":{"oneOf":[]}}}`:           `keyword "oneOf" lists no schemas`,
+		`{"not":{"properties":{"a":{"type":[]}}}}`: `keyword "type" lists no types`,
+		`{"not":{"allOf":[{"allOf":[]}]}}`:         `keyword "allOf" lists no schemas`,
+	} {
+		drSchema = schema
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
+		if want = "reflector: drDecl: " + want + tail; err == nil || err.Error() != want {
+			t.Errorf("%s: err = %v, want %s", schema, err, want)
+		}
+	}
+}
+
 // TestDeclaredKeyKept pins that additionalProperties is kept on every kind, a
 // $ref included, that a null, an empty list or an empty object reads as
 // absent, and that the allOf fix of the refused $ref, anyOf, enum, scalar,
@@ -122,6 +143,7 @@ func TestDeclaredKeyKept(t *testing.T) {
 		{reflect.TypeFor[drHold[drDecl]](), `{"not":{},"const":[],"default":{},"x-a":[],"required":[],"examples":[]}`,
 			component(`{"const":[],"default":{},"not":{},"x-a":[]}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"minLength":1,"not":null}`, component(`{"minLength":1}`)},
+		{reflect.TypeFor[drHold[drDecl]](), `{"not":{"enum":[]}}`, component(`{"not":{"enum":[]}}`)},
 		{reflect.TypeFor[drHold[dkMap]](), `{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}`,
 			`{"DrHoldDkMap":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/dkMap"},{"type":"null","enum":[null]}]}},"required":["f"]},` +
 				`"dkMap":{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}}`},

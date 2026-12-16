@@ -396,7 +396,8 @@ func newAllOf(arms ...*IRNode) *IRNode {
 // newOpaque wraps a raw JSON fragment verbatim. The bytes are validated as JSON
 // and scanned once for "$ref" at schema positions (a "$ref" inside const, enum,
 // default, examples or an x- value is data); the referenced component names,
-// RefPrefix stripped, are retained for the dangling-ref check.
+// RefPrefix stripped, are retained for the dangling-ref check. An arms or type
+// list with no element there is refused, as JSON Schema 2020-12 does.
 func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("apidoc: opaque schema fragment is empty")
@@ -407,6 +408,9 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	var decoded any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return nil, fmt.Errorf("apidoc: opaque schema fragment is not valid JSON: %w", err)
+	}
+	if k := schemaref.EmptyList(decoded); k != "" {
+		return nil, emptyListErr(k)
 	}
 	for _, ref := range schemaref.Refs(decoded) {
 		if schemaref.External(ref) {
@@ -419,6 +423,13 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 		opaqueRefs: opaqueRefNames(decoded),
 	}
 	return n, nil
+}
+
+func emptyListErr(k string) error {
+	if k == "type" {
+		return fmt.Errorf(`apidoc: keyword "type" lists no types, which JSON Schema 2020-12 does not allow; list at least one, or drop it`)
+	}
+	return fmt.Errorf("apidoc: keyword %q lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it", k)
 }
 
 func opaqueRefNames(decoded any) []string {

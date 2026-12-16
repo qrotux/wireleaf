@@ -1,6 +1,6 @@
-// Package schemaref finds and rewrites "$ref" strings of a JSON Schema only at
-// schema positions, so a "$ref" inside data (const, enum, default, examples,
-// x-* values) is never taken for a reference.
+// Package schemaref finds and rewrites "$ref" strings and finds empty lists of
+// a JSON Schema only at schema positions, so a "$ref" or a list inside data
+// (const, enum, default, examples, x-* values) is never taken for a keyword.
 //
 // A schema position is a subschema keyword of JSON Schema 2020-12 or one of
 // the draft-7 spellings (definitions, dependencies, additionalItems, array
@@ -23,35 +23,63 @@ var (
 	arrayKeywords = map[string]bool{
 		"allOf": true, "anyOf": true, "oneOf": true, "prefixItems": true, "items": true,
 	}
+	// nonEmptyKeywords are the lists JSON Schema 2020-12 requires to hold at
+	// least one element, sorted.
+	nonEmptyKeywords = []string{"allOf", "anyOf", "oneOf", "prefixItems", "type"}
 )
+
+// visitor is what the walk does at schema positions: ref maps each "$ref"
+// string, and node, when set, sees each schema object before its subschemas.
+type visitor struct {
+	ref  func(string) string
+	node func(map[string]any)
+}
 
 // Rewrite returns a deep copy of the schema v with every "$ref" string at a schema position replaced by f(ref).
 func Rewrite(v any, f func(ref string) string) any {
-	return schema(v, f)
+	return schema(v, visitor{ref: f})
 }
 
 // Refs returns the "$ref" strings at schema positions of v in visit order with object keys sorted, duplicates dropped.
 func Refs(v any) []string {
 	var out []string
 	seen := map[string]bool{}
-	schema(v, func(ref string) string {
+	schema(v, visitor{ref: func(ref string) string {
 		if !seen[ref] {
 			seen[ref] = true
 			out = append(out, ref)
 		}
 		return ref
-	})
+	}})
 	return out
+}
+
+// EmptyList returns the first of allOf, anyOf, oneOf, prefixItems and type that
+// lists nothing at a schema position of v, which JSON Schema 2020-12 does not
+// allow, in visit order with object keys sorted; "" when there is none.
+func EmptyList(v any) string {
+	first := ""
+	schema(v, visitor{ref: func(ref string) string { return ref }, node: func(m map[string]any) {
+		for _, k := range nonEmptyKeywords {
+			if l, ok := m[k].([]any); ok && len(l) == 0 && first == "" {
+				first = k
+			}
+		}
+	}})
+	return first
 }
 
 // External reports whether ref points into another document: anything but a
 // fragment of the same document, which is empty or starts with "#".
 func External(ref string) bool { return ref != "" && ref[0] != '#' }
 
-func schema(v any, f func(string) string) any {
+func schema(v any, f visitor) any {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return clone(v)
+	}
+	if f.node != nil {
+		f.node(m)
 	}
 	out := make(map[string]any, len(m))
 	for _, k := range sortedKeys(m) {
@@ -59,7 +87,7 @@ func schema(v any, f func(string) string) any {
 		switch {
 		case k == "$ref":
 			if s, ok := val.(string); ok {
-				out[k] = f(s)
+				out[k] = f.ref(s)
 			} else {
 				out[k] = clone(val)
 			}
@@ -78,7 +106,7 @@ func schema(v any, f func(string) string) any {
 
 // schemaMap treats every value as a schema; with skipArrays, array values are
 // kept as data because a draft-7 dependency may list property names.
-func schemaMap(v any, skipArrays bool, f func(string) string) any {
+func schemaMap(v any, skipArrays bool, f visitor) any {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return clone(v)
@@ -94,7 +122,7 @@ func schemaMap(v any, skipArrays bool, f func(string) string) any {
 	return out
 }
 
-func schemaArray(v any, f func(string) string) any {
+func schemaArray(v any, f visitor) any {
 	a := v.([]any)
 	out := make([]any, len(a))
 	for i, e := range a {

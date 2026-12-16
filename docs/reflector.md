@@ -742,7 +742,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a Preparer that leaves the `Enum()`/`NamedEnum()` values the walker hands it beside the arms or `$ref` it writes | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own`, `<oneOf>` being `anyOf`, `oneOf`, `allOf` or `a $ref` | drop the method, or clear the enum in the Preparer or move it into an `allOf` arm with a `type` |
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
 | a declared schema or a Preparer's result with an empty `enum` (`{"type":"string","enum":[]}`), at any depth | `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it` | list the values, or drop the keyword |
-| a declared schema or a Preparer's result with an empty `anyOf`, `oneOf`, `allOf` or `type` list | `keyword "<anyOf>" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`, for `type` `keyword "type" lists no types, …` | list at least one, or drop the keyword |
+| a declared schema or a Preparer's result with an empty `anyOf`, `oneOf`, `allOf` or `type` list, or, inside a typeless one, such a list or an empty `prefixItems` at any depth (`{"not":{"anyOf":[]}}`) | `keyword "<anyOf>" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`, for `type` `keyword "type" lists no types, …` | list at least one, or drop the keyword |
 | a declared schema or a Preparer's result whose `type` lists another type beside `object` or `array`, `null` aside, on the node it picks (`{"type":["object","string"],"properties":{…}}`, `{"type":["string","array"],"items":{…}}`) | `keyword "type" lists another type beside "<object>", which one node cannot carry; declare "type":"<object>", or list each type in an anyOf arm of its own` | `"type":"object"` (or `["object","null"]`), or `{"anyOf":[{"type":"object","additionalProperties":{…}},{"type":"string"}]}` |
 | a declared schema or a Preparer's result with a `const` or `default` of `null` on a typed node (`{"type":["integer","null"],"const":null}`) | `keyword "<const>" value null is not supported: a null default or const cannot be written; drop it` | drop the keyword |
 
@@ -1214,7 +1214,10 @@ and the IR has no kind for that — this is the one deliberate escape hatch. The
 whole fragment folds into a single Opaque node: a bare one is `{}`; one
 carrying keywords folds them *into* the bytes (IR invariants forbid
 annotations on an Opaque node). Nothing is dropped, and nothing is refused but
-a `$ref` that names no component (see "Rejected constructs").
+a `$ref` that names no component (see "Rejected constructs") and an empty
+`anyOf`, `oneOf`, `allOf`, `prefixItems` or `type` list at any depth, which
+JSON Schema 2020-12 does not allow; an empty `enum` below the top level is
+carried, as the metaschema allows it.
 Two normalizations guarantee determinism: every `$ref` at a schema position
 inside the fragment is rewritten from swaggest's `#/definitions/` location into
 component coordinates (so it resolves and is seen by the dangling-ref check),

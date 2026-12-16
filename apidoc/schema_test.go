@@ -1,6 +1,8 @@
 package apidoc
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -367,5 +369,46 @@ func TestSetExtensionIsTheOneGate(t *testing.T) {
 	c.Add("Holder", Schema{n: n})
 	if err := c.Verify(); err != nil {
 		t.Errorf("a $ref inside an extension value is data, got: %v", err)
+	}
+}
+
+// TestOpaqueFragmentRefusesEmptyList pins that an opaque fragment, from
+// RawFragment or OpaqueFragment, is refused when it lists no element in an
+// arms or type list at any schema position, which JSON Schema 2020-12 does
+// not allow, while an empty enum, valid there, is carried.
+func TestOpaqueFragmentRefusesEmptyList(t *testing.T) {
+	const tail = `, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
+	for raw, want := range map[string]string{
+		`{"type":[]}`:                        `apidoc: keyword "type" lists no types` + tail,
+		`{"minLength":1,"not":{"anyOf":[]}}`: `apidoc: keyword "anyOf" lists no schemas` + tail,
+		`{"if":{},"properties":{"a":{"not":{"items":{"oneOf":[]}}}}}`: `apidoc: keyword "oneOf" lists no schemas` + tail,
+		`{"not":{"allOf":[{"allOf":[]}]}}`:                            `apidoc: keyword "allOf" lists no schemas` + tail,
+	} {
+		if _, err := OpaqueFragment(json.RawMessage(raw)); err == nil || err.Error() != want {
+			t.Errorf("OpaqueFragment %s: err = %v, want %s", raw, err, want)
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+			t.Fatal(err)
+		}
+		func() {
+			defer func() {
+				if got := fmt.Sprint(recover()); got != want {
+					t.Errorf("RawFragment %s: panic = %s, want %s", raw, got, want)
+				}
+			}()
+			RawFragment(m)
+		}()
+	}
+	raw := `{"minLength":1,"not":{"enum":[]}}`
+	s, err := OpaqueFragment(json.RawMessage(raw))
+	if err != nil {
+		t.Fatalf("OpaqueFragment %s: %v", raw, err)
+	}
+	if got := string(s.IR().Opaque); got != raw {
+		t.Errorf("OpaqueFragment %s: got %s", raw, got)
+	}
+	if got := RawFragment(map[string]any{"minLength": 1, "not": map[string]any{"enum": []any{}}}).IR(); got.Kind != KindOpaque || string(got.Opaque) != raw {
+		t.Errorf("RawFragment %s: got %s %s", raw, got.Kind, got.Opaque)
 	}
 }

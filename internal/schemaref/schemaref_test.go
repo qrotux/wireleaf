@@ -133,3 +133,37 @@ func TestExternal(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyList(t *testing.T) {
+	t.Parallel()
+	empty := []any{}
+	for _, c := range []struct {
+		name string
+		in   any
+		want string
+	}{
+		{"top level anyOf", map[string]any{"anyOf": empty}, "anyOf"},
+		{"top level type", map[string]any{"type": empty}, "type"},
+		{"prefixItems", map[string]any{"prefixItems": empty}, "prefixItems"},
+		{"under not", map[string]any{"minLength": 1.0, "not": map[string]any{"anyOf": empty}}, "anyOf"},
+		{"under items", map[string]any{"not": map[string]any{"items": map[string]any{"oneOf": empty}}}, "oneOf"},
+		{"under properties", map[string]any{"properties": map[string]any{"p": map[string]any{"type": empty}}}, "type"},
+		{"under an allOf arm", map[string]any{"allOf": []any{map[string]any{"allOf": empty}}}, "allOf"},
+		{"under $defs", map[string]any{"$defs": map[string]any{"d": map[string]any{"oneOf": empty}}}, "oneOf"},
+		{"own keyword before a subschema's", map[string]any{"allOf": []any{map[string]any{"type": empty}}, "oneOf": empty}, "oneOf"},
+		{"sorted keys", map[string]any{"properties": map[string]any{"b": map[string]any{"anyOf": empty}, "a": map[string]any{"type": empty}}}, "type"},
+		{"empty enum", map[string]any{"not": map[string]any{"enum": empty}}, ""},
+		{"empty required", map[string]any{"required": empty}, ""},
+		{"data", map[string]any{"const": map[string]any{"anyOf": empty}, "x-a": map[string]any{"type": empty}}, ""},
+		{"property named type", map[string]any{"properties": map[string]any{"type": map[string]any{"type": "string"}}}, ""},
+		{"draft-7 dependency list", map[string]any{"dependencies": map[string]any{"a": empty}}, ""},
+		{"non-empty", map[string]any{"anyOf": []any{true}, "type": []any{"string"}}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			if got := EmptyList(c.in); got != c.want {
+				t.Fatalf("EmptyList = %q, want %q", got, c.want)
+			}
+		})
+	}
+}

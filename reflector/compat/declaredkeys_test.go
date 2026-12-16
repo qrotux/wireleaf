@@ -653,3 +653,37 @@ func TestEmptyEnumAdmitsNothing(t *testing.T) {
 		t.Errorf(`"a": err = %v, want a validation error`, err)
 	}
 }
+
+// TestOpaqueEmptyListOracle pins the premise of refusing an empty arms or type
+// list inside a typeless declaration: the JSON Schema 2020-12 metaschema
+// rejects a schema carrying one at any depth, and accepts the empty enum such a
+// declaration still carries.
+func TestOpaqueEmptyListOracle(t *testing.T) {
+	compile := func(schema string) error {
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(schema), &doc); err != nil {
+			t.Fatal(err)
+		}
+		c := oracle.NewCompiler()
+		c.DefaultDraft(oracle.Draft2020)
+		if err := c.AddResource("mem://s", doc); err != nil {
+			return err
+		}
+		_, err := c.Compile("mem://s")
+		return err
+	}
+	for _, s := range []string{
+		`{"minLength":1,"not":{"anyOf":[]}}`,
+		`{"not":{"items":{"oneOf":[]}}}`,
+		`{"not":{"properties":{"a":{"type":[]}}}}`,
+		`{"not":{"allOf":[{"allOf":[]}]}}`,
+		`{"not":{"prefixItems":[]}}`,
+	} {
+		if err := compile(s); err == nil {
+			t.Errorf("%s compiles, want a metaschema error", s)
+		}
+	}
+	if err := compile(`{"minLength":1,"not":{"enum":[]}}`); err != nil {
+		t.Errorf("empty enum: %v", err)
+	}
+}

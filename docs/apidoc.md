@@ -160,6 +160,14 @@ Constructors:
 | `RawFragment(m map[string]any) Schema` | hand-built fragment → typed IR, **forgiving** mode; panics on an unconvertible fragment. Properties are ordered by **sorted key** (a Go map has no order). |
 | `OpaqueFragment(raw json.RawMessage) (Schema, error)` | wraps bytes verbatim as one opaque node; returns an error (its callers are pipelines, not declarations). |
 
+An opaque fragment, from `OpaqueFragment` or from a `RawFragment` that goes
+opaque, is carried verbatim except for what JSON Schema 2020-12 forbids: an
+empty `anyOf`, `oneOf`, `allOf`, `prefixItems` or `type` list at any schema
+position is refused with
+`apidoc: keyword "<anyOf>" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
+(for `type`, `lists no types`), which `RawFragment` panics with. An empty
+`enum`, which the metaschema allows and which admits no value, is carried.
+
 ### References into another document
 
 A `$ref` names a component of the same document: the IR keeps the component

@@ -244,7 +244,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	default:
 		// A typeless schema is any value; its keywords fold into the Opaque
 		// bytes, written as swaggest writes them: keys sorted, zero lower bounds
-		// and empty lists left out.
+		// and empty lists left out. Below the top level they are carried as
+		// declared, so an empty arms or type list there is refused.
+		if k := schemaref.EmptyList(m); k != "" {
+			return nil, emptyListErr(k, path)
+		}
 		v, err := w.refsInDocument(typelessKeys(m), path, in)
 		if err != nil {
 			return nil, err
@@ -347,16 +351,20 @@ func checkEmpty(m map[string]any, path string) error {
 		if v, ok := m[k].([]any); !ok || len(v) > 0 {
 			continue
 		}
-		switch k {
-		case "enum":
+		if k == "enum" {
 			return pathErrorf(path, `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it`)
-		case "type":
-			return pathErrorf(path, `keyword "type" lists no types, which JSON Schema 2020-12 does not allow; list at least one, or drop it`)
-		default:
-			return pathErrorf(path, "keyword %q lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it", k)
 		}
+		return emptyListErr(k, path)
 	}
 	return nil
+}
+
+// emptyListErr refuses keyword k, an arms or type list with no element.
+func emptyListErr(k, path string) error {
+	if k == "type" {
+		return pathErrorf(path, `keyword "type" lists no types, which JSON Schema 2020-12 does not allow; list at least one, or drop it`)
+	}
+	return pathErrorf(path, "keyword %q lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it", k)
 }
 
 // rejectKeywords refuses the first standard keyword, in this order, that the
