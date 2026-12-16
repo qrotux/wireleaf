@@ -530,10 +530,37 @@ type (
 		V uint8 `json:"v" minimum:"-1"`
 	}
 	ikUint16ExclMin struct {
-		V uint16 `json:"v" exclusiveMinimum:"-1"`
+		V uint16 `json:"v" exclusiveMinimum:"-2"`
 	}
 	ikInt8ExclMax struct {
 		V int8 `json:"v" exclusiveMaximum:"128"`
+	}
+	ikInt8ExclMaxPast struct {
+		V int8 `json:"v" exclusiveMaximum:"129"`
+	}
+	ikInt8ExclMaxFraction struct {
+		V int8 `json:"v" exclusiveMaximum:"128.5"`
+	}
+	ikInt8ExclMin struct {
+		V int8 `json:"v" exclusiveMinimum:"-129"`
+	}
+	ikUint8ExclMin struct {
+		V uint8 `json:"v" exclusiveMinimum:"-1"`
+	}
+	ikInt64ExclMax struct {
+		V int64 `json:"v" exclusiveMaximum:"9223372036854775808"`
+	}
+	ikInt64ExclMaxExp struct {
+		V int64 `json:"v" exclusiveMaximum:"9.223372036854775808e18"`
+	}
+	ikInt64ExclMaxPast struct {
+		V int64 `json:"v" exclusiveMaximum:"9223372036854775809"`
+	}
+	ikUint64ExclMax struct {
+		V uint64 `json:"v" exclusiveMaximum:"18446744073709551616"`
+	}
+	ikInt64Below struct {
+		V int64 `json:"v" maximum:"9223372036854774784"`
 	}
 	ikInt8Fraction struct {
 		V int8 `json:"v" maximum:"127.5"`
@@ -629,11 +656,16 @@ func TestIntegerKindTags(t *testing.T) {
 			"reflector: ikInt8Min.v: tag minimum value -129 is out of range for int8", true},
 		{"negative minimum on uint8", roots(reflect.TypeFor[ikUint8Min]()),
 			"reflector: ikUint8Min.v: tag minimum value -1 is out of range for uint8", true},
-		{"negative exclusiveMinimum on uint16", roots(reflect.TypeFor[ikUint16ExclMin]()),
-			"reflector: ikUint16ExclMin.v: tag exclusiveMinimum value -1 is out of range for uint16", true},
-		// An exclusive bound is held to the same closed range.
-		{"exclusiveMaximum one past int8", roots(reflect.TypeFor[ikInt8ExclMax]()),
-			"reflector: ikInt8ExclMax.v: tag exclusiveMaximum value 128 is out of range for int8", true},
+		// An exclusive bound may sit one outside the range, no further.
+		{"exclusiveMinimum two below uint16", roots(reflect.TypeFor[ikUint16ExclMin]()),
+			"reflector: ikUint16ExclMin.v: tag exclusiveMinimum value -2 is out of range for uint16", true},
+		{"exclusiveMaximum two past int8", roots(reflect.TypeFor[ikInt8ExclMaxPast]()),
+			"reflector: ikInt8ExclMaxPast.v: tag exclusiveMaximum value 129 is out of range for int8", true},
+		{"fractional exclusiveMaximum past int8", roots(reflect.TypeFor[ikInt8ExclMaxFraction]()),
+			"reflector: ikInt8ExclMaxFraction.v: tag exclusiveMaximum value 128.5 is out of range for int8", true},
+		// Judged by its text, not by its float64, which is 2^63.
+		{"exclusiveMaximum two past int64", roots(reflect.TypeFor[ikInt64ExclMaxPast]()),
+			"reflector: ikInt64ExclMaxPast.v: tag exclusiveMaximum value 9223372036854775809 is out of range for int64", true},
 		{"fractional maximum past int8", roots(reflect.TypeFor[ikInt8Fraction]()),
 			"reflector: ikInt8Fraction.v: tag maximum value 127.5 is out of range for int8", true},
 		// A non-finite bound is refused before the kind's range is asked.
@@ -641,11 +673,6 @@ func TestIntegerKindTags(t *testing.T) {
 			"reflector: ikInt8NaN.v: tag maximum value NaN is not a finite number", true},
 		{"exponent maximum above int64", roots(reflect.TypeFor[ikInt64Exp]()),
 			"reflector: ikInt64Exp.v: tag maximum value 1e19 is out of range for int64", true},
-		// Its float64 is 2^63.
-		{"largest int64 as maximum", roots(reflect.TypeFor[ikInt64Max]()),
-			"reflector: ikInt64Max.v: tag maximum value 9223372036854775807 is out of range for int64", true},
-		{"largest uint64 as maximum", roots(reflect.TypeFor[ikUint64Max]()),
-			"reflector: ikUint64Max.v: tag maximum value 18446744073709551615 is out of range for uint64", true},
 		{"exponent maximum above int", roots(reflect.TypeFor[ikIntExp]()),
 			"reflector: ikIntExp.v: tag maximum value 1e19 is out of range for int", true},
 		{"email format on int8", roots(reflect.TypeFor[ikInt8Email]()),
@@ -677,6 +704,27 @@ func TestIntegerKindTags(t *testing.T) {
 		// leaves the derived bounds.
 		{"maximum inside int8", roots(reflect.TypeFor[ikInt8Tighter]()),
 			prop("ikInt8Tighter", `{"type":"integer","minimum":-128,"maximum":100,"format":"int8"}`), false},
+		{"exclusiveMaximum one past int8", roots(reflect.TypeFor[ikInt8ExclMax]()),
+			prop("ikInt8ExclMax", `{"type":"integer","minimum":-128,"maximum":127,"exclusiveMaximum":128,"format":"int8"}`), false},
+		{"exclusiveMinimum one below int8", roots(reflect.TypeFor[ikInt8ExclMin]()),
+			prop("ikInt8ExclMin", `{"type":"integer","minimum":-128,"maximum":127,"exclusiveMinimum":-129,"format":"int8"}`), false},
+		{"exclusiveMinimum one below uint8", roots(reflect.TypeFor[ikUint8ExclMin]()),
+			prop("ikUint8ExclMin", `{"type":"integer","minimum":0,"maximum":255,"exclusiveMinimum":-1,"format":"uint8"}`), false},
+		// 2^63 and 2^64 are exact as a float64, written in their shortest form.
+		{"exclusiveMaximum one past int64", roots(reflect.TypeFor[ikInt64ExclMax]()),
+			prop("ikInt64ExclMax", `{"type":"integer","exclusiveMaximum":9223372036854776000,"format":"int64"}`), false},
+		{"exponent exclusiveMaximum one past int64", roots(reflect.TypeFor[ikInt64ExclMaxExp]()),
+			prop("ikInt64ExclMaxExp", `{"type":"integer","exclusiveMaximum":9223372036854776000,"format":"int64"}`), false},
+		{"exclusiveMaximum one past uint64", roots(reflect.TypeFor[ikUint64ExclMax]()),
+			prop("ikUint64ExclMax", `{"type":"integer","minimum":0,"exclusiveMaximum":18446744073709552000,"format":"uint64"}`), false},
+		// The kind's maximum is in range, but its float64 lies past it, so the
+		// tag adds nothing to the kind's range and is not written.
+		{"largest int64 as maximum", roots(reflect.TypeFor[ikInt64Max]()),
+			prop("ikInt64Max", `{"type":"integer","format":"int64"}`), false},
+		{"largest uint64 as maximum", roots(reflect.TypeFor[ikUint64Max]()),
+			prop("ikUint64Max", `{"type":"integer","minimum":0,"format":"uint64"}`), false},
+		{"int64 maximum exact below 2^63", roots(reflect.TypeFor[ikInt64Below]()),
+			prop("ikInt64Below", `{"type":"integer","maximum":9223372036854775000,"format":"int64"}`), false},
 		// -2^63 is exact as a float64, written in its shortest form.
 		{"smallest int64 as minimum", roots(reflect.TypeFor[ikInt64Min]()),
 			prop("ikInt64Min", `{"type":"integer","minimum":-9223372036854776000,"format":"int64"}`), false},

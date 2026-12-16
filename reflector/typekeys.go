@@ -218,24 +218,58 @@ func kindChecked(t reflect.Type, types []string) bool {
 }
 
 // kindBound refuses a bound tag under prefix, parsed into kw, that lies
-// outside t's integer kind range, judged on the float64 the document writes:
-// a 64-bit maximum is not exact there, so the limit above it is exclusive.
+// outside t's integer kind range: an integer literal judged exactly by its
+// text, a fraction or exponent form by its float64. An exclusive bound may sit
+// one outside the range. A bound whose float64, the number the document
+// writes, lies past that range is dropped from kw: only a 64-bit limit rounds
+// so, and the kind's range already holds the bound.
 func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[string]any, prefix, path string) error {
 	if !kindChecked(t, types) {
 		return nil
 	}
-	size, signed := kindSize(t.Kind())
-	lo, hi := 0.0, math.Ldexp(1, size)
-	if signed {
-		lo, hi = -math.Ldexp(1, size-1), math.Ldexp(1, size-1)
-	}
+	lo, hi := intRange(kindSize(t.Kind()))
+	one := big.NewInt(1)
 	for _, key := range []string{"maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum"} {
 		f, ok := kw[key].(float64)
-		if ok && !(f >= lo && f < hi && (size == 64 || f <= hi-1)) {
-			return rangeErr(path, prefix+key, tag.Get(prefix+key), t.Kind().String())
+		if !ok {
+			continue
+		}
+		min, max := lo, hi
+		switch key {
+		case "exclusiveMinimum":
+			min = new(big.Int).Sub(lo, one)
+		case "exclusiveMaximum":
+			max = new(big.Int).Add(hi, one)
+		}
+		raw := tag.Get(prefix + key)
+		written := new(big.Float).SetFloat64(f)
+		v := written
+		if i, ok := new(big.Int).SetString(raw, 10); ok {
+			v = new(big.Float).SetInt(i)
+		}
+		if !within(v, min, max) {
+			return rangeErr(path, prefix+key, raw, t.Kind().String())
+		}
+		if !within(written, min, max) {
+			delete(kw, key)
 		}
 	}
 	return nil
+}
+
+// intRange is the range of the integers of size bits, signed or not.
+func intRange(size int, signed bool) (lo, hi *big.Int) {
+	one := big.NewInt(1)
+	if !signed {
+		return new(big.Int), new(big.Int).Sub(new(big.Int).Lsh(one, uint(size)), one)
+	}
+	lim := new(big.Int).Lsh(one, uint(size-1))
+	return new(big.Int).Neg(lim), lim.Sub(lim, one)
+}
+
+// within reports that v lies in [lo, hi], compared exactly.
+func within(v *big.Float, lo, hi *big.Int) bool {
+	return v.Cmp(new(big.Float).SetInt(lo)) >= 0 && v.Cmp(new(big.Float).SetInt(hi)) <= 0
 }
 
 // keywordValues refuses a number tag under prefix that is NaN or infinite,

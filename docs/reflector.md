@@ -383,10 +383,17 @@ error (see "Errors"): that nested map value has no component to refer to.
   the platform's word size. A 64-bit kind has no other bound, since its
   maximum is not exact as a `float64`. A bound tag (`minimum`, `maximum`,
   `exclusiveMinimum`, `exclusiveMaximum`, at any prefix) replaces the derived
-  value when it lies within the kind's range, judged on the `float64` the
-  document writes: `maximum:"9223372036854775807"` on an `int64` is `2^63`
-  there and is refused, and an exclusive bound is held to the same closed
-  range. On a node written as an integer only, a `format` tag must name a
+  value when it lies within the kind's range: an integer literal is judged
+  exactly by its text, a fraction or exponent form by its `float64`. An
+  exclusive bound may sit one outside the range, so `exclusiveMaximum:"128"`
+  and `exclusiveMinimum:"-129"` are accepted on an `int8`, `exclusiveMinimum:"-1"`
+  on a `uint8`, and `exclusiveMaximum:"129"` on an `int8` is refused. A bound
+  whose `float64`, the number the document writes, lies past that range is
+  not written, as the kind's own 64-bit maximum is not:
+  `maximum:"9223372036854775807"` on an `int64` and
+  `maximum:"18446744073709551615"` on a `uint64` round up to `2^63` and `2^64`
+  and leave no `maximum`, while `exclusiveMaximum:"9223372036854775808"` on
+  an `int64` writes `2^63` exactly. On a node written as an integer only, a `format` tag must name a
   Format Registry integer format whose range lies within the kind's: `int32`
   or `double-int` on an `int64`, `uint16` on a `uint32`. `email`, a wider
   format (`int64` on an `int8`), a signed one on an unsigned kind and `-`,
@@ -602,7 +609,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer`, `<v>` the tag's text | a count of zero or more |
 | a `multipleOf` tag at any prefix at or below zero (`multipleOf:"0"`, `multipleOf:"-2"`) | `tag <k> value <v> is not positive`, `<v>` the tag's text | a divisor above zero |
 | a `multipleOf`, `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix that parses to `NaN` or an infinity (`maximum:"NaN"`, `items.multipleOf:"Inf"`), on a node that takes the keyword; on an `int8` this error comes before the range error | `tag <k> value <v> is not a finite number`, `<v>` the tag's text | a finite number, or no tag |
-| a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, judged on the `float64` the document writes (`maximum:"1000"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `maximum:"9223372036854775807"` on an `int64`, `2^63` as a `float64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
+| a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, an integer literal judged exactly by its text and a fraction or exponent form by its `float64`; an exclusive bound may sit one outside the range (`maximum:"1000"` or `exclusiveMaximum:"129"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `exclusiveMinimum:"-2"` on a `uint16`, `maximum:"1e19"` on an `int64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
@@ -742,8 +749,8 @@ otherwise.
 - a value of another type: `reflector: <path>: tag <k> value <v> is not
   <an integer>, the JSON type the field is written as`, `<v>` the value's
   JSON text, or the tag's text quoted when no type of the node reads it;
-- an integer value outside the kind's range, a bound tag outside it on the
-  `float64` the document writes, or a number beyond a `float32` or a
+- an integer value outside the kind's range, a bound tag outside it (an
+  exclusive bound may sit one outside), or a number beyond a `float32` or a
   `float64` (`default:"1e400"`): `reflector: <path>: tag <k> value <v> is
   out of range for <int8>`;
 - a null `default` or `const` where null is admitted or on a node with no
