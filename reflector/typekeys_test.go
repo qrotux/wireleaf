@@ -939,15 +939,18 @@ type (
 	epStringList struct {
 		V string `json:"v" enum:"a,b "`
 	}
+	epStringArray struct {
+		V string `json:"v" enum:" [\"a\"]"`
+	}
 	epInner struct {
 		V int `json:"v" enum:"[1, 2]"`
 	}
 )
 
-// TestEnumSurroundingSpaces pins that an enum tag, at any prefix and in
-// either form, is refused when its text starts or ends with whitespace, which
-// the JSON form would skip and the comma form would keep in a value; space
-// inside a JSON array is JSON's own.
+// TestEnumSurroundingSpaces pins that a JSON-array enum tag, at any prefix,
+// is refused when its text starts or ends with whitespace, which
+// json.Unmarshal would skip; a comma list keeps its parts as written, and
+// space inside a JSON array is JSON's own.
 func TestEnumSurroundingSpaces(t *testing.T) {
 	const spaces = " has surrounding spaces; write the list without them"
 	checkReaches(t, []reachCase{
@@ -957,8 +960,10 @@ func TestEnumSurroundingSpaces(t *testing.T) {
 			`reflector: epTrailing.v: tag enum value "[1,2] "` + spaces, true},
 		{"items", roots(reflect.TypeFor[epItems]()),
 			`reflector: epItems.v: tag items.enum value " [1]"` + spaces, true},
+		{"JSON array on a string", roots(reflect.TypeFor[epStringArray]()),
+			`reflector: epStringArray.v: tag enum value " [\"a\"]"` + spaces, true},
 		{"comma list on a string", roots(reflect.TypeFor[epStringList]()),
-			`reflector: epStringList.v: tag enum value "a,b "` + spaces, true},
+			`{"epStringList":{"type":"object","properties":{"v":{"type":"string","enum":["a","b "]}},"required":["v"]}}`, false},
 		{"inner space", roots(reflect.TypeFor[epInner]()),
 			`{"epInner":{"type":"object","properties":{"v":{"type":"integer","enum":[1,2],"format":"int64"}},"required":["v"]}}`, false},
 	})
