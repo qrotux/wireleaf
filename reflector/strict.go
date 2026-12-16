@@ -55,10 +55,10 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	case flipped:
 		return labelNone
 	case k == 0 && !at.addressable && !at.held && written == jsonshape.NoWriter && full.Writer(true) != jsonshape.NoWriter &&
-		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
+		(jsonReader(full) || full.UnmarshalText != jsonshape.NoMethod):
 		return labelMapValue
 	case !at.held && full.Writer(true) == jsonshape.NoWriter &&
-		full.UnmarshalJSON == jsonshape.NoMethod && full.UnmarshalText != jsonshape.NoMethod &&
+		!jsonReader(full) && full.UnmarshalText != jsonshape.NoMethod &&
 		t.Kind() != reflect.String && (t.Kind() != reflect.Slice || !base64Slice(t)):
 		// A string kind or a base64 byte slice writes the JSON string it reads.
 		return labelTextUnmarshaler

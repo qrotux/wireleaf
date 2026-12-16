@@ -60,6 +60,12 @@ func jsonWriter(t reflect.Type, visible bool) bool {
 	return jsonshape.CodecOf(t).Writer(visible) == jsonshape.JSONWriter
 }
 
+// jsonReader reports a codec encoding/json reads JSON through: UnmarshalJSON,
+// or UnmarshalJSONFrom, which only the v2-backed encoding/json calls.
+func jsonReader(c jsonshape.Codec) bool {
+	return c.UnmarshalJSON != jsonshape.NoMethod || jsonshape.V2() && c.UnmarshalJSONFrom != jsonshape.NoMethod
+}
+
 // pointerWriter reports a type whose writer at an addressable reach has a
 // pointer receiver and that a value writes as another kind of writer or as its
 // kind or fields. A value falling back to another writer of the same kind
@@ -84,7 +90,7 @@ func opaqueCodecStruct(t reflect.Type) bool {
 }
 
 func jsonCodec(t reflect.Type) bool {
-	return jsonWriter(t, true) || jsonshape.CodecOf(t).UnmarshalJSON != jsonshape.NoMethod
+	return jsonWriter(t, true) || jsonReader(jsonshape.CodecOf(t))
 }
 
 // embedsJSONCodec reports a non-struct type with a JSON codec among st's

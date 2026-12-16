@@ -387,9 +387,10 @@ has another reach is checked in both forms.
   named after its type or its json tag, and skips an unexported one. A
   `JSONSchema` or `JSONSchemaBytes` promoted from the embedded type still wins
   as the struct's declared schema. A struct whose JSON codec (`json.Marshaler`,
-  `MarshalJSONTo` on Go 1.27's default `encoding/json`, or `json.Unmarshaler`,
-  on the struct or its pointer) comes from an embedded non-struct type, directly
-  or through embedded structs, reflects as `{}`: `encoding/json` reads or writes
+  `json.Unmarshaler`, or on Go 1.27's default `encoding/json` `MarshalJSONTo`
+  or `UnmarshalJSONFrom`, on the struct or its pointer) comes from an embedded
+  non-struct type, directly or through embedded structs, reflects as `{}`:
+  `encoding/json` reads or writes
   the whole struct through that codec, so its fields do not describe both
   directions (`struct{ json.RawMessage }`, a struct embedding a slice or scalar
   type with its own `MarshalJSON` or `UnmarshalJSON`). A `Set` delta, graph edge
@@ -1102,14 +1103,16 @@ combinator arm or `not` template) yields at most one label:
    a map value, or a value reached from one by value (a struct field, a field
    promoted through a value embed, an array element), whose write methods have
    pointer receivers, so it is written from its fields, which the schema
-   describes, while it has `UnmarshalJSON` or `UnmarshalText`, so a body
-   matching the document is read by the method and may be rejected. Not given
+   describes, while it has `UnmarshalJSON`, `UnmarshalText` or, on Go 1.27's
+   default, `UnmarshalJSONFrom`, so a body matching the document is read by
+   the method and may be rejected. Not given
    inside a value an interface holds, which decoding never reads through the
    method. Fix: acknowledge it, use `map[K]*T`, or give the methods value
    receivers.
 4. `text unmarshaler: written as its kind or fields, read only from a JSON
-   string`: a type with `UnmarshalText`, no `UnmarshalJSON` and no write method
-   `encoding/json` calls (rule 5's, of either receiver), other than a string
+   string`: a type with `UnmarshalText`, no `UnmarshalJSON` (nor, on Go 1.27's
+   default, `UnmarshalJSONFrom`) and no write method `encoding/json` calls
+   (rule 5's, of either receiver), other than a string
    kind or a byte slice written as base64, which write the JSON string they
    read. `encoding/json` writes its kind or fields, which the schema describes,
    but reads it only from a JSON string, so a body matching the document is
@@ -1117,8 +1120,8 @@ combinator arm or `not` template) yields at most one label:
    `any` field), which decoding never reads through `UnmarshalText`; the same
    type reached elsewhere is reported. A type whose write methods exist but are
    hidden at the reach gets label 2 or 3 instead, and a type with
-   `UnmarshalJSON` is not reported, since that method may read the form it
-   writes.
+   `UnmarshalJSON`, or `UnmarshalJSONFrom` on Go 1.27's default, is not
+   reported, since that method may read the form it writes.
 
 A type gets one entry, its strongest label (1 over 2 over 3 over 4). A type
 whose schema matches what it writes is not reported: a text marshaler
