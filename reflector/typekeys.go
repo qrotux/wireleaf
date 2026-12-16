@@ -218,16 +218,22 @@ func kindChecked(t reflect.Type, types []string) bool {
 }
 
 // kindBound refuses a bound tag under prefix, parsed into kw, that lies
-// outside t's integer kind range: an integer literal judged exactly by its
-// text, a fraction or exponent form by its float64. An exclusive bound may sit
-// one outside the range. A bound whose float64, the number the document
-// writes, lies past that range is dropped from kw: only a 64-bit limit rounds
-// so, and the kind's range already holds the bound.
+// outside the range of t's integer kind, or of the integer format tag beside
+// it: an integer literal judged exactly by its text, a fraction or exponent
+// form by its float64. An exclusive bound may sit one outside the range. A
+// bound whose float64, the number the document writes, lies past that range
+// is dropped from kw: only a 64-bit limit rounds so, and the range already
+// holds the bound.
 func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[string]any, prefix, path string) error {
 	if !kindChecked(t, types) {
 		return nil
 	}
+	name := t.Kind().String()
 	lo, hi := intRange(kindSize(t.Kind()))
+	if f := tagFormat(t, types, tag, prefix); f != nil {
+		name = f.name
+		lo, hi = f.bounds()
+	}
 	one := big.NewInt(1)
 	for _, key := range []string{"maximum", "exclusiveMaximum", "minimum", "exclusiveMinimum"} {
 		f, ok := kw[key].(float64)
@@ -248,7 +254,7 @@ func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[str
 			v = new(big.Float).SetInt(i)
 		}
 		if !within(v, min, max) {
-			return rangeErr(path, prefix+key, raw, t.Kind().String())
+			return rangeErr(path, prefix+key, raw, name)
 		}
 		if !within(written, min, max) {
 			delete(kw, key)
@@ -296,17 +302,29 @@ func keywordValues(tag reflect.StructTag, kw map[string]any, prefix, path string
 	return nil
 }
 
-// integerFormatRanges are the integer formats of the OpenAPI Format Registry
-// in the order an error lists them, each by the integer range it names;
-// double-int's ±(2^53-1) lies within 54 signed bits and no fewer.
-var integerFormatRanges = []struct {
+// integerFormat is an integer format of the OpenAPI Format Registry, by the
+// integer range it names.
+type integerFormat struct {
 	name   string
 	size   int
 	signed bool
-}{
+}
+
+// integerFormatRanges are the integer formats in the order an error lists
+// them; double-int's ±(2^53-1) lies within 54 signed bits and no fewer.
+var integerFormatRanges = []integerFormat{
 	{"int8", 8, true}, {"int16", 16, true}, {"int32", 32, true}, {"int64", 64, true},
 	{"uint8", 8, false}, {"uint16", 16, false}, {"uint32", 32, false}, {"uint64", 64, false},
 	{"double-int", 54, true},
+}
+
+// bounds is the range f names.
+func (f integerFormat) bounds() (lo, hi *big.Int) {
+	if f.name == "double-int" {
+		hi = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 53), big.NewInt(1))
+		return new(big.Int).Neg(hi), hi
+	}
+	return intRange(f.size, f.signed)
 }
 
 // integerFormats is the Format Registry integer formats whose range lies
@@ -340,6 +358,40 @@ func kindFormat(t reflect.Type, types []string, tag reflect.StructTag, prefix, p
 		use = strings.Join(formats[:len(formats)-1], ", ") + " or " + use
 	}
 	return fmt.Errorf("reflector: %s: tag %s value %q is not an integer format within the range of %s; use %s", path, prefix+"format", raw, t.Kind(), use)
+}
+
+// tagFormat is the integer format a format tag under prefix names, one
+// kindFormat accepts, or nil.
+func tagFormat(t reflect.Type, types []string, tag reflect.StructTag, prefix string) *integerFormat {
+	raw, ok := tag.Lookup(prefix + "format")
+	if !ok || !kindChecked(t, types) || !slices.Equal(checkedTypes(types), []string{"integer"}) ||
+		!slices.Contains(integerFormats(t.Kind()), raw) {
+		return nil
+	}
+	i := slices.IndexFunc(integerFormatRanges, func(f integerFormat) bool { return f.name == raw })
+	return &integerFormatRanges[i]
+}
+
+// formatBounds gives n, t's inline node, the bounds of the integer format f in
+// place of those t's kind derives, as integerSchema derives a kind's: a
+// 64-bit format has no bound but an unsigned 0. A bound not the kind's stays,
+// and a $ref's derived bounds are its definition's.
+func formatBounds(n *apidoc.IRNode, t reflect.Type, f *integerFormat) *apidoc.IRNode {
+	if n.Kind == apidoc.KindRef || n.Kind == apidoc.KindOpaque {
+		return n
+	}
+	k := integerSchema(t.Kind())
+	lo, hi := f.bounds()
+	c := *n
+	if (!f.signed || f.size < 64) && derived(n.Minimum, k.Minimum) {
+		v, _ := new(big.Float).SetInt(lo).Float64()
+		c.Minimum = &v
+	}
+	if f.size < 64 && derived(n.Maximum, k.Maximum) {
+		v, _ := new(big.Float).SetInt(hi).Float64()
+		c.Maximum = &v
+	}
+	return &c
 }
 
 // checkList checks each value of vals, the JSON array raw decoded, against

@@ -170,11 +170,16 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 	if err := keywordValues(tag, kw, prefix, path); err != nil {
 		return nil, c, err
 	}
+	if err := kindFormat(t, types, tag, prefix, path); err != nil {
+		return nil, c, err
+	}
 	if err := kindBound(t, types, tag, kw, prefix, path); err != nil {
 		return nil, c, err
 	}
-	if err := kindFormat(t, types, tag, prefix, path); err != nil {
-		return nil, c, err
+	// The format's bounds are derived, like the kind's they replace: a bound
+	// tag overwrites them below, and a ref tag drops them as untagged.
+	if f := tagFormat(t, types, tag, prefix); f != nil {
+		n = formatBounds(n, t, f)
 	}
 	for _, d := range dialectKeys {
 		if k, ok := exoticTags[d.key]; ok && kw[d.key] != nil {

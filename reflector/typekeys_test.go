@@ -276,7 +276,7 @@ func TestTypeKeys(t *testing.T) {
 
 		// The Format Registry defines int32 for numbers.
 		{"format on an integer", roots(reflect.TypeFor[tkIntFormat]()),
-			prop("tkIntFormat", `{"type":"integer","format":"int32"}`), false},
+			prop("tkIntFormat", `{"type":"integer","minimum":-2147483648,"maximum":2147483647,"format":"int32"}`), false},
 		// Read exactly, not through a float64.
 		{"largest uint64 default", roots(reflect.TypeFor[tkUint64Default]()),
 			prop("tkUint64Default", `{"type":"integer","minimum":0,"format":"uint64","default":18446744073709551615}`), false},
@@ -616,6 +616,42 @@ type (
 	ikItems struct {
 		V []int8 `json:"v" items.maximum:"1000"`
 	}
+	ikInt32Uint16 struct {
+		V int32 `json:"v" format:"uint16"`
+	}
+	ikInt64DoubleInt struct {
+		V int64 `json:"v" format:"double-int"`
+	}
+	ikInt64Int64 struct {
+		V int64 `json:"v" format:"int64"`
+	}
+	ikUint64Uint64 struct {
+		V uint64 `json:"v" format:"uint64"`
+	}
+	ikFormatMaxPast struct {
+		V int32 `json:"v" format:"uint16" maximum:"70000"`
+	}
+	ikFormatMinPast struct {
+		V int64 `json:"v" format:"double-int" minimum:"-9007199254740992"`
+	}
+	ikFormatMax struct {
+		V int32 `json:"v" format:"uint16" maximum:"100"`
+	}
+	ikFormatExclMin struct {
+		V int32 `json:"v" format:"uint16" exclusiveMinimum:"-1"`
+	}
+	ikItemsFormat struct {
+		V []int16 `json:"v" items.format:"uint8"`
+	}
+	ikColFormat struct {
+		V ikCol `json:"v" format:"uint8"`
+	}
+	ikColFormatMax struct {
+		V ikCol `json:"v" format:"uint8" maximum:"300"`
+	}
+	ikRefFormat struct {
+		V int32 `json:"v" ref:"Other" format:"uint16"`
+	}
 	ikValues struct {
 		V map[string]uint16 `json:"v" additionalProperties.format:"int8"`
 	}
@@ -699,6 +735,13 @@ func TestIntegerKindTags(t *testing.T) {
 			"reflector: ikNamed.v: tag maximum value 1000 is out of range for int8", true},
 		{"maximum above a uint16 definition", roots(reflect.TypeFor[ikColMax]()),
 			"reflector: ikColMax.v: tag maximum value 70000 is out of range for uint16", true},
+		// A format tag's range bounds the bound tags beside it.
+		{"maximum above a uint16 format", roots(reflect.TypeFor[ikFormatMaxPast]()),
+			"reflector: ikFormatMaxPast.v: tag maximum value 70000 is out of range for uint16", true},
+		{"minimum below a double-int format", roots(reflect.TypeFor[ikFormatMinPast]()),
+			"reflector: ikFormatMinPast.v: tag minimum value -9007199254740992 is out of range for double-int", true},
+		{"maximum above a uint8 format beside a definition", roots(reflect.TypeFor[ikColFormatMax]()),
+			"reflector: ikColFormatMax.v: tag maximum value 300 is out of range for uint8", true},
 
 		// A bound inside the range replaces the derived one; a tighter format
 		// leaves the derived bounds.
@@ -728,12 +771,35 @@ func TestIntegerKindTags(t *testing.T) {
 		// -2^63 is exact as a float64, written in its shortest form.
 		{"smallest int64 as minimum", roots(reflect.TypeFor[ikInt64Min]()),
 			prop("ikInt64Min", `{"type":"integer","minimum":-9223372036854776000,"format":"int64"}`), false},
+		// A narrower format tag replaces the derived bounds with its range; a
+		// 64-bit format derives as a 64-bit kind does.
 		{"int32 format on int64", roots(reflect.TypeFor[ikInt64Narrow]()),
-			prop("ikInt64Narrow", `{"type":"integer","format":"int32"}`), false},
+			prop("ikInt64Narrow", `{"type":"integer","minimum":-2147483648,"maximum":2147483647,"format":"int32"}`), false},
 		{"double-int format on int", roots(reflect.TypeFor[ikIntDouble]()),
-			prop("ikIntDouble", `{"type":"integer","format":"double-int"}`), false},
+			prop("ikIntDouble", `{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991,"format":"double-int"}`), false},
 		{"uint16 format on uint32", roots(reflect.TypeFor[ikUint32Narrow]()),
-			prop("ikUint32Narrow", `{"type":"integer","minimum":0,"maximum":4294967295,"format":"uint16"}`), false},
+			prop("ikUint32Narrow", `{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}`), false},
+		{"uint16 format on int32", roots(reflect.TypeFor[ikInt32Uint16]()),
+			prop("ikInt32Uint16", `{"type":"integer","minimum":0,"maximum":65535,"format":"uint16"}`), false},
+		{"double-int format on int64", roots(reflect.TypeFor[ikInt64DoubleInt]()),
+			prop("ikInt64DoubleInt", `{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991,"format":"double-int"}`), false},
+		{"int64 format on int64", roots(reflect.TypeFor[ikInt64Int64]()),
+			prop("ikInt64Int64", `{"type":"integer","format":"int64"}`), false},
+		{"uint64 format on uint64", roots(reflect.TypeFor[ikUint64Uint64]()),
+			prop("ikUint64Uint64", `{"type":"integer","minimum":0,"format":"uint64"}`), false},
+		{"maximum inside a uint16 format", roots(reflect.TypeFor[ikFormatMax]()),
+			prop("ikFormatMax", `{"type":"integer","minimum":0,"maximum":100,"format":"uint16"}`), false},
+		{"exclusiveMinimum one below a uint16 format", roots(reflect.TypeFor[ikFormatExclMin]()),
+			prop("ikFormatExclMin", `{"type":"integer","minimum":0,"maximum":65535,"exclusiveMinimum":-1,"format":"uint16"}`), false},
+		{"items uint8 format on int16", roots(reflect.TypeFor[ikItemsFormat]()),
+			prop("ikItemsFormat", `{"type":["array","null"],"items":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"}}`), false},
+		// A $ref's derived bounds are its definition's; a ref tag drops what
+		// the replaced node derives, as it drops the kind's bounds.
+		{"uint8 format beside a uint16 definition", roots(reflect.TypeFor[ikColFormat]()),
+			`{"ikCol":{"type":"integer","enum":[1,2],"minimum":0,"maximum":65535,"format":"uint16"},` +
+				`"ikColFormat":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/ikCol","format":"uint8"}},"required":["v"]}}`, false},
+		{"uint16 format beside a ref tag", roots(reflect.TypeFor[ikRefFormat]()),
+			prop("ikRefFormat", `{"$ref":"#/components/schemas/Other","format":"uint16"}`), false},
 		// No integer kind, no kind range.
 		{"maximum on float64", roots(reflect.TypeFor[ikFloat]()),
 			prop("ikFloat", `{"type":"number","maximum":1e+300}`), false},

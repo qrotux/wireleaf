@@ -397,8 +397,16 @@ error (see "Errors"): that nested map value has no component to refer to.
   Format Registry integer format whose range lies within the kind's: `int32`
   or `double-int` on an `int64`, `uint16` on a `uint32`. `email`, a wider
   format (`int64` on an `int8`), a signed one on an unsigned kind and `-`,
-  which would clear the derived format, are refused. A tighter format keeps
-  the derived bounds. A named integer type
+  which would clear the derived format, are refused. A narrower format
+  replaces the derived bounds with its own range, as its kind would derive
+  them: `format:"uint16"` on an `int32` gives `"minimum":0,"maximum":65535`,
+  `format:"double-int"` on an `int64` gives `±9007199254740991`, and a 64-bit
+  format keeps the 64-bit rule. A bound tag beside it replaces the derived
+  value as before and is held to the format's range: `format:"uint16"
+  maximum:"70000"` on an `int32` is refused as out of range for `uint16`. On a
+  field written as a `$ref` the format sits beside the reference, whose
+  definition keeps its own bounds, and a `ref` tag drops the format's bounds
+  as it drops the kind's. A named integer type
   (`type ID int64`, `type Level uint8`) stays inline: its kind's `format` and
   bounds count as annotations, while the same keywords in a declared schema
   make the type a definition. An integer type with an `Enum()` method keeps
@@ -612,7 +620,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer`, `<v>` the tag's text | a count of zero or more |
 | a `multipleOf` tag at any prefix at or below zero (`multipleOf:"0"`, `multipleOf:"-2"`) | `tag <k> value <v> is not positive`, `<v>` the tag's text | a divisor above zero |
 | a `multipleOf`, `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix that parses to `NaN` or an infinity (`maximum:"NaN"`, `items.multipleOf:"Inf"`), on a node that takes the keyword; on an `int8` this error comes before the range error | `tag <k> value <v> is not a finite number`, `<v>` the tag's text | a finite number, or no tag |
-| a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, an integer literal judged exactly by its text and a fraction or exponent form by its `float64`; an exclusive bound may sit one outside the range (`maximum:"1000"` or `exclusiveMaximum:"129"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `exclusiveMinimum:"-2"` on a `uint16`, `maximum:"1e19"` on an `int64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
+| a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, or of the integer `format` tag beside it (`format:"uint16" maximum:"70000"` on an `int32`, named `uint16`), an integer literal judged exactly by its text and a fraction or exponent form by its `float64`; an exclusive bound may sit one outside the range (`maximum:"1000"` or `exclusiveMaximum:"129"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `exclusiveMinimum:"-2"` on a `uint16`, `maximum:"1e19"` on an `int64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
@@ -627,7 +635,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
 field, `<Type>.<Field>` with the Go name for an embed field), `<k>` the key as
-written (`items.pattern`), `<int8>` the Go kind and `<[3]int>` the Go array
+written (`items.pattern`), `<int8>` the Go kind (in a bound's range error
+the integer format tag beside it, when set) and `<[3]int>` the Go array
 type (`pkg.Arr` for a named one); the format error lists the accepted formats
 in the order `int8`, `int16`, `int32`, `int64`, `uint8`, `uint16`, `uint32`,
 `uint64`, `double-int`.
@@ -752,8 +761,9 @@ otherwise.
 - a value of another type: `reflector: <path>: tag <k> value <v> is not
   <an integer>, the JSON type the field is written as`, `<v>` the value's
   JSON text, or the tag's text quoted when no type of the node reads it;
-- an integer value outside the kind's range, a bound tag outside it (an
-  exclusive bound may sit one outside), or a number beyond a `float32` or a
+- an integer value outside the kind's range, a bound tag outside it or
+  outside the range of an integer `format` tag beside it (an exclusive bound
+  may sit one outside), or a number beyond a `float32` or a
   `float64` (`default:"1e400"`): `reflector: <path>: tag <k> value <v> is
   out of range for <int8>`;
 - a null `default` or `const` where null is admitted or on a node with no
