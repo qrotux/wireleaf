@@ -925,14 +925,25 @@ type (
 	ntDefinedNumber struct {
 		V ntDefined `json:"v" default:"5"`
 	}
+	ntKept      struct{}
+	ntKeptField struct {
+		V ntKept `json:"v" example:"null"`
+	}
+	ntKeptNumber struct {
+		V ntKept `json:"v" default:"5"`
+	}
 )
 
-// ntDescribed is inlined; ntDefined's enum makes it a definition.
+// ntDescribed and ntDefined are inlined, ntDefined's enum restating its type;
+// ntKept's maxLength makes it a definition.
 func (ntDescribed) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"null","description":"x"}`), nil
 }
 func (ntDefined) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"null","enum":[null]}`), nil
+}
+func (ntKept) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"null","maxLength":1}`), nil
 }
 
 // TestNullOnlyField pins that a field of a type declaring null alone is the
@@ -965,11 +976,15 @@ func TestNullOnlyField(t *testing.T) {
 				`"plain":{"type":"null","enum":[null],"description":"x"}},"required":["example","plain"]}}`, false},
 		{"declared description, default number", roots(reflect.TypeFor[ntDescribedNumber]()),
 			"reflector: ntDescribedNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
-		// A reference is judged by its definition's type, null alone here.
-		{"definition", roots(reflect.TypeFor[ntDefinedField]()),
-			`{"ntDefined":` + null + `,"ntDefinedField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/ntDefined","examples":[null]}},"required":["v"]}}`, false},
-		{"definition, default number", roots(reflect.TypeFor[ntDefinedNumber]()),
+		{"declared enum", roots(reflect.TypeFor[ntDefinedField]()),
+			`{"ntDefinedField":{"type":"object","properties":{"v":{"type":"null","enum":[null],"examples":[null]}},"required":["v"]}}`, false},
+		{"declared enum, default number", roots(reflect.TypeFor[ntDefinedNumber]()),
 			"reflector: ntDefinedNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
+		// A reference is judged by its definition's type, null alone here.
+		{"definition", roots(reflect.TypeFor[ntKeptField]()),
+			`{"ntKept":{"type":"null","enum":[null],"maxLength":1},"ntKeptField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/ntKept","examples":[null]}},"required":["v"]}}`, false},
+		{"definition, default number", roots(reflect.TypeFor[ntKeptNumber]()),
+			"reflector: ntKeptNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
 	})
 }
 

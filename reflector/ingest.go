@@ -87,6 +87,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	ap := m["additionalProperties"]
 	items := m["items"]
 	enum, _ := m["enum"].([]any)
+	// An enum of nulls on a null-only type restates the type: it reads as the
+	// plain null node, which the serializer writes back with "enum":[null].
+	if slices.Equal(types, []string{"null"}) && !slices.ContainsFunc(enum, func(v any) bool { return v != nil }) {
+		enum = nil
+	}
 
 	var n *apidoc.IRNode
 	switch {

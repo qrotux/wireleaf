@@ -1,6 +1,7 @@
 package compat
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"reflect"
@@ -199,11 +200,11 @@ type (
 	dnEnumNullElem struct {
 		V []dnEnumNull `json:"v"`
 	}
-	dnNullOnlyProp struct {
-		V dnNullOnly `json:"v"`
+	dnNullDefProp struct {
+		V dnNullDef `json:"v"`
 	}
-	dnNullOnlyElem struct {
-		V []dnNullOnly `json:"v"`
+	dnNullDefElem struct {
+		V []dnNullDef `json:"v"`
 	}
 	dnSharedProp struct {
 		V dnShared `json:"v"`
@@ -293,7 +294,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 		{reflect.TypeFor[dnPrepProp](), reflect.TypeFor[dnPrepElem](), "dnPrep", dnCodeDef, true},
 		{reflect.TypeFor[dnListProp](), reflect.TypeFor[dnListElem](), "dnList", `{"type":"array","minItems":1,"items":{"type":"string"}}`, true},
 		{reflect.TypeFor[dnEnumNullProp](), reflect.TypeFor[dnEnumNullElem](), "dnEnumNull", `{"type":"string","enum":["a",null]}`, true},
-		{reflect.TypeFor[dnNullOnlyProp](), reflect.TypeFor[dnNullOnlyElem](), "dnNullOnly", `{"type":"null","enum":[null]}`, false},
+		{reflect.TypeFor[dnNullDefProp](), reflect.TypeFor[dnNullDefElem](), "dnNullDef", `{"type":"null","enum":[null],"maxLength":1}`, false},
 	} {
 		out := reflectInOrders(t, c.prop, c.elem)
 		wantComponent(t, out, c.name, c.def)
@@ -493,5 +494,68 @@ func TestDeclaredNullPreparerPassReportsNoMarshaler(t *testing.T) {
 	err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[dnPrepMarHolder]())
 	if want := marWant(marTestPkg + "dnPrepMar (json.Marshaler)"); err == nil || err.Error() != want {
 		t.Fatalf("got  %v\nwant %s", err, want)
+	}
+}
+
+// dnNullDef declares null alone with a keyword that keeps it a definition.
+type dnNullDef struct{}
+
+func (dnNullDef) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"null","maxLength":1}`), nil
+}
+
+type dnArmNullEnum struct{}
+
+func (dnArmNullEnum) JSONSchemaOneOf() []any { return []any{dnCode(""), dnNullOnly("")} }
+
+type (
+	dnPrepArmNull     string
+	dnPrepArmNullEnum string
+)
+
+func (dnPrepArmNull) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"type":"null"}]}`), s)
+}
+func (dnPrepArmNullEnum) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"type":"null","enum":[null]}]}`), s)
+}
+
+// dnArmHold reaches dnCode and dnNullDef before the combinator, so a
+// Preparer's references name definitions that exist.
+type dnArmHold[T any] struct {
+	C dnCode    `json:"c"`
+	N dnNullDef `json:"n"`
+	V T         `json:"v"`
+}
+
+// TestNullArmOneOfValid pins that a oneOf with a null arm, inline in either
+// spelling, leaves its other reference unwrapped, so null matches exactly
+// one arm.
+func TestNullArmOneOfValid(t *testing.T) {
+	const null = `{"type":"null","enum":[null]}`
+	for _, c := range []struct {
+		root reflect.Type
+		name string
+		want string
+	}{
+		{reflect.TypeFor[dnArmHold[dnArmNull]](), "dnArmNull", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
+		{reflect.TypeFor[dnArmHold[dnArmNullEnum]](), "dnArmNullEnum", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
+		{reflect.TypeFor[dnArmHold[dnPrepArmNull]](), "dnPrepArmNull", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
+		{reflect.TypeFor[dnArmHold[dnPrepArmNullEnum]](), "dnPrepArmNullEnum", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out := reflectInOrders(t, c.root)
+			wantComponent(t, out, c.name, c.want)
+			wantComponent(t, out, "dnNullDef", `{"type":"null","enum":[null],"maxLength":1}`)
+			r := &reflector.Reflector{}
+			for _, doc := range []string{`{"c":"a","n":null,"v":null}`, `{"c":"a","n":null,"v":"a"}`} {
+				if err := validateDoc(r, c.root, []byte(doc)); err != nil {
+					t.Errorf("%s: %v", doc, err)
+				}
+			}
+			if err := validateDoc(r, c.root, []byte(`{"c":"a","n":null,"v":"z"}`)); err == nil {
+				t.Errorf(`"z" validates against %s`, c.want)
+			}
+		})
 	}
 }

@@ -210,8 +210,11 @@ field, which also makes it required (`apidoc.VerdictOptionalNull` carries it
 without). A trivial declarer is inlined and keeps
 its null as an element; one that declares null alone (`{"type":"null"}`)
 keeps it on a property too, since null is all it admits, whatever the
-policy's verdict; the verdict still decides `required`. A null-only declaration keeps its
-definition, and its references are not wrapped; a null declared through `anyOf` stays in the
+policy's verdict; the verdict still decides `required`. An enum of nulls on
+such a type restates it: `{"type":"null","enum":[null]}` reads as
+`{"type":"null"}` with the same other keywords, so both spellings are inlined
+or made a definition alike and written the same. A null-only declaration that a constraint keyword (`maxLength`, say)
+makes a definition keeps it, and its references are not wrapped; a null declared through `anyOf` stays in the
 definition. Two references are not wrapped: one written inside a type's own
 declared schema, which belongs to that declaration (spell
 `{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
