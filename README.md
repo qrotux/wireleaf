@@ -994,6 +994,13 @@ so the nested modules are tagged alongside the core: `vX.Y.Z`,
 `adapters/huma/vX.Y.Z`. `reflector/compat` is never tagged: no module requires
 it, so it never reaches a consumer's module graph.
 
+Dependabot opens one grouped weekly PR for the third-party libraries of
+`reflector/compat`, and CI runs the oracle tests on it. Dependabot does not
+propose a new major module path, so `.github/workflows/major-watch.yml` opens
+an issue when the next major of a library in the reflector's built-in table
+appears on proxy.golang.org; a change that adds a table row for a new major
+moves that library's entry in the workflow's list to the next major.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,78 @@
+name: major-watch
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report the issues it would open without opening them
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: probe proxy.golang.org for next majors
+        run: |
+          set -euo pipefail
+          # The next major path of every library in the built-in table of reflector/substitute.go.
+          # A change that adds a table row for a new major moves its entry here to the major after it.
+          paths=(
+            github.com/jackc/pgx/v6
+            github.com/google/uuid/v2
+            github.com/gofrs/uuid/v6
+            github.com/shopspring/decimal/v2
+            gorm.io/gorm/v2
+            gorm.io/datatypes/v2
+            github.com/guregu/null/v7
+          )
+          body=$(mktemp)
+          failed=()
+          for path in "${paths[@]}"; do
+            # curl prints 000 when the request itself fails; every status but 200, 404 and 410 fails the job once all paths are probed.
+            status=$(curl -sS -o "$body" -w '%{http_code}' "https://proxy.golang.org/$path/@latest") || true
+            echo "$status $path"
+            case "$status" in
+              404 | 410) continue ;;
+              200) ;;
+              *) failed+=("$path: proxy status $status"); continue ;;
+            esac
+            version=$(jq -r '.Version' "$body")
+            title="New major version: $path"
+            # Search matches loosely (pgx/v6 also finds pgx/v60), so only an exact title counts; a closed issue counts too and is not reopened.
+            if ! titles=$(gh issue list --state all --limit 100 --search "in:title \"$path\"" --json title --jq '.[].title'); then
+              failed+=("$path: issue search failed")
+              continue
+            fi
+            if grep -Fxq "$title" <<<"$titles"; then
+              echo "already tracked: $title"
+              continue
+            fi
+            printf -v issue_body '%s\n' \
+              "Module path: \`$path\`" \
+              "Latest version: \`$version\`" \
+              "" \
+              "The reflector's built-in table of library types needs a row for this major, and the list in \`.github/workflows/major-watch.yml\` moves to the next major."
+            if [[ "$DRY_RUN" == true ]]; then
+              echo "would open $title ($version)"
+              printf '%s\n' "$issue_body"
+            else
+              gh issue create --title "$title" --body "$issue_body"
+            fi
+          done
+          if ((${#failed[@]})); then
+            for f in "${failed[@]}"; do
+              echo "::error::$f"
+            done
+            exit 1
+          fi
