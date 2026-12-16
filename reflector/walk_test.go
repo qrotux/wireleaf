@@ -1068,3 +1068,51 @@ func TestFixedArrayLengthTagContradiction(t *testing.T) {
 		t.Errorf("a maxItems tag equal to the length: %v", err)
 	}
 }
+
+type (
+	wFixedNegativeMin struct {
+		V [3]int `json:"v" minItems:"-1"`
+	}
+	wFixedShortMax struct {
+		V [3]int `json:"v" maxItems:"2"`
+	}
+	wFixedNamedNegativeMin struct {
+		V wFixedNamed `json:"v" minItems:"-1"`
+	}
+	wFixedItemsNegativeMax struct {
+		V [][3]int `json:"v" items.maxItems:"-1"`
+	}
+	wFixedItemsKindBound struct {
+		V [3]int8 `json:"v" items.maximum:"1000"`
+	}
+	wFixedCountsAndBound struct {
+		V [3]int8 `json:"v" minItems:"3" items.maximum:"100"`
+	}
+)
+
+// A count tag on a [N]T node meets the fixed length before the count rules,
+// so a negative count there gets the length error; an element's kind bound is
+// judged on the element apart from the array's length.
+func TestFixedArrayLengthAndCountTags(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[wFixedNegativeMin](), "reflector: wFixedNegativeMin.v: tag minItems -1 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedShortMax](), "reflector: wFixedShortMax.v: tag maxItems 2 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedNamedNegativeMin](), "reflector: wFixedNamedNegativeMin.v: tag minItems -1 contradicts the fixed length 3 of reflector_test.wFixedNamed"},
+		{reflect.TypeFor[wFixedItemsNegativeMax](), "reflector: wFixedItemsNegativeMax.v: tag items.maxItems -1 contradicts the fixed length 3 of [3]int"},
+		{reflect.TypeFor[wFixedItemsKindBound](), "reflector: wFixedItemsKindBound.v: tag items.maximum value 1000 is out of range for int8"},
+	} {
+		_, err := reflectWith(t, nil, c.root)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
+		}
+	}
+	got := walkJSON(t, nil, reflect.TypeFor[wFixedCountsAndBound]())
+	want := `{"wFixedCountsAndBound":{"type":"object","properties":{"v":{"type":"array","minItems":3,"maxItems":3,` +
+		`"items":{"type":"integer","minimum":-128,"maximum":100,"format":"int8"}}},"required":["v"]}}`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
