@@ -225,8 +225,9 @@ definition is reached before the combinator, and one that a `JSONSchemaOneOf`,
 `JSONSchemaAnyOf` or `JSONSchemaAllOf` exposer returns counts only when the
 definition is also reached outside that exposer's arms, in either order;
 otherwise another `$ref` arm to a definition that admits null is still widened
-and null matches both, so the result depends on reach order (field order, and
-the other roots). A type reached only as a root, and any
+and null matches both: for a Preparer the result depends on reach order (field
+order, and the other roots), for an exposer on whether anything outside its arms
+reaches the definition. A type reached only as a root, and any
 reference to the component from outside the reflector, see the definition
 without null. The declaration is read on a zero value, so a schema method that
 cannot run on one (it panics or fails there) gets no reference-level null. A
