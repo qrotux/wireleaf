@@ -414,6 +414,15 @@ Contracts and gotchas:
   schema under a name hint, like a body's, though it writes the header by
   kind. A header type with a visible `MarshalText` is documented as a string,
   and one with an unacknowledged `MarshalJSON` panics at registration.
+- **huma writes a `[]byte` response body raw.** When a response `Body` holds
+  a value of type `[]byte` exactly, huma writes its bytes as they are, not
+  through the JSON format, and sets no `Content-Type`, so `net/http` sniffs one
+  from the bytes (`application/octet-stream` for `{1,2,'h','i'}`,
+  `text/plain; charset=utf-8` for `hi`); a nil slice is an empty body. The
+  document still describes it as `application/json` with
+  `{"type":["string","null"],"contentEncoding":"base64"}`, the JSON string
+  `encoding/json` would write. A named byte slice (`type B []byte`) is not
+  written raw: huma encodes it as that base64 JSON string (`"aGk="`).
 - **A multipart form field gets the body rule in the document.** huma
   documents a `MultipartFormFiles[T]` field under its form name, like a body
   element, but parses and validates it as a `form` parameter, by kind. A field

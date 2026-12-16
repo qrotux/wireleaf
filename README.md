@@ -877,6 +877,11 @@ Known, deliberate limits — read these before porting an existing huma service.
   where huma applies a `minItems`/`maxItems` field tag unchecked: `[3]int`
   tagged `maxItems:"5"` is documented with `maxItems: 5`, a tag the
   reflector refuses on a struct field.
+- **A `[]byte` response body is written raw.** huma writes a response `Body`
+  of type `[]byte` exactly as its bytes, with no JSON encoding and no
+  `Content-Type` of its own, while the document describes the base64 JSON
+  string `encoding/json` would write. A named byte slice type is encoded as
+  that string; see `docs/adapters-huma.md`.
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as
