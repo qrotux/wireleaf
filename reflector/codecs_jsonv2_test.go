@@ -35,6 +35,32 @@ func (b jtBytes) MarshalJSONTo(e *jsontext.Encoder) error {
 }
 func (jtBytes) MarshalText() ([]byte, error) { return []byte("text"), nil }
 
+// jtList writes itself through MarshalJSONTo; jtOpaque takes that method over
+// through its embed.
+type (
+	jtList   []int
+	jtOpaque struct {
+		jtList
+		N int `json:"n"`
+	}
+)
+
+func (jtList) MarshalJSONTo(e *jsontext.Encoder) error { return e.WriteToken(jsontext.String("jt")) }
+
+// A struct whose MarshalJSONTo is promoted from an embedded non-struct type is
+// written whole by it, so it is {} and never reported.
+func TestMarshalJSONToPromotedOpaque(t *testing.T) {
+	root := reflect.TypeFor[posField[jtOpaque]]()
+	const want = `{"PosFieldJtOpaque":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/jtOpaque"}},"required":["f"]},"jtOpaque":{}}`
+	if got := walkJSON(t, nil, root); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if err := strictErr(t, &reflector.Reflector{}, root); err != nil {
+		t.Errorf("strict: %v, want no report", err)
+	}
+	checkWire(t, nil, root, &posField[jtOpaque]{F: jtOpaque{jtList: jtList{1}, N: 2}}, `{"f":"jt"}`)
+}
+
 func TestMarshalJSONToOnlyIsMarshaler(t *testing.T) {
 	typ := reflect.TypeFor[jtOnly]()
 	want := marWant(marTestPkg + "jtOnly (" + labelMarshaler + ")")

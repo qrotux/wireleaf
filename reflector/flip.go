@@ -15,9 +15,8 @@ import (
 // enumType is the one scalar JSON type the Enum or NamedEnum values of the
 // non-pointer scalar type t share, null counting for none, when a JSON writer
 // encoding/json calls at the reach writes t and its kind does not admit some
-// value. It is
-// "" otherwise, also for an Enum that fails or is skipped, whose failure the
-// hooks meet, so that a reach never sees half a flip.
+// value. It is "" otherwise, also for an Enum that fails or is skipped, whose
+// failure the hooks meet, so that a reach never sees half a flip.
 func (w *walker) enumType(t reflect.Type, visible bool) string {
 	kind := kindType(t)
 	switch kind {
@@ -122,9 +121,9 @@ func article(typ string) string {
 // scalarEnum refuses an Enum or NamedEnum value of t that the scalar node n,
 // t's walked shape at a reach, does not admit, or that lies outside t's kind
 // range on an integer or float32 node, as checkValue holds a tag. marshaler
-// reports a JSON writer encoding/json calls at the reach: its values then take the
-// node's type only when they share one, so values of several JSON types are
-// named, and an object or array value is named before a scalar the kind
+// reports a JSON writer encoding/json calls at the reach: its values then take
+// the node's type only when they share one, so values of several JSON types
+// are named, and an object or array value is named before a scalar the kind
 // refuses.
 func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, path string) error {
 	typ := singleType(n.Types)

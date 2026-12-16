@@ -196,9 +196,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 	}
 
 	// An array element follows its container: through a field it is assumed
-	// addressable, as the field is. A map value is never addressable, so a
-	// pointer-only codec on a byte slice there leaves base64, null when nil,
-	// which is the acknowledged marshaler's Go shape too.
+	// addressable, as the field is.
 	for _, c := range []struct {
 		root      reflect.Type
 		pos       string
@@ -207,7 +205,6 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		report    string
 	}{
 		{reflect.TypeFor[posField[[2]PT]](), "field", `{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}}`, "PT", marTestPkg + "PT (" + labelPointer + ")"},
-		{reflect.TypeFor[posMap[prBytes]](), "map", `{"anyOf":[{"$ref":"#/components/schemas/prBytes"},{"type":"null"}]}`, "", ""},
 	} {
 		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[PT](): true}}, c.root)
 		if err != nil {
@@ -228,6 +225,10 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		}
 	}
 
+	// A map value is never addressable, so a pointer-only codec on a byte slice
+	// there leaves base64, null when nil, which is the acknowledged marshaler's
+	// Go shape too: the value refers to the definition. walkJSON fails on a
+	// report.
 	if got, want := walkJSON(t, nil, reflect.TypeFor[posMap[prBytes]]()), `{"PosMapPrBytes":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/prBytes"},{"type":"null"}]}}},"required":["m"]},"prBytes":{"type":"string","contentEncoding":"base64"}}`; got != want {
 		t.Errorf("prBytes map value:\n got  %s\n want %s", got, want)
 	}
@@ -793,6 +794,49 @@ func TestAppendTextAddressable(t *testing.T) {
 	}
 	checkWire(t, acks, field, &posField[atPtr]{}, fieldWire)
 	checkWire(t, acks, mapped, posMap[atPtr]{M: map[string]atPtr{"a": {}}}, `{"m":{"a":{"N":0}}}`)
+}
+
+// atText writes "abcd" through AppendText and reads text through UnmarshalText.
+type atText [4]byte
+
+func (a atText) AppendText(b []byte) ([]byte, error) { return append(b, a[:]...), nil }
+func (a *atText) UnmarshalText(b []byte) error       { copy(a[:], b); return nil }
+
+// Where encoding/json does not call AppendText, legacy, a text unmarshaler with
+// it is written as its kind and read only from a string: label 4. On the v2
+// build it writes the string it reads.
+func TestAppendTextUnmarshalText(t *testing.T) {
+	root := reflect.TypeFor[posField[atText]]()
+	const label4 = "text unmarshaler: written as its kind or fields, read only from a JSON string"
+	node, wire, report := `{"$ref":"#/components/schemas/atText"}`, `{"f":[97,98,99,100]}`, marWant(marTestPkg+"atText ("+label4+")")
+	if jsonshape.V2() {
+		node, wire, report = `{"type":"string"}`, `{"f":"abcd"}`, ""
+	}
+	acks := map[reflect.Type]bool{reflect.TypeFor[atText](): true}
+	out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := posNode(t, out, root, "field", ""); got != node {
+		t.Errorf("field:\n got  %s\n want %s", got, node)
+	}
+	if err := strictErr(t, &reflector.Reflector{}, root); report == "" && err != nil || report != "" && (err == nil || err.Error() != report) {
+		t.Errorf("strict:\n got  %v\n want %s", err, report)
+	}
+	checkWire(t, acks, root, &posField[atText]{F: atText{'a', 'b', 'c', 'd'}}, wire)
+
+	// The written bytes read back only where they are the string; a non-string
+	// never reads.
+	if err := json.Unmarshal([]byte(wire), &posField[atText]{}); (err == nil) != jsonshape.V2() {
+		t.Errorf("decode %s: %v, want success only on the v2 build", wire, err)
+	}
+	if err := json.Unmarshal([]byte(`{"f":[97,98,99,100]}`), &posField[atText]{}); err == nil {
+		t.Error("decode an array: no error, want UnmarshalText's refusal")
+	}
+	var got posField[atText]
+	if err := json.Unmarshal([]byte(`{"f":"abcd"}`), &got); err != nil || got.F != (atText{'a', 'b', 'c', 'd'}) {
+		t.Errorf(`decode "abcd" = %v, %v`, got.F, err)
+	}
 }
 
 // An AppendText-only type is a string where encoding/json calls the method and
