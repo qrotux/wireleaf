@@ -551,6 +551,7 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema) *humav2.Schema
 	c := jsonshape.CodecOf(t)
 	marshal := c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod ||
 		c.AppendText != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod
+	called := writesItself(c)
 	switch {
 	case !marshal && c != (jsonshape.Codec{}):
 		return s
@@ -568,24 +569,23 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema) *humav2.Schema
 	}
 	if t.Kind() == reflect.Slice {
 		// encoding/json writes base64 only when no element method, on either
-		// receiver, writes the element itself.
-		e := jsonshape.CodecOf(t.Elem())
-		if e.MarshalJSON == jsonshape.NoMethod && e.MarshalText == jsonshape.NoMethod &&
-			(!jsonshape.V2() || e.AppendText == jsonshape.NoMethod && e.MarshalJSONTo == jsonshape.NoMethod) {
+		// receiver, writes the element itself, and a nil slice as null unless
+		// an outer method writes it.
+		if !writesItself(jsonshape.CodecOf(t.Elem())) {
 			return s
 		}
 		out := &humav2.Schema{
-			Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable,
+			Type: humav2.TypeArray, Nullable: !called,
 			Items: b.Schema(t.Elem(), true, t.Name()+"Item"),
 		}
 		out.PrecomputeMessages()
 		return out
 	}
 	n := t.Len()
-	// wireNull keeps a codec type's answer, so a marshaler's array, never
-	// null as a value, takes no null from huma.DefaultArrayNullable here.
+	// wireNull keeps the answer for a type that writes itself, so such an
+	// array, never null as a value, takes no null from huma.DefaultArrayNullable.
 	out := &humav2.Schema{
-		Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable && !marshal,
+		Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable && !called,
 		Items: b.Schema(t.Elem(), true, t.Name()+"Item"), MinItems: &n, MaxItems: &n,
 	}
 	out.PrecomputeMessages()
@@ -595,8 +595,8 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema) *humav2.Schema
 // wireNull is s, huma's answer for t, admitting null as encoding/json writes
 // it whatever huma.DefaultArrayNullable says: a slice or map the default
 // policy makes VerdictNull as a field admits null, an array admits it only
-// through a pointer. A SchemaProvider's schema, which may be shared, and a
-// codec type keep huma's answer.
+// through a pointer. A SchemaProvider's schema, which may be shared, and an
+// array that writes itself (see writesItself) keep huma's answer.
 func wireNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
 	t = apidoc.DerefType(t)
@@ -609,9 +609,7 @@ func wireNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 			return nullable(s)
 		}
 	case reflect.Array:
-		c := jsonshape.CodecOf(t)
-		if c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod ||
-			c.AppendText != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod {
+		if writesItself(jsonshape.CodecOf(t)) {
 			return s
 		}
 		if ptr && !s.Nullable {
@@ -624,6 +622,14 @@ func wireNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 		}
 	}
 	return s
+}
+
+// writesItself reports whether the linked encoding/json writes a value with c
+// through one of its methods, on either receiver: AppendText and MarshalJSONTo
+// only where it is backed by encoding/json/v2.
+func writesItself(c jsonshape.Codec) bool {
+	return c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod ||
+		jsonshape.V2() && (c.AppendText != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod)
 }
 
 // nullable is e admitting null; the null arm of a $ref carries "enum":[null]

@@ -43,7 +43,9 @@ func (ByteAppendSlice) AppendText(b []byte) ([]byte, error) {
 // byte types.
 func byteCodecAPI(t *testing.T) humatest.TestAPI {
 	t.Helper()
-	acks := map[reflect.Type]bool{reflect.TypeFor[ByteJSONArr](): true, reflect.TypeFor[ByteJSONSlice](): true}
+	acks := map[reflect.Type]bool{
+		reflect.TypeFor[ByteJSONArr](): true, reflect.TypeFor[ByteJSONSlice](): true, reflect.TypeFor[OuterJSON](): true,
+	}
 	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
 	return api
 }
@@ -99,6 +101,13 @@ func checkByteCodecs(t *testing.T) {
 		checkByteCodec[ByteAppendSlice](t, byteBase64)
 	}
 	checkByteCodec[[4]byte](t, byteArray4)
+	ptrAppend := `{"type":["string","null"]}`
+	if !jsonshape.V2() {
+		ptrAppend = `{"items":` + uint8Rule + `,"maxItems":4,"minItems":4,"type":["array","null"]}`
+	}
+	if got := putBody[*ByteAppendArr](t, byteCodecAPI(t), "/p"); got != ptrAppend {
+		t.Errorf("*ByteAppendArr body = %s, want %s", got, ptrAppend)
+	}
 	if got := putBody[[]byte](t, byteCodecAPI(t), "/b"); got != `{"contentEncoding":"base64","type":["string","null"]}` {
 		t.Errorf("[]byte body = %s, want the nullable base64 string", got)
 	}
@@ -185,12 +194,50 @@ func checkElemCodecSlice[S ~[]E, E any](t *testing.T, items string) {
 // huma's answer for a byte-kind element with a codec method, which keeps it.
 const elemCodecInt = `{"format":"int32","minimum":0,"type":"integer"}`
 
+// OuterJSON and OuterAppend are slices whose elements write themselves and
+// which have a method of their own for the whole value.
+type (
+	OuterJSON   []ElemTextV
+	OuterAppend []ElemTextV
+)
+
+func (OuterJSON) MarshalJSON() ([]byte, error)          { return []byte(`["x"]`), nil }
+func (OuterAppend) AppendText(b []byte) ([]byte, error) { return append(b, 'o'), nil }
+
 // TestElemCodecSliceIsArray pins that a slice of byte-kind values whose
 // element writes itself, through a value or pointer method, is the array
 // encoding/json writes, not huma's base64 string; AppendText counts only
 // where the linked encoding/json calls it. A fixed array of them is an array
-// on every build.
+// on every build. A nil one is null unless an outer method the linked
+// encoding/json calls writes it, whatever huma.DefaultArrayNullable says. It
+// sets that global, so it is not parallel.
 func TestElemCodecSliceIsArray(t *testing.T) {
+	prev := humav2.DefaultArrayNullable
+	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
+	for _, arrayNullable := range []bool{true, false} {
+		humav2.DefaultArrayNullable = arrayNullable
+		t.Run("DefaultArrayNullable="+map[bool]string{true: "true", false: "false"}[arrayNullable], checkElemCodecSlices)
+	}
+}
+
+// checkOuterCodec pins the bridge's schema for an S body and an S map value.
+func checkOuterCodec[S any](t *testing.T, want string) {
+	t.Helper()
+	if got := putBody[S](t, byteCodecAPI(t), "/b"); got != want {
+		t.Errorf("%v body = %s, want %s", reflect.TypeFor[S](), got, want)
+	}
+	if got := schemaJSON(t, elementOf(t, []byte(putBody[map[string]S](t, byteCodecAPI(t), "/m")))); got != want {
+		t.Errorf("map[string]%v value = %s, want %s", reflect.TypeFor[S](), got, want)
+	}
+}
+
+func checkElemCodecSlices(t *testing.T) {
+	checkOuterCodec[OuterJSON](t, `{"items":{"type":"string"},"type":"array"}`)
+	if jsonshape.V2() {
+		checkOuterCodec[OuterAppend](t, byteString)
+	} else {
+		checkOuterCodec[OuterAppend](t, `{"items":{"type":"string"},"type":["array","null"]}`)
+	}
 	checkElemCodecSlice[[]ElemTextV](t, byteString)
 	checkElemCodecSlice[[]ElemTextP](t, byteString)
 	checkElemCodecSlice[[]ElemJSON](t, elemCodecInt)

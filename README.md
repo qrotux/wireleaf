@@ -860,12 +860,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   plain string there, and one with `MarshalJSON`, or `MarshalJSONTo` on that
   default, is the shape of the same type without the method once the
   reflector accepts it and panics at registration otherwise; a slice of a
-  byte kind whose element writes itself is an array of that element. huma reads no array
-  query parameter at request time (it answers 422 `unsupported param type`),
-  so such a parameter shows only in the document, where huma applies a
-  `minItems`/`maxItems` field tag unchecked: `[3]int` tagged `maxItems:"5"`
-  is documented with `maxItems: 5`, a tag the reflector refuses on a struct
-  field.
+  byte kind whose element writes itself is an array of that element. huma
+  reads no array query parameter at request time (it answers 422
+  `unsupported param type`), so such a parameter shows only in the document,
+  where huma applies a `minItems`/`maxItems` field tag unchecked: `[3]int`
+  tagged `maxItems:"5"` is documented with `maxItems: 5`, a tag the
+  reflector refuses on a struct field.
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as
