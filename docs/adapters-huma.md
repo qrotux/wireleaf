@@ -452,7 +452,9 @@ Contracts and gotchas:
   `PageLeaf`) is owned and validated too. A same-named type the reflector
   inlines is not bound to it when a reached struct defines the name. When the
   reflector's answer is ambiguous, the component gets no owner and is served
-  opaque.
+  opaque. A reached same-named type the reflector refuses when reflected
+  alone stops registration with `adapters/huma: reflecting <T> alone to find
+  which reached type defines component "<name>": <error>`.
 - **A reached struct named like a bound component panics.** When the set binds a
   name to one type and a body reaches any other struct that the reflector defines
   as a component under that name (its `reflector.ComponentName`, the
