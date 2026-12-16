@@ -1096,7 +1096,9 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 // Otherwise the form is built at each reach outside it: one that is the
 // definition's takes t's usual reference, any other is inline, and one that
 // holds t again, where t's reference would stand for the wrong form, is
-// refused.
+// refused. A form that holds a reference standing for another form than the
+// one written there takes t's reference when t's definition is the form a map
+// value writes, and is refused otherwise.
 func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, met []inlineReach) (*apidoc.IRNode, error) {
 	w.facts.mapForms[t] = true
 	other := !w.census() && (w.prev.plain[t] || w.prev.valued[t]) && (w.roots[t] || !d.inline)
