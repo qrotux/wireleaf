@@ -434,37 +434,16 @@ func component(n *apidoc.IRNode) *apidoc.IRNode {
 
 // admitsNull reports that the form owning t's name, its component, lists null
 // next to another type: a form placed from value reaches or a map value, else
-// t's own. While t is being built, a Preparer type's fact comes from a walk of
-// its own schema, which spares the second run where the zero form owns the
-// name; where a value form does, answersHeld sends the answer to that run.
+// t's own. While t is being built it has neither, and a reference met then is
+// answered false, which answersHeld sends to a second run if the form admits
+// null.
 func (w *walker) admitsNull(t reflect.Type) bool {
-	if d := w.defs[t]; d != nil && !d.building && d.form() != nil {
-		if n := d.form(); n != d.own {
-			return nullWithOtherType(n)
-		}
-		return d.null
-	}
-	if preparer(t) && !declares(t) {
-		if w.isolated {
-			return false
-		}
-		if v, ok := w.nullFacts[t]; ok {
-			return v
-		}
-		x := &walker{
-			policy: w.policy, overrides: w.overrides, root: w.root, roots: w.roots, isolated: true,
-			calls: w.calls, prev: w.prev, subs: w.subs, promoted: w.promoted,
-		}
-		x.reset()
-		x.cycles = w.cycles
-		d, err := x.define(t)
-		if w.refused == nil {
-			w.refused = x.refused
-		}
-		v := err == nil && d.fail == nil && nullWithOtherType(d.own)
-		w.nullFacts[t] = v
-		return v
-	}
 	d := w.defs[t]
-	return d != nil && d.null
+	if d == nil || d.building || d.form() == nil {
+		return false
+	}
+	if n := d.form(); n != d.own {
+		return nullWithOtherType(n)
+	}
+	return d.null
 }

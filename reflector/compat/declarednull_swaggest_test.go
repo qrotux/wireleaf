@@ -490,7 +490,8 @@ type dnPrepMarHolder struct {
 	V []dnPrepMar `json:"v"`
 }
 
-// The Preparer pass runs on its own engine, so it adds no marshaler report.
+// Judging an element's null for a Preparer type adds no second marshaler
+// report.
 func TestDeclaredNullPreparerPassReportsNoMarshaler(t *testing.T) {
 	err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[dnPrepMarHolder]())
 	if want := marWant(marTestPkg + "dnPrepMar (json.Marshaler)"); err == nil || err.Error() != want {

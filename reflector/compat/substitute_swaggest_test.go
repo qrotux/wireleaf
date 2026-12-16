@@ -19,8 +19,8 @@ type (
 	subExposerK  struct{ Hidden int }
 	subPreparerK struct{ Hidden int }
 
-	// subPrepHolder is a Preparer type reached as an element, whose own
-	// schema is read by a walk of its own to learn whether it admits null.
+	// subPrepHolder is a Preparer type reached as an element, whose reference
+	// is judged by its definition's null.
 	subPrepHolder struct {
 		E subExposerK `json:"e"`
 	}

@@ -44,11 +44,6 @@ type walker struct {
 	// bare: the schema being built is a Preparer's input, which carries no
 	// null a reach adds, neither the policy's nor an element's.
 	bare bool
-	// nullFacts caches whether a Preparer type's own schema admits null.
-	nullFacts map[reflect.Type]bool
-	// isolated: this walk only reads a Preparer type's own schema, where no
-	// reference is widened, so it needs no such fact itself.
-	isolated bool
 
 	// calls caches user-method results on zero receivers for the whole call.
 	calls map[callKey]callResult
@@ -155,7 +150,6 @@ func (r *Reflector) newWalker(overrides map[reflect.Type]string, calls map[callK
 		policy:    r.policy(),
 		overrides: overrides,
 		roots:     map[reflect.Type]bool{},
-		nullFacts: map[reflect.Type]bool{},
 		calls:     calls,
 		prev:      prev,
 		subs:      subs,
