@@ -223,7 +223,8 @@ declared schema, which belongs to that declaration (spell
 `{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
 a combinator that already has a null arm, which would then match null twice:
 an inline `{"type":"null"}` arm in either spelling, a typeless object or array
-arm (see "Schema methods"), or a `$ref` arm to a null-only definition. A
+arm (see "Schema methods"), or a `$ref` arm to a null-only or typeless
+definition. A
 `$ref` arm that a Preparer writes counts only when its definition is reached
 before the combinator, and one that a `JSONSchemaOneOf`,
 `JSONSchemaAnyOf` or `JSONSchemaAllOf` exposer returns counts only when the

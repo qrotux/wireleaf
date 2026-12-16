@@ -436,9 +436,22 @@ func TestTypelessArmNullOracle(t *testing.T) {
 type (
 	dkTypelessArmExposer struct{}
 	dkTypelessArmPrep    string
+	// dkTypelessRefExposer's typeless arm is a definition, so its arm is a $ref.
+	dkTypelessRefExposer struct{}
+	dkTypelessRefHold    struct {
+		C dnCode               `json:"c"`
+		M dkTypelessMap        `json:"m"`
+		V dkTypelessRefExposer `json:"v"`
+	}
+	dkTypelessRefLate struct {
+		C dnCode               `json:"c"`
+		V dkTypelessRefExposer `json:"v"`
+		M dkTypelessMap        `json:"m"`
+	}
 )
 
 func (dkTypelessArmExposer) JSONSchemaOneOf() []any { return []any{dkTypelessArm{}, dnCode("")} }
+func (dkTypelessRefExposer) JSONSchemaOneOf() []any { return []any{dkTypelessMap{}, dnCode("")} }
 func (dkTypelessArmPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
 	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"additionalProperties":{"type":"integer"}}]}`), s)
 }
@@ -468,6 +481,32 @@ func TestTypelessArmKeepsRefArmBare(t *testing.T) {
 			}
 			var invalid *oracle.ValidationError
 			if err := validateDoc(nil, c.root, []byte(`{"c":"a","n":null,"v":{"a":"x"}}`)); !errors.As(err, &invalid) {
+				t.Errorf(`{"v":{"a":"x"}}: err = %v, want a validation error`, err)
+			}
+		})
+	}
+}
+
+// TestTypelessRefArmKeepsRefArmBare pins that a $ref arm to a typeless
+// definition counts as the arm that admits null, as a $ref arm to a null-only
+// definition does: when the definition is also reached outside the exposer's
+// arms, in either order, the other $ref arm stays bare.
+func TestTypelessRefArmKeepsRefArmBare(t *testing.T) {
+	const want = `{"oneOf":[{"$ref":"#/components/schemas/dkTypelessMap"},` + dnCodeRef + `]}`
+	for _, root := range []reflect.Type{reflect.TypeFor[dkTypelessRefHold](), reflect.TypeFor[dkTypelessRefLate]()} {
+		t.Run(root.Name(), func(t *testing.T) {
+			out, err := reflectWith(t, nil, root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantComponent(t, out, "dkTypelessRefExposer", want)
+			for _, doc := range []string{`{"c":"a","m":{},"v":null}`, `{"c":"a","m":{},"v":{"a":1}}`} {
+				if err := validateDoc(nil, root, []byte(doc)); err != nil {
+					t.Errorf("%s: %v", doc, err)
+				}
+			}
+			var invalid *oracle.ValidationError
+			if err := validateDoc(nil, root, []byte(`{"c":"a","m":{},"v":{"a":"x"}}`)); !errors.As(err, &invalid) {
 				t.Errorf(`{"v":{"a":"x"}}: err = %v, want a validation error`, err)
 			}
 		})
