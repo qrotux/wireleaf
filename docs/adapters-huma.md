@@ -367,7 +367,9 @@ the value's address, as in the reflector: in a slice element, behind a
 pointer, and in an array element where its array can, never in a top-level
 body or a map value, so a `type PE uint8` with `(*PE).MarshalText` is
 `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but the integer rule as a
-body, a map value and the items of a body `[2]PE`. A parameter keeps its kind with the
+body, a map value and the items of a body `[2]PE`; without an `UnmarshalText`
+such a type cannot be sent in a request body where it is a string, because
+`encoding/json` reads only a number into it. A parameter keeps its kind with the
 integer rule whatever its methods, since huma parses it by kind and
 `encoding/json` never reads it, and an `http.Cookie` parameter is
 `{"type":"string"}`, the cookie value huma parses it from, where huma
