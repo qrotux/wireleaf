@@ -45,6 +45,7 @@ func byteCodecAPI(t *testing.T) humatest.TestAPI {
 	t.Helper()
 	acks := map[reflect.Type]bool{
 		reflect.TypeFor[ByteJSONArr](): true, reflect.TypeFor[ByteJSONSlice](): true, reflect.TypeFor[OuterJSON](): true,
+		reflect.TypeFor[ElemJSON](): true,
 	}
 	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
 	return api
@@ -141,6 +142,7 @@ func TestUnacknowledgedByteJSONCodecPanics(t *testing.T) {
 	}{
 		{"array", func(api humav2.API) { registerBody[ByteJSONArr](api, "post-a", "/a") }, reflect.TypeFor[ByteJSONArr]()},
 		{"slice element", func(api humav2.API) { registerBody[[]ByteJSONSlice](api, "post-s", "/s") }, reflect.TypeFor[ByteJSONSlice]()},
+		{"byte-kind element", func(api humav2.API) { registerBody[[]ElemJSON](api, "post-e", "/e") }, reflect.TypeFor[ElemJSON]()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: c.typ, Tag: `json:"v"`}})
@@ -175,8 +177,9 @@ func (e *ElemJSON) UnmarshalJSON(b []byte) error {
 func (e ElemAppend) AppendText(b []byte) ([]byte, error) { return append(b, 'a'+byte(e)), nil }
 
 // checkElemCodecSlice pins the bridge's schema for an S body, an S map value
-// and a [2]E body, where S is a slice of the byte-kind E.
-func checkElemCodecSlice[S ~[]E, E any](t *testing.T, items string) {
+// and a [2]E body, where S is a slice of the byte-kind E; arrItems is the
+// [2]E body's items, an element that is not addressable there.
+func checkElemCodecSlice[S ~[]E, E any](t *testing.T, items, arrItems string) {
 	t.Helper()
 	want := `{"items":` + items + `,"type":["array","null"]}`
 	if got := putBody[S](t, byteCodecAPI(t), "/b"); got != want {
@@ -185,14 +188,11 @@ func checkElemCodecSlice[S ~[]E, E any](t *testing.T, items string) {
 	if got := schemaJSON(t, elementOf(t, []byte(putBody[map[string]S](t, byteCodecAPI(t), "/m")))); got != want {
 		t.Errorf("map[string]%v value = %s, want %s", reflect.TypeFor[S](), got, want)
 	}
-	arr := `{"items":` + items + `,"maxItems":2,"minItems":2,"type":"array"}`
+	arr := `{"items":` + arrItems + `,"maxItems":2,"minItems":2,"type":"array"}`
 	if got := putBody[[2]E](t, byteCodecAPI(t), "/a"); got != arr {
 		t.Errorf("[2]%v body = %s, want %s", reflect.TypeFor[E](), got, arr)
 	}
 }
-
-// huma's answer for a byte-kind element with a codec method, which keeps it.
-const elemCodecInt = `{"format":"int32","minimum":0,"type":"integer"}`
 
 // OuterJSON and OuterAppend are slices whose elements write themselves and
 // which have a method of their own for the whole value.
@@ -238,11 +238,11 @@ func checkElemCodecSlices(t *testing.T) {
 	} else {
 		checkOuterCodec[OuterAppend](t, `{"items":{"type":"string"},"type":["array","null"]}`)
 	}
-	checkElemCodecSlice[[]ElemTextV](t, byteString)
-	checkElemCodecSlice[[]ElemTextP](t, byteString)
-	checkElemCodecSlice[[]ElemJSON](t, elemCodecInt)
+	checkElemCodecSlice[[]ElemTextV](t, byteString, byteString)
+	checkElemCodecSlice[[]ElemTextP](t, byteString, uint8Rule)
+	checkElemCodecSlice[[]ElemJSON](t, uint8Rule, uint8Rule)
 	if jsonshape.V2() {
-		checkElemCodecSlice[[]ElemAppend](t, elemCodecInt)
+		checkElemCodecSlice[[]ElemAppend](t, byteString, byteString)
 	} else if got := putBody[[]ElemAppend](t, byteCodecAPI(t), "/b"); got != `{"contentEncoding":"base64","type":["string","null"]}` {
 		t.Errorf("[]ElemAppend body = %s, want the nullable base64 string", got)
 	}

@@ -328,9 +328,11 @@ not substituted again (an entry the reflector refuses panics with its error);
 (3) node wrapper types → `$ref` to W's component; (4) types already bound to a
 component name; (5) the success-envelope derivation (before any reflection);
 (6) non-component-worthy types (scalars, slices, maps, `time.Time`, `url.URL`,
-`SchemaProvider`/`TextUnmarshaler` implementors) → huma's own `SchemaFromType`,
-recursing back through the bridge, with the null `encoding/json` writes: a
-slice, map or `[]byte` without a codec method of its own is nullable and a
+`SchemaProvider`/`TextUnmarshaler` implementors) → huma's own `SchemaFromType`
+answer, with every slice, array and map built by the bridge so each element is
+met at its position, and with the null `encoding/json` writes: a
+slice, map or `[]byte` without a write method `encoding/json` calls at its
+position is nullable and a
 fixed-length array is nullable only through a pointer (`*[2]int8`), whatever `huma.DefaultArrayNullable` says, and an
 element admits `null` by the reflector's element rule (a pointer, an interface,
 or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
@@ -346,19 +348,28 @@ and no upper bound (`int8` is `{"type":"integer","format":"int8","minimum":-128,
 [reflector.md](reflector.md)), so huma validates the value against the range
 the handler's Go type holds, at the top level, as an element and as a
 parameter, where a `minimum`/`maximum`/`format` field tag still replaces the
-derived value (a codec, `SchemaProvider` or `SchemaTransformer` type keeps
+derived value (an unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps
 huma's answer), and a `[N]byte`, which huma writes as a base64 string, is the
 array of `N` integers `encoding/json` writes (`[3]uint8` is
 `{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}}`;
 a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
 `MarshalJSON` or `MarshalText` on either receiver, or `AppendText` or
 `MarshalJSONTo` on Go 1.27's default `encoding/json`, is the array of `E`
-`encoding/json` writes), while a byte array or slice with a marshal method is
-what `encoding/json` writes: `{"type":"string"}` for `MarshalText`, or
-`AppendText` on Go 1.27's default `encoding/json`, and otherwise the shape of the
-same type without the method, a JSON marshaler only once the reflector accepts
-it (an unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps
-huma's answer); (7) everything else → canonical reflector,
+`encoding/json` writes), while a scalar or a byte array or slice with a write
+method is what `encoding/json` writes, as the reflector describes it:
+`{"type":"string"}` for `MarshalText`, or `AppendText` on Go 1.27's default
+`encoding/json`, and otherwise the shape of the same type without the method,
+with the integer rule, a JSON marshaler (`MarshalJSON`, or `MarshalJSONTo` on
+Go 1.27's default `encoding/json`) only once the reflector accepts it (an
+unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps huma's
+answer). A pointer-receiver method counts only where `encoding/json` can take
+the value's address, as in the reflector: in a slice element, behind a
+pointer, and in an array element where its array can, never in a top-level
+body or a map value, so a `type PE uint8` with `(*PE).MarshalText` is
+`{"type":"string"}` items in `[]PE` and in `[][2]PE`, but the integer rule as a
+body, a map value and the items of a body `[2]PE`. A parameter keeps its kind with the
+integer rule whatever its methods, since huma parses it by kind and
+`encoding/json` never reads it; (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`
@@ -379,15 +390,26 @@ Contracts and gotchas:
   type writing its own JSON (a visible `MarshalJSON`, or another codec its
   schema may not match) panics at registration with
   `adapters/huma: reflecting <T> into component "<name>": reflector: unacknowledged marshalers: …`.
-  A byte array or slice huma generates with a `MarshalJSON` (or `MarshalJSONTo`
-  on Go 1.27's default `encoding/json`) gets the same check and panics with
-  `adapters/huma: describing <T>: reflector: unacknowledged marshalers: …`.
+  A scalar or a byte array or slice on huma's own path with a `MarshalJSON` (or
+  `MarshalJSONTo` on Go 1.27's default `encoding/json`) visible at its position
+  gets the same check and panics with
+  `adapters/huma: describing <T>: reflector: unacknowledged marshalers: …`;
+  a parameter never does.
   The same check makes `New` panic with `adapters/huma: emitting graph components: …`
   for a node wire type that writes its own JSON, and `NewConfig` panic for such
   a `WithErrorType` type. Describe the type's bytes and acknowledge it with
   `WithReflector(&reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[T](): true}})`,
   or describe it in `Substitutes` (see
   [reflector.md → Marshaler check](reflector.md#marshaler-check)).
+- **A parameter is a schema request with an empty hint.** huma builds every
+  parameter schema with an empty name hint and names every body and element
+  it asks for, and the bridge relies on that to give a parameter its kind
+  instead of the codec rule. A direct `Registry.Schema` call with an empty hint,
+  a `SchemaProvider`'s included, is treated as a parameter.
+- **A response header gets the body rule.** huma asks for a response header's
+  schema under a name hint, like a body's, though it writes the header by
+  kind. A header type with a visible `MarshalText` is documented as a string,
+  and one with an unacknowledged `MarshalJSON` panics at registration.
 - **An auxiliary component's owner** (the Go type the bridge serves and validates
   it as) is the reached type the reflector defined under that name, found by
   `reflector.ComponentName`, so a generic instantiation (`Page[Leaf]` as

@@ -70,7 +70,7 @@ func TestHumaPathIntegerParams(t *testing.T) {
 		"u":     `{"format":"uint64","minimum":0,"type":"integer"}`,
 		"min":   `{"format":"int8","maximum":127,"minimum":-5,"type":"integer"}`,
 		"prov":  `{"format":"int32","type":"integer"}`,
-		"codec": `{"format":"int32","type":"integer"}`,
+		"codec": int8Rule,
 		"tr":    `{"description":"transformed","format":"int32","type":"integer"}`,
 	} {
 		if got := schemaJSON(t, paramSchema(t, op, "query", name)); got != want {
