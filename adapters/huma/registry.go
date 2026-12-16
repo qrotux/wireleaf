@@ -20,9 +20,9 @@ package huma
 // slices, arrays and maps built here so each element is met at its position
 // (see inline), and nested component-worthy types still land in the shared set.
 // That path is huma's, not wireleaf's, except where encoding/json writes
-// otherwise: an integer kind's format and range (see sizedInteger), a scalar
-// or byte type with a write method visible at its position (see scalar and
-// byteArray), and null, which a nil-able slice, map or []byte admits unless a
+// otherwise: an integer kind's format and range (see sizedInteger), a scalar,
+// byte type or container with a write method visible at its position (see
+// scalar, byteArray and inline), and null, which a nil-able slice, map or []byte admits unless a
 // visible method writes it and an array admits only through a pointer, so
 // huma's DefaultArrayNullable is INERT against the bridge for those and for a
 // substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
@@ -656,10 +656,13 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 
 // inline is the schema of orig at p on huma's own path: huma's answer, with
 // what encoding/json writes where the two differ. A SchemaProvider or
-// SchemaTransformer type keeps huma's answer, as does a slice, array or map
-// huma describes as a string for its UnmarshalText, except in a request body
-// where a JSON read method reads it ahead of UnmarshalText; any other slice,
-// array or map is built here, so its element is met at its own position.
+// SchemaTransformer type keeps huma's answer. A slice, array or map with a
+// write method visible at p is what positionWriter says, as a scalar is: the
+// string for a text writer, the Go shape for a JSON writer the reflector
+// accepts. Otherwise one huma describes as a string for its UnmarshalText
+// keeps that answer, except in a request body where a JSON read method reads
+// it ahead of UnmarshalText; any other is built here, so its element is met
+// at its own position.
 func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	pt := reflect.PointerTo(t)
@@ -675,6 +678,14 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	case reflect.Slice, reflect.Array, reflect.Map:
 		if t.Kind() != reflect.Map && t.Elem().Kind() == reflect.Uint8 {
 			return b.byteArray(orig, humav2.SchemaFromType(b, orig), p)
+		}
+		if !p.param {
+			switch b.positionWriter(orig, p) {
+			case jsonshape.TextWriter:
+				return writtenWhole(orig, &humav2.Schema{Type: humav2.TypeString})
+			case jsonshape.JSONWriter:
+				return writtenWhole(orig, b.container(t, p))
+			}
 		}
 		text := t.Implements(textUnmarshalerType) || pt.Implements(textUnmarshalerType)
 		if !text || p.request && jsonReader(jsonshape.CodecOf(t)) {
@@ -702,6 +713,15 @@ func (b *Registry) container(t reflect.Type, p pos) *humav2.Schema {
 		s = &humav2.Schema{Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable,
 			Items: b.schema(t.Elem(), true, t.Name()+"Item", true, elem), MinItems: &n, MaxItems: &n}
 	}
+	s.PrecomputeMessages()
+	return s
+}
+
+// writtenWhole is s for a container its own write method writes: never null
+// by value, since encoding/json calls the method on a nil one, while a nil
+// pointer to it is null.
+func writtenWhole(orig reflect.Type, s *humav2.Schema) *humav2.Schema {
+	s.Nullable = orig.Kind() == reflect.Pointer
 	s.PrecomputeMessages()
 	return s
 }

@@ -377,15 +377,20 @@ a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
 `MarshalJSON` or `MarshalText` on either receiver, or `AppendText` or
 `MarshalJSONTo` on Go 1.27's default `encoding/json`, is the array of `E`
 `encoding/json` writes; a `[N]byte` or `[]E` with only a read method of its own,
-such as `UnmarshalJSON`, is that array too), while a scalar or a byte array or
-slice with a write method is what `encoding/json` writes, as the reflector
-describes it: `{"type":"string"}` for `MarshalText`, or `AppendText` on Go
-1.27's default `encoding/json`, and otherwise the shape of the same type without
-the method, with the integer rule, a JSON marshaler (`MarshalJSON`, or
-`MarshalJSONTo` on Go 1.27's default `encoding/json`) only once the reflector
-accepts it (an unmarshal-only codec scalar, `SchemaProvider` or
-`SchemaTransformer` type keeps huma's answer, except an unmarshal-only codec
-in a request body, below). A pointer-receiver method counts
+such as `UnmarshalJSON`, is that array too), while a scalar, a byte array or
+slice, or any other slice, array or map with a write method is what
+`encoding/json` writes, as the reflector describes it: `{"type":"string"}` for
+`MarshalText`, or `AppendText` on Go 1.27's default `encoding/json`, and
+otherwise the shape of the same type without the method, with the integer rule,
+a JSON marshaler (`MarshalJSON`, or `MarshalJSONTo` on Go 1.27's default
+`encoding/json`) only once the reflector accepts it (an unmarshal-only codec
+scalar, `SchemaProvider` or `SchemaTransformer` type keeps huma's answer,
+except an unmarshal-only codec in a request body, below). A slice, array or
+map its own visible write method writes admits `null` only behind a pointer,
+since `encoding/json` calls the method on a nil one, whatever
+`huma.DefaultArrayNullable` says (`type Tags []string` with a value
+`MarshalText` is `{"type":"string"}`, `*Tags` `{"type":["string","null"]}`).
+A pointer-receiver method counts
 only where `encoding/json` can take the value's address, as in the reflector: in
 a slice element, behind a pointer, and in an array element where its array can,
 never in a top-level response body or a map value, so a `type PE uint8` with
@@ -443,7 +448,7 @@ Contracts and gotchas:
   type writing its own JSON (a visible `MarshalJSON`, or another codec its
   schema may not match) panics at registration with
   `adapters/huma: reflecting <T> into component "<name>": reflector: unacknowledged marshalers: …`.
-  A scalar or a byte array or slice on huma's own path with a `MarshalJSON` (or
+  A scalar, slice, array or map on huma's own path with a `MarshalJSON` (or
   `MarshalJSONTo` on Go 1.27's default `encoding/json`) visible at its position
   gets the same check and panics with
   `adapters/huma: describing <T>: reflector: unacknowledged marshalers: …`;

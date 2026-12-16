@@ -3,11 +3,14 @@ package huma
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
+
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 type FixedArrayHold struct {
@@ -161,25 +164,23 @@ type CodecPair [2]int8
 
 func (CodecPair) MarshalJSON() ([]byte, error) { return []byte(`[0,0]`), nil }
 
-// TestCodecPointerArrayKeepsHumaAnswer pins that a pointer to an array type
-// with a codec method keeps huma's null: the bridge adds none to an array, the
-// one huma.DefaultArrayNullable puts on it stays, and a text byte array keeps
-// the null huma gives any pointer to a string. It sets that global, so it is
-// not parallel.
-func TestCodecPointerArrayKeepsHumaAnswer(t *testing.T) {
+// TestCodecPointerArrayAdmitsNull pins that a pointer to an array type with
+// a JSON writer admits null, which a nil pointer is written as, whatever
+// huma.DefaultArrayNullable says, and that a text byte array keeps the null
+// huma gives any pointer to a string. It sets that global, so it is not
+// parallel.
+func TestCodecPointerArrayAdmitsNull(t *testing.T) {
 	prev := humav2.DefaultArrayNullable
 	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
 	for _, arrayNullable := range []bool{true, false} {
 		humav2.DefaultArrayNullable = arrayNullable
-		_, api := humatest.New(t, NewConfig("t", "1"))
+		_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{
+			Marshalers: map[reflect.Type]bool{reflect.TypeFor[CodecPair](): true},
+		})))
 		registerBody[*CodecPair](api, "post-p", "/p")
 		registerBody[*ByteTextArr](api, "post-t", "/t")
-		pairType := `"array"`
-		if arrayNullable {
-			pairType = `["array","null"]`
-		}
 		for _, c := range []struct{ path, want string }{
-			{"/p", `{"items":` + int8Rule + `,"maxItems":2,"minItems":2,"type":` + pairType + `}`},
+			{"/p", `{"items":` + int8Rule + `,"maxItems":2,"minItems":2,"type":["array","null"]}`},
 			{"/t", `{"type":["string","null"]}`},
 		} {
 			if got := schemaJSON(t, bodySchema(t, api, docOp(t, api, c.path, "post"))); got != c.want {

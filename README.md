@@ -868,11 +868,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   field tag still replaces it, and an unmarshal-only codec, `SchemaProvider` or
   `SchemaTransformer` type keeps huma's answer. A fixed-length array `[N]T`
   has `minItems` and `maxItems` `N` there as in a component, and a `[N]byte`
-  is that array of integers, not huma's base64 string; a scalar or byte type with
-  `MarshalText`, or `AppendText` on Go 1.27's default `encoding/json`, is a
-  plain string there, and one with `MarshalJSON`, or `MarshalJSONTo` on that
-  default, is the shape of the same type without the method, with the integer
-  rule, once the reflector accepts it and panics at registration otherwise; a
+  is that array of integers, not huma's base64 string; a scalar, byte type,
+  slice, array or map with `MarshalText`, or `AppendText` on Go 1.27's default
+  `encoding/json`, is a plain string there, and one with `MarshalJSON`, or
+  `MarshalJSONTo` on that default, is the shape of the same type without the
+  method, with the integer rule, once the reflector accepts it and panics at
+  registration otherwise, and a slice, array or map written so admits null
+  only behind a pointer; a
   slice of a byte kind whose element writes itself is an array of that element,
   whatever read methods the slice has.
   As in the reflector, a pointer-receiver method counts only where

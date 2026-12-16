@@ -91,10 +91,12 @@ func fieldShape[B any](t *testing.T) string {
 
 // checkBodyNull pins the served request schema of a top-level B body and that
 // its nulls, at every depth, are the reflector's for a B field, unless
-// wantShape is empty.
+// wantShape is empty. The codec types are acknowledged, as the marshaler
+// check requires where their JSON writer is called.
 func checkBodyNull[B any](t *testing.T, wantSchema, wantShape string) {
 	t.Helper()
-	_, api := humatest.New(t, NewConfig("t", "1"))
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyNullCodec](): true, reflect.TypeFor[BodyNullCodecMap](): true, reflect.TypeFor[BodyNullPtrCodec](): true}
+	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
 	got := putBody[B](t, api, "/b")
 	if got != wantSchema {
 		t.Errorf("%v body schema = %s, want %s", reflect.TypeFor[B](), got, wantSchema)
@@ -375,10 +377,12 @@ func reflectorElemNull[C any](t *testing.T) bool {
 type BodyNullIface interface{ M() }
 
 // bridgeElemNull is whether the bridge's request schema for a C body admits
-// null in its element.
+// null in its element. The codec element types are acknowledged, as the
+// marshaler check requires.
 func bridgeElemNull[C any](t *testing.T) bool {
 	t.Helper()
-	cfg := NewConfig("t", "1")
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyNullCodec](): true, reflect.TypeFor[BodyNullPtrCodec](): true}
+	cfg := NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks}))
 	c := BridgeOf(cfg.OpenAPI).Components()
 	c.Add("BodyNullIface", apidoc.RawFragment(map[string]any{"type": "object"}))
 	c.RegisterType(reflect.TypeFor[BodyNullIface](), "BodyNullIface")
