@@ -156,7 +156,7 @@ Constructors:
 | `RefTo(component string) Schema` | bare `$ref` to a named component. |
 | `StringEnum[S ~string](values ...S) Schema` | non-null string enum, `{"type":"string","enum":[…]}`, in declaration order; members are stored as plain `string`, so the component equals the same enum reflected from an `enum` tag, but not one reflected from a type whose `Enum()` returns typed values (`RegisterReflected` then fails with "re-registered with a different schema"). No value or a duplicate value panics. Null belongs to the property that references the component. |
 | `AllOf(parts ...Schema) Schema`, `OneOf(...)`, `AnyOf(...)` | combinator over the parts' nodes, composed **by reference**; an empty part panics. |
-| `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null","enum":[null]}]`; idempotent when inner is already an anyOf with a null arm. |
+| `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null","enum":[null]}]`; idempotent when inner is already an anyOf with an arm that admits null (a null arm, or a typeless array or object). |
 | `RawFragment(m map[string]any) Schema` | hand-built fragment → typed IR, **forgiving** mode; panics on an unconvertible fragment. Properties are ordered by **sorted key** (a Go map has no order). |
 | `OpaqueFragment(raw json.RawMessage) (Schema, error)` | wraps bytes verbatim as one opaque node; returns an error (its callers are pipelines, not declarations). |
 
@@ -237,7 +237,9 @@ not argument order:
 for the node's kind: scalar/enum/array/object widen their type array (an enum
 also gains a `null` member), a typeless array or object is left as is (see
 "Nullability of wire fields"); a bare `$ref` becomes `anyOf[$ref, null]`; an
-existing anyOf/oneOf gains a null arm; an allOf is wrapped whole as
+existing anyOf/oneOf gains a null arm unless an arm admits null already, a
+typeless array or object arm included, beside which null would match twice
+under oneOf; an allOf is wrapped whole as
 `anyOf[allOf, null]` (appending null inside the allOf would make it
 unsatisfiable). `AnyOfNull` always produces the wrapper form — the shape
 reflected enums, `$ref`s and inline objects take in a committed document. Both

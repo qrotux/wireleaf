@@ -222,9 +222,10 @@ definition. Two references are not wrapped: one written inside a type's own
 declared schema, which belongs to that declaration (spell
 `{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
 a combinator that already has a null arm, which would then match null twice:
-an inline `{"type":"null"}` arm in either spelling, or a `$ref` arm to a
-null-only definition. A `$ref` arm that a Preparer writes counts only when its
-definition is reached before the combinator, and one that a `JSONSchemaOneOf`,
+an inline `{"type":"null"}` arm in either spelling, a typeless object or array
+arm (see "Schema methods"), or a `$ref` arm to a null-only definition. A
+`$ref` arm that a Preparer writes counts only when its definition is reached
+before the combinator, and one that a `JSONSchemaOneOf`,
 `JSONSchemaAnyOf` or `JSONSchemaAllOf` exposer returns counts only when the
 definition is also reached outside that exposer's arms, in either order;
 otherwise another `$ref` arm to a definition that admits null is still widened
@@ -1001,8 +1002,9 @@ JSON Schema 2020-12 those keywords constrain only an object or an array, so
 `{"additionalProperties":{"type":"integer"}}` admits `[1]`, `"s"` and `null`
 and refuses `{"a":"x"}`; declare `"type":"object"` or `"type":"array"` to admit
 nothing else. Such a node admits `null` already, so where it is inlined a
-nullable verdict leaves it as declared (`apidoc.Nullable`), while a reference to
-it follows the rules of "Nullability". An `allOf` arm of `items` alone, the fix
+nullable verdict leaves it as declared (`apidoc.Nullable`), and an inline
+anyOf or oneOf with such an arm gains no null arm, while a reference to it
+follows the rules of "Nullability". An `allOf` arm of `items` alone, the fix
 a refused `items` names, stays typeless too:
 `{"allOf":[{"type":"string"},{"items":{"type":"string"}}]}` admits strings.
 

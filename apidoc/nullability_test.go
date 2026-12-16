@@ -507,3 +507,24 @@ func TestNullableTypeless(t *testing.T) {
 		}
 	}
 }
+
+// TestNullableUnionWithTypelessArm pins that an anyOf or oneOf with a typeless
+// object or array arm, which admits null already, gains no null arm: under
+// oneOf null would then match twice and fail. An arm whose const or not may
+// refuse null does not count.
+func TestNullableUnionWithTypelessArm(t *testing.T) {
+	obj := &IRNode{Kind: KindObject, Props: []Prop{{Name: "a", Schema: newScalar("string")}}}
+	arr := &IRNode{Kind: KindArray, Items: newScalar("string")}
+	for _, arm := range []*IRNode{obj, arr} {
+		for _, n := range []*IRNode{newOneOf(arm, newScalar("string")), newAnyOf(arm, newScalar("string"))} {
+			if got := Nullable(n); got != n {
+				t.Errorf("Nullable(%s arm) = %+v, want the same node", arm.Kind, got)
+			}
+		}
+	}
+	withNot := &IRNode{Kind: KindArray, Items: newScalar("string"), Not: &IRNode{Kind: KindArray, MaxItems: new(int)}}
+	got := Nullable(newOneOf(withNot, newScalar("string")))
+	if len(got.OneOf) != 3 || !got.OneOf[2].isNullType() {
+		t.Errorf("Nullable(oneOf[not arm, string]) = %+v, want a null arm appended", got)
+	}
+}

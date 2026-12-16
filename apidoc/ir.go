@@ -458,7 +458,8 @@ func irNullableRef(name string) *IRNode {
 //     x-extensions) moves to the wrapper while validating siblings stay on the
 //     $ref arm. Without metadata the arm is a bare reference, so
 //     EmitComponents inlining is unchanged;
-//   - anyOf/oneOf: a null arm is appended unless one is already present;
+//   - anyOf/oneOf: a null arm is appended unless an arm admits null already,
+//     a typeless object or array included;
 //   - allOf: the whole node is wrapped in anyOf[allOf, null] -- appending a
 //     null arm to an allOf would make the schema unsatisfiable;
 //   - opaque: returned unchanged (the fragment is not transformed).
@@ -499,7 +500,7 @@ func irNullable(n *IRNode) *IRNode {
 		return out
 	default:
 		if len(n.Types) == 0 && (n.Kind == KindObject || n.Kind == KindArray) {
-			if n.Const == nil && n.Not == nil {
+			if n.typelessAdmitsNull() {
 				return n
 			}
 			return newAnyOf(n, newScalar("null"))
@@ -547,7 +548,7 @@ func irNonNull(n *IRNode) *IRNode {
 		if len(n.OneOf) > 0 {
 			arms = n.OneOf
 		}
-		if len(n.AllOf) > 0 || !hasNullArm(arms) {
+		if len(n.AllOf) > 0 || !slices.ContainsFunc(arms, func(a *IRNode) bool { return a != nil && a.isNullType() }) {
 			return n
 		}
 		// An arm still null-typed after stripOwnNull admits only null: a bare
@@ -683,14 +684,22 @@ func clearMetadata(n *IRNode) {
 	n.Extensions = nil
 }
 
-// hasNullArm reports whether one of arms is (or admits) the bare null type.
+// hasNullArm reports whether one of arms admits null: the null type, or a
+// typeless object or array, beside which a null arm would match null twice
+// under oneOf.
 func hasNullArm(arms []*IRNode) bool {
 	for _, a := range arms {
-		if a != nil && a.isNullType() {
+		if a != nil && (a.isNullType() || a.typelessAdmitsNull()) {
 			return true
 		}
 	}
 	return false
+}
+
+// typelessAdmitsNull reports an object or array with no type: it constrains
+// only objects or arrays and so admits null, unless a Const or Not refuses it.
+func (n *IRNode) typelessAdmitsNull() bool {
+	return len(n.Types) == 0 && (n.Kind == KindObject || n.Kind == KindArray) && n.Const == nil && n.Not == nil
 }
 
 // forEachChild calls fn on every DIRECT child IR node, in the one traversal

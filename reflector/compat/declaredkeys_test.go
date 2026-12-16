@@ -1,6 +1,7 @@
 package compat
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -383,4 +384,92 @@ func TestTypelessPreparedArrayKeepsLength(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantComponent(t, out, "dkTypelessArray", `{"minItems":2,"maxItems":2,"items":{"type":"integer","format":"int64"}}`)
+}
+
+type (
+	dkTypelessUnion    struct{}
+	dkTypelessArm      struct{}
+	dkTypelessArmUnion struct{}
+	dkTypelessUnionPtr struct {
+		D *dkTypelessUnion    `json:"d"`
+		M *dkTypelessArmUnion `json:"m"`
+	}
+)
+
+func (dkTypelessUnion) InlineJSONSchema() {}
+func (dkTypelessUnion) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"oneOf":[{"additionalProperties":{"type":"integer"}},{"type":"string"}]}`), nil
+}
+
+func (dkTypelessArm) InlineJSONSchema() {}
+func (dkTypelessArm) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"additionalProperties":{"type":"integer"}}`), nil
+}
+
+func (dkTypelessArmUnion) InlineJSONSchema()      {}
+func (dkTypelessArmUnion) JSONSchemaOneOf() []any { return []any{dkTypelessArm{}, ""} }
+
+// TestTypelessArmNullOracle pins that an inline union whose arm is typeless,
+// and so admits null already, gains no null arm when held through a pointer:
+// under oneOf null would match twice and fail.
+func TestTypelessArmNullOracle(t *testing.T) {
+	root := reflect.TypeFor[dkTypelessUnionPtr]()
+	out, err := reflectWith(t, nil, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const union = `{"oneOf":[{"additionalProperties":{"type":"integer"}},{"type":"string"}]}`
+	wantComponent(t, out, "dkTypelessUnionPtr", `{"type":"object","properties":{"d":`+union+`,"m":`+union+`},"required":["d","m"]}`)
+	for _, doc := range []string{`{"d":null,"m":null}`, `{"d":{"a":1},"m":{"a":1}}`} {
+		if err := validateDoc(nil, root, []byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+	for _, doc := range []string{`{"d":{"a":"x"},"m":null}`, `{"d":null,"m":{"a":"x"}}`} {
+		var invalid *oracle.ValidationError
+		if err := validateDoc(nil, root, []byte(doc)); !errors.As(err, &invalid) {
+			t.Errorf("%s: err = %v, want a validation error", doc, err)
+		}
+	}
+}
+
+type (
+	dkTypelessArmExposer struct{}
+	dkTypelessArmPrep    string
+)
+
+func (dkTypelessArmExposer) JSONSchemaOneOf() []any { return []any{dkTypelessArm{}, dnCode("")} }
+func (dkTypelessArmPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"additionalProperties":{"type":"integer"}}]}`), s)
+}
+
+// TestTypelessArmKeepsRefArmBare pins that a typeless arm counts as the arm
+// that admits null, so a $ref arm beside it to a definition admitting null
+// stays bare: widened, it would match null a second time under oneOf.
+func TestTypelessArmKeepsRefArmBare(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		name string
+		want string
+	}{
+		{reflect.TypeFor[dnArmHold[dkTypelessArmExposer]](), "dkTypelessArmExposer", `{"oneOf":[{"additionalProperties":{"type":"integer"}},` + dnCodeRef + `]}`},
+		{reflect.TypeFor[dnArmHold[dkTypelessArmPrep]](), "dkTypelessArmPrep", `{"oneOf":[` + dnCodeRef + `,{"additionalProperties":{"type":"integer"}}]}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := reflectWith(t, nil, c.root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantComponent(t, out, c.name, c.want)
+			for _, doc := range []string{`{"c":"a","n":null,"v":null}`, `{"c":"a","n":null,"v":{"a":1}}`} {
+				if err := validateDoc(nil, c.root, []byte(doc)); err != nil {
+					t.Errorf("%s: %v", doc, err)
+				}
+			}
+			var invalid *oracle.ValidationError
+			if err := validateDoc(nil, c.root, []byte(`{"c":"a","n":null,"v":{"a":"x"}}`)); !errors.As(err, &invalid) {
+				t.Errorf(`{"v":{"a":"x"}}: err = %v, want a validation error`, err)
+			}
+		})
+	}
 }

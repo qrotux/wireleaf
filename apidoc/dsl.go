@@ -114,7 +114,7 @@ func (s Schema) RequiredAll() Schema {
 // Nullable folds "null" into each key using the canonical OAS-3.1 idiom for the
 // node's shape: scalar/enum/array/object → type-array (an enum also gains a
 // null member); bare $ref → anyOf[$ref, null]; anyOf/oneOf → a null arm appended
-// to the existing arms; allOf → the whole allOf WRAPPED as one arm of a new
+// to the existing arms unless one admits null already; allOf → the whole allOf WRAPPED as one arm of a new
 // anyOf beside null (appending null to an allOf would demand the value be null
 // AND everything else). Idempotent.
 func (s Schema) Nullable(keys ...string) Schema {
@@ -674,7 +674,7 @@ func armNodes(verb string, parts []Schema) []*IRNode {
 
 // AnyOfNull composes anyOf[inner, {"type":"null","enum":[null]}], for building nullable inline
 // objects and enums passed to Set. Idempotent: if inner is already an anyOf
-// carrying a null arm, it is returned unchanged.
+// with an arm that admits null, it is returned unchanged.
 func AnyOfNull(inner Schema) Schema {
 	if inner.n == nil {
 		panic("apidoc: AnyOfNull: empty Schema")

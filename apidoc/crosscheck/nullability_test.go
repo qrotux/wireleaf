@@ -65,3 +65,31 @@ func TestGraphOmittedDoublePointerOptionalAndNullable(t *testing.T) {
 		}
 	}
 }
+
+// TestNullableUnionWithTypelessArm validates that Nullable leaves a union with
+// a typeless object arm as it is: the arm admits null already, and a null arm
+// beside it would make null match twice under oneOf.
+func TestNullableUnionWithTypelessArm(t *testing.T) {
+	for _, comb := range []string{"oneOf", "anyOf"} {
+		holder := apidoc.RawFragment(map[string]any{
+			"type":     "object",
+			"required": []any{"f"},
+			"properties": map[string]any{"f": map[string]any{comb: []any{
+				map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string"}}},
+				map[string]any{"type": "string"},
+			}}},
+		}).Nullable("f")
+		v, err := crosscheck.Compile(map[string]apidoc.Schema{"Holder": holder}, "Holder")
+		if err != nil {
+			t.Fatalf("%s: Compile: %v", comb, err)
+		}
+		for _, s := range []string{`{"f":null}`, `{"f":{"a":"x"}}`} {
+			if err := v.Validate([]byte(s)); err != nil {
+				t.Errorf("%s: Validate(%s): %v", comb, s, err)
+			}
+		}
+		if err := v.Validate([]byte(`{"f":{"a":1}}`)); err == nil {
+			t.Errorf(`%s: Validate({"f":{"a":1}}) accepted an invalid sample`, comb)
+		}
+	}
+}

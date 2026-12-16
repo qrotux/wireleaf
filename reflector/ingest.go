@@ -609,13 +609,19 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 // armsNull widens the arms that reference a definition admitting null,
 // unless an arm admits null already, which would then match twice.
 func (w *walker) armsNull(arms []*apidoc.IRNode, in ingestion) []*apidoc.IRNode {
-	if in.declared || slices.ContainsFunc(arms, w.isNullArm) {
+	if in.declared || slices.ContainsFunc(arms, w.isNullArm) || slices.ContainsFunc(arms, typelessNullArm) {
 		return arms
 	}
 	for i := range arms {
 		arms[i] = w.refNullByName(arms[i])
 	}
 	return arms
+}
+
+// typelessNullArm reports a typeless object or array arm that admits null,
+// which apidoc.Nullable tells by leaving it as it is.
+func typelessNullArm(n *apidoc.IRNode) bool {
+	return (n.Kind == apidoc.KindObject || n.Kind == apidoc.KindArray) && len(n.Types) == 0 && apidoc.Nullable(n) == n
 }
 
 // refNullByName is refNull for a reference read back by its component name.
