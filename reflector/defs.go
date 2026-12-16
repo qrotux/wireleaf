@@ -396,9 +396,6 @@ func nullWithOtherType(n *apidoc.IRNode) bool {
 // component is a definition's emitted form. It never carries null in type,
 // which its references carry instead, unless null is all it admits.
 func component(n *apidoc.IRNode) *apidoc.IRNode {
-	if slices.Equal(n.Types, []string{"null"}) {
-		return n
-	}
 	return stripNull(n)
 }
 

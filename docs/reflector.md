@@ -207,8 +207,8 @@ value, a combinator arm or a `not` that references it becomes
 field, which also makes it required (`apidoc.VerdictOptionalNull` carries it
 without). A trivial declarer is inlined and keeps
 its null as an element; one that declares null alone (`{"type":"null"}`)
-keeps it on a property too, whatever the policy's verdict, which still decides
-`required`, since null is all it admits. A null-only declaration keeps its
+keeps it on a property too, since null is all it admits, whatever the
+policy's verdict; the verdict still decides `required`. A null-only declaration keeps its
 definition, and its references are not wrapped; a null declared through `anyOf` stays in the
 definition. Two references are not wrapped: one written inside a type's own
 declared schema, which belongs to that declaration (spell
@@ -746,10 +746,12 @@ A tag is judged by the JSON type its node is written as, on these nodes as on
 every other: a field's own tags by the field's node, an `items.` or
 `additionalProperties.` tag by the element its prefix names, and a blank `_`
 field's tags by the object it configures. A `$ref` is judged by its
-definition's type, a nullable node by its type besides null, a node typed
-exactly null by null alone, and a node of several types takes what fits any
-of them. A node with no type (`{}`, an
-interface, a combinator) takes every tag.
+definition's type, a nullable node by its type besides null, and a node of
+several types takes what fits any of them. A node with no type (`{}`, an
+interface, a combinator) takes every tag. A node typed exactly null is judged
+by null alone for a value tag (`default`, `const`, `example`, `examples`,
+`enum`), while it takes every constraint keyword, as a node with no type
+does.
 
 A constraint keyword applies only to the JSON types it constrains:
 
@@ -1315,6 +1317,10 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   refused even where null is admitted (`*int`, an element that admits null, a
   node typed exactly null, a node with no type); an `example:"null"` there is written as
   `"examples":[null]` (see "Errors").
+- **A node typed exactly null takes every constraint keyword.** Only its
+  value tags are judged, by null alone; `maxLength:"3"` on a field of a type
+  declaring `{"type":"null"}` is written beside the null, as on a node with
+  no type.
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch. So does a cycle made only of
   sub-schema exposer templates, such as a `JSONSchemaOneOf` returning a value

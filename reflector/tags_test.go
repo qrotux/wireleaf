@@ -908,7 +908,30 @@ type (
 	ntFieldOmit struct {
 		V ntNull `json:"v,omitempty"`
 	}
+	ntDescribed       struct{}
+	ntDescribedFields struct {
+		Example ntDescribed `json:"example" example:"null"`
+		Plain   ntDescribed `json:"plain"`
+	}
+	ntDescribedNumber struct {
+		V ntDescribed `json:"v" default:"5"`
+	}
+	ntDefined      struct{}
+	ntDefinedField struct {
+		V ntDefined `json:"v" example:"null"`
+	}
+	ntDefinedNumber struct {
+		V ntDefined `json:"v" default:"5"`
+	}
 )
+
+// ntDescribed is inlined; ntDefined's enum makes it a definition.
+func (ntDescribed) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"null","description":"x"}`), nil
+}
+func (ntDefined) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"null","enum":[null]}`), nil
+}
 
 // TestNullOnlyField pins that a field of a type declaring null alone is the
 // node its element gets, under the policy's verdict, with the element's value
@@ -932,5 +955,16 @@ func TestNullOnlyField(t *testing.T) {
 			`{"ntFieldPtr":{"type":"object","properties":{"v":` + null + `},"required":["v"]}}`, false},
 		{"omitempty", roots(reflect.TypeFor[ntFieldOmit]()),
 			`{"ntFieldOmit":{"type":"object","properties":{"v":` + null + `},"required":["v"]}}`, false},
+		{"declared description", roots(reflect.TypeFor[ntDescribedFields]()),
+			`{"ntDescribedFields":{"type":"object","properties":{` +
+				`"example":{"type":"null","enum":[null],"description":"x","examples":[null]},` +
+				`"plain":{"type":"null","enum":[null],"description":"x"}},"required":["example","plain"]}}`, false},
+		{"declared description, default number", roots(reflect.TypeFor[ntDescribedNumber]()),
+			"reflector: ntDescribedNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
+		// A reference is judged by its definition's type, null alone here.
+		{"definition", roots(reflect.TypeFor[ntDefinedField]()),
+			`{"ntDefined":` + null + `,"ntDefinedField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/ntDefined","examples":[null]}},"required":["v"]}}`, false},
+		{"definition, default number", roots(reflect.TypeFor[ntDefinedNumber]()),
+			"reflector: ntDefinedNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
 	})
 }
