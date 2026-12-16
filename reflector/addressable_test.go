@@ -1096,7 +1096,7 @@ func TestAddressableElementOfMapForm(t *testing.T) {
 		if got := jsonOf(t, out); got != want {
 			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
 		}
-		checkWireAgrees(t, out["adAEItem"], elem)
+		checkWireAgrees(t, out["adAEItem"], &elem)
 	}
 	for _, roots := range append(permutations([]reflect.Type{owner, holder}), []reflect.Type{owner}) {
 		check(t, roots)
@@ -1186,9 +1186,8 @@ type (
 func (*adABLeaves) MarshalText() ([]byte, error) { return []byte("x"), nil }
 
 // TestNestedFormBuiltApart pins the nested map value error in every root
-// order, also when adABInner's definition, built apart to be compared with
-// its map-value form, meets adABNode's map-value form first. The error a walk
-// meets first depends on the order the roots are walked in.
+// order, also when adABNode's map-value form is first met inside adABInner's
+// definition built apart. Only the error's path depends on the root order.
 func TestNestedFormBuiltApart(t *testing.T) {
 	limitStack(t)
 	node := adABNode{In: adABInner{S: adABLeaves{}}}

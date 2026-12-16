@@ -734,7 +734,10 @@ func (w *walker) decide(t reflect.Type) (*definition, error) {
 func (w *walker) formOf(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 	d := w.defs[t]
 	d.building = true
+	apart := w.apart
+	w.apart = 0
 	n, err := w.valueForm(t, r)
+	w.apart = apart
 	d.building = false
 	if err == nil {
 		if err = d.mapFormErr(t, n); err != nil {
