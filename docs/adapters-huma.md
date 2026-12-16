@@ -612,11 +612,15 @@ Contracts and gotchas:
   `wfhuma.Register` with the bridge registry refuses it naming the field, and
   `humav2.Register` directly stays unprotected. huma does not enter a named
   header field's struct (`struct{ X W; Body int }`), but asks the registry for
-  its schema as it asks for a body's, so the bridge refuses a self-holding field
-  of that struct by the request rule; `wfhuma.Register` refuses it first, naming
-  the header field. In the response body of an operation `wfhuma.Register`
-  registers, a named slice, array or map on such a cycle is described by the
-  component the reflector defines for it when a struct field holds it, whose
+  the schema of each header it documents (a slice field's element; not a
+  `hidden:"true"` field nor one it writes through `String`), which the bridge
+  answers by the request rule, so a self-holding field of that struct panics
+  there; under `wfhuma.Register`, which tells the bridge that huma asks for the
+  headers after the response body, the panic says the type is asked for as a
+  response header's schema and names the output type. In the response body of
+  an operation `wfhuma.Register` registers, a named slice, array or map on such
+  a cycle is described by the component the reflector defines for it when a
+  struct field holds it, whose
   `$ref` ends the recursion huma's inline schema never would, with the null a
   nil value writes: `Body L` is `L`'s `$ref` or null, with `L` an array of `L`
   or null, and `[]L`, `map[string]L`, `*L` and `type S []*S` reach a component

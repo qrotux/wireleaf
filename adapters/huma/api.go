@@ -323,9 +323,11 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			}
 			b.checkResponseBody(reflect.TypeFor[O]())
 			// huma's Schema call cannot tell a request body from a response
-			// body, so the registry is told which is which for this operation.
-			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), bodyType(reflect.TypeFor[O]())
-			defer func() { b.reqBody, b.respBody = nil, nil }()
+			// body or a response header, so the registry is told which is
+			// which for this operation.
+			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), responseBodyType(reflect.TypeFor[O]())
+			b.out = reflect.TypeFor[O]()
+			defer func() { b.reqBody, b.respBody, b.out = nil, nil, nil }()
 		}
 	}
 	humav2.Register(a.huma, hop, handler)
@@ -338,6 +340,15 @@ func bodyType(t reflect.Type) reflect.Type {
 	}
 	if f, ok := t.FieldByName("Body"); ok {
 		return f.Type
+	}
+	return nil
+}
+
+// responseBodyType is bodyType of out, or nil for a func(huma.Context) body,
+// which huma streams and asks no schema for.
+func responseBodyType(out reflect.Type) reflect.Type {
+	if t := bodyType(out); t != nil && t.Kind() != reflect.Func {
+		return t
 	}
 	return nil
 }
@@ -433,9 +444,7 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 // Body, the fields of a struct an embedded field reaches through containers
 // included, and follows a field whose elements reach a type again with no
 // struct between without end, in baseType for a named field and by recursion
-// for an embedded one. It does not enter a named field's struct, but
-// processOutputType asks Schema for its type, where the bridge applies the
-// request rule; that refusal is made here first, naming the header field.
+// for an embedded one.
 func (b *Registry) checkHeaders(out reflect.Type) {
 	// huma refuses an output that is not a struct, which this walk would
 	// follow without end were it self-holding.
@@ -443,8 +452,8 @@ func (b *Registry) checkHeaders(out reflect.Type) {
 		return
 	}
 	seen := map[reflect.Type]bool{}
-	var walk func(t reflect.Type, hidden bool)
-	walk = func(t reflect.Type, hidden bool) {
+	var walk func(t reflect.Type)
+	walk = func(t reflect.Type) {
 		for k := t.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = t.Kind() {
 			t = t.Elem()
 		}
@@ -461,25 +470,12 @@ func (b *Registry) checkHeaders(out reflect.Type) {
 				panic(selfHeldPanic(selfHeldWhat(f.Type, again, fmt.Sprintf("field %s of %v", f.Name, t)), again,
 					"which huma's search of a response's fields for headers never leaves"))
 			}
-			hide := hidden || f.Tag.Get("hidden") == "true"
 			if f.Anonymous {
-				walk(f.Type, hide)
-				continue
+				walk(f.Type)
 			}
-			// The type processOutputType asks Schema for: a slice's element,
-			// and none for a field it writes through String.
-			ft := f.Type
-			if ft.Kind() == reflect.Slice {
-				ft = apidoc.DerefType(ft.Elem())
-			}
-			if hide || reflect.PointerTo(ft).Implements(stringerType) {
-				continue
-			}
-			b.assertNotSelfHeld(ft, false, fmt.Sprintf("which the bridge refuses in the type of header field %s of %v by the request rule, "+
-				"since huma's ask for a header's schema does not say it is a header's", f.Name, t))
 		}
 	}
-	walk(out, false)
+	walk(out)
 }
 
 // checkBound walks t and panics on a Node[W] wrapper no Bind registered:

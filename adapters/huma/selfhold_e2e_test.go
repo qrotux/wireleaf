@@ -483,15 +483,16 @@ func TestRegisterNonStructOutputSelfHeld(t *testing.T) {
 }
 
 // A header field whose type holds a self-holding field is refused by the
-// request rule, as huma's ask for its schema does not say it is a header's,
-// with a reason naming the header field; one huma never asks about, hidden or
-// written through String, registers.
+// request rule where huma asks for that type's schema, with a reason naming the
+// output type, also when huma asks for no response body first; one huma never
+// asks about, hidden or written through String, registers.
 func TestRegisterHeaderSelfHeld(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
 	const field = "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL " +
-		"again through pointers, slices, arrays or maps with no struct between, which the bridge refuses in the type of header field X of "
-	const why = " by the request rule, since huma's ask for a header's schema does not say it is a header's; " +
+		"again through pointers, slices, arrays or maps with no struct between, " +
+		"which the bridge refuses by the request rule where huma asks for it as the schema of a response header of "
+	const why = "; " +
 		"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
 	for name, c := range map[string]struct {
 		register func(*API)
@@ -516,7 +517,14 @@ func TestRegisterHeaderSelfHeld(t *testing.T) {
 		"embedded": {registerOutput[struct {
 			SelfWEmb
 			Body int
-		}], "huma.SelfWEmb"},
+		}], "struct { huma.SelfWEmb; Body int }"},
+		"no body": {registerOutput[struct {
+			X SelfW
+		}], "struct { X huma.SelfW }"},
+		"streamed body": {registerOutput[struct {
+			X    SelfW
+			Body func(humav2.Context)
+		}], "struct { X huma.SelfW; Body func(huma.Context) }"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := paramTagAPI(t)

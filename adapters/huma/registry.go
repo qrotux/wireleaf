@@ -72,7 +72,6 @@ var (
 	schemaTransformerType = reflect.TypeFor[humav2.SchemaTransformer]()
 	textUnmarshalerType   = reflect.TypeFor[encoding.TextUnmarshaler]()
 	errorType             = reflect.TypeFor[error]()
-	stringerType          = reflect.TypeFor[fmt.Stringer]()
 )
 
 // Registry bridges huma's schema registry onto a shared apidoc.Components plus
@@ -118,11 +117,15 @@ type Registry struct {
 	// registration-time only.
 	notSelfHeld map[heldSide]bool
 	// reqBody and respBody are the Body types of the operation Register is
-	// registering, nil outside it; see Schema. UNGUARDED: registration-time only.
+	// registering that huma asks for, nil outside it and once asked; see
+	// Schema. UNGUARDED: registration-time only.
 	reqBody, respBody reflect.Type
 	// response is set while Schema answers respBody, nested asks included.
 	// UNGUARDED: registration-time only.
 	response bool
+	// out is the output type of the operation Register is registering, nil
+	// outside it; see askWhy. UNGUARDED: registration-time only.
+	out reflect.Type
 }
 
 // heldSide is a type cleared by assertNotSelfHeld for a request or a response.
@@ -224,6 +227,18 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	return b.schema(t, allowRef, hint, true, p)
 }
 
+// askWhy is the reason a refusal by the request rule gives for an ask at p
+// outside the bodies of the operation Register is registering, or "" for the
+// side's own: once huma is past out's response body, an ask with a name hint
+// is for a response header's schema, or for the error model's after them,
+// which gets that reason too.
+func (b *Registry) askWhy(p pos) string {
+	if b.out == nil || b.respBody != nil || b.response || p.param || p.request {
+		return ""
+	}
+	return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a response header of %v", b.out)
+}
+
 // typeName is t's name, or its spelling when t is unnamed.
 func typeName(t reflect.Type) string {
 	if t.Name() == "" {
@@ -247,7 +262,7 @@ type pos struct{ addressable, param, request bool }
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
 	if t != nil {
-		b.assertNotSelfHeld(t, b.response, "")
+		b.assertNotSelfHeld(t, b.response, b.askWhy(p))
 	}
 	orig := t
 	t = apidoc.DerefType(t)
