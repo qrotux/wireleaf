@@ -242,13 +242,14 @@ func TestPointerCycleSubstitutes(t *testing.T) {
 			}
 		})
 	}
-	// P and *P name one key, as T and *T do.
+	// P and *P name one key, as T and *T do, and get the cycle refusal, not
+	// the duplicate one.
 	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
 		reflect.TypeFor[pcP]():  {As: reflect.TypeFor[string]()},
 		reflect.TypeFor[*pcP](): {As: reflect.TypeFor[int]()},
 	}}
 	_, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[pcIgnored]()}, nil)
-	if want := "reflector: Substitutes[" + pkg + "pcP]: given twice through pointers with different entries"; err == nil || err.Error() != want {
+	if want := "reflector: Substitutes[" + pkg + "pcP]: " + loops; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %s", err, want)
 	}
 	entry := reflector.Substitute{As: reflect.TypeFor[string]()}

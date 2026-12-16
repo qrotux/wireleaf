@@ -198,7 +198,8 @@ func normalizeSubstitutes(m map[reflect.Type]Substitute) (out map[reflect.Type]S
 		// validation to refuse.
 		var t reflect.Type
 		n := 0
-		if c, ok := derefLoops(k); ok {
+		c, cyc := derefLoops(k)
+		if cyc {
 			for t = k; t != c; t = t.Elem() {
 				n++
 			}
@@ -209,7 +210,8 @@ func normalizeSubstitutes(m map[reflect.Type]Substitute) (out map[reflect.Type]S
 			}
 		}
 		if prev, ok := out[t]; ok {
-			if prev != s {
+			// A cycle key is refused whatever its entry.
+			if prev != s && !cyc {
 				if dup == nil {
 					dup = map[reflect.Type]bool{}
 				}
