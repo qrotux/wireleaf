@@ -431,6 +431,12 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	w.note(t, at)
 	d, err := w.define(t)
 	if err != nil {
+		// A map value whose form holds t again takes that form as t's component
+		// when no reach takes the definition, which then fails no reach.
+		if !at.addressable && k == 0 && jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter &&
+			w.formDiffers(t, false) && w.mapRecursive(t) && !w.definitionTaken(t, w.defs[t]) {
+			return w.mapFormReach(t, path, site, at, w.defs[t], met)
+		}
 		// A reach whose own form may differ is built on its own, so that the
 		// definition, which nothing takes there, does not fail it; t met
 		// again inside has no definition to cut it with.

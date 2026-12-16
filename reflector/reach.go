@@ -1098,6 +1098,12 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 	return w.usualRef(t, d, at, site)
 }
 
+// definitionTaken reports that a reach of t outside map values takes t's
+// definition, so that t's map-value form is not its component.
+func (w *walker) definitionTaken(t reflect.Type, d *definition) bool {
+	return !w.census() && (w.prev.plain[t] || w.prev.valued[t]) && (w.roots[t] || !d.inline)
+}
+
 // mapFormReach is a reach of t at k = 0 that is not addressable, inside a map
 // value, written as t's kind or fields with no write method left, whose form
 // contains t again. When t has no plain or value reach in the call, that
@@ -1110,7 +1116,7 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 // value writes, and is refused otherwise.
 func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, met []inlineReach) (*apidoc.IRNode, error) {
 	w.facts.mapForms[t] = true
-	other := !w.census() && (w.prev.plain[t] || w.prev.valued[t]) && (w.roots[t] || !d.inline)
+	other := w.definitionTaken(t, d)
 	ref := func() (*apidoc.IRNode, error) {
 		w.use(t)
 		if err := w.sharedTags(t, site); err != nil {

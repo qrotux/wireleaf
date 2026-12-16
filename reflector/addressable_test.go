@@ -1671,3 +1671,51 @@ func TestNestedFormOfTypeDefinedApart(t *testing.T) {
 		}
 	})
 }
+
+type (
+	// adTagNode is met only inside map values, where its form, the array
+	// adHNS's fields write, holds itself again and is its component; its
+	// definition, where c is the string MarshalText writes, is never emitted.
+	adTagNode struct {
+		C    adHNS                `json:"c" minItems:"1"`
+		Kids map[string]adTagNode `json:"kids"`
+	}
+	adTagNodeHolder struct {
+		M map[string]adTagNode `json:"m"`
+	}
+	adTagStrNode struct {
+		C    adHNS                   `json:"c" minLength:"1"`
+		Kids map[string]adTagStrNode `json:"kids"`
+	}
+	adTagStrNodeHolder struct {
+		M map[string]adTagStrNode `json:"m"`
+	}
+)
+
+// TestTagsJudgedByTheEmittedRecursiveForm pins that a recursive struct met
+// only inside map values has its tags judged by its map-value form, which is
+// its component: minItems applies to the array c is written as there, and
+// minLength, which applies to the string c is only where it is addressable,
+// is refused.
+func TestTagsJudgedByTheEmittedRecursiveForm(t *testing.T) {
+	limitStack(t)
+	v := adTagNodeHolder{M: map[string]adTagNode{"a": {C: adHNS{1}, Kids: map[string]adTagNode{"b": {C: adHNS{2}}}}}}
+	wire, err := json.Marshal(&v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"m":{"a":{"c":[1],"kids":{"b":{"c":[2],"kids":null}}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adHNS](): true}}
+	want := `{"adTagNode":{"type":"object","properties":{"c":{"type":["array","null"],"minItems":1,"items":{"type":"integer","format":"int64"}},` +
+		`"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adTagNode"}}},"required":["c","kids"]},` +
+		`"adTagNodeHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adTagNode"}}},"required":["m"]}}`
+	if got := walkJSON(t, acks, reflect.TypeFor[adTagNodeHolder]()); got != want {
+		t.Errorf("got  %s\n want %s", got, want)
+	}
+	if _, err := reflectWith(t, acks, reflect.TypeFor[adTagStrNodeHolder]()); err == nil ||
+		err.Error() != "reflector: adTagStrNodeHolder.m.additionalProperties.c: tag minLength does not apply to an array, the JSON type the field is written as" {
+		t.Errorf("%v, want the minLength error on the array c", err)
+	}
+}
