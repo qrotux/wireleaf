@@ -33,3 +33,19 @@ func assertPanicsWith(t *testing.T, want string, fn func()) {
 	}()
 	fn()
 }
+
+// assertPanicsExactly is assertPanicsWith for the whole message, where what
+// follows the expected text matters too.
+func assertPanicsExactly(t *testing.T, want string, fn func()) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatalf("expected the panic %q", want)
+		}
+		if msg := fmt.Sprint(r); msg != want {
+			t.Fatalf("panic = %q, want %q", msg, want)
+		}
+	}()
+	fn()
+}

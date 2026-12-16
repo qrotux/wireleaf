@@ -72,6 +72,7 @@ var (
 	schemaTransformerType = reflect.TypeFor[humav2.SchemaTransformer]()
 	textUnmarshalerType   = reflect.TypeFor[encoding.TextUnmarshaler]()
 	errorType             = reflect.TypeFor[error]()
+	stringerType          = reflect.TypeFor[fmt.Stringer]()
 )
 
 // Registry bridges huma's schema registry onto a shared apidoc.Components plus
@@ -246,7 +247,7 @@ type pos struct{ addressable, param, request bool }
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
 	if t != nil {
-		b.assertNotSelfHeld(t, b.response)
+		b.assertNotSelfHeld(t, b.response, "")
 	}
 	orig := t
 	t = apidoc.DerefType(t)
@@ -434,7 +435,8 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 			// type's component; a mere name match without that definition is skipped.
 			for _, cand := range cands[n] {
 				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
-					panic(fmt.Sprintf("adapters/huma: %v reaches %v, which the reflector names %q, a name the component set binds to another type; rename the type or bind it to a component of its own with RegisterType", t, cand, n))
+					panic(fmt.Sprintf("adapters/huma: %v reaches %v, which the reflector names %q, a name the component set binds to another type; "+
+						"rename the type, or bind it to a component of its own with RegisterType and Add that component", t, cand, n))
 				}
 			}
 			continue // named by an override: the set already owns this component
@@ -580,14 +582,17 @@ func pointerCycle(t reflect.Type) (reflect.Type, bool) {
 // only a pointer cycle (see pointerCycle): huma walks no response body, and the
 // reflector describes a self-holding slice, array or map (see heldContainer)
 // and a struct field with a component that can refer to itself, but cannot
-// dereference *P.
-func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
+// dereference *P. why, when set, replaces the side's reason in the panic.
+func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool, why string) {
 	if b.notSelfHeld[heldSide{t, response}] {
 		return
 	}
-	why := "which huma's walk of a request's input type never leaves"
-	if response {
+	switch {
+	case why != "":
+	case response:
 		why = "which the reflector cannot describe"
+	default:
+		why = "which huma's walk of a request's input type never leaves"
 	}
 	seen := map[reflect.Type]bool{}
 	var walk func(cur reflect.Type, field string)
@@ -653,18 +658,26 @@ func selfHeldPanic(what string, again reflect.Type, why string) string {
 // own elements, at p in a response body, where huma's inline schema would
 // recurse without end: the component the reflector defines for it when a
 // struct field holds it, whose $ref ends the cycle, admitting null where
-// encoding/json writes it. It reports false for any other t, and for a
-// SchemaProvider or a text writer encoding/json calls at p, which are written
-// whole and so not walked into; it panics where that component would not be
-// what encoding/json writes at p, or huma would recurse anyway.
+// encoding/json writes it. It reports false for any other t, for a cycle with
+// a SchemaProvider on it, and for a text writer encoding/json calls at p,
+// which is written whole and so not walked into; it panics where that
+// component would not be what encoding/json writes at p, or huma would recurse
+// anyway.
 func (b *Registry) heldContainer(orig, t reflect.Type, allowRef bool, p pos) (*humav2.Schema, bool) {
 	if again, ok := selfHeld(t); !ok || again != t {
 		return nil, false
 	}
-	pt := reflect.PointerTo(t)
-	if t.Implements(schemaProviderType) || pt.Implements(schemaProviderType) {
-		return nil, false
+	// The reflector ignores a SchemaProvider, so one anywhere on the cycle
+	// leaves t to the inline path, which stops at the provider.
+	for c := t; ; {
+		if c.Kind() != reflect.Pointer && (c.Implements(schemaProviderType) || reflect.PointerTo(c).Implements(schemaProviderType)) {
+			return nil, false
+		}
+		if c = c.Elem(); c == t {
+			break
+		}
 	}
+	pt := reflect.PointerTo(t)
 	if t.Implements(schemaTransformerType) || pt.Implements(schemaTransformerType) {
 		panic(selfHeldPanic(t.String(), t, "which huma describes inline from its SchemaTransformer, with no $ref to end it"))
 	}
@@ -731,16 +744,20 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	which := func(c reflect.Type) string {
+		if c != t {
+			return fmt.Sprintf("%v reaches %v, which", t, c)
+		}
+		return c.String() + ", which"
+	}
 	for _, n := range names {
 		if owner, bound := b.c.TypeOf(n); bound {
 			for c := range cycle {
+				// A component of its own bound with RegisterType alone would leave
+				// the $ref dangling, so renaming is the fix.
 				if c != owner && overrides[c] == "" && c.Name() != "" && reflector.ComponentName(c) == n {
-					what := c.String() + ", which"
-					if c != t {
-						what = fmt.Sprintf("%v reaches %v, which", t, c)
-					}
 					panic(fmt.Sprintf("adapters/huma: %s the reflector names %q, a name the component set binds to another type; "+
-						"rename the type or bind it to a component of its own with RegisterType", what, n))
+						"rename the type", which(c), n))
 				}
 			}
 			continue // named by an override: the set already owns this component
@@ -748,6 +765,12 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 		// Bound to no type: a bound t would be answered ahead of heldContainer,
 		// without the null a nil value writes.
 		if err := b.c.RegisterReflected(n, comps[n], nil); err != nil {
+			for c := range cycle {
+				if _, taken := b.c.Get(n); taken && c.Name() != "" && reflector.ComponentName(c) == n {
+					panic(fmt.Sprintf("adapters/huma: %s the reflector names %q, a name the component set already gives a different schema (%v); "+
+						"rename the type", which(c), n, err))
+				}
+			}
 			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
 		}
 	}

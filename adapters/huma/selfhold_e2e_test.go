@@ -45,6 +45,16 @@ type (
 	SelfUText   []SelfUText
 	SelfSP      []SelfSP
 	SelfST      []SelfST
+	SelfSPA     []SelfSPB
+	SelfSPB     []SelfSPA
+	SelfPA      []SelfPB
+	SelfPB      []SelfPA
+	SelfWEmb    struct {
+		X SelfW
+	}
+	SelfStr struct {
+		L SelfL
+	}
 )
 
 type SelfResolved struct {
@@ -76,6 +86,10 @@ func (SelfSP) Schema(humav2.Registry) *humav2.Schema {
 }
 
 func (SelfST) TransformSchema(_ humav2.Registry, s *humav2.Schema) *humav2.Schema { return s }
+
+func (SelfSPB) Schema(humav2.Registry) *humav2.Schema { return &humav2.Schema{Type: humav2.TypeArray} }
+
+func (*SelfStr) String() string { return "s" }
 
 // selfHeldFix is the end of the panic for a registration through entry: only
 // the bridge's Register tells the bridge which body huma asks for, so only
@@ -447,6 +461,72 @@ func TestRegisterNonStructOutputSelfHeld(t *testing.T) {
 	}
 }
 
+// A header field whose type holds a self-holding field is refused by the
+// request rule, as huma's ask for its schema does not say it is a header's,
+// with a reason naming the header field; one huma never asks about, hidden or
+// written through String, registers.
+func TestRegisterHeaderSelfHeld(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	const field = "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL " +
+		"again through pointers, slices, arrays or maps with no struct between, which the bridge refuses in the type of header field X of "
+	const why = " by the request rule, since huma's ask for a header's schema does not say it is a header's; " +
+		"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"struct": {registerOutput[struct {
+			X    SelfW
+			Body int
+		}], "struct { X huma.SelfW; Body int }"},
+		"slice": {registerOutput[struct {
+			X    []SelfW
+			Body int
+		}], "struct { X []huma.SelfW; Body int }"},
+		"pointer": {registerOutput[struct {
+			X    *SelfW
+			Body int
+		}], "struct { X *huma.SelfW; Body int }"},
+		"map": {registerOutput[struct {
+			X    map[string]SelfW
+			Body int
+		}], "struct { X map[string]huma.SelfW; Body int }"},
+		"embedded": {registerOutput[struct {
+			SelfWEmb
+			Body int
+		}], "huma.SelfWEmb"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			assertPanicsExactly(t, field+c.want+why, func() { c.register(a) })
+		})
+	}
+	for name, register := range map[string]func(*API){
+		"hidden": registerOutput[struct {
+			X    SelfW `hidden:"true"`
+			Body int
+		}],
+		"hidden embedded": registerOutput[struct {
+			SelfWEmb `hidden:"true"`
+			Body     int
+		}],
+		"stringer": registerOutput[struct {
+			X    SelfStr
+			Body int
+		}],
+		"stringers": registerOutput[struct {
+			X    []SelfStr
+			Body int
+		}],
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			register(a)
+		})
+	}
+}
+
 // selfHeldAPI is an attached API whose reflector acknowledges acks.
 func selfHeldAPI(t *testing.T, acks ...reflect.Type) (*API, humatest.TestAPI) {
 	t.Helper()
@@ -560,12 +640,26 @@ func TestSelfHeldTextUnmarshalerResponseBody(t *testing.T) {
 	}
 }
 
+// A SchemaProvider elsewhere on a self-holding cycle keeps its schema whichever
+// type of the cycle the body holds: the reflector would describe its Go shape.
+func TestSelfHeldProviderOnCycleResponseBody(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	a, h := selfHeldAPI(t)
+	registerGet(a, "/spa", SelfSPA{{}, nil})
+	registerGet(a, "/spb", []SelfSPB{{}, nil})
+	const want = `{"items":{"type":["array","null"]},"type":["array","null"]}`
+	checkServed(t, h, "/spa", want, `[[],null]`)
+	checkServed(t, h, "/spb", want, `[[],null]`)
+}
+
 // A response body is still refused where the bridge cannot describe what
 // encoding/json writes: a self-holding container whose write method needs a
 // pointer, met by value, which the reflector's component for it describes as
 // the method's bytes, with the fix; one whose schema huma builds inline from
 // a SchemaTransformer, with no $ref to end it; and one whose component name
-// the component set binds to another type, which its $ref would describe.
+// the component set binds to another type, which its $ref would describe, or
+// gives another schema.
 func TestSelfHeldResponseBodyPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
@@ -579,11 +673,6 @@ func TestSelfHeldResponseBodyPanics(t *testing.T) {
 		"slice":     {func(a *API) { registerGet(a, "/b", SelfPtrText{}) }, "adapters/huma: huma.SelfPtrText" + byValue + "SelfPtrText, map[K]*SelfPtrText, [N]*SelfPtrText) or give the method a value receiver"},
 		"map":       {func(a *API) { registerGet(a, "/b", SelfPtrMap{}) }, "adapters/huma: huma.SelfPtrMap" + byValue + "SelfPtrMap, map[K]*SelfPtrMap, [N]*SelfPtrMap) or give the method a value receiver"},
 		"map value": {func(a *API) { registerGet(a, "/b", map[string]SelfPtrText{}) }, "adapters/huma: huma.SelfPtrText" + byValue + "SelfPtrText, map[K]*SelfPtrText, [N]*SelfPtrText) or give the method a value receiver"},
-		"bound name": {func(a *API) {
-			a.Components().Add("SelfL", apidoc.RawFragment(map[string]any{"type": "object"}))
-			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "SelfL")
-			registerGet(a, "/b", SelfL{})
-		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; rename the type`},
 		"transformer": {func(a *API) { registerGet(a, "/b", SelfST{}) },
 			"adapters/huma: huma.SelfST holds itself: its elements reach huma.SelfST again through pointers, slices, arrays or maps with no struct between, " +
 				"which huma describes inline from its SchemaTransformer, with no $ref to end it; wrap the recursive part in a named struct type"},
@@ -593,4 +682,41 @@ func TestSelfHeldResponseBodyPanics(t *testing.T) {
 			assertPanicsWith(t, c.want, func() { c.register(a) })
 		})
 	}
+	// A component of its own bound with RegisterType alone is a dangling $ref,
+	// so renaming is the only fix offered.
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"bound name": {func(a *API) {
+			a.Components().Add("SelfL", apidoc.RawFragment(map[string]any{"type": "object"}))
+			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "SelfL")
+			registerGet(a, "/b", SelfL{})
+		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; rename the type`},
+		"bound member name": {func(a *API) {
+			a.Components().Add("SelfPB", apidoc.RawFragment(map[string]any{"type": "object"}))
+			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "SelfPB")
+			registerGet(a, "/b", SelfPA{})
+		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set binds to another type; rename the type`},
+		"taken name": {func(a *API) {
+			type SelfL map[string]SelfL
+			registerGet(a, "/a", SelfL{})
+			registerGet(a, "/b", SelfL2{})
+		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set already gives a different schema ` +
+			`(apidoc: component "SelfL" re-registered with a different schema); rename the type`},
+		"taken member name": {func(a *API) {
+			type SelfPB map[string]SelfPB
+			registerGet(a, "/a", SelfPB{})
+			registerGet(a, "/b", SelfPA{})
+		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set already gives a different schema ` +
+			`(apidoc: component "SelfPB" re-registered with a different schema); rename the type`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := selfHeldAPI(t)
+			assertPanicsExactly(t, c.want, func() { c.register(a) })
+		})
+	}
 }
+
+// SelfL2 is SelfL under a name a function's own SelfL does not shadow.
+type SelfL2 = SelfL

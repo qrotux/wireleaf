@@ -608,7 +608,11 @@ Contracts and gotchas:
   (`struct{ X L; Body int }`, embedded, `json:"-"` or `hidden:"true"`
   included), which huma's search for response headers follows without end:
   `wfhuma.Register` with the bridge registry refuses it naming the field, and
-  `humav2.Register` directly stays unprotected.
+  `humav2.Register` directly stays unprotected. huma does not enter a named
+  header field's struct (`struct{ X W; Body int }`), but asks the registry for
+  its schema as it asks for a body's, so the bridge refuses a self-holding
+  field of that struct by the request rule; `wfhuma.Register` refuses it
+  first, naming the header field.
   In the response body of an operation `wfhuma.Register` registers, a named
   slice, array or map on such a cycle is described by the component the
   reflector defines for it when a struct field holds it, whose `$ref` ends the
@@ -616,9 +620,11 @@ Contracts and gotchas:
   writes: `Body L` is `L`'s `$ref` or null, with `L` an array of `L` or null,
   and `[]L`, `map[string]L`, `*L` and `type S []*S` reach a component the
   same way. That component has no Go type, so `TypeFromRef` answers none for
-  it. A self-holding container whose schema huma takes from a
-  `SchemaProvider`, or which a text write method `encoding/json` calls at its
-  position writes whole, is not walked into and keeps that answer. A JSON
+  it. A self-holding container on a cycle with a `SchemaProvider` type, where
+  huma's schema stops at the provider (`type A []B; type B []A` with `B` a
+  provider, as `Body A` or `Body []B`), or which a text write method
+  `encoding/json` calls at its position writes whole, is not walked into and
+  keeps that answer. A JSON
   write method needs the acknowledgement in `Reflector.Marshalers` the
   reflector asks for, as it does inline. One with `UnmarshalText` and no write
   method needs none: `encoding/json` writes its Go shape and a response is
@@ -634,12 +640,13 @@ Contracts and gotchas:
   writes its elements while the reflector's component describes the method's
   bytes, with the fix to hold it through a pointer there (`Body *L`,
   `map[K]*L`) or give the method a value receiver; one whose schema huma
-  builds inline from a `SchemaTransformer`; and one whose component name the
-  set binds to another type. huma walks no output type and the reflector
-  describes any other self-holding field with a component that refers to
-  itself, so `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }``
-  register as that response body and are refused as a request body. The
-  panic gives the reason of its side.
+  builds inline from a `SchemaTransformer`; and one whose component name, or
+  that of a type on its cycle, the set binds to another type or gives another
+  schema, with the fix to rename the type. huma walks no output type and the
+  reflector describes any other self-holding field with a component that refers
+  to itself, so `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }``
+  register as that response body and are refused as a request body. The panic
+  gives the reason of its side.
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
   its elements) from huma, both with `minItems` and `maxItems` `N`, a
@@ -1165,16 +1172,17 @@ body structs and named types whose declared schema is a `$ref`, a response
 struct held by value (a body, a map value, an array element) whose write method
 needs a pointer (through `Register`), a reached struct named like a component
 the set binds to another type, node wrappers reaching the reflector,
-unregistered `Node[W]`, a body, input or output field or struct field that
-holds itself through slices, arrays, maps or pointers alone (an input or output
-field through `Register` with the bridge registry; in a response body through
+unregistered `Node[W]`, a body, input or output field or struct field that holds
+itself through slices, arrays, maps or pointers alone (an input or output field
+through `Register` with the bridge registry; in a response body through
 `Register` only where the reflector does not describe it: a pointer cycle, a
 pointer-receiver write method met by value, a `SchemaTransformer`, a component
-name the set binds to another type), a parameter tag the reflector refuses
-(through `Register`), `BridgeOf`/`operationAt` on a wrong document,
-library-component name conflicts. Errors (returned): `BuildInto`'s verify, clash, and wiring
-checks; `toHuma` on an unrepresentable type array (surfaced as a panic at wiring
-time for query-parameter and declared request-body schemas).
+name the set binds to another type or gives another schema), a parameter tag the
+reflector refuses (through `Register`), `BridgeOf`/`operationAt` on a wrong
+document, library-component name conflicts. Errors (returned): `BuildInto`'s
+verify, clash, and wiring checks; `toHuma` on an unrepresentable type array
+(surfaced as a panic at wiring time for query-parameter and declared
+request-body schemas).
 For a component, `Registry.schemaFor` converts on use and caches only a
 successful conversion: a struct-bound component (served typed) whose type array
 has no huma form panics on every validated request and every document fetch, and
