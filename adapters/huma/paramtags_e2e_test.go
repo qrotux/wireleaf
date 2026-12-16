@@ -2,6 +2,7 @@ package huma
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -310,9 +311,9 @@ type ParamTagsCodecInput struct {
 	C ParamTagsCodec `query:"c" minimum:"0"`
 }
 
-// TestParamTagsPanicText pins the exact panic text: the holder path the
-// bridge built is trimmed off the reflector's error, and an error the holder
-// does not prefix keeps the reflector's full text.
+// TestParamTagsPanicText pins the exact panic text: the parameter's name
+// replaces the holder path of the reflector's error, and an error without
+// that location keeps the reflector's full text.
 func TestParamTagsPanicText(t *testing.T) {
 	panicText := func(a *API, register func(*API)) (msg string) {
 		defer func() { msg = fmt.Sprint(recover()) }()
@@ -342,5 +343,48 @@ func TestParamTagsPanicText(t *testing.T) {
 		"github.com/qrotux/wireleaf/adapters/huma.ParamTagsCodec (json.Marshaler)"
 	if got != wantFallback {
 		t.Fatalf("panic = %q, want %q", got, wantFallback)
+	}
+}
+
+// wrappingReflector is the default reflector with each PathError it returns
+// wrapped as the reflector wraps a tag error read under the root.
+type wrappingReflector struct{ inner reflector.Reflector }
+
+func (w *wrappingReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	out, err := w.inner.ReflectComponents(types, overrides)
+	if pe := (*reflector.PathError)(nil); errors.As(err, &pe) {
+		err = fmt.Errorf("reflector: reflecting %v: %w", types[0], err)
+	}
+	return out, err
+}
+
+// TestParamTagsLocation pins that the panic names the parameter in place of
+// the holder path of the reflector's PathError, also under the "reflecting
+// <holder>" wrapper, which no tag the bridge forwards makes the default
+// reflector add today.
+func TestParamTagsLocation(t *testing.T) {
+	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[struct {
+		X int8 `json:"x" maximum:"1000"`
+	}]()}, nil)
+	var pe *reflector.PathError
+	if !errors.As(err, &pe) {
+		t.Fatalf("the reflector refuses maximum:\"1000\" on an int8 with %v, want a *reflector.PathError", err)
+	}
+	want := "adapters/huma: parameter x (field Loose of huma.ParamTagsNamedInput): " + pe.Err.Error()
+	for name, r := range map[string]apidoc.Reflector{"plain": &reflector.Reflector{}, "wrapped": &wrappingReflector{}} {
+		t.Run(name, func(t *testing.T) {
+			a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(r)))
+			_, h := humatest.New(t, a.Config())
+			a.Attach(h)
+			got := func() (msg string) {
+				defer func() { msg = fmt.Sprint(recover()) }()
+				Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+					func(context.Context, *ParamTagsNamedInput) (*struct{}, error) { return nil, nil })
+				return ""
+			}()
+			if got != want {
+				t.Fatalf("panic = %q, want %q", got, want)
+			}
+		})
 	}
 }

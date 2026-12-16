@@ -1,12 +1,14 @@
 package huma
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 // The tags huma's SchemaFromField applies to a parameter schema that the
@@ -104,9 +106,10 @@ func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name st
 	overrides := b.c.TypeNames()
 	overrides[hold] = d.Name() + "Hold"
 	if _, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
-		// The bridge built the holder path prefix itself, so the exact trim is
-		// deterministic; an error without it keeps the reflector's full text.
-		msg := strings.TrimPrefix(err.Error(), "reflector: "+hold.String()+".v: ")
+		msg := err.Error()
+		if pe := (*reflector.PathError)(nil); errors.As(err, &pe) && pe.Path == hold.String()+".v" {
+			msg = pe.Err.Error()
+		}
 		panic(fmt.Sprintf("adapters/huma: parameter %s (field %s of %v): %s", name, f.Name, owner, msg))
 	}
 }
