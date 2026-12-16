@@ -387,19 +387,60 @@ type wireJSONToMap map[string]int
 
 func (wireJSONToMap) MarshalJSONTo() {}
 
-// Kept out of the oracle: a nil Appender marshals as null under the v1 encoder,
-// and JSONTo's MarshalJSONTo signature matches no encoder, yet both stay Plain
-// because the policy counts any codec method that may decide the nil.
+// Kept out of the oracle: JSONTo's MarshalJSONTo signature matches no encoder,
+// so it stays Plain on v2 although encoding/json writes null; the policy counts
+// any method of that name there. On legacy neither method is called, so both
+// fields are Null.
 type wireCodecFixture struct {
 	Appender wireAppenderSlice `json:"appender"`
 	JSONTo   wireJSONToMap     `json:"jsonTo"`
 }
 
 func TestDefaultNullabilityCodecMethods(t *testing.T) {
+	want := VerdictPlain
+	if !hasV2() {
+		want = VerdictNull
+	}
 	ty := reflect.TypeFor[wireCodecFixture]()
 	for i := range ty.NumField() {
-		if got := DefaultNullability(ty.Field(i)); got != VerdictPlain {
-			t.Errorf("%s: got %v want %v", ty.Field(i).Name, got, VerdictPlain)
+		if got := DefaultNullability(ty.Field(i)); got != want {
+			t.Errorf("%s: got %v want %v", ty.Field(i).Name, got, want)
+		}
+	}
+}
+
+type appendTextVal []int
+
+func (appendTextVal) AppendText(b []byte) ([]byte, error) { return append(b, "x"...), nil }
+
+type appendTextPtr []int
+
+func (*appendTextPtr) AppendText(b []byte) ([]byte, error) { return append(b, "x"...), nil }
+
+type appendTextFixture struct {
+	Val appendTextVal `json:"val"`
+	Ptr appendTextPtr `json:"ptr"`
+}
+
+// Pins that AppendText counts as writing nil only where encoding/json calls it:
+// a nil slice is null exactly when the verdict is Null. The holder is marshalled
+// by pointer so the pointer-receiver field is addressable.
+func TestWritesOwnNilAppendText(t *testing.T) {
+	b, err := json.Marshal(&appendTextFixture{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var written map[string]json.RawMessage
+	if err := json.Unmarshal(b, &written); err != nil {
+		t.Fatal(err)
+	}
+	ty := reflect.TypeFor[appendTextFixture]()
+	for i := range ty.NumField() {
+		f := ty.Field(i)
+		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		isNull := string(written[key]) == "null"
+		if got := DefaultNullability(f) == VerdictNull; got != isNull {
+			t.Errorf("%s: verdict null %v, but encoding/json wrote %s", f.Name, got, b)
 		}
 	}
 }

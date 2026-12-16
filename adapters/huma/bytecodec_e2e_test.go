@@ -99,7 +99,7 @@ func checkByteCodecs(t *testing.T) {
 		checkByteCodec[ByteAppendSlice](t, byteString)
 	} else {
 		checkByteCodec[ByteAppendArr](t, byteArray4)
-		checkByteCodec[ByteAppendSlice](t, byteBase64)
+		checkByteCodec[ByteAppendSlice](t, `{"contentEncoding":"base64","type":["string","null"]}`)
 	}
 	checkByteCodec[[4]byte](t, byteArray4)
 	ptrAppend := `{"type":["string","null"]}`

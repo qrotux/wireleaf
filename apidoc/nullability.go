@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"sync"
 )
 
 // Verdict classifies a wire-struct field's nullability under the ONE policy
@@ -102,12 +103,32 @@ var (
 	textAppenderType  = reflect.TypeFor[encoding.TextAppender]()
 )
 
+// appendTextProbe has only AppendText, which encoding/json calls only when it
+// is backed by encoding/json/v2.
+type appendTextProbe struct{}
+
+func (appendTextProbe) AppendText(b []byte) ([]byte, error) { return append(b, 'x'), nil }
+
+// hasV2 reports whether the linked encoding/json is backed by encoding/json/v2;
+// core cannot import jsonshape's probe, which lives in a separate module.
+var hasV2 = sync.OnceValue(func() bool {
+	out, err := json.Marshal(appendTextProbe{})
+	return err == nil && len(out) > 0 && out[0] == '"'
+})
+
 // writesOwnNil reports whether a codec method may decide how a nil value is
-// written. Pointer receivers and the methods only one encoder honours count too,
-// so the answer errs towards a non-null verdict.
+// written. Pointer receivers count too, and AppendText and MarshalJSONTo only
+// where encoding/json calls them, so the answer errs towards a non-null verdict.
 func writesOwnNil(t reflect.Type) bool {
+	v2 := hasV2()
 	for _, c := range []reflect.Type{t, reflect.PointerTo(t)} {
-		if c.Implements(jsonMarshalerType) || c.Implements(textMarshalerType) || c.Implements(textAppenderType) {
+		if c.Implements(jsonMarshalerType) || c.Implements(textMarshalerType) {
+			return true
+		}
+		if !v2 {
+			continue
+		}
+		if c.Implements(textAppenderType) {
 			return true
 		}
 		if _, ok := c.MethodByName("MarshalJSONTo"); ok {
