@@ -950,6 +950,27 @@ type (
 		_ struct{} `minProperties:"-1"`
 		A int      `json:"a"`
 	}
+	kvWideMaximum struct {
+		V float64 `json:"v" maximum:"1e400"`
+	}
+	kvWideInt8Minimum struct {
+		V int8 `json:"v" minimum:"-1e400"`
+	}
+	kvWideFormatMaximum struct {
+		V int32 `json:"v" format:"uint16" exclusiveMaximum:"1e400"`
+	}
+	kvWideItemsMultipleOf struct {
+		V []float64 `json:"v" items.multipleOf:"1e400"`
+	}
+	kvWideNumber struct {
+		V json.Number `json:"v" maximum:"1e400"`
+	}
+	kvNegativeZero struct {
+		V float64 `json:"v" minimum:"-0" exclusiveMaximum:"-0.0"`
+	}
+	kvItemsNegativeZero struct {
+		V []int `json:"v" items.maximum:"-0"`
+	}
 )
 
 // TestKeywordValues pins the refused keyword values: a negative count and a
@@ -998,6 +1019,18 @@ func TestKeywordValues(t *testing.T) {
 			"reflector: kvItemsZeroMultipleOf.v: tag items.multipleOf value 0 is not positive", true},
 		{"negative count on a blank field", roots(reflect.TypeFor[kvBlankMinProperties]()),
 			"reflector: kvBlankMinProperties._: tag minProperties value -1" + negative, true},
+		// A number beyond float64 is out of range for the kind, or the format
+		// beside it, on an integer node of an integer kind, else for float64.
+		{"maximum beyond float64", roots(reflect.TypeFor[kvWideMaximum]()),
+			"reflector: kvWideMaximum.v: tag maximum value 1e400 is out of range for float64", true},
+		{"minimum beyond float64 on int8", roots(reflect.TypeFor[kvWideInt8Minimum]()),
+			"reflector: kvWideInt8Minimum.v: tag minimum value -1e400 is out of range for int8", true},
+		{"exclusiveMaximum beyond float64 beside a uint16 format", roots(reflect.TypeFor[kvWideFormatMaximum]()),
+			"reflector: kvWideFormatMaximum.v: tag exclusiveMaximum value 1e400 is out of range for uint16", true},
+		{"items.multipleOf beyond float64", roots(reflect.TypeFor[kvWideItemsMultipleOf]()),
+			"reflector: kvWideItemsMultipleOf.v: tag items.multipleOf value 1e400 is out of range for float64", true},
+		{"maximum beyond float64 on json.Number", roots(reflect.TypeFor[kvWideNumber]()),
+			"reflector: kvWideNumber.v: tag maximum value 1e400 is out of range for float64", true},
 		{"padded integer default", roots(reflect.TypeFor[kvIntDefault]()),
 			`reflector: kvIntDefault.v: tag default value " 5" is not an integer, the JSON type the field is written as`, true},
 		{"padded integer const", roots(reflect.TypeFor[kvIntConst]()),
@@ -1016,6 +1049,10 @@ func TestKeywordValues(t *testing.T) {
 			prop("kvStringDefault", `{"type":"string","default":" 5"}`), false},
 		{"zero counts", roots(reflect.TypeFor[kvZeroCounts]()),
 			prop("kvZeroCounts", `{"type":"string","maxLength":0}`), false},
+		{"negative zero bounds", roots(reflect.TypeFor[kvNegativeZero]()),
+			prop("kvNegativeZero", `{"type":"number","minimum":0,"exclusiveMaximum":0}`), false},
+		{"negative zero items.maximum", roots(reflect.TypeFor[kvItemsNegativeZero]()),
+			prop("kvItemsNegativeZero", `{"type":["array","null"],"items":{"type":"integer","maximum":0,"format":"int64"}}`), false},
 		{"array default with inner spaces", roots(reflect.TypeFor[kvArrayDefault]()),
 			prop("kvArrayDefault", `{"type":["array","null"],"items":{"type":"integer","format":"int64"},"default":[1,2]}`), false},
 	})
@@ -1034,13 +1071,35 @@ type (
 	eaString struct {
 		V string `json:"v" examples:"\"a\""`
 	}
+	eaLeading struct {
+		V int `json:"v" examples:" [1]"`
+	}
+	eaTrailing struct {
+		V int `json:"v" examples:"[1]\n"`
+	}
+	eaItemsLeading struct {
+		V []int `json:"v" items.examples:"\t[1]"`
+	}
+	eaEmpty struct {
+		V int `json:"v" examples:"[]"`
+	}
+	eaItemsEmpty struct {
+		V []int `json:"v" items.examples:"[]"`
+	}
+	eaInner struct {
+		V int `json:"v" examples:"[1, 2]"`
+	}
 )
 
 // TestExamplesArray pins that an examples tag, at any prefix, is a JSON
-// array: valid JSON of another shape, null included, is refused rather than
-// dropped or read as a list.
+// array of at least one value, written without surrounding whitespace: valid
+// JSON of another shape, null included, is refused rather than dropped or
+// read as a list.
 func TestExamplesArray(t *testing.T) {
-	const notArray = " is not a JSON array; examples takes a JSON array of values"
+	const (
+		notArray = " is not a JSON array; examples takes a JSON array of values"
+		spaces   = " has surrounding spaces; write the list without them"
+	)
 	checkReaches(t, []reachCase{
 		{"null", roots(reflect.TypeFor[eaNull]()),
 			"reflector: eaNull.v: tag examples value null" + notArray, true},
@@ -1050,6 +1109,18 @@ func TestExamplesArray(t *testing.T) {
 			"reflector: eaItemsObject.v: tag items.examples value {}" + notArray, true},
 		{"string on a string", roots(reflect.TypeFor[eaString]()),
 			`reflector: eaString.v: tag examples value "a"` + notArray, true},
+		{"leading space", roots(reflect.TypeFor[eaLeading]()),
+			`reflector: eaLeading.v: tag examples value " [1]"` + spaces, true},
+		{"trailing newline", roots(reflect.TypeFor[eaTrailing]()),
+			`reflector: eaTrailing.v: tag examples value "[1]\n"` + spaces, true},
+		{"leading tab on items", roots(reflect.TypeFor[eaItemsLeading]()),
+			`reflector: eaItemsLeading.v: tag items.examples value "\t[1]"` + spaces, true},
+		{"empty", roots(reflect.TypeFor[eaEmpty]()),
+			"reflector: eaEmpty.v: tag examples lists no values", true},
+		{"empty on items", roots(reflect.TypeFor[eaItemsEmpty]()),
+			"reflector: eaItemsEmpty.v: tag items.examples lists no values", true},
+		{"inner space", roots(reflect.TypeFor[eaInner]()),
+			`{"eaInner":{"type":"object","properties":{"v":{"type":"integer","format":"int64","examples":[1,2]}},"required":["v"]}}`, false},
 	})
 }
 

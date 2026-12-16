@@ -228,10 +228,9 @@ func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[str
 	if !kindChecked(t, types) {
 		return nil
 	}
-	name := t.Kind().String()
+	name := rangeName(t, types, tag, prefix)
 	lo, hi := intRange(kindSize(t.Kind()))
 	if f := tagFormat(t, types, tag, prefix); f != nil {
-		name = f.name
 		lo, hi = f.bounds()
 	}
 	one := big.NewInt(1)
@@ -261,6 +260,19 @@ func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[str
 		}
 	}
 	return nil
+}
+
+// rangeName names the range a number keyword under prefix is held to: that of
+// the integer format tag beside it or of t's integer kind on a node that
+// writes an integer, else float64's.
+func rangeName(t reflect.Type, types []string, tag reflect.StructTag, prefix string) string {
+	if !kindChecked(t, types) {
+		return reflect.Float64.String()
+	}
+	if f := tagFormat(t, types, tag, prefix); f != nil {
+		return f.name
+	}
+	return t.Kind().String()
 }
 
 // intRange is the range of the integers of size bits, signed or not.

@@ -116,6 +116,9 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 	var (
 		errs []string
 		c    conversion
+		// wide are the number keywords beyond a float64, refused once the
+		// keyword is known to apply.
+		wide []string
 	)
 	for _, d := range dialectKeys {
 		name := prefix + d.key
@@ -133,9 +136,17 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 			kw[d.key] = raw
 		case 'f':
 			v, err := strconv.ParseFloat(raw, 64)
+			if errors.Is(err, strconv.ErrRange) {
+				wide = append(wide, d.key)
+				continue
+			}
 			if err != nil {
 				errs = append(errs, fmt.Sprintf("failed to parse float value %s in tag %s: %v", raw, name, err))
 				continue
+			}
+			// A -0 bounds or divides as 0 does and is written as 0.
+			if v == 0 {
+				v = 0
 			}
 			kw[d.key] = v
 		case 'i':
@@ -166,6 +177,10 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 		if err := fixedLength(n, t, tag, prefix, path); err != nil {
 			return nil, c, err
 		}
+	}
+	if len(wide) > 0 {
+		k := prefix + wide[0]
+		return nil, c, rangeErr(path, k, tag.Get(k), rangeName(t, types, tag, prefix))
 	}
 	if err := keywordValues(tag, kw, prefix, path); err != nil {
 		return nil, c, err
@@ -680,6 +695,10 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	if !ok {
 		return n, nil
 	}
+	// As for a JSON-array enum: json.Unmarshal would skip the whitespace.
+	if trimmed := strings.Trim(raw, " \t\r\n"); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
+		return nil, fmt.Errorf("reflector: %s: tag %sexamples value %q has surrounding spaces; write the list without them", path, prefix, raw)
+	}
 	var parsed any
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		// An element's field is its trail step, named as inlineValue names it.
@@ -692,6 +711,9 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	more, ok := parsed.([]any)
 	if !ok {
 		return nil, fmt.Errorf("reflector: %s: tag %sexamples value %s is not a JSON array; examples takes a JSON array of values", path, prefix, raw)
+	}
+	if len(more) == 0 {
+		return nil, fmt.Errorf("reflector: %s: tag %sexamples lists no values", path, prefix)
 	}
 	if err := checkList(raw, more, types, t, prefix+"examples", path, nullable); err != nil {
 		return nil, err

@@ -469,7 +469,8 @@ error (see "Errors"): that nested map value has no component to refer to.
   another type, a `default`, `const`, `example`, `examples` or `enum` value of
   another type or a text no type of the node reads (`NaN` and `Inf` among
   them), or an integer value outside the Go kind's range or a number beyond a
-  `float32` or `float64` is an error (see "Flipped nodes" for the table of
+  `float32` or `float64`, a number keyword's (`maximum:"1e400"`) included, is
+  an error (see "Flipped nodes" for the table of
   keywords and types). So is a count (`minLength`, `maxLength`, `minItems`,
   `maxItems`, `minProperties`, `maxProperties`) below zero or a `multipleOf`
   at or below zero, which JSON Schema forbids; a `multipleOf`, `minimum`,
@@ -478,10 +479,12 @@ error (see "Errors"): that nested map value has no component to refer to.
   where JSON Schema expects at least one; an `enum:"null"` on a node that
   writes no string, a bare null rather than a list (a string node reads it as
   the comma list `["null"]`); an `examples` tag
-  that is JSON but not an array (`examples:"5"`, `examples:"null"`); and a `default`,
+  that is JSON but not an array (`examples:"5"`, `examples:"null"`), that is
+  an empty array (`examples:"[]"`), or that is an array with whitespace around
+  it (`examples:" [1]"`), as a JSON-array `enum` is refused; and a `default`,
   `const` or `example` text with surrounding whitespace on a node that writes
   no string (`default:" 5"` on an `int`), which a string node keeps as
-  written. An `enum` tag that is a JSON array is
+  written. A number keyword written as `-0` is written as `0`. An `enum` tag that is a JSON array is
   taken as written, its values checked so; otherwise each part of its comma list, untrimmed (`enum:"1, 2"`
   on an `int` refuses `" 2"`), is parsed by the node's JSON type: a string as
   written, an integer by `strconv.ParseInt`/`ParseUint` in the range of the Go
@@ -611,15 +614,15 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `default` or `const` that reads as JSON `null` on a typed field whose verdict admits null (`*int` with `default:"null"`, a field under a `Null` substitute), on an element that admits null (`items.default:"null"` on a `[]*int`), or on a node with no type (`any`, `json.RawMessage`) | `tag <k> value null is not supported: a null default or const cannot be written; drop the tag` | drop the tag; `example:"null"` there is written as `"examples":[null]` |
 | on an `,embed` field (Go 1.27), a dialect keyword or `enum`, `default`, `const`, `example`, `examples` or `doc` that names no node: without a prefix (`minProperties`, `description`), under `items.`, or on a `json.RawMessage` under `additionalProperties.` | `tag <k> reaches no schema: encoding/json writes an ,embed field's members in place of the field; constrain the values with additionalProperties. keys, or the object with a blank _ field` | a map's values take `additionalProperties.<k>`, the parent object a blank `_` field's keywords; otherwise drop the tag |
 | on a blank `_` field, `default`, `const`, `enum`, `doc` or any key under `items.` or `additionalProperties.` | `tag <k> is not read on a blank _ field, which sets the object's own keywords; <fix>`, `<fix>` being `use description` for `doc`, `put it on a field` for `default`, `const` and `enum`, and `put it on the slice or map field it constrains` for a key under `items.` or `additionalProperties.` | the fix the error names, or drop the tag |
-| an integer value outside the range of the field's or element's sized Go integer kind (`default:"300"` on an `int8`, `items.default:"300"` on a `[]int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| an integer value outside the range of the field's or element's sized Go integer kind (`default:"300"` on an `int8`, `items.default:"300"` on a `[]int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind); a `multipleOf`, `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix beyond a `float64` (`maximum:"1e400"`, `items.multipleOf:"1e400"`), on a node that takes the keyword, named by the Go integer kind (or the integer `format` tag beside it) on a node that writes an integer, else `float64` | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | an `enum` tag, at any prefix, comma list or JSON array, listing two values JSON writes alike (`enum:"1,true"` on a `*bool`, `enum:"1,01"` on an `int`, `enum:"1,1.0"` or `enum:"0,-0"` on a `float64`, `items.enum:"t,true"` on a `[]bool`) | `tag <k> lists <v> twice`, `<v>` the value as JSON text, `-0` written as `0` | list each value once |
-| an `enum` tag, at any prefix, that is an empty JSON array (`enum:"[]"`, `items.enum:"[]"`), or JSON `null` on a node with no type | `tag <k> lists no values` | list at least one value, or drop the tag |
+| an `enum` or `examples` tag, at any prefix, that is an empty JSON array (`enum:"[]"`, `items.enum:"[]"`, `examples:"[]"`), or an `enum` that is JSON `null` on a node with no type | `tag <k> lists no values` | list at least one value, or drop the tag |
 | an `enum` tag, at any prefix, that is JSON `null` on a typed node that writes no string (`enum:"null"` on an `int`, `items.enum:"null"` on a `[]int`); a node that writes a string reads it as the comma list `["null"]` | `tag <k> value null is a bare null, not a list; write the values as a JSON array or a comma list` | the values as a JSON array (`enum:"[1,null]"` on a `*int`) or a comma list |
-| an `enum` tag, at any prefix, that is a JSON array with JSON whitespace (space, tab, CR, LF) before or after it (`enum:" [1,2]"`, `enum:"[1,2] "`, `items.enum:" [1]"`, `enum:" [\"a\"]"` on a `string`); whitespace inside the array is kept (`enum:"[1, 2]"`), and a comma list keeps its parts as written (`enum:"a,b "` on a `string` gives `["a","b "]`) | `tag <k> value "<v>" has surrounding spaces; write the list without them`, `<v>` the tag's text | the list without the surrounding whitespace |
+| an `enum` or `examples` tag, at any prefix, that is a JSON array with JSON whitespace (space, tab, CR, LF) before or after it (`enum:" [1,2]"`, `enum:"[1,2] "`, `items.enum:" [1]"`, `enum:" [\"a\"]"` on a `string`, `examples:" [1]"`); whitespace inside the array is kept (`enum:"[1, 2]"`, `examples:"[1, 2]"`), and a comma list keeps its parts as written (`enum:"a,b "` on a `string` gives `["a","b "]`) | `tag <k> value "<v>" has surrounding spaces; write the list without them`, `<v>` the tag's text | the list without the surrounding whitespace |
 | an `examples` tag, at any prefix, whose text is JSON but not an array (`examples:"null"`, `examples:"5"`, `items.examples:"{}"`); a text that is not JSON keeps the dialect's parse error (`failed to parse examples in field <Field>: …`) | `tag <k> value <v> is not a JSON array; examples takes a JSON array of values`, `<v>` the tag's text | a JSON array (`examples:"[5]"`) |
 | a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer`, `<v>` the tag's text | a count of zero or more |
 | a `multipleOf` tag at any prefix at or below zero (`multipleOf:"0"`, `multipleOf:"-2"`) | `tag <k> value <v> is not positive`, `<v>` the tag's text | a divisor above zero |
-| a `multipleOf`, `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix that parses to `NaN` or an infinity (`maximum:"NaN"`, `items.multipleOf:"Inf"`), on a node that takes the keyword; on an `int8` this error comes before the range error | `tag <k> value <v> is not a finite number`, `<v>` the tag's text | a finite number, or no tag |
+| a `multipleOf`, `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix that names `NaN` or an infinity (`maximum:"NaN"`, `items.multipleOf:"Inf"`), on a node that takes the keyword; on an `int8` this error comes before the range error, and a number beyond a `float64` (`1e400`) is the range error | `tag <k> value <v> is not a finite number`, `<v>` the tag's text | a finite number, or no tag |
 | a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, or of the integer `format` tag beside it (`format:"uint16" maximum:"70000"` on an `int32`, named `uint16`), an integer literal judged exactly by its text and a fraction or exponent form by its `float64`; an exclusive bound may sit one outside the range (`maximum:"1000"` or `exclusiveMaximum:"129"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `exclusiveMinimum:"-2"` on a `uint16`, `maximum:"1e19"` on an `int64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
@@ -764,17 +767,17 @@ otherwise.
 - an integer value outside the kind's range, a bound tag outside it or
   outside the range of an integer `format` tag beside it (an exclusive bound
   may sit one outside), or a number beyond a `float32` or a
-  `float64` (`default:"1e400"`): `reflector: <path>: tag <k> value <v> is
-  out of range for <int8>`;
+  `float64` (`default:"1e400"`, `maximum:"1e400"`): `reflector: <path>: tag
+  <k> value <v> is out of range for <int8>`;
 - a null `default` or `const` where null is admitted or on a node with no
   type: `reflector: <path>: tag <k> value null is not supported: a null
   default or const cannot be written; drop the tag`;
 - an `enum` listing two values JSON writes alike, `0` and `-0` included:
-  `reflector: <path>: tag <k> lists <v> twice`; an `enum` that is `[]`:
-  `reflector: <path>: tag <k> lists no values`; an `enum` that is `null` on a
+  `reflector: <path>: tag <k> lists <v> twice`; an `enum` or `examples` that
+  is `[]`: `reflector: <path>: tag <k> lists no values`; an `enum` that is `null` on a
   node that writes no string: `reflector: <path>: tag <k> value null is a
   bare null, not a list; write the values as a JSON array or a comma list`;
-  a JSON-array `enum`
+  a JSON-array `enum` or `examples`
   with whitespace around it: `reflector: <path>: tag <k> value "<v>" has
   surrounding spaces; write the list without them`;
 - a count below zero: `reflector: <path>: tag <k> value <v> is negative; a
