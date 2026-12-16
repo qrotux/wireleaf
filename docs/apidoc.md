@@ -93,16 +93,19 @@ reflector. In precedence order:
    `*json.RawMessage`), whose nil pointer is omitted and nil element written
    as `null`: both are `VerdictOptionalNull` (may be absent, may be null),
    unless the pointer implements `encoding.TextMarshaler` and neither
-   `json.Marshaler` nor a `MarshalJSONTo` method on a slice or map, whose text
-   is never `null`.
+   `json.Marshaler` nor a `MarshalJSONTo(*jsontext.Encoder) error` method that
+   `encoding/json` calls (the v2 build only) on a slice or map, whose text is
+   never `null`.
 2. `omitempty` on a struct (`time.Time` included) or an array of positive
    length omits nothing, so it is ignored and the rules below apply.
 3. A pointer or an interface: `VerdictNull` (present, may be null).
 4. A slice or map (`[]byte` included) whose type has no `MarshalJSON`,
    `MarshalText`, `AppendText` or `MarshalJSONTo` on `T` or `*T`:
    `VerdictNull`, since `encoding/json` writes a nil one as `null`. `AppendText`
-   and `MarshalJSONTo` count only where the linked `encoding/json` calls them
-   (Go 1.27's default build); under `GOEXPERIMENT=nojsonv2` they do not.
+   and `MarshalJSONTo(*jsontext.Encoder) error` count only where the linked
+   `encoding/json` calls them (Go 1.27's default build); under
+   `GOEXPERIMENT=nojsonv2`, or with another `MarshalJSONTo` signature, they do
+   not.
 5. Anything else: `VerdictPlain`.
 
 Callers must filter `json:"-"` and unexported fields first. The codec check in
@@ -110,10 +113,8 @@ rule 4 errs towards a non-null verdict: any such method on `T` or `*T` makes
 the field `VerdictPlain`, but `encoding/json` still writes `null` for a nil
 value whenever it does not call the method. That happens for a pointer-receiver
 method when the enclosing struct is marshalled by value (the field is not
-addressable), and for a `MarshalJSONTo` the encoder does not recognise; the document then lacks a
-`null` the wire carries. An
-`omitzero` slice or map type whose own `IsZero` reports false for nil is
-`VerdictOptional` though it is written as `null`.
+addressable); the document then lacks a `null` the wire carries. An `omitzero`
+slice or map type whose own `IsZero` reports false for nil is `VerdictOptional` though it is written as `null`.
 
 A nullable reference with annotations (`title`, `description`, `default`,
 `examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them

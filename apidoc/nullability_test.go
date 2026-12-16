@@ -127,8 +127,8 @@ func (jsonTextMap) MarshalJSON() ([]byte, error) { return []byte(`"j"`), nil }
 func (jsonTextMap) MarshalText() ([]byte, error) { return []byte("x"), nil }
 
 // jsonToTextSlice's MarshalJSONTo has the wrong signature, so every encoder
-// writes the text, yet the policy matches the method by name and documents null
-// as a superset; nullability_jsonv2_test.go pins one that writes null.
+// writes the text and the policy does not count it; nullability_jsonv2_test.go
+// pins one with the jsontext signature that writes null.
 type jsonToTextSlice []int
 
 func (jsonToTextSlice) MarshalText() ([]byte, error) { return []byte("t"), nil }
@@ -191,7 +191,7 @@ var ptrNilableCases = []struct {
 	// A json.Marshaler may write null, so the policy documents it nullable; this
 	// one never does, which the document permits as a superset.
 	{"JSONMap", VerdictOptionalNull, `"j"`, true},
-	{"JSONTo", VerdictOptionalNull, `"t"`, true},
+	{"JSONTo", VerdictOptional, `"t"`, false},
 }
 
 func TestNullabilityPointerToNilable(t *testing.T) {
@@ -388,23 +388,23 @@ type wireJSONToMap map[string]int
 func (wireJSONToMap) MarshalJSONTo() {}
 
 // Kept out of the oracle: JSONTo's MarshalJSONTo signature matches no encoder,
-// so it stays Plain on v2 although encoding/json writes null; the policy counts
-// any method of that name there. On legacy neither method is called, so both
-// fields are Null.
+// so the policy does not count it and it is Null on both builds. Appender is
+// Plain on v2 and Null on legacy, where AppendText is never called.
 type wireCodecFixture struct {
 	Appender wireAppenderSlice `json:"appender"`
 	JSONTo   wireJSONToMap     `json:"jsonTo"`
 }
 
 func TestDefaultNullabilityCodecMethods(t *testing.T) {
-	want := VerdictPlain
+	wantAppender := VerdictPlain
 	if !hasV2() {
-		want = VerdictNull
+		wantAppender = VerdictNull
 	}
 	ty := reflect.TypeFor[wireCodecFixture]()
-	for i := range ty.NumField() {
-		if got := DefaultNullability(ty.Field(i)); got != want {
-			t.Errorf("%s: got %v want %v", ty.Field(i).Name, got, want)
+	for name, want := range map[string]Verdict{"Appender": wantAppender, "JSONTo": VerdictNull} {
+		f, _ := ty.FieldByName(name)
+		if got := DefaultNullability(f); got != want {
+			t.Errorf("%s: got %v want %v", name, got, want)
 		}
 	}
 }
@@ -442,5 +442,33 @@ func TestWritesOwnNilAppendText(t *testing.T) {
 		if got := DefaultNullability(f) == VerdictNull; got != isNull {
 			t.Errorf("%s: verdict null %v, but encoding/json wrote %s", f.Name, got, b)
 		}
+	}
+}
+
+type localEncoder struct{}
+
+type foreignJSONToSlice []int
+
+func (foreignJSONToSlice) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+func (foreignJSONToSlice) MarshalJSONTo(*localEncoder) error { return nil }
+
+type foreignJSONToFixture struct {
+	F *foreignJSONToSlice `json:"f,omitempty"`
+}
+
+// Pins that a MarshalJSONTo whose parameter is not a *jsontext.Encoder is never
+// called: the pointer to a nil slice is written as MarshalText's string.
+func TestNullabilityForeignJSONToMatchesEncodingJSON(t *testing.T) {
+	f, _ := reflect.TypeFor[foreignJSONToFixture]().FieldByName("F")
+	if got := DefaultNullability(f); got != VerdictOptional {
+		t.Errorf("verdict %v, want %v", got, VerdictOptional)
+	}
+	b, err := json.Marshal(foreignJSONToFixture{F: new(foreignJSONToSlice)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(b), `{"f":"t"}`; got != want {
+		t.Fatalf("got %s want %s", got, want)
 	}
 }

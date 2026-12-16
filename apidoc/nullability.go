@@ -60,10 +60,8 @@ func DefaultNullability(f reflect.StructField) Verdict {
 			case reflect.Slice, reflect.Map:
 				// encoding/json writes MarshalText's string for a nil slice or
 				// map, never null, unless MarshalJSON or MarshalJSONTo takes
-				// precedence. MarshalJSONTo is matched by name because
-				// encoding/json/jsontext builds only under goexperiment.jsonv2.
-				_, jsonTo := f.Type.MethodByName("MarshalJSONTo")
-				if jsonTo || !f.Type.Implements(textMarshalerType) || f.Type.Implements(jsonMarshalerType) {
+				// precedence.
+				if hasJSONTo(f.Type) || !f.Type.Implements(textMarshalerType) || f.Type.Implements(jsonMarshalerType) {
 					return VerdictOptionalNull
 				}
 			}
@@ -101,6 +99,7 @@ var (
 	jsonMarshalerType = reflect.TypeFor[json.Marshaler]()
 	textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
 	textAppenderType  = reflect.TypeFor[encoding.TextAppender]()
+	errorType         = reflect.TypeFor[error]()
 )
 
 // appendTextProbe has only AppendText, which encoding/json calls only when it
@@ -115,6 +114,26 @@ var hasV2 = sync.OnceValue(func() bool {
 	out, err := json.Marshal(appendTextProbe{})
 	return err == nil && len(out) > 0 && out[0] == '"'
 })
+
+// hasJSONTo reports whether encoding/json calls a MarshalJSONTo method of t:
+// only the v2 build does, and only for MarshalJSONTo(*jsontext.Encoder) error.
+// The parameter is matched by package path because encoding/json/jsontext builds
+// only under goexperiment.jsonv2.
+func hasJSONTo(t reflect.Type) bool {
+	if !hasV2() {
+		return false
+	}
+	m, ok := t.MethodByName("MarshalJSONTo")
+	if !ok {
+		return false
+	}
+	ft := m.Type
+	if ft.NumIn() != 2 || ft.NumOut() != 1 || ft.Out(0) != errorType {
+		return false
+	}
+	in := ft.In(1)
+	return in.Kind() == reflect.Pointer && in.Elem().PkgPath() == "encoding/json/jsontext"
+}
 
 // writesOwnNil reports whether a codec method may decide how a nil value is
 // written. Pointer receivers count too, and AppendText and MarshalJSONTo only
@@ -131,7 +150,7 @@ func writesOwnNil(t reflect.Type) bool {
 		if c.Implements(textAppenderType) {
 			return true
 		}
-		if _, ok := c.MethodByName("MarshalJSONTo"); ok {
+		if hasJSONTo(c) {
 			return true
 		}
 	}
