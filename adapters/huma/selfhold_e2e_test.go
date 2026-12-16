@@ -292,31 +292,50 @@ func TestSelfHeldResponseBodyRegisters(t *testing.T) {
 
 // A self-holding container is not walked into where huma takes its schema
 // from a SchemaProvider, or where encoding/json calls a text write method,
-// which writes it whole. A JSON write method's Go shape and the Go shape of
-// one with UnmarshalText alone are the reflector's to describe, so each needs
-// the acknowledgement the reflector asks for.
+// which writes it whole. A JSON write method's Go shape is the reflector's to
+// describe, so it needs the acknowledgement the reflector asks for.
 func TestSelfHeldCodecResponseBody(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
-	a, h := selfHeldAPI(t, reflect.TypeFor[SelfJSON](), reflect.TypeFor[SelfUText]())
+	a, h := selfHeldAPI(t, reflect.TypeFor[SelfJSON]())
 	registerGet(a, "/sp", SelfSP{{}})
 	registerGet(a, "/text", SelfText{{}})
 	registerGet(a, "/ptr-text", &SelfPtrText{{}})
 	registerGet(a, "/ptr-texts", []SelfPtrText{{}})
 	registerGet(a, "/ptr-map", &SelfPtrMap{})
 	registerGet(a, "/json", SelfJSON{nil, {{}}})
-	registerGet(a, "/utext", SelfUText{{}, nil})
 	checkServed(t, h, "/sp", `{"items":{"type":"array"},"type":"array"}`, `[[]]`)
 	checkServed(t, h, "/text", `{"type":"string"}`, `"t"`)
 	checkServed(t, h, "/ptr-text", `{"type":["string","null"]}`, `"t"`)
 	checkServed(t, h, "/ptr-texts", `{"items":{"type":"string"},"type":["array","null"]}`, `["t"]`)
 	checkServed(t, h, "/ptr-map", `{"type":["string","null"]}`, `"t"`)
 	checkServed(t, h, "/json", `{"$ref":"#/components/schemas/SelfJSON"}`, `[[],[[]]]`)
-	checkServed(t, h, "/utext", `{"anyOf":[{"$ref":"#/components/schemas/SelfUText"},{"enum":[null],"type":"null"}]}`, `[[],null]`)
 
 	b, _ := selfHeldAPI(t)
-	assertPanicsWith(t, "adapters/huma: describing huma.SelfUText: reflector: unacknowledged marshalers",
-		func() { registerGet(b, "/utext", SelfUText{}) })
+	assertPanicsWith(t, "adapters/huma: describing huma.SelfJSON: reflector: unacknowledged marshalers",
+		func() { registerGet(b, "/json", SelfJSON{}) })
+}
+
+// A self-holding container with UnmarshalText and no write method registers
+// as a response body with no acknowledgement, as one that does not hold
+// itself does: encoding/json writes its Go shape, which the reflector
+// describes once the bridge acknowledges it on its own copy of the
+// reflector, leaving the caller's acknowledgements as they are.
+func TestSelfHeldTextUnmarshalerResponseBody(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	acks := map[reflect.Type]bool{}
+	r := &reflector.Reflector{Marshalers: acks}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(r)))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	registerGet(a, "/utext", SelfUText{{}, nil})
+	registerGet(a, "/utext-nil", SelfUText(nil))
+	checkServed(t, h, "/utext", `{"anyOf":[{"$ref":"#/components/schemas/SelfUText"},{"enum":[null],"type":"null"}]}`, `[[],null]`)
+	checkServed(t, h, "/utext-nil", `{"anyOf":[{"$ref":"#/components/schemas/SelfUText"},{"enum":[null],"type":"null"}]}`, `null`)
+	if len(acks) != 0 || len(r.Marshalers) != 0 {
+		t.Errorf("the caller's Marshalers = %v, want it left empty", r.Marshalers)
+	}
 }
 
 // A response body is still refused where the bridge cannot describe what

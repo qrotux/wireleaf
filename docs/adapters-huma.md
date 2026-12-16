@@ -605,9 +605,13 @@ Contracts and gotchas:
   it. A self-holding container whose schema huma takes from a
   `SchemaProvider`, or which a text write method `encoding/json` calls at its
   position writes whole, is not walked into and keeps that answer. A JSON
-  write method, and `UnmarshalText` with no write method, need the
-  acknowledgement in `Reflector.Marshalers` the reflector asks for, since the
-  reflector describes the Go shape. It still panics there where nothing
+  write method needs the acknowledgement in `Reflector.Marshalers` the
+  reflector asks for, as it does inline. One with `UnmarshalText` and no write
+  method needs none: `encoding/json` writes its Go shape and a response is
+  not read, so with a `*reflector.Reflector` the bridge acknowledges such
+  types on the cycle in a copy of it for this one call, leaving the caller's
+  `Marshalers` as they are; another `apidoc.Reflector` gets no such
+  acknowledgement. It still panics there where nothing
   describes it: a cycle no named slice, array or map closes (`type P *P`,
   `type Q *[]Q`), which the reflector cannot dereference, as the body, along
   its container chain or as a field `encoding/json` writes (`struct{ P P }`);

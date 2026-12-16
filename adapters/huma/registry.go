@@ -46,6 +46,7 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -688,18 +689,36 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: t, Tag: `json:"v"`}})
 	overrides := b.c.TypeNames()
 	overrides[hold] = "wireleaf-hold"
-	comps, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides)
+	// The types on t's cycle, which the holder reaches.
+	cycle := map[reflect.Type]bool{}
+	for c := t; !cycle[c]; c = c.Elem() {
+		cycle[c] = true
+	}
+	r := b.r
+	if rr, ok := b.r.(*reflector.Reflector); ok && rr != nil {
+		// encoding/json writes the Go shape of a type with UnmarshalText and
+		// no write method, which the reflector describes once acknowledged; it
+		// refuses it for the read mismatch only, and a response is not read.
+		// The copy keeps the caller's acknowledgements as they are.
+		cp := *rr
+		cp.Marshalers = maps.Clone(rr.Marshalers)
+		for c := range cycle {
+			if cc := jsonshape.CodecOf(c); c.Kind() != reflect.Pointer && cc == readMethods(cc) && cc.UnmarshalText != jsonshape.NoMethod {
+				if cp.Marshalers == nil {
+					cp.Marshalers = map[reflect.Type]bool{}
+				}
+				cp.Marshalers[c] = true
+			}
+		}
+		r = &cp
+	}
+	comps, err := r.ReflectComponents([]reflect.Type{hold}, overrides)
 	if err != nil {
 		panic(fmt.Sprintf("adapters/huma: describing %v: %v", t, err))
 	}
 	name := reflector.ComponentName(t)
 	if _, ok := comps[name]; !ok {
 		panic(fmt.Sprintf("adapters/huma: describing %v: the reflector defines no component %q for it", t, name))
-	}
-	// The types on t's cycle, which the holder reaches.
-	cycle := map[reflect.Type]bool{}
-	for c := t; !cycle[c]; c = c.Elem() {
-		cycle[c] = true
 	}
 	names := make([]string, 0, len(comps))
 	for n := range comps {
