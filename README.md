@@ -869,7 +869,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   methods, because huma parses it by kind, and an `http.Cookie` parameter is
   the string huma parses it from: the bridge recognises one by the
   empty name hint huma builds its schema with, so a direct `Registry.Schema`
-  call with an empty hint is treated as a parameter, while a response header
+  call with an empty hint is treated as a parameter, as is the data of an
+  `sse` event registered under the empty name, while a response header
   and a multipart form field, which huma asks for under a name hint, get the
   body rule in the document though huma handles them by kind (see
   `docs/adapters-huma.md`). huma

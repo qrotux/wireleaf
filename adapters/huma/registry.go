@@ -164,7 +164,9 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Schema {
 	// huma builds a parameter's schema with an empty hint (huma.go:274) and
 	// names every body and element it asks for, except a default tag it sets
-	// by kind (huma.go:332), autopatch's struct body and a multipart form field
+	// by kind (huma.go:332), autopatch's struct body, the data of an sse event
+	// registered under the empty name (sse/sse.go:121), which gets the
+	// parameter rule though encoding/json writes it, and a multipart form field
 	// (formdata.go:221), which gets the body rule. Breaks if huma names
 	// parameters: a codec parameter would get the body rule and huma, which
 	// parses it by kind, would reject it or the wiring panic.

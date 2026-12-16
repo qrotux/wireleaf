@@ -412,7 +412,10 @@ Contracts and gotchas:
   instead of the codec rule. The exceptions are huma's own: a `default` tag,
   which huma converts with an empty hint and sets by kind, so the parameter
   answer is right there; autopatch's JSON Patch body, which resolves to a
-  reflected struct either way; and a multipart form field (below). A direct
+  reflected struct either way; the data of an `sse.Register` event under the
+  empty name, the default event, which gets the parameter rule though
+  `encoding/json` writes it, so a type with a visible `MarshalText` is
+  documented there by its kind; and a multipart form field (below). A direct
   `Registry.Schema` call with an empty hint, a `SchemaProvider`'s included, is
   treated as a parameter.
 - **A response header gets the body rule.** huma asks for a response header's
