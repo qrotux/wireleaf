@@ -357,6 +357,13 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 // and they make pointer methods visible. site carries the tags of the field
 // being walked, which never reach a definition.
 func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
+	// A struct's fields are checked in object; this catches a template value
+	// or an As.
+	if t.Kind() == reflect.Pointer {
+		if c, ok := pointerCycle(t); ok {
+			return nil, pointerCycleErr(path, c)
+		}
+	}
 	k := pointers(t)
 	at.typ = t
 	at.val = liveElem(at.val, k)
@@ -658,6 +665,42 @@ func pointers(t reflect.Type) int {
 	return k
 }
 
+// pointerCycle returns the first named type of a cycle t's element chain
+// enters when every named type on it is a pointer (type P *P, type Q *[]Q). A
+// named slice, array or map on a cycle is a definition whose $ref cuts it; a
+// named pointer is dereferenced and has nothing to define. Go has no cycle of
+// unnamed types, so the cycle holds a named one.
+func pointerCycle(t reflect.Type) (reflect.Type, bool) {
+	var chain []reflect.Type
+	for {
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		default:
+			return nil, false
+		}
+		if i := slices.Index(chain, t); i >= 0 {
+			var named reflect.Type
+			for _, c := range chain[i:] {
+				switch {
+				case c.Name() == "":
+				case c.Kind() != reflect.Pointer:
+					return nil, false
+				case named == nil:
+					named = c
+				}
+			}
+			return named, true
+		}
+		chain = append(chain, t)
+		t = t.Elem()
+	}
+}
+
+// pointerCycleErr refuses a reach of the type pointerCycle returns.
+func pointerCycleErr(path string, t reflect.Type) error {
+	return pathErrorf(path, "%v reaches itself through pointers and unnamed slices, arrays or maps only, so no component cuts its recursion; hold the recursive part in a named struct type, such as type T struct{ Items []T }, or make a named slice or map the recursive element", t)
+}
+
 func emptyOpaque() *apidoc.IRNode {
 	return &apidoc.IRNode{Kind: apidoc.KindOpaque, Opaque: json.RawMessage("{}")}
 }
@@ -697,6 +740,13 @@ func encodableKey(k reflect.Type) bool {
 // applied.
 func (w *walker) object(t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
 	val := at.val
+	// Before any check that dereferences a field's type, which never ends on
+	// type P *P.
+	for _, f := range jsonshape.Fields(t) {
+		if c, ok := pointerCycle(f.Type); ok {
+			return nil, pointerCycleErr(path+"."+f.Name, c)
+		}
+	}
 	if err := portableNames(t, path); err != nil {
 		return nil, err
 	}
@@ -1425,8 +1475,13 @@ func embedReferences(st reflect.Type, path string) error {
 		for i := range st.NumField() {
 			f := st.Field(i)
 			tag := f.Tag.Get("json")
+			if name, _, _ := strings.Cut(tag, ","); tag == "-" || name != "" || !f.Anonymous {
+				continue
+			}
+			// Only an embedded type is dereferenced: Go embeds no named
+			// pointer, so its chain ends, which on type P *P it never does.
 			et := deepIndirect(f.Type)
-			if name, _, _ := strings.Cut(tag, ","); tag == "-" || name != "" || !f.Anonymous || et.Kind() != reflect.Struct {
+			if et.Kind() != reflect.Struct {
 				continue
 			}
 			p := path + "." + f.Name
