@@ -1613,3 +1613,61 @@ func TestMapValuePlacedFromValueReach(t *testing.T) {
 		}
 	})
 }
+
+type (
+	// adSANode and adSAInner write JSON through a pointer only, so each is
+	// its fields wherever it is; adSAInner's definition is built apart while
+	// adSANode's map-value form is built, and meets adSAY there first.
+	adSANode struct {
+		L  []adSALeaf `json:"l"`
+		In adSAInner  `json:"in"`
+		Y  *adSAY     `json:"y"`
+	}
+	adSAInner struct {
+		M map[string]adSANode `json:"m"`
+	}
+	adSALeaf struct {
+		M map[string]adSANode `json:"m"`
+	}
+	adSAY struct {
+		P adP              `json:"p"`
+		M map[string]adSAY `json:"m"`
+	}
+)
+
+func (*adSANode) MarshalJSON() ([]byte, error)  { return []byte(`1`), nil }
+func (*adSAInner) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+// TestNestedFormOfTypeDefinedApart pins the nested map value error of a type
+// whose definition is first built inside another type's definition built
+// apart, in every root order.
+func TestNestedFormOfTypeDefinedApart(t *testing.T) {
+	limitStack(t)
+	wire, err := json.Marshal(&adSAY{M: map[string]adSAY{"k": {}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"p":"p","m":{"k":{"p":{"X":0},"m":null}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[adP](): true, reflect.TypeFor[adSANode](): true, reflect.TypeFor[adSAInner](): true,
+	}}
+	want := nestedMapFormWant("adSAY.m.additionalProperties", "reflector_test.adSAY", "adSAY")
+	roots := []reflect.Type{reflect.TypeFor[adSANode](), reflect.TypeFor[adSAInner]()}
+	check := func(t *testing.T, roots []reflect.Type) {
+		t.Helper()
+		if _, err := reflectWith(t, r, roots...); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", roots, err, want)
+		}
+	}
+	for _, rs := range append(permutations(roots), roots[:1]) {
+		check(t, rs)
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, rs := range append(permutations(roots), roots[:1]) {
+			check(t, rs)
+		}
+	})
+}
