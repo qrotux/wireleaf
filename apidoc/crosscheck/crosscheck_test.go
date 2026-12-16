@@ -124,12 +124,11 @@ func TestCompileDanglingRefFails(t *testing.T) {
 	}
 }
 
-// TestDanglingRefInsideExtension covers a ref that lives in an "x-" extension
-// rather than in a schema position: the rewrite walks every string, so
-// checkRefs must see it too. The fixture is also Opaque-shaped
+// TestExtensionRefIsData pins that a "$ref" inside an "x-" extension is data:
+// no target is required for it. The fixture is also Opaque-shaped
 // ("patternProperties" forces the whole fragment into one Opaque node), so this
 // exercises the marshal-then-decode path for opaque bytes.
-func TestDanglingRefInsideExtension(t *testing.T) {
+func TestExtensionRefIsData(t *testing.T) {
 	comps := map[string]apidoc.Schema{
 		"Shelf": apidoc.RawFragment(map[string]any{
 			"type": "object",
@@ -141,30 +140,47 @@ func TestDanglingRefInsideExtension(t *testing.T) {
 			},
 		}),
 	}
-	_, err := crosscheck.Compile(comps, "Shelf")
-	if err == nil {
-		t.Fatal("Compile: expected an error for a dangling ref inside x-links")
-	}
-	if !strings.Contains(err.Error(), "Owner") {
-		t.Errorf("Compile error does not name the missing component: %v", err)
-	}
-
-	// With the target present the same fixture compiles and still validates the
-	// opaque body ("patternProperties" is enforced).
-	comps["Owner"] = apidoc.RawFragment(map[string]any{
-		"type":       "object",
-		"required":   []any{"id"},
-		"properties": map[string]any{"id": map[string]any{"type": "string"}},
-	})
 	v, err := crosscheck.Compile(comps, "Shelf")
 	if err != nil {
-		t.Fatalf("Compile with Owner present: %v", err)
+		t.Fatalf("Compile: a $ref inside x-links is data, got %v", err)
 	}
 	if err := v.Validate([]byte(`{"slotA":"x"}`)); err != nil {
 		t.Errorf("Validate(good): unexpected error: %v", err)
 	}
 	if err := v.Validate([]byte(`{"slotA":7}`)); err == nil {
 		t.Error("Validate(bad): patternProperties not enforced through the Opaque path")
+	}
+}
+
+// TestConstRefIsData pins that only a "$ref" at a schema position is rewritten
+// to "#/$defs/": a const holding the document-shaped pointer keeps it verbatim,
+// while a typed "$ref" to the same component still resolves.
+func TestConstRefIsData(t *testing.T) {
+	comps := map[string]apidoc.Schema{
+		"Holder":  apidoc.RawFragment(map[string]any{"const": map[string]any{"$ref": apidoc.RefPrefix + "Leaf"}}),
+		"Pointer": apidoc.RefTo("Leaf"),
+		"Leaf":    apidoc.RawFragment(map[string]any{"type": "string"}),
+	}
+	holder, err := crosscheck.Compile(comps, "Holder")
+	if err != nil {
+		t.Fatalf("Compile(Holder): %v", err)
+	}
+	if err := holder.Validate([]byte(`{"$ref":"#/components/schemas/Leaf"}`)); err != nil {
+		t.Errorf("Validate(const verbatim): unexpected error: %v", err)
+	}
+	if err := holder.Validate([]byte(`{"$ref":"#/$defs/Leaf"}`)); err == nil {
+		t.Error("Validate(rewritten const): the const value was rewritten as a reference")
+	}
+
+	pointer, err := crosscheck.Compile(comps, "Pointer")
+	if err != nil {
+		t.Fatalf("Compile(Pointer): %v", err)
+	}
+	if err := pointer.Validate([]byte(`"x"`)); err != nil {
+		t.Errorf("Validate(Pointer good): unexpected error: %v", err)
+	}
+	if err := pointer.Validate([]byte(`7`)); err == nil {
+		t.Error("Validate(Pointer bad): the typed $ref no longer resolves to Leaf")
 	}
 }
 

@@ -372,10 +372,7 @@ func mistyped(key, want string, v any) error {
 // exotica, RawFragment is where an opaque fragment belongs.
 func assignKeyword(n *IRNode, key string, v any) error {
 	if strings.HasPrefix(key, "x-") {
-		// SetExtension is the ONE implementation: it validates the key and
-		// re-collects extRefs over the whole map, so components assembly's
-		// dangling-ref check sees a "$ref" hiding inside an extension value no
-		// matter which writer put it there.
+		// SetExtension is the ONE implementation of the key check.
 		return n.SetExtension(key, v)
 	}
 

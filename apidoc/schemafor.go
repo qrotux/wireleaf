@@ -124,11 +124,10 @@ func schemaForNode(r Reflector, node include.Resource, clientTree include.Includ
 	}
 	// A shallow clone over a FRESH Prop slice. Cloning (rather than building a
 	// bare newObject) is what KEEPS the base node's non-Props facts —
-	// AdditionalProperties, Description/Title, Extensions and their extRefs, a
-	// nullable Types widening — so the include-aware schema cannot contradict
-	// the static component, and Verify still sees every reference. Only
-	// out.Props is written below, so sharing the clone's other slices/maps with
-	// base is safe.
+	// AdditionalProperties, Description/Title, Extensions, a nullable Types
+	// widening — so the include-aware schema cannot contradict the static
+	// component, and Verify still sees every reference. Only out.Props is
+	// written below, so sharing the clone's other slices/maps with base is safe.
 	out := base.shallowClone()
 	out.Props = append([]Prop(nil), base.Props...)
 

@@ -369,7 +369,6 @@ func refsOf(n *IRNode) []string {
 			out = append(out, cur.Ref)
 		}
 		out = append(out, cur.opaqueRefs...)
-		out = append(out, cur.extRefs...)
 		return cur.forEachChild(walk)
 	}
 	_ = walk(n) // walk never returns an error; the signature is forEachChild's

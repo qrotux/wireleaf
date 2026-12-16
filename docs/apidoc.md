@@ -53,16 +53,17 @@ func (n *IRNode) MarshalJSON() ([]byte, error)
 ```
 
 `SetExtension` is the one gate every `Extensions` writer goes through: it
-refuses standard keywords and non-`x-` keys, and re-collects `$ref`s hiding
-inside extension values so `Verify` sees them. `Nullable(n *IRNode) *IRNode`
+refuses standard keywords and non-`x-` keys. An extension value is data: a
+`$ref` inside it is never read as a reference, so `Verify` neither needs nor
+checks a target for it. `Nullable(n *IRNode) *IRNode`
 (exported for external `Reflector` implementations) returns the canonical
 nullable form of a node — see "Nullability" below.
 
 ### Opaque nodes and byte-exactness
 
 An opaque node wraps a fragment the IR does not model. Its bytes are validated
-as JSON, scanned once for `$ref` occurrences (which still participate in
-`Verify`), and thereafter held **byte-exact**: `MarshalJSON` returns a copy of
+as JSON, scanned once for `$ref` at schema positions (which still participate
+in `Verify`), and thereafter held **byte-exact**: `MarshalJSON` returns a copy of
 the original bytes, nothing inside them is reshaped, inlined, or re-escaped.
 The flip side: an opaque node may carry no other fields, cannot be addressed by
 `Set`, is never inlined as an auxiliary, and `Describe` on an opaque property
@@ -291,8 +292,11 @@ var ErrInvalidComponentName error
   handing it to assembly.
 - `Verify` reports **every** unresolved `$ref` at once. A ref resolves when it
   names a registered entry or an `ExternalRefs` whitelist member. The walk
-  covers all typed sub-schemas plus refs collected from opaque bytes and from
-  extension values.
+  covers all typed sub-schemas plus the refs at schema positions of opaque
+  bytes: the JSON Schema 2020-12 applicators and the draft-7 `definitions`,
+  `dependencies`, `additionalItems` and array `items`. A `$ref` inside data
+  (`const`, `enum`, `default`, `examples`, an `x-` value or any unknown key)
+  is not a reference and is not checked.
 - `Merge` inserts each fragment into `dst` (a `components/schemas` map) in
   sorted name order, as `json.RawMessage` produced by the component's own
   `MarshalJSON` — never a generic map. A name already in `dst` is an error,
@@ -720,8 +724,10 @@ that answers the one question the doc layer cannot answer about itself: does a
 sample a handler actually returns satisfy the emitted component?
 `crosscheck.Compile(components map[string]apidoc.Schema, name string)` places
 every component under `$defs` of one synthetic draft-2020-12 root, rewrites
-`#/components/schemas/X` pointers to `#/$defs/X` (inside extensions too), and
-compiles the named component with a real validator; `(*Validator).Validate(sample []byte)`
+each `$ref` of `#/components/schemas/X` at a schema position to `#/$defs/X`
+(the same string inside data such as `const` or an `x-` value stays verbatim),
+and compiles the named component with a real validator;
+`(*Validator).Validate(sample []byte)`
 checks one sample. `format` and `contentEncoding`/`contentMediaType` are
 turned into assertions, and a dangling component ref fails compilation with
 the component named. Run it in your test suite whenever the emitted document

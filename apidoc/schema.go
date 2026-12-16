@@ -65,8 +65,8 @@ func RawFragment(m map[string]any) Schema {
 }
 
 // OpaqueFragment wraps a raw OAS-3.1 fragment VERBATIM as one opaque node: the
-// bytes are validated as JSON and scanned once for "$ref" occurrences, so a
-// reference made from inside the fragment still takes part in components
+// bytes are validated as JSON and scanned once for "$ref" at schema positions,
+// so a reference made from inside the fragment still takes part in components
 // assembly's dangling-ref check.
 //
 // It is the escape hatch for a producer that already holds bytes and whose

@@ -245,8 +245,7 @@ func TestSchemaForRejectsInArrayEdgeWithoutSubField(t *testing.T) {
 // annotatedReflector emits ONE object component carrying non-Props facts:
 // AdditionalProperties, a Description and an x- extension. Building the
 // recomputed node from scratch would silently drop all three, making the
-// include-aware schema contradict the static component (and hiding an
-// extension-borne $ref from Verify).
+// include-aware schema contradict the static component.
 type annotatedReflector struct{ scalar bool }
 
 func (a annotatedReflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*IRNode, error) {

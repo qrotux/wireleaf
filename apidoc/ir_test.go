@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -124,7 +123,6 @@ func deepCopyIR(n *IRNode) *IRNode {
 	c.Opaque = append(json.RawMessage(nil), n.Opaque...)
 	c.opaqueRefs = append([]string(nil), n.opaqueRefs...)
 	c.Extensions = maps.Clone(n.Extensions)
-	c.extRefs = slices.Clone(n.extRefs)
 	if n.Props != nil {
 		c.Props = make([]Prop, len(n.Props))
 		for i, p := range n.Props {
@@ -445,7 +443,7 @@ func TestIROpaque(t *testing.T) {
 	})
 
 	t.Run("collects nested refs", func(t *testing.T) {
-		n, err := newOpaque(json.RawMessage(`{"a":{"$ref":"#/components/schemas/X"}}`))
+		n, err := newOpaque(json.RawMessage(`{"properties":{"a":{"$ref":"#/components/schemas/X"}}}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -495,6 +493,20 @@ func TestIROpaque(t *testing.T) {
 		}
 		if len(n.opaqueRefs) != 0 {
 			t.Fatalf("got %+v", n.opaqueRefs)
+		}
+	})
+
+	t.Run("data positions hold no refs", func(t *testing.T) {
+		raw := json.RawMessage(`{"a":{"$ref":"#/components/schemas/A"},"const":{"$ref":"#/components/schemas/C"},"default":{"$ref":"#/components/schemas/D"},"enum":[{"$ref":"#/components/schemas/E"}],"examples":[{"$ref":"#/components/schemas/F"}],"x-links":{"$ref":"#/components/schemas/G"}}`)
+		n, err := newOpaque(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(n.opaqueRefs) != 0 {
+			t.Fatalf("got %+v", n.opaqueRefs)
+		}
+		if err := n.checkInvariants(); err != nil {
+			t.Fatal(err)
 		}
 	})
 
@@ -555,7 +567,7 @@ func TestNullableRefKeepsAnnotations(t *testing.T) {
 		}
 	})
 
-	t.Run("extension and its refs move to the wrapper", func(t *testing.T) {
+	t.Run("extension moves to the wrapper as data", func(t *testing.T) {
 		in := newRef("User")
 		if err := in.SetExtension("x-link", map[string]any{"$ref": RefPrefix + "Other"}); err != nil {
 			t.Fatal(err)
@@ -567,8 +579,8 @@ func TestNullableRefKeepsAnnotations(t *testing.T) {
 		if _, ok := w.AnyOf[0].Extensions["x-link"]; ok {
 			t.Fatalf("arm kept the extension: %+v", w.AnyOf[0].Extensions)
 		}
-		if !slices.Contains(refsOf(w), "Other") {
-			t.Fatalf("refsOf(wrapper) = %v, want it to contain Other", refsOf(w))
+		if got := refsOf(w); !reflect.DeepEqual(got, []string{"User"}) {
+			t.Fatalf("refsOf(wrapper) = %v, want [User]: an x- value is data", got)
 		}
 	})
 
@@ -726,7 +738,7 @@ func TestIRNonNull(t *testing.T) {
 		}
 	})
 
-	t.Run("extension refs follow the metadata onto the arm", func(t *testing.T) {
+	t.Run("extension follows the metadata onto the arm as data", func(t *testing.T) {
 		in := withExt(newAnyOf(newRef("User"), newScalar("null")), "x-link", map[string]any{"$ref": RefPrefix + "Other"})
 		got := irNonNull(in)
 		if got.Kind != KindRef {
@@ -735,8 +747,8 @@ func TestIRNonNull(t *testing.T) {
 		if _, ok := got.Extensions["x-link"]; !ok {
 			t.Fatalf("arm lacks the extension: %+v", got.Extensions)
 		}
-		if !slices.Contains(refsOf(got), "Other") {
-			t.Fatalf("refsOf(got) = %v, want it to contain Other", refsOf(got))
+		if refs := refsOf(got); !reflect.DeepEqual(refs, []string{"User"}) {
+			t.Fatalf("refsOf(got) = %v, want [User]: an x- value is data", refs)
 		}
 	})
 }

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // Kind discriminates the shape of an IRNode. Each kind admits exactly one
@@ -87,17 +89,10 @@ type IRNode struct {
 	Extensions map[string]any  // x-* keys ONLY -- document-only, never validated
 	Opaque     json.RawMessage // escape hatch (RawFragment)
 
-	// opaqueRefs holds the component names referenced from inside Opaque bytes,
-	// collected once at construction time (newOpaque) and consumed by the
-	// components assembly's dangling-ref check.
+	// opaqueRefs holds the component names referenced from schema positions of
+	// the Opaque bytes, collected once at construction time (newOpaque) and
+	// consumed by the components assembly's dangling-ref check.
 	opaqueRefs []string
-
-	// extRefs is the same mechanism for EXTENSIONS: an x- value is arbitrary
-	// JSON and may carry a "$ref" (an x-links block, say). The names are
-	// collected whenever Extensions is written (assignKeyword — the ONE gate
-	// both typed ingress paths, fragmentToIR and Schema.Set, go through) so
-	// Verify can see a reference the typed fields never hold.
-	extRefs []string
 }
 
 // SetExtension writes one document-only "x-" key into Extensions. It is the ONE
@@ -109,8 +104,7 @@ type IRNode struct {
 // at serialization. So is a key that does not start with "x-": Extensions hold
 // vendor keys only.
 //
-// extRefs is re-collected over the WHOLE map rather than just the new value, so
-// overwriting an extension drops the names it used to contribute.
+// An x- value is data: a "$ref" inside it is never read as a reference.
 func (n *IRNode) SetExtension(key string, v any) error {
 	if standardKeywords[key] {
 		return fmt.Errorf("apidoc: standard keyword %q must not ride in Extensions: write its typed field instead", key)
@@ -122,7 +116,6 @@ func (n *IRNode) SetExtension(key string, v any) error {
 		n.Extensions = map[string]any{}
 	}
 	n.Extensions[key] = v
-	n.extRefs = collectRefs(n.Extensions)
 	return nil
 }
 
@@ -401,8 +394,9 @@ func newAllOf(arms ...*IRNode) *IRNode {
 }
 
 // newOpaque wraps a raw JSON fragment verbatim. The bytes are validated as JSON
-// and scanned once for $ref occurrences; the referenced component names are
-// retained for the dangling-ref check performed by components assembly.
+// and scanned once for "$ref" at schema positions (a "$ref" inside const, enum,
+// default, examples or an x- value is data); the referenced component names,
+// RefPrefix stripped, are retained for the dangling-ref check.
 func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("apidoc: opaque schema fragment is empty")
@@ -417,44 +411,21 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	n := &IRNode{
 		Kind:       KindOpaque,
 		Opaque:     append(json.RawMessage(nil), raw...),
-		opaqueRefs: collectRefs(decoded),
+		opaqueRefs: opaqueRefNames(decoded),
 	}
 	return n, nil
 }
 
-// collectRefs walks a generically decoded JSON value and returns the values of
-// every "$ref" string, with RefPrefix stripped when present. Object keys are
-// visited in sorted order (JSON object iteration is randomized), arrays in
-// element order; duplicates are dropped.
-func collectRefs(v any) []string {
+func opaqueRefNames(decoded any) []string {
 	var out []string
 	seen := map[string]bool{}
-	var walk func(any)
-	walk = func(cur any) {
-		switch t := cur.(type) {
-		case map[string]any:
-			if rv, ok := t["$ref"]; ok {
-				if s, ok := rv.(string); ok {
-					name := strings.TrimPrefix(s, RefPrefix)
-					if !seen[name] {
-						seen[name] = true
-						out = append(out, name)
-					}
-				}
-			}
-			for _, k := range slices.Sorted(maps.Keys(t)) {
-				if k == "$ref" {
-					continue
-				}
-				walk(t[k])
-			}
-		case []any:
-			for _, e := range t {
-				walk(e)
-			}
+	for _, ref := range schemaref.Refs(decoded) {
+		name := strings.TrimPrefix(ref, RefPrefix)
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
 		}
 	}
-	walk(v)
 	return out
 }
 
@@ -684,20 +655,18 @@ func copyMetadata(dst, src *IRNode) {
 			merged = make(map[string]any, len(src.Extensions))
 		}
 		maps.Copy(merged, src.Extensions)
-		dst.Extensions = merged
 		// SetExtension is skipped: irNullable has no error path and src keys
 		// were validated when they were written.
-		dst.extRefs = collectRefs(dst.Extensions)
+		dst.Extensions = merged
 	}
 }
 
-// clearMetadata zeroes every field copyMetadata carries, including the
-// extension reference cache.
+// clearMetadata zeroes every field copyMetadata carries.
 func clearMetadata(n *IRNode) {
 	n.Title, n.Description = "", ""
 	n.Default, n.Examples = nil, nil
 	n.Deprecated, n.ReadOnly, n.WriteOnly = false, false, false
-	n.Extensions, n.extRefs = nil, nil
+	n.Extensions = nil
 }
 
 // hasNullArm reports whether one of arms is (or admits) the bare null type.

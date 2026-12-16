@@ -14,9 +14,11 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/qrotux/wireleaf/include"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // metaInner is the plain nested struct: EmitComponents inlines it, so it is
@@ -51,8 +53,8 @@ type plainWire struct {
 // SchemaFor result.
 func schemaForRefs(m map[string]any) map[string]bool {
 	out := map[string]bool{}
-	for _, r := range collectRefs(m) {
-		out[r] = true
+	for _, r := range schemaref.Refs(m) {
+		out[strings.TrimPrefix(r, RefPrefix)] = true
 	}
 	return out
 }

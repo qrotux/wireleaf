@@ -191,7 +191,6 @@ func (u FieldUnion) Schema(r Reflector, c *Components) (Schema, error) {
 	w.n.Title, w.n.Description, w.n.Deprecated = top.Title, top.Description, top.Deprecated
 	if len(top.Extensions) > 0 {
 		w.n.Extensions = maps.Clone(top.Extensions)
-		w.n.extRefs = collectRefs(w.n.Extensions)
 	}
 	return w, nil
 }
@@ -259,7 +258,7 @@ func ownKeywords(top *IRNode, closeArms bool) ([]string, error) {
 	rest := top.shallowClone()
 	rest.Kind, rest.Types, rest.Props = 0, nil, nil
 	rest.Title, rest.Description, rest.Deprecated = "", "", false
-	rest.Extensions, rest.extRefs = nil, nil
+	rest.Extensions = nil
 	if closeArms {
 		rest.AdditionalProperties = nil
 	}

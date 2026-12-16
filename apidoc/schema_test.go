@@ -330,8 +330,8 @@ func TestOpaqueFragmentScansRefs(t *testing.T) {
 }
 
 // TestSetExtensionIsTheOneGate pins the exported Extensions writer: it refuses a
-// standard keyword and a non-"x-" key, and re-collects the refs hiding inside
-// extension values over the WHOLE map.
+// standard keyword and a non-"x-" key, and an extension value is data that
+// Verify never reads a reference from.
 func TestSetExtensionIsTheOneGate(t *testing.T) {
 	n := newObject(nil)
 	if err := n.SetExtension("description", "nope"); err == nil {
@@ -345,17 +345,7 @@ func TestSetExtensionIsTheOneGate(t *testing.T) {
 	}
 	c := NewComponents()
 	c.Add("Holder", Schema{n: n})
-	err := c.Verify()
-	if err == nil || !strings.Contains(err.Error(), "Holder -> Gone") {
-		t.Errorf("a $ref inside an extension value must reach Verify, got: %v", err)
-	}
-	// Overwriting an extension drops the names it used to contribute.
-	if err := n.SetExtension("x-links", map[string]any{}); err != nil {
-		t.Fatalf("SetExtension: %v", err)
-	}
-	c2 := NewComponents()
-	c2.Add("Holder", Schema{n: n})
-	if err := c2.Verify(); err != nil {
-		t.Errorf("the stale extension ref survived the overwrite: %v", err)
+	if err := c.Verify(); err != nil {
+		t.Errorf("a $ref inside an extension value is data, got: %v", err)
 	}
 }

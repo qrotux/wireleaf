@@ -406,7 +406,7 @@ func TestFieldUnionTopKeywords(t *testing.T) {
 		}
 		w := s.IR()
 		if w.Title != "Event" || w.Description != "one event" || !w.Deprecated ||
-			!reflect.DeepEqual(w.Extensions, top.Extensions) || !reflect.DeepEqual(w.extRefs, []string{"fuNote"}) {
+			!reflect.DeepEqual(w.Extensions, top.Extensions) {
 			t.Fatalf("wrapper = %+v", w)
 		}
 		if w.Extensions["x-other"] = true; top.Extensions["x-other"] != nil {

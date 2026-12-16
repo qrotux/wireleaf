@@ -392,10 +392,40 @@ func TestVerifySeesOpaqueCarriedRef(t *testing.T) {
 	}
 }
 
-// An extension value is arbitrary JSON and may carry a "$ref" (an x-links
-// block). Both TYPED INGRESS paths write Extensions through assignKeyword, so
-// both must contribute their refs to the check.
-func TestVerifySeesExtensionCarriedRef(t *testing.T) {
+// Only a schema position of an Opaque fragment holds a reference: a "$ref"
+// inside const or default is data, and one under anyOf still counts.
+func TestVerifyReadsOpaqueSchemaPositionsOnly(t *testing.T) {
+	data := `{"const":{"$ref":"#/components/schemas/Gone"},"default":{"$ref":"#/components/schemas/Gone"}}`
+	opaque, err := OpaqueFragment(json.RawMessage(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(data), &m); err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string]Schema{"RawFragment": RawFragment(m), "OpaqueFragment": opaque} {
+		c := NewComponents()
+		c.Add("Data", s)
+		if err := c.Verify(); err != nil {
+			t.Errorf("%s: a $ref inside const or default is data, got %v", name, err)
+		}
+	}
+
+	c := NewComponents()
+	c.Add("Arm", RawFragment(map[string]any{
+		"$comment":    "unmodelled keyword forces the Opaque path",
+		"anyOf":       []any{map[string]any{"$ref": RefPrefix + "Gone"}},
+		"description": "d",
+	}))
+	if err := c.Verify(); err == nil || !strings.Contains(err.Error(), "-> Gone") {
+		t.Fatalf("Verify must see a $ref under anyOf of an Opaque fragment, got %v", err)
+	}
+}
+
+// An x- extension value is data: a "$ref" inside it is never read as a
+// reference, whichever typed ingress path wrote it.
+func TestVerifyIgnoresExtensionCarriedRef(t *testing.T) {
 	cases := []struct {
 		name string
 		make func() Schema
@@ -420,42 +450,10 @@ func TestVerifySeesExtensionCarriedRef(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := NewComponents()
 			c.Add("Book", tc.make())
-			err := c.Verify()
-			if err == nil || !strings.Contains(err.Error(), "Hidden") {
-				t.Fatalf("Verify must see a $ref inside Extensions, got %v", err)
-			}
-			c.ExternalRefs("Hidden")
 			if err := c.Verify(); err != nil {
-				t.Fatalf("whitelisted extension-carried ref must resolve: %v", err)
+				t.Fatalf("a $ref inside an extension value is data, got %v", err)
 			}
 		})
-	}
-}
-
-// An extension-carried ref that names a PRESENT component resolves with no
-// whitelist at all.
-func TestVerifyExtensionRefToPresentComponent(t *testing.T) {
-	c := NewComponents()
-	c.Add("Book", RawFragment(map[string]any{
-		"type":       "object",
-		"properties": map[string]any{"id": map[string]any{"type": "string"}},
-		"x-links":    []any{map[string]any{"$ref": RefPrefix + "Author"}},
-	}))
-	c.Add("Author", RawFragment(map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}}))
-	if err := c.Verify(); err != nil {
-		t.Fatalf("Verify: %v", err)
-	}
-}
-
-// Overwriting an extension drops the names the old value contributed.
-func TestExtensionRefsRecollectedOnOverwrite(t *testing.T) {
-	s := RawFragment(map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}})
-	s.Set("x-links", map[string]any{"$ref": RefPrefix + "Stale"})
-	s.Set("x-links", map[string]any{"note": "no refs here"})
-	c := NewComponents()
-	c.Add("Book", s)
-	if err := c.Verify(); err != nil {
-		t.Fatalf("a replaced extension must not leave a stale ref behind: %v", err)
 	}
 }
 

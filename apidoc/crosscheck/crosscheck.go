@@ -7,8 +7,10 @@
 // document a handler actually returns satisfy the component the doc claims?
 //
 // Assembly: every component is placed under "$defs" of one synthetic root, and
-// each "#/components/schemas/X" pointer is rewritten to "#/$defs/X", so the
-// document-shaped refs resolve inside a standalone schema resource.
+// each "$ref" of "#/components/schemas/X" at a schema position is rewritten to
+// "#/$defs/X", so the document-shaped refs resolve inside a standalone schema
+// resource. The same string inside data (const, enum, default, examples, an x-
+// value) stays verbatim.
 //
 // One semantic shift comes with that flattening: a component carrying its OWN
 // local "$defs" and "#/$defs/..." pointers still resolves, but against the
@@ -31,6 +33,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
@@ -134,30 +137,15 @@ func decodeComponent(s apidoc.Schema) (any, error) {
 	return doc, nil
 }
 
-// rewriteRefs walks the decoded tree and rewrites every document-shaped
-// component pointer to its "$defs" equivalent. It rewrites any string carrying
-// the prefix, not only "$ref" values: extensions ("x-links") hold pointers too,
-// and a stale one there would be as wrong as a stale "$ref".
+// rewriteRefs rewrites every document-shaped "$ref" at a schema position to its
+// "$defs" equivalent.
 func rewriteRefs(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, e := range t {
-			t[k] = rewriteRefs(e)
+	return schemaref.Rewrite(v, func(ref string) string {
+		if tail, ok := strings.CutPrefix(ref, apidoc.RefPrefix); ok {
+			return defsPrefix + tail
 		}
-		return t
-	case []any:
-		for i, e := range t {
-			t[i] = rewriteRefs(e)
-		}
-		return t
-	case string:
-		if strings.HasPrefix(t, apidoc.RefPrefix) {
-			return defsPrefix + strings.TrimPrefix(t, apidoc.RefPrefix)
-		}
-		return t
-	default:
-		return v
-	}
+		return ref
+	})
 }
 
 // checkRefs reports a local "$defs" pointer with no matching component. The
@@ -185,17 +173,8 @@ func checkRefs(defs map[string]any) error {
 // collectRefs gathers the component names a rewritten subtree points at.
 func collectRefs(v any) []string {
 	var out []string
-	switch t := v.(type) {
-	case map[string]any:
-		for _, k := range slices.Sorted(maps.Keys(t)) {
-			out = append(out, collectRefs(t[k])...)
-		}
-	case []any:
-		for _, e := range t {
-			out = append(out, collectRefs(e)...)
-		}
-	case string:
-		if tail, ok := strings.CutPrefix(t, defsPrefix); ok && tail != "" {
+	for _, ref := range schemaref.Refs(v) {
+		if tail, ok := strings.CutPrefix(ref, defsPrefix); ok && tail != "" {
 			// A deep pointer ("#/$defs/Author/properties/id") still names its
 			// component in the first segment.
 			name, _, _ := strings.Cut(tail, "/")
