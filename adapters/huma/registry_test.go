@@ -507,7 +507,7 @@ func TestAuxOwnerUnresolvedBindsNone(t *testing.T) {
 			return map[string]*apidoc.IRNode{"Addr": x}, nil
 		}},
 		{"none qualify", func(reflect.Type) (map[string]*apidoc.IRNode, error) {
-			return nil, errors.New("solo")
+			return map[string]*apidoc.IRNode{}, nil
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -528,6 +528,59 @@ func TestAuxOwnerUnresolvedBindsNone(t *testing.T) {
 				t.Fatalf("Addr is not served opaque: %+v", s)
 			}
 		})
+	}
+}
+
+// A candidate the reflector refuses on its own stops registration through
+// Schema rather than counting as no definition.
+func TestAuxOwnerSoloErrorPanics(t *testing.T) {
+	stub := stubReflector{
+		top: reflect.TypeFor[ownerExposerFirst](),
+		aux: map[string]*apidoc.IRNode{"Addr": apidoc.RawFragment(map[string]any{"type": "object"}).IR()},
+		solo: func(reflect.Type) (map[string]*apidoc.IRNode, error) {
+			return nil, errors.New("solo")
+		},
+	}
+	b := NewRegistry(apidoc.NewComponents(), stub).(*Registry)
+	got := func() (msg string) {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		b.Schema(reflect.TypeFor[ownerExposerFirst](), true, "")
+		return ""
+	}()
+	const want = `adapters/huma: reflecting collide.Addr alone to find which reached type defines component "Addr": solo`
+	if got != want {
+		t.Fatalf("panic = %q, want %q", got, want)
+	}
+}
+
+// Error shares its name with collide.Error and fails reflected alone:
+// encoding/json writes no chan.
+type Error struct {
+	C chan int `json:"c"`
+}
+
+// TestOwnerIndexingReflectionError pins that a candidate the reflector refuses
+// on its own stops the owner search instead of counting as no definition.
+func TestOwnerIndexingReflectionError(t *testing.T) {
+	b, c := newTestBridge()
+	overrides := c.TypeNames()
+	good, bad := reflect.TypeFor[collide.Error](), reflect.TypeFor[Error]()
+	comps, err := b.r.ReflectComponents([]reflect.Type{good}, overrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, soloErr := b.r.ReflectComponents([]reflect.Type{bad}, overrides)
+	if soloErr == nil {
+		t.Fatalf("the reflector accepts %v alone, want it refused", bad)
+	}
+	want := `adapters/huma: reflecting huma.Error alone to find which reached type defines component "Error": ` + soloErr.Error()
+	got := func() (msg string) {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		b.ownerOf("Error", []reflect.Type{good, bad}, comps["Error"], overrides)
+		return ""
+	}()
+	if got != want {
+		t.Fatalf("panic = %q, want %q", got, want)
 	}
 }
 

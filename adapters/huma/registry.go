@@ -899,11 +899,12 @@ func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, ov
 	return owner
 }
 
-// definesAlone reports whether reflecting cand on its own defines n as ir.
+// definesAlone reports whether reflecting cand on its own defines n as ir,
+// and panics when the reflector refuses cand on its own.
 func (b *Registry) definesAlone(cand reflect.Type, n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
 	got, err := b.r.ReflectComponents([]reflect.Type{cand}, overrides)
 	if err != nil {
-		return false
+		panic(fmt.Sprintf("adapters/huma: reflecting %v alone to find which reached type defines component %q: %v", cand, n, err))
 	}
 	def, ok := got[n]
 	return ok && reflect.DeepEqual(def, ir)
