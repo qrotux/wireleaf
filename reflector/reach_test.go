@@ -768,10 +768,11 @@ func TestSchemaMethodReceivers(t *testing.T) {
 			`{"rcRec":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rcRec"}}},"required":["kids"],"description":"r"},` +
 				`"rcRecArm":{"oneOf":[{"$ref":"#/components/schemas/rcRec"},{"type":"integer","format":"int64"}]},` +
 				`"rcRecHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcRecArm"}},"required":["a"]}}`, false},
-		// The baseline's: the declared null is read on a zero receiver, where it
-		// panics, so the arm's reference is not widened.
+		// The declared null is read on the form that owns the name: only the
+		// template reaches rcNull, and its declaration lists null, so the arm's
+		// reference is widened although the zero receiver panics.
 		{"declared null", roots(reflect.TypeFor[rcNullHolder]()),
-			`{"rcNull":{"type":"string","format":"n"},"rcNullArm":{"oneOf":[{"$ref":"#/components/schemas/rcNull"},{"type":"integer","format":"int64"}]},` +
+			`{"rcNull":{"type":"string","format":"n"},"rcNullArm":{"oneOf":[{"anyOf":[{"$ref":"#/components/schemas/rcNull"},{"type":"null","enum":[null]}]},{"type":"integer","format":"int64"}]},` +
 				`"rcNullHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcNullArm"}},"required":["a"]}}`, false},
 		// A template's map is walked through its value under the least key,
 		// whatever the map's iteration order.

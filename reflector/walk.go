@@ -1110,7 +1110,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	if w.bare {
 		return n, nil
 	}
-	n = w.refNull(n, et)
+	n = w.refNullByName(n)
 	if null || sub.Null {
 		n = apidoc.Nullable(n)
 	}

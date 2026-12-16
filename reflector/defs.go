@@ -418,21 +418,18 @@ func component(n *apidoc.IRNode) *apidoc.IRNode {
 	return stripNull(n)
 }
 
-// refNull widens a $ref element or map value to null when the definition it
-// names lists null in its own type. A property's null is the policy's
-// instead.
-func (w *walker) refNull(n *apidoc.IRNode, t reflect.Type) *apidoc.IRNode {
-	if n.Kind != apidoc.KindRef || !w.admitsNull(apidoc.DerefType(t)) {
-		return n
-	}
-	return apidoc.Nullable(n)
-}
-
-// admitsNull reports that t's definition lists null in its own type. A
-// Preparer type's fact comes from its own schema, built by a walk of its own,
-// so a reference met while t is still being built knows it too, and the
-// result does not depend on which root reaches t first.
+// admitsNull reports that the form owning t's name, its component, lists null
+// next to another type: a form placed from value reaches or a map value, else
+// t's own. Until that form is built, a Preparer type's fact comes from a walk
+// of its own, so that a first run already answers a reference met while t is
+// still being built as the finished definitions do.
 func (w *walker) admitsNull(t reflect.Type) bool {
+	if d := w.defs[t]; d != nil && !d.building && d.form() != nil {
+		if n := d.form(); n != d.own {
+			return nullWithOtherType(n)
+		}
+		return d.null
+	}
 	if preparer(t) && !declares(t) {
 		if w.isolated {
 			return false

@@ -1100,3 +1100,140 @@ func TestPreparerOwnWalkRefusesUnclaimedName(t *testing.T) {
 		}
 	}
 }
+
+// dnTplObj lists null beside object on the zero receiver only; dnTplStr lists
+// null beside string on a template value only, its zero receiver panicking.
+// Only templates reach either, so a template's form is each one's component.
+type (
+	dnTplObj struct {
+		P *dnInner `json:"-"`
+	}
+	dnTplStr struct {
+		P *dnInner `json:"-"`
+	}
+)
+
+func (o dnTplObj) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if o.P == nil {
+		return json.Unmarshal([]byte(`{"type":["object","null"]}`), s)
+	}
+	return json.Unmarshal([]byte(`{"type":"string","minLength":2}`), s)
+}
+
+func (o dnTplStr) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":["string","null"],"minLength":2,"description":"` + o.P.X + `"}`), nil
+}
+
+type (
+	dnTplObjArm struct{}
+	dnTplStrArm struct{}
+	dnTplObjQ   string
+	dnTplStrQ   string
+)
+
+func (dnTplObjArm) JSONSchemaOneOf() []any { return []any{dnTplObj{P: &dnInner{X: "q"}}, 1} }
+func (dnTplStrArm) JSONSchemaOneOf() []any { return []any{dnTplStr{P: &dnInner{X: "q"}}, 1} }
+func (dnTplObjQ) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/dnTplObj"},{"type":"integer"}]}`), s)
+}
+func (dnTplStrQ) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/dnTplStr"},{"type":"integer"}]}`), s)
+}
+
+type dnTplHold[A, Q any] struct {
+	A A `json:"a"`
+	Q Q `json:"q"`
+}
+
+type dnTplHoldQA[A, Q any] struct {
+	Q Q `json:"q"`
+	A A `json:"a"`
+}
+
+// The roots sort by name, so dnTplAArm is walked before dnTplBQ and dnTplAQ
+// before dnTplBArm.
+type (
+	dnTplAArm[A any] struct {
+		A A `json:"a"`
+	}
+	dnTplBQ[Q any] struct {
+		Q Q `json:"q"`
+	}
+	dnTplAQ[Q any] struct {
+		Q Q `json:"q"`
+	}
+	dnTplBArm[A any] struct {
+		A A `json:"a"`
+	}
+)
+
+// TestNullFromOwningForm pins that a reference admits null by the form that
+// owns the name it carries: a template's form where only templates reach the
+// type, whatever its zero receiver declares, in every reach order.
+func TestNullFromOwningForm(t *testing.T) {
+	for _, c := range []struct {
+		name, arm, q string
+		roots        [][]reflect.Type
+		def          string
+		null         bool
+	}{
+		{
+			"dnTplObj", "dnTplObjArm", "dnTplObjQ",
+			[][]reflect.Type{
+				{reflect.TypeFor[dnTplHold[dnTplObjArm, dnTplObjQ]]()}, {reflect.TypeFor[dnTplHoldQA[dnTplObjArm, dnTplObjQ]]()},
+				{reflect.TypeFor[dnTplAArm[dnTplObjArm]](), reflect.TypeFor[dnTplBQ[dnTplObjQ]]()},
+				{reflect.TypeFor[dnTplAQ[dnTplObjQ]](), reflect.TypeFor[dnTplBArm[dnTplObjArm]]()},
+			},
+			`{"type":"string","minLength":2}`, false,
+		},
+		{
+			"dnTplStr", "dnTplStrArm", "dnTplStrQ",
+			[][]reflect.Type{
+				{reflect.TypeFor[dnTplHold[dnTplStrArm, dnTplStrQ]]()}, {reflect.TypeFor[dnTplHoldQA[dnTplStrArm, dnTplStrQ]]()},
+				{reflect.TypeFor[dnTplAArm[dnTplStrArm]](), reflect.TypeFor[dnTplBQ[dnTplStrQ]]()},
+				{reflect.TypeFor[dnTplAQ[dnTplStrQ]](), reflect.TypeFor[dnTplBArm[dnTplStrArm]]()},
+			},
+			`{"type":"string","minLength":2,"description":"q"}`, true,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ref := `{"$ref":"#/components/schemas/` + c.name + `"}`
+			if c.null {
+				ref = `{"anyOf":[` + ref + `,{"type":"null","enum":[null]}]}`
+			}
+			want := map[string]string{
+				c.name: c.def,
+				c.arm:  `{"oneOf":[` + ref + `,{"type":"integer","format":"int64"}]}`,
+				c.q:    `{"oneOf":[` + ref + `,{"type":"integer"}]}`,
+			}
+			for _, roots := range c.roots {
+				out, err := reflectWith(t, nil, roots...)
+				if err != nil {
+					t.Fatalf("%v: %v", roots, err)
+				}
+				for name, w := range want {
+					if got := componentJSON(t, out, name); got != w {
+						t.Errorf("%v %s:\n got  %s\n want %s", roots, name, got, w)
+					}
+				}
+			}
+			r := &reflector.Reflector{}
+			for _, roots := range c.roots[:2] {
+				root := roots[0]
+				for _, doc := range []string{`{"a":"ab","q":"ab"}`, `{"a":1,"q":1}`} {
+					if err := validateDoc(r, root, []byte(doc)); err != nil {
+						t.Errorf("%v %s: %v", root, doc, err)
+					}
+				}
+				for _, doc := range []string{`{"a":null,"q":1}`, `{"a":1,"q":null}`} {
+					switch err := validateDoc(r, root, []byte(doc)); {
+					case c.null && err != nil:
+						t.Errorf("%v %s: %v", root, doc, err)
+					case !c.null && err == nil:
+						t.Errorf("%v %s validates, though %s admits no null", root, doc, c.name)
+					}
+				}
+			}
+		})
+	}
+}

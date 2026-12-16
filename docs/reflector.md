@@ -230,8 +230,12 @@ writes is judged against every definition the call builds, so neither the arm
 that counts as null nor the widening of another arm depends on reach order
 (field order, or the other roots). A type reached only as a root, and any
 reference to the component from outside the reflector, see the definition
-without null. The declaration is read on a zero value, so a schema method that
-cannot run on one (it panics or fails there) gets no reference-level null. A
+without null. A reference carries the null its component declares: the zero
+value's declaration where the zero value builds the component, a template
+value's where only templates reach the type. So a schema method that cannot
+run on a zero value (it panics or fails there) still gives its references the
+null a template declares, and a null that only the zero value declares does
+not reach them. A
 pointer template of a sub-schema exposer (`JSONSchemaOneOf` returning
 `new(string)`) gets no null, because a template is not a wire element.
 

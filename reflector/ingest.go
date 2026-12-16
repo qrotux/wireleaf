@@ -695,7 +695,8 @@ func (w *walker) typelessArm(n *apidoc.IRNode) bool {
 	return false
 }
 
-// refNullByName is refNull for a reference read back by its component name.
+// refNullByName widens a reference to null when the definition it names
+// admits null. A property's null is the policy's instead.
 func (w *walker) refNullByName(n *apidoc.IRNode) *apidoc.IRNode {
 	if n.Kind != apidoc.KindRef || !w.namedNull(n.Ref, false) {
 		return n
