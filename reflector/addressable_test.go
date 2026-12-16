@@ -1303,9 +1303,8 @@ type (
 func (adXArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adXA{X: adXA{}}}} }
 
 // TestCutInsideLazyDefinition pins that adXL and adXHold give the same
-// outcome in every root order, adXA's refused template value: a definition
-// built while a map-value form is in progress does not hand its own
-// references on to that form.
+// outcome in every root order, adXA's refused template value, also when
+// adXHold's definition is first built inside adXB's map-value form.
 func TestCutInsideLazyDefinition(t *testing.T) {
 	limitStack(t)
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
