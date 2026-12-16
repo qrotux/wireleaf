@@ -706,15 +706,75 @@ func (acHSArm) JSONSchemaOneOf() []any {
 	}{V: &acHS{}}}
 }
 
-// TestTemplateValueOneFormWire pins that a template value holding its type
-// again, through a map value of another type, by value in an interface, or
-// inside its own definition through an inline arm, gives a document the wire
-// validates against when the type writes one form wherever it is; and that
-// each fix the held-form error names gives one too. Every template value is
-// validated as it sits at its arm in a sample of its root.
+type (
+	// acTTplOnly holds acTA and acTB only in templates, so both components
+	// are the forms a template value writes.
+	acTTplOnly struct {
+		K acTArmB `json:"k"`
+		G acTArmA `json:"g"`
+	}
+	// acR2A's template holds acR2A again at x through a pointer, as the
+	// held-form error's fix names, beside map values of acR2B; acR3A
+	// declares the map before x.
+	acR2A struct {
+		P acTP             `json:"p"`
+		X any              `json:"x"`
+		M map[string]acR2B `json:"m"`
+	}
+	acR2B struct {
+		A acR2A `json:"a"`
+	}
+	acR2ArmA struct {
+		V any `json:"v"`
+	}
+	acR2ArmB struct {
+		V any `json:"v"`
+	}
+	acR2Hold struct {
+		A acR2A    `json:"a"`
+		K acR2ArmB `json:"k"`
+		G acR2ArmA `json:"g"`
+	}
+	acR3A struct {
+		P acTP             `json:"p"`
+		M map[string]acR3B `json:"m"`
+		X any              `json:"x"`
+	}
+	acR3B struct {
+		A acR3A `json:"a"`
+	}
+	acR3ArmA struct {
+		V any `json:"v"`
+	}
+	acR3ArmB struct {
+		V any `json:"v"`
+	}
+	acR3Hold struct {
+		A acR3A    `json:"a"`
+		K acR3ArmB `json:"k"`
+		G acR3ArmA `json:"g"`
+	}
+)
+
+func (acR2ArmA) JSONSchemaOneOf() []any { return []any{acTTpl{V: acR2A{X: &acR2A{}}}} }
+func (acR2ArmB) JSONSchemaOneOf() []any { return []any{acTTpl{V: acR2B{}}} }
+func (acR3ArmA) JSONSchemaOneOf() []any { return []any{acTTpl{V: acR3A{X: &acR3A{}}}} }
+func (acR3ArmB) JSONSchemaOneOf() []any { return []any{acTTpl{V: acR3B{}}} }
+
+// TestTemplateValueOneFormWire pins, for each route that refuses a type held
+// again in another form inside its own template value, shapes where the
+// type's forms differ but the reference on that route stands for the form
+// written there, so the route must give a document the wire validates
+// against: the map-value route (a map value inside the template), the value
+// route (a value an interface holds) and the definition route (an inline
+// arm's template inside the type's definition). The value and definition
+// rows are the fixes the held-form error names. Shapes whose type writes one
+// form everywhere give a document too. Every template value is validated as
+// it sits at its arm in a sample of its root.
 func TestTemplateValueOneFormWire(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[acTP](): true}}
+	full := acTA{M: map[string]acTB{"k": {}}}
 	// splice is root's sample with the value at key replaced by tpl, both as
 	// json.Marshal writes them.
 	splice := func(root any, key string, tpl any) (string, string) {
@@ -745,16 +805,26 @@ func TestTemplateValueOneFormWire(t *testing.T) {
 		tpl  any
 		wire string
 	}{
-		{"map value of another type", &acEMapHold{A: acEA{M: map[string]acEB{"k": {}}}}, "g", acEArmA{}.JSONSchemaOneOf()[0],
+		{"one form everywhere: map value of another type", &acEMapHold{A: acEA{M: map[string]acEB{"k": {}}}}, "g", acEArmA{}.JSONSchemaOneOf()[0],
 			`{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`},
-		{"map value of another type, its template", &acEMapHold{}, "k", acEArmB{}.JSONSchemaOneOf()[0], `{"v":{"a":{"p":{"X":0},"m":null}}}`},
-		{"by value in an interface", &acEXHold{}, "g", acEArmX{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":{"X":0},"x":null}}}`},
-		{"inside its own definition", &acES{}, "k", acESArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"k":{"v":null}}}`},
-		{"fix: through a pointer", &acHXHold{}, "g", acHXArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":"p","x":null}}}`},
-		{"fix: its holder through a pointer", &acHWHold{}, "g", acHWArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"y":{"a":{"p":"p","y":null}}}}`},
-		{"fix: by value", &acHXVHold{}, "g", acHXVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":{"X":0},"x":null}}}`},
-		{"fix: its holder by value", &acHVHold{}, "g", acHVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"y":{"c":{"p":{"X":0},"y":null}}}}`},
-		{"fix: inside its own definition through a pointer", &acHS{}, "k", acHSArm{}.JSONSchemaOneOf()[0], `{"v":{"p":"p","k":{"v":null}}}`},
+		{"one form everywhere: map value of another type, its template", &acEMapHold{}, "k", acEArmB{}.JSONSchemaOneOf()[0], `{"v":{"a":{"p":{"X":0},"m":null}}}`},
+		{"one form everywhere: by value in an interface", &acEXHold{}, "g", acEArmX{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":{"X":0},"x":null}}}`},
+		{"one form everywhere: inside its own definition", &acES{}, "k", acESArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"k":{"v":null}}}`},
+		{"map-value route: reference to the map value's component", &acTHold{A: full}, "g", acTTpl{V: full},
+			`{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`},
+		{"map-value route: components of the template forms", &acTTplOnly{}, "g", acTTpl{V: full},
+			`{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`},
+		{"map-value route: components of the template forms, the other template", &acTTplOnly{}, "k", acTTpl{V: acTB{A: full}},
+			`{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}`},
+		{"value route: through a pointer", &acHXHold{}, "g", acHXArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":"p","x":null}}}`},
+		{"value route: its holder through a pointer", &acHWHold{}, "g", acHWArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"y":{"a":{"p":"p","y":null}}}}`},
+		{"value route: by value", &acHXVHold{}, "g", acHXVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"x":{"p":{"X":0},"x":null}}}`},
+		{"value route: its holder by value", &acHVHold{}, "g", acHVArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"y":{"c":{"p":{"X":0},"y":null}}}}`},
+		{"value route: through a pointer beside map values, x first", &acR2Hold{}, "g", acR2ArmA{}.JSONSchemaOneOf()[0],
+			`{"v":{"p":{"X":0},"x":{"p":"p","x":null,"m":null},"m":null}}`},
+		{"value route: through a pointer beside map values, map first", &acR3Hold{}, "g", acR3ArmA{}.JSONSchemaOneOf()[0],
+			`{"v":{"p":{"X":0},"m":null,"x":{"p":"p","m":null,"x":null}}}`},
+		{"definition route: through a pointer", &acHS{}, "k", acHSArm{}.JSONSchemaOneOf()[0], `{"v":{"p":"p","k":{"v":null}}}`},
 	} {
 		root := reflect.TypeOf(c.root).Elem()
 		got, doc := splice(c.root, c.key, c.tpl)

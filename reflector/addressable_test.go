@@ -1484,3 +1484,64 @@ func TestTemplateValueInsideOwnDefinition(t *testing.T) {
 		check(t)
 	})
 }
+
+type (
+	// adR2A's template holds adR2A again at x, and in map values of adR2B,
+	// which the map-value route resolves to adR2B's component; adR3A
+	// declares the map before x.
+	adR2A struct {
+		P adP              `json:"p"`
+		X any              `json:"x"`
+		M map[string]adR2B `json:"m"`
+	}
+	adR2B struct {
+		A adR2A `json:"a"`
+	}
+	adR2ArmA struct{}
+	adR2ArmB struct{}
+	adR2Hold struct {
+		A adR2A    `json:"a"`
+		K adR2ArmB `json:"k"`
+		G adR2ArmA `json:"g"`
+	}
+	adR3A struct {
+		P adP              `json:"p"`
+		M map[string]adR3B `json:"m"`
+		X any              `json:"x"`
+	}
+	adR3B struct {
+		A adR3A `json:"a"`
+	}
+	adR3ArmA struct{}
+	adR3ArmB struct{}
+	adR3Hold struct {
+		A adR3A    `json:"a"`
+		K adR3ArmB `json:"k"`
+		G adR3ArmA `json:"g"`
+	}
+)
+
+func (adR2ArmA) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adR2A{X: adR2A{}}}} }
+func (adR2ArmB) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adR2B{}}} }
+func (adR3ArmA) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adR3A{X: adR3A{}}}} }
+func (adR3ArmB) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adR3B{}}} }
+
+// TestHeldFormErrorNamesTheOffender pins that the held-form error names x,
+// where the template holds the type again by value, whatever the field
+// order, and never the map value inside the template, which refers to the
+// map-value type's component.
+func TestHeldFormErrorNamesTheOffender(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[adR2Hold](), heldFormWant("adR2ArmA.oneOf[0].v.x", "reflector_test.adR2A")},
+		{reflect.TypeFor[adR3Hold](), heldFormWant("adR3ArmA.oneOf[0].v.x", "reflector_test.adR3A")},
+	} {
+		if _, err := reflectWith(t, r, c.root); err == nil || err.Error() != c.want {
+			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
+		}
+	}
+}

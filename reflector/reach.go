@@ -1139,7 +1139,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	w.mapForming[t]++
 	defer func() { w.mapForming[t]-- }()
-	bare, cut, misCuts := w.bare, d.mapCut, maps.Clone(w.misCuts)
+	bare, cut, misCuts, cutPath := w.bare, d.mapCut, maps.Clone(w.misCuts), maps.Clone(w.cutPath)
 	w.bare, d.mapCut = false, false
 	own, err := w.build(t, path, nil, at)
 	nested := d.mapCut
@@ -1153,7 +1153,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	if !maps.Equal(w.misCuts, misCuts) {
 		// The form holds a reference that stands for another form than the
 		// one written here, so only a definition of this form describes it.
-		w.misCuts = misCuts
+		w.misCuts, w.cutPath = misCuts, cutPath
 		if d.node == nil || w.otherForm(t, false) {
 			return nil, nestedMapFormError(t, path)
 		}
