@@ -369,7 +369,9 @@ body or a map value, so a `type PE uint8` with `(*PE).MarshalText` is
 `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but the integer rule as a
 body, a map value and the items of a body `[2]PE`. A parameter keeps its kind with the
 integer rule whatever its methods, since huma parses it by kind and
-`encoding/json` never reads it; (7) everything else → canonical reflector,
+`encoding/json` never reads it, and an `http.Cookie` parameter is
+`{"type":"string"}`, the cookie value huma parses it from, where huma
+describes the struct; (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`
@@ -579,7 +581,8 @@ loudly:
   whatever its codec methods, a string for a text unmarshaler (a
   `[16]byte` UUID with `UnmarshalText` included) and for a struct huma
   describes as a string (`url.URL`, whose `{"type":"string","format":"uri"}`
-  takes `maxLength` or `format:"uri-reference"`), and `[]byte` for another
+  takes `maxLength` or `format:"uri-reference"`) and for `http.Cookie`,
+  and `[]byte` for another
   byte slice or array; the type of a `SchemaProvider` or `SchemaTransformer`
   is not checked. huma's own tags are left out, and the tags huma puts on an
   array parameter's items (`format`,

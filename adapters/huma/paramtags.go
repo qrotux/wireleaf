@@ -62,7 +62,11 @@ func paramName(f reflect.StructField) (string, bool) {
 // checkParam reflects a holder of f's tags, a field of the struct owner, on
 // the type the bridge describes f as, its schema discarded.
 func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name string) {
-	shape, ok := b.paramShape(f.Type, map[reflect.Type]bool{})
+	t := f.Type
+	if t == cookieType {
+		t = stringType // as Schema describes it
+	}
+	shape, ok := b.paramShape(t, map[reflect.Type]bool{})
 	if !ok {
 		return
 	}

@@ -866,7 +866,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   `encoding/json` can take the value's address (a slice element, a value behind
   a pointer, an array element where its array can), never in a top-level body
   or a map value. A parameter keeps its kind with the integer rule whatever its
-  methods, because huma parses it by kind: the bridge recognises one by the
+  methods, because huma parses it by kind, and an `http.Cookie` parameter is
+  the string huma parses it from: the bridge recognises one by the
   empty name hint huma builds its schema with, so a direct `Registry.Schema`
   call with an empty hint is treated as a parameter, while a response header
   and a multipart form field, which huma asks for under a name hint, get the

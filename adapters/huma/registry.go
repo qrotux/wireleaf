@@ -44,6 +44,7 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"reflect"
 	"sort"
@@ -61,6 +62,8 @@ import (
 var (
 	timeType              = reflect.TypeFor[time.Time]()
 	urlType               = reflect.TypeFor[url.URL]()
+	cookieType            = reflect.TypeFor[http.Cookie]()
+	stringType            = reflect.TypeFor[string]()
 	schemaProviderType    = reflect.TypeFor[humav2.SchemaProvider]()
 	schemaTransformerType = reflect.TypeFor[humav2.SchemaTransformer]()
 	textUnmarshalerType   = reflect.TypeFor[encoding.TextUnmarshaler]()
@@ -165,6 +168,11 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	// (formdata.go:221), which gets the body rule. Breaks if huma names
 	// parameters: a codec parameter would get the body rule and huma, which
 	// parses it by kind, would reject it or the wiring panic.
+	if hint == "" && t == cookieType {
+		// huma parses an http.Cookie parameter from the cookie's string value
+		// (huma.go:206) but describes the struct.
+		t = stringType
+	}
 	return b.schema(t, allowRef, hint, true, pos{param: hint == ""})
 }
 

@@ -212,9 +212,9 @@ func (ParamTagsSP) Schema(humav2.Registry) *humav2.Schema {
 }
 
 // TestParamTagsDescribedType pins that a parameter is checked as the type the
-// bridge describes it as: a text-unmarshaling byte array and a url.URL as a
-// string, a bound type as itself beside its $ref, and a SchemaProvider type
-// not at all.
+// bridge describes it as: a text-unmarshaling byte array, a url.URL and an
+// http.Cookie as a string, a bound type as itself beside its $ref, and a
+// SchemaProvider type not at all.
 func TestParamTagsDescribedType(t *testing.T) {
 	a, api := paramTagAPI(t)
 	b := BridgeOf(a.Config().OpenAPI)
@@ -233,10 +233,14 @@ func TestParamTagsDescribedType(t *testing.T) {
 			URL url.URL       `query:"url" maxLength:"2048"`
 			Ex  url.URL       `query:"ex" example:"https://example.com"`
 			Ref url.URL       `query:"ref" format:"uri-reference"`
+			C   http.Cookie   `cookie:"session" example:"abc" minLength:"1"`
 		}) (*struct{}, error) {
 			return nil, nil
 		})
 	op := docOp(t, api, "/d", "get")
+	if got, want := schemaJSON(t, paramSchema(t, op, "cookie", "session")), `{"examples":["abc"],"minLength":1,"type":"string"}`; got != want {
+		t.Errorf("cookie session = %s, want %s", got, want)
+	}
 	for name, want := range map[string]string{
 		"u":   `{"maxLength":36,"type":"string"}`,
 		"sp":  `{"minLength":1,"type":"string"}`,
