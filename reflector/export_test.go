@@ -1,5 +1,12 @@
 package reflector
 
+import (
+	"maps"
+	"slices"
+
+	"github.com/qrotux/wireleaf/apidoc"
+)
+
 var (
 	ComponentConflictKeys = componentConflictKeys
 	ComponentMetaKeys     = componentMetaKeys
@@ -39,4 +46,19 @@ func DisableRootSort(t interface{ Cleanup(func()) }) {
 	prev := sortRoots
 	sortRoots = false
 	t.Cleanup(func() { sortRoots = prev })
+}
+
+// AnyKindKeys lists the keywords a declared node of every kind carries.
+func AnyKindKeys() []string { return slices.Sorted(maps.Keys(anyKind)) }
+
+// DecodedKeys lists the keywords swaggest's decoder reads.
+func DecodedKeys() []string { return slices.Sorted(maps.Keys(decodedKeys)) }
+
+// Annotated is the JSON of a string node once ingestAnnotations has read m.
+func Annotated(m map[string]any) ([]byte, error) {
+	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}
+	if err := (&walker{}).ingestAnnotations(n, m, "", ingestion{}); err != nil {
+		return nil, err
+	}
+	return n.MarshalJSON()
 }

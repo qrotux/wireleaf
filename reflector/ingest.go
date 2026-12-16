@@ -115,8 +115,8 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	}
 	// A keyword that implies a kind picks it only when no type is declared;
 	// beside a declared type it is accounted for like any other keyword.
-	isObject := slices.Contains(types, "object") || len(types) == 0 && (hasProps || ap != nil)
-	isArray := slices.Contains(types, "array") || len(types) == 0 && items != nil
+	objectKind := slices.Contains(types, "object") || len(types) == 0 && (hasProps || ap != nil)
+	arrayKind := slices.Contains(types, "array") || len(types) == 0 && items != nil
 
 	var kind apidoc.Kind
 	switch {
@@ -126,14 +126,31 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		kind = apidoc.KindCombinator
 	case len(enum) > 0:
 		kind = apidoc.KindEnum
-	case isObject:
+	case objectKind:
 		kind = apidoc.KindObject
-	case isArray:
+	case arrayKind:
 		kind = apidoc.KindArray
 	case len(types) > 0:
 		kind = apidoc.KindScalar
 	default:
 		kind = apidoc.KindOpaque
+	}
+	if kind == apidoc.KindEnum {
+		// The values of an enum on a node that is an array or an object alone
+		// are arrays or objects; another value is meant for the elements.
+		base := slices.DeleteFunc(slices.Clone(types), func(t string) bool { return t == "null" })
+		open := byte(0)
+		switch {
+		case slices.Equal(base, []string{"array"}) || len(base) == 0 && items != nil:
+			open = '['
+		case slices.Equal(base, []string{"object"}) || len(base) == 0 && (len(props) > 0 || ap != nil):
+			open = '{'
+		}
+		for _, v := range enum {
+			if b, err := json.Marshal(v); err == nil && v != nil && open != 0 && len(b) > 0 && b[0] != open {
+				return nil, pathErrorf(path, "enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum")
+			}
+		}
 	}
 	if kind != apidoc.KindOpaque {
 		carries := consumed(kind, dt != nil && dt.Kind() == reflect.Struct)
@@ -160,18 +177,6 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		}
 
 	case apidoc.KindEnum:
-		open := byte(0)
-		switch {
-		case items != nil && isArray:
-			open = '['
-		case (len(props) > 0 || ap != nil) && isObject:
-			open = '{'
-		}
-		for _, v := range enum {
-			if b, err := json.Marshal(v); err == nil && v != nil && open != 0 && len(b) > 0 && b[0] != open {
-				return nil, pathErrorf(path, "enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum")
-			}
-		}
 		if len(types) == 0 {
 			return nil, pathErrorf(path, "enum without a type is not canonical")
 		}

@@ -3,6 +3,7 @@ package reflector_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,6 +30,7 @@ func TestDeclaredKeyRefused(t *testing.T) {
 		typedArm   = `; drop it, or list it with a type in an allOf arm of its own`
 		nullable   = `; drop it, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`
 		strInt     = `[{"type":"string"},{"type":"integer"}]`
+		enumElems  = `enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum`
 		itemsFalse = `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element`
 	)
 	msg := func(k, on string) string { return `keyword "` + k + `" is not representable on ` + on }
@@ -60,6 +62,10 @@ func TestDeclaredKeyRefused(t *testing.T) {
 		{reflect.TypeFor[drDecl](), `{"type":"string","default":null}`, `keyword "default" value null is not supported: a null default or const cannot be written; drop it`},
 		{reflect.TypeFor[drDecl](), `{"type":"array","items":false}`, itemsFalse},
 		{reflect.TypeFor[drDecl](), `{"items":false}`, itemsFalse},
+		{reflect.TypeFor[drDecl](), `{"type":"array","items":{"type":"string"},"enum":["a"]}`, enumElems},
+		{reflect.TypeFor[drDecl](), `{"type":["array","null"],"enum":["a"]}`, enumElems},
+		{reflect.TypeFor[drDecl](), `{"type":"object","enum":["a"]}`, enumElems},
+		{reflect.TypeFor[drDecl](), `{"allOf":[{"type":"array","items":{"type":"string"}},{"enum":["a"],"type":"array"}]}`, enumElems},
 	} {
 		drSchema = c.schema
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
@@ -71,7 +77,8 @@ func TestDeclaredKeyRefused(t *testing.T) {
 
 // TestDeclaredKeyKept pins that additionalProperties is kept on every kind, a
 // $ref included, that a null, an empty list or an empty object reads as
-// absent, and that the allOf fix of every refused row reflects.
+// absent, and that the allOf fix of the refused $ref, anyOf, enum, scalar,
+// array and map rows reflects.
 func TestDeclaredKeyKept(t *testing.T) {
 	const strInt = `[{"type":"string"},{"type":"integer"}]`
 	held := func(f string) string {
@@ -98,6 +105,8 @@ func TestDeclaredKeyKept(t *testing.T) {
 			component(`{"anyOf":` + strInt + `,"additionalProperties":false}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"enum":[{"a":1}],"type":"object","additionalProperties":false}`,
 			component(`{"type":"object","enum":[{"a":1}],"additionalProperties":false}`)},
+		{reflect.TypeFor[drHold[drDecl]](), `{"type":"array","enum":[["a"]]}`,
+			component(`{"type":"array","enum":[["a"]]}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"type":"array","items":true}`,
 			component(`{"type":"array","items":{}}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"type":"string","additionalProperties":false}`,
@@ -147,5 +156,42 @@ func TestDeclaredKeyNullableRef(t *testing.T) {
 	const want = `{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X","additionalProperties":false},{"type":"null","enum":[null]}]}},"required":["f"]}`
 	if got := componentJSON(t, out, "dkPtrHold"); got != want {
 		t.Errorf("dkPtrHold:\n got  %s\n want %s", got, want)
+	}
+}
+
+// TestAnyKindIsWhatAnnotationsRead pins that the keywords every node carries
+// are the ones ingestAnnotations reads, and that every keyword swaggest
+// decodes is carried by some kind or refused as outside the typed IR.
+func TestAnyKindIsWhatAnnotationsRead(t *testing.T) {
+	samples := map[string]any{
+		"const": "x", "contentEncoding": "x", "contentMediaType": "x", "default": "x", "deprecated": true,
+		"description": "x", "examples": []any{"x"}, "exclusiveMaximum": 1.0, "exclusiveMinimum": 1.0,
+		"format": "x", "maxItems": 1.0, "maxLength": 1.0, "maxProperties": 1.0, "maximum": 1.0,
+		"minItems": 1.0, "minLength": 1.0, "minProperties": 1.0, "minimum": 1.0, "multipleOf": 1.0,
+		"pattern": "x", "readOnly": true, "title": "x", "uniqueItems": true, "writeOnly": true,
+	}
+	anyKind := map[string]bool{}
+	for _, k := range reflector.AnyKindKeys() {
+		anyKind[k] = true
+		if k == "additionalProperties" || k == "not" {
+			continue
+		}
+		v, ok := samples[k]
+		if !ok {
+			t.Errorf("no sample for %q", k)
+			continue
+		}
+		b, err := reflector.Annotated(map[string]any{k: v})
+		if err != nil || !strings.Contains(string(b), `"`+k+`":`) {
+			t.Errorf("%q: ingestAnnotations gives %s, %v", k, b, err)
+		}
+	}
+	kinds := []string{"$ref", "allOf", "anyOf", "enum", "items", "oneOf", "properties", "required", "type"}
+	outside := []string{"$comment", "$id", "$schema", "additionalItems", "contains", "definitions", "dependencies",
+		"else", "if", "patternProperties", "propertyNames", "then"}
+	for _, k := range append(reflector.DecodedKeys(), "writeOnly", "deprecated") {
+		if !anyKind[k] && !slices.Contains(kinds, k) && !slices.Contains(outside, k) {
+			t.Errorf("%q is neither carried nor refused", k)
+		}
 	}
 }
