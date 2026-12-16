@@ -80,6 +80,7 @@ func (peIfDecl) JSONSchemaBytes() ([]byte, error) {
 // *reflector.PathError found through every wrapper the walk adds, with the
 // location as Path and the rest of the message as Err.
 func TestPathError(t *testing.T) {
+	limitStack(t)
 	for _, c := range []struct {
 		name string
 		root reflect.Type
@@ -123,14 +124,26 @@ func TestPathError(t *testing.T) {
 			"tag minimum does not apply to an object, the JSON type the field is written as; put it on the elements with additionalProperties.minimum", nil},
 		{"string option on a substituted key", reflect.TypeFor[peSubString](), "peSubString.n",
 			"Substitutes[" + subPkg + "peCount]: the ,string option is decided by the key's own type; drop the option", nil},
+		{"held form in a template value", reflect.TypeFor[adXPArm](), "adXPArm.oneOf[0].v.x",
+			"reflector_test.adXA is held here inside its own form in a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, " +
+				"so it has another form than its component, the form it has where it is addressable, and the value has no component to refer to; " +
+				"make it addressable here: hold it, or the value that holds it here by value, through a pointer", nil},
+		{"nested map-value form", reflect.TypeFor[adQ](), "adQ.m.additionalProperties",
+			"reflector_test.adQ has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, " +
+				"and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; " +
+				"hold it through a pointer inside map values, such as map[K]*adQ", nil},
+		{"key on a null-only node", reflect.TypeFor[ntFieldMaxLen](), "ntFieldMaxLen.v",
+			"tag maxLength does not apply to null, the JSON type the field is written as", nil},
 		{"non-struct root", reflect.TypeFor[peScalar](), "reflector_test.peScalar",
 			"only struct types can be reflected into components", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// Only peCount is substituted, which no other row reaches.
-			r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
-				reflect.TypeFor[peCount](): {As: reflect.TypeFor[int64]()},
-			}}
+			// Only peCount is substituted and only adP acknowledged, which
+			// rows other than theirs do not reach.
+			r := &reflector.Reflector{
+				Substitutes: map[reflect.Type]reflector.Substitute{reflect.TypeFor[peCount](): {As: reflect.TypeFor[int64]()}},
+				Marshalers:  map[reflect.Type]bool{reflect.TypeFor[adP](): true},
+			}
 			_, err := r.ReflectComponents([]reflect.Type{c.root}, nil)
 			var pe *reflector.PathError
 			if !errors.As(err, &pe) {
