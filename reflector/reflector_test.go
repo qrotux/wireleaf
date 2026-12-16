@@ -1022,8 +1022,8 @@ func TestEnumOnContainerIsAnError(t *testing.T) {
 		typ  any
 		want string
 	}{
-		{enumOnSlice{}, `reflector: enumOnSlice.l: tag enum value "a" is not an array, the JSON type the field is written as; put the values on the elements with items.enum or additionalProperties.enum`},
-		{enumOnMap{}, `reflector: enumOnMap.m: tag enum value "a" is not an object, the JSON type the field is written as; put the values on the elements with items.enum or additionalProperties.enum`},
+		{enumOnSlice{}, `reflector: enumOnSlice.l: tag enum value "a" is not an array, the JSON type the field is written as; put the values on the elements with items.enum`},
+		{enumOnMap{}, `reflector: enumOnMap.m: tag enum value "a" is not an object, the JSON type the field is written as; put the values on the elements with additionalProperties.enum`},
 	} {
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeOf(c.typ)}, nil)
 		if err == nil || err.Error() != c.want {

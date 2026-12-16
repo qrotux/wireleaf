@@ -157,7 +157,7 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 	if len(errs) > 0 {
 		return nil, c, w.dialectErr(errors.New(strings.Join(errs, ", ")))
 	}
-	if err := w.checkKeys(types, tag, prefix, path); err != nil {
+	if err := w.checkKeys(n, types, tag, prefix, path); err != nil {
 		return nil, c, err
 	}
 	// A count on a Go array meets its fixed length before the count rules,
@@ -187,10 +187,28 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 	}
 	c.ref, _ = kw["ref"].(string)
 	delete(kw, "ref")
+	if err := refTagCheck(c.ref, prefix+"ref", path); err != nil {
+		return nil, c, err
+	}
 	c.tagged = maps.Clone(kw)
 	maps.DeleteFunc(c.tagged, func(_ string, v any) bool { return v == clearKeyword{} })
 	n, err := setKeywords(n, kw)
 	return n, c, err
+}
+
+// refTagCheck refuses the ref tag key's target ref, when set, whose component
+// name is not one apidoc accepts, by the reason apidoc gives after the name it
+// quotes.
+func refTagCheck(ref, key, path string) error {
+	if ref == "" {
+		return nil
+	}
+	err := apidoc.ValidateComponentName(refTagName(ref))
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	return fmt.Errorf("reflector: %s: tag %s value %q is not a valid component name: %s", path, key, ref, msg[strings.LastIndex(msg, ": ")+2:])
 }
 
 // toRef turns n into a reference to ref, keeping its annotations, those of
@@ -333,12 +351,13 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 	return nil, false, w.dialectErr(err)
 }
 
-// enumValues reads the enum tag key by the node's JSON types: a JSON array
-// as written, its values checked, else a comma list each part of which one
-// of the types parses. t, the dereferenced Go type, sizes an integer or a
-// number where its kind is written as that type. Two values JSON writes
-// alike are refused.
-func enumValues(raw string, types []string, t reflect.Type, key, path string) ([]any, error) {
+// enumValues reads the enum tag key by types, the JSON types of the node n
+// (nil where no element can take the values): a JSON array as written, its
+// values checked, else a comma list each part of which one of the types
+// parses. t, the dereferenced Go type,
+// sizes an integer or a number where its kind is written as that type. Two
+// values JSON writes alike are refused.
+func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, key, path string) ([]any, error) {
 	var out []any
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
 		// JSON Schema requires at least one enum value; "null" decodes to a
@@ -359,14 +378,39 @@ func enumValues(raw string, types []string, t reflect.Type, key, path string) ([
 		switch {
 		case !ok && kind != "":
 			return nil, rangeErr(path, key, s, kind)
-		case !ok && slices.ContainsFunc(types, func(typ string) bool { return typ == "array" || typ == "object" }):
-			return nil, fmt.Errorf("%w; put the values on the elements with items.enum or additionalProperties.enum", notOfType(path, key, strconv.Quote(s), types))
 		case !ok:
-			return nil, notOfType(path, key, strconv.Quote(s), types)
+			return nil, enumHint(notOfType(path, key, strconv.Quote(s), types), n, t, s, key)
 		}
 		out = append(out, v)
 	}
 	return out, distinct(out, key, path)
+}
+
+// enumHint is err of the comma list part s that the array or object n refuses,
+// pointing at the key that reaches n's elements when they read s. t is n's
+// dereferenced Go type, whose element sizes s by its kind.
+func enumHint(err error, n *apidoc.IRNode, t reflect.Type, s, key string) error {
+	if n == nil {
+		return err
+	}
+	var et reflect.Type
+	if t != nil && slices.Contains([]reflect.Kind{reflect.Slice, reflect.Array, reflect.Map}, t.Kind()) {
+		et = apidoc.DerefType(t.Elem())
+	}
+	for _, e := range elementKeys {
+		el := e.elem(n)
+		if el == nil {
+			continue
+		}
+		// A node with no type takes any part, and the enum it would be given
+		// is refused there.
+		if types := checkedTypes(el.Types); types != nil {
+			if _, ok, _ := enumPart(s, types, et); ok {
+				return fmt.Errorf("%w; put the values on the elements with %s", err, strings.TrimSuffix(key, "enum")+e.prefix+"enum")
+			}
+		}
+	}
+	return err
 }
 
 // distinct refuses the first of vals whose JSON text an earlier one has:
@@ -543,7 +587,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, &refEnumError{path: path, key: "enum", name: n.Ref}
 		}
 	default:
-		if c.enum, c.names, err = w.reachEnum(f.Type, f.Tag, "", val, types, path); err != nil {
+		if c.enum, c.names, err = w.reachEnum(n, f.Type, f.Tag, "", val, types, path); err != nil {
 			return nil, none, err
 		}
 	}
@@ -565,12 +609,12 @@ func (e *refEnumError) Error() string {
 	return fmt.Sprintf("reflector: %s: tag %s cannot constrain a $ref to %s; put the constraint on %s itself", e.path, e.key, e.name, e.name)
 }
 
-// reachEnum is the enum of an inline node of type t under prefix, whose
+// reachEnum is the enum of the inline node n of type t under prefix, whose
 // JSON types are types: the enum tag's values, else t's own read on val, the
 // reach's live value if any, with t's NamedEnum names either way. A method
 // that fails here failed at the node's own build already, which settled the
 // node without it.
-func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value, types []string, path string) ([]any, []string, error) {
+func (w *walker) reachEnum(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix string, val reflect.Value, types []string, path string) ([]any, []string, error) {
 	var (
 		vals  []any
 		names []string
@@ -581,7 +625,7 @@ func (w *walker) reachEnum(t reflect.Type, tag reflect.StructTag, prefix string,
 	}
 	if raw := tag.Get(prefix + "enum"); raw != "" {
 		var err error
-		if vals, err = enumValues(raw, types, apidoc.DerefType(t), prefix+"enum", path); err != nil {
+		if vals, err = enumValues(raw, n, types, apidoc.DerefType(t), prefix+"enum", path); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -657,7 +701,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 			return nil, &refEnumError{path: site, key: pre + "enum", name: refTagName(c.ref)}
 		}
 	}
-	if c.enum, c.names, err = w.reachEnum(et, tag, pre, val, n.Types, site); err != nil {
+	if c.enum, c.names, err = w.reachEnum(n, et, tag, pre, val, n.Types, site); err != nil {
 		return nil, err
 	}
 	return finish(n, c, path)
@@ -784,7 +828,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		return nil, none, fail.reported(path, true)
 	}
 	if raw := f.Tag.Get("enum"); raw != "" {
-		if vals, err = enumValues(raw, kind.Types, t, "enum", path); err != nil {
+		if vals, err = enumValues(raw, nil, kind.Types, t, "enum", path); err != nil {
 			return nil, none, err
 		}
 	}

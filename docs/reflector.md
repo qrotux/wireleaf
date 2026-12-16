@@ -470,8 +470,9 @@ error (see "Errors"): that nested map value has no component to refer to.
   Two values JSON writes alike are an error in either form (`enum:"1,true"`
   on a `*bool`, `enum:"1,01"` on an `int`).
   An array or object node takes only the JSON array form (`enum:"[[1,2]]"` on
-  `[]int`); its error on a comma list points to `items.enum` /
-  `additionalProperties.enum`. A pointer adds null to the values, so `*int`
+  `[]int`); its error on a comma list points to the key that reaches its
+  elements (`items.enum`, `additionalProperties.enum`, `items.items.enum`
+  under `items.`) when they read the refused part. A pointer adds null to the values, so `*int`
   with `enum:"1,2"` is
   `{"type":["integer","null"],"enum":[1,2,null],"format":"int64"}`, and
   `Level`, written as a string, gives `["1","2"]`. An `enum` tag on a field or
@@ -573,8 +574,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | an embed reference: an untagged embedded struct with `refer:"true"`, or whose type has `ReferEmbedded()` | `embed references (refer) are not supported` | drop the marker |
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
-| a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
-| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; a text with surrounding whitespace on a node that writes no string (`default:" 5"` on an `int`, `example:" true"` on a `bool`); `default:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
+| a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`); on an array or map whose elements take the keyword (`pattern` on a `[]string`, `maxLength` on a `map[string]string`) the error ends with `; put it on the elements with items.<k>` or `additionalProperties.<k>`, the prefix as written before it | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
+| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; a text with surrounding whitespace on a node that writes no string (`default:" 5"` on an `int`, `example:" true"` on a `bool`); `default:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`; an `enum` part `x` on an `int`; a comma list on an array or map, whose error, when the elements read the refused part (`enum:"1"` on a `[]int`, not `enum:"x"` on a `[]bool`), ends with `; put the values on the elements with items.enum` or `additionalProperties.enum`, the prefix as written before it (`items.items.enum` for an `items.enum` on a `[][]int`) | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | a `minItems` or `maxItems` tag other than `N` on a Go array `[N]T`, the field's own or under an element prefix (`maxItems:"5"` on a `[3]int` or on a field of `type Arr [3]int`, `items.minItems:"1"` on a `[][3]int`); `encoding/json` writes every element | `tag <k> <v> contradicts the fixed length <N> of <[3]int>` | drop the tag, or a tag equal to `N` |
 | a `default`, `const` or `example` that reads as JSON `null` on a typed field whose verdict admits null (`*int` with `default:"null"`) | `tag <k> value null is not supported: a null default, const or example cannot be written; drop the tag` | drop the tag |
 | on an `,embed` field (Go 1.27), a dialect keyword or `enum`, `default`, `const`, `example`, `examples` or `doc` that names no node: without a prefix (`minProperties`, `description`), under `items.`, or on a `json.RawMessage` under `additionalProperties.` | `tag <k> reaches no schema: encoding/json writes an ,embed field's members in place of the field` | a map's values take `additionalProperties.<k>`; otherwise drop the tag |
@@ -588,6 +589,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
+| a `ref` tag at any prefix (`ref`, `items.ref`, `additionalProperties.ref`, on a blank `_` field too) whose target without its `#/definitions/` or `#/components/schemas/` prefix is not a valid component name (`ref:"bad name"`) | `tag <k> value "<v>" is not a valid component name: want ^[a-zA-Z0-9._-]+$`, `<v>` the tag's text | a name of letters, digits, `.`, `_` and `-` |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
@@ -708,7 +710,8 @@ absent. A node with no type (`any`) is not judged.
 - a keyword of another type: `reflector: <path>: tag <k> does not apply to
   <an integer>, the JSON type the field is written as`; drop the tag, or
   constrain what the field writes (`pattern` on the string a text marshaler
-  writes);
+  writes); on an array or map whose elements take the keyword the error ends
+  with `; put it on the elements with items.<k>` (`additionalProperties.<k>`);
 - a value of another type: `reflector: <path>: tag <k> value <v> is not
   <an integer>, the JSON type the field is written as`, `<v>` the value's
   JSON text, or the tag's text quoted when no type of the node reads it;
@@ -1165,12 +1168,12 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 - **The dialect's `ref` tag passes through.** `ref:"X"` on a field (and
   `items.ref`, `additionalProperties.ref`) yields a `$ref` to `X` silently,
   the target read with or without a `#/definitions/` or
-  `#/components/schemas/` prefix, with none of the `component` tag's checks.
-  An invalid name is refused only when the holding component is validated,
-  naming the holder instead of the field (`reflector: apidoc: component
-  "<Holder>": $ref: invalid component name "bad name": …`); there is no
-  conflict check beyond an `enum` tag beside it (see "Errors"), no guard
-  against a value that already reflects to a component. As under `component`,
+  `#/components/schemas/` prefix, with none of the `component` tag's checks
+  besides the name: a target that is not a valid component name is refused
+  at the field (`reflector: <path>: tag ref value "bad name" is not a valid
+  component name: …`, see "Errors"). There is no conflict check beyond an
+  `enum` tag beside it, no guard against a value that already reflects to a
+  component. As under `component`,
   the `$ref` keeps only the field's annotations, plus the keywords the field's
   tags set: what the replaced type derives (an integer kind's format and
   bounds, a byte slice's base64 `contentEncoding`, `time.Time`'s `date-time`)

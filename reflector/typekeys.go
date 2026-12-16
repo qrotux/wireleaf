@@ -42,19 +42,27 @@ func checkedTypes(types []string) []string {
 }
 
 // checkKeys refuses a dialect keyword under prefix that applies to none of
-// the node's JSON types.
-func (w *walker) checkKeys(types []string, tag reflect.StructTag, prefix, path string) error {
+// types, the node n's; where an element of n takes it, the error names the
+// key that reaches the element.
+func (w *walker) checkKeys(n *apidoc.IRNode, types []string, tag reflect.StructTag, prefix, path string) error {
 	types = checkedTypes(types)
 	if types == nil {
 		return nil
 	}
+	takes := func(types []string, key string) bool {
+		return slices.ContainsFunc(types, func(typ string) bool { return slices.Contains(typeKeys[typ], key) })
+	}
 	for _, d := range dialectKeys {
-		if _, ok := tag.Lookup(prefix + d.key); !ok || !typed(d.key) {
+		if _, ok := tag.Lookup(prefix + d.key); !ok || !typed(d.key) || takes(types, d.key) {
 			continue
 		}
-		if !slices.ContainsFunc(types, func(typ string) bool { return slices.Contains(typeKeys[typ], d.key) }) {
-			return notApplied(path, prefix+d.key, types)
+		err := notApplied(path, prefix+d.key, types)
+		for _, e := range elementKeys {
+			if el := e.elem(n); el != nil && takes(checkedTypes(el.Types), d.key) {
+				return fmt.Errorf("%w; put it on the elements with %s", err, prefix+e.prefix+d.key)
+			}
 		}
+		return err
 	}
 	return nil
 }
@@ -327,16 +335,21 @@ func checkList(raw string, vals []any, types []string, t reflect.Type, key, path
 	return nil
 }
 
-// elementKeys are the prefixes a tag key names an element by, and whether a
-// node has that element.
+// elementKeys are the prefixes a tag key names an element by, and the node's
+// element there, nil when it has none.
 var elementKeys = []struct {
 	prefix string
-	has    func(n *apidoc.IRNode) bool
+	elem   func(n *apidoc.IRNode) *apidoc.IRNode
 }{
-	{"items.", func(n *apidoc.IRNode) bool { return n.Kind == apidoc.KindArray && n.Items != nil }},
-	{"additionalProperties.", func(n *apidoc.IRNode) bool {
+	{"items.", func(n *apidoc.IRNode) *apidoc.IRNode {
+		if n.Kind != apidoc.KindArray {
+			return nil
+		}
+		return n.Items
+	}},
+	{"additionalProperties.", func(n *apidoc.IRNode) *apidoc.IRNode {
 		ap, _ := n.AdditionalProperties.(*apidoc.IRNode)
-		return ap != nil
+		return ap
 	}},
 }
 
@@ -368,7 +381,7 @@ func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.Str
 			continue
 		}
 		for _, e := range elementKeys {
-			if strings.HasPrefix(rel, e.prefix) && !e.has(n) {
+			if strings.HasPrefix(rel, e.prefix) && e.elem(n) == nil {
 				return notApplied(path, k, types)
 			}
 		}

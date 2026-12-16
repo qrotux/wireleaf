@@ -463,6 +463,19 @@ type (
 	rtPtrBytesValues struct {
 		V map[string]rtPtrBytes `json:"v" additionalProperties.ref:"Other"`
 	}
+	rtBadName struct {
+		V Leaf `json:"v" ref:"bad name"`
+	}
+	rtBadNameItems struct {
+		V []string `json:"v" items.ref:"#/components/schemas/a b"`
+	}
+	rtBadNameValues struct {
+		V map[string]int `json:"v" additionalProperties.ref:"#/definitions/a/b"`
+	}
+	rtBadNameBlank struct {
+		_ struct{} `ref:"#/definitions/"`
+		V int      `json:"v"`
+	}
 )
 
 func (*rtPtrBytes) MarshalJSON() ([]byte, error) { return []byte(`"p"`), nil }
@@ -475,7 +488,9 @@ func (*rtPtrBytes) MarshalJSON() ([]byte, error) { return []byte(`"p"`), nil }
 func TestRefTag(t *testing.T) {
 	const (
 		other = `{"$ref":"#/components/schemas/Other"}`
-		leaf  = `{"Leaf":{"type":"object","properties":{"b":{"type":"boolean"}},"required":["b"]},`
+		// wantName is apidoc's reason for refusing a component name.
+		wantName = "want ^[a-zA-Z0-9._-]+$"
+		leaf     = `{"Leaf":{"type":"object","properties":{"b":{"type":"boolean"}},"required":["b"]},`
 	)
 	checkReaches(t, []reachCase{
 		{"components form", roots(reflect.TypeFor[rtComponents]()),
@@ -508,5 +523,14 @@ func TestRefTag(t *testing.T) {
 			`{"rtTimeItems":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + other + `}},"required":["v"]}}`, false},
 		{"base64 map value", roots(reflect.TypeFor[rtPtrBytesValues]()),
 			`{"rtPtrBytesValues":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"anyOf":[` + other + `,{"type":"null"}]}}},"required":["v"]}}`, false},
+		// The target is a component name, checked where the tag is read.
+		{"invalid name", roots(reflect.TypeFor[rtBadName]()),
+			`reflector: rtBadName.v: tag ref value "bad name" is not a valid component name: ` + wantName, true},
+		{"invalid name on items", roots(reflect.TypeFor[rtBadNameItems]()),
+			`reflector: rtBadNameItems.v: tag items.ref value "#/components/schemas/a b" is not a valid component name: ` + wantName, true},
+		{"invalid name on map values", roots(reflect.TypeFor[rtBadNameValues]()),
+			`reflector: rtBadNameValues.v: tag additionalProperties.ref value "#/definitions/a/b" is not a valid component name: ` + wantName, true},
+		{"empty name on a blank field", roots(reflect.TypeFor[rtBadNameBlank]()),
+			`reflector: rtBadNameBlank._: tag ref value "#/definitions/" is not a valid component name: ` + wantName, true},
 	})
 }

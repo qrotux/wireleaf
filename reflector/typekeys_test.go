@@ -155,6 +155,18 @@ type (
 	tkRecItems struct {
 		Next *tkRecItems `json:"next" items.minimum:"1"`
 	}
+	tkStringsPattern struct {
+		V []string `json:"v" pattern:"^a"`
+	}
+	tkIntsPattern struct {
+		V []int `json:"v" pattern:"^a"`
+	}
+	tkStringValuesMaxLength struct {
+		V map[string]string `json:"v" maxLength:"3"`
+	}
+	tkNestedStringsPattern struct {
+		V [][]string `json:"v" items.pattern:"^a"`
+	}
 )
 
 func (tkStrInt) JSONSchemaBytes() ([]byte, error) {
@@ -252,6 +264,15 @@ func TestTypeKeys(t *testing.T) {
 			"reflector: tkKids.kids: tag items.additionalProperties.minimum does not apply to an object" + tail, true},
 		{"items tag on a recursive struct", roots(reflect.TypeFor[tkRecItems]()),
 			"reflector: tkRecItems.next: tag items.minimum does not apply to an object" + tail, true},
+		// A keyword the elements take names the key that reaches them.
+		{"pattern on an array of strings", roots(reflect.TypeFor[tkStringsPattern]()),
+			"reflector: tkStringsPattern.v: tag pattern does not apply to an array" + tail + "; put it on the elements with items.pattern", true},
+		{"pattern on an array of integers", roots(reflect.TypeFor[tkIntsPattern]()),
+			"reflector: tkIntsPattern.v: tag pattern does not apply to an array" + tail, true},
+		{"maxLength on a map of strings", roots(reflect.TypeFor[tkStringValuesMaxLength]()),
+			"reflector: tkStringValuesMaxLength.v: tag maxLength does not apply to an object" + tail + "; put it on the elements with additionalProperties.maxLength", true},
+		{"items pattern on an array of arrays", roots(reflect.TypeFor[tkNestedStringsPattern]()),
+			"reflector: tkNestedStringsPattern.v: tag items.pattern does not apply to an array" + tail + "; put it on the elements with items.items.pattern", true},
 
 		// The Format Registry defines int32 for numbers.
 		{"format on an integer", roots(reflect.TypeFor[tkIntFormat]()),
@@ -338,6 +359,21 @@ type (
 	teMapWords struct {
 		V map[string]string `json:"v" enum:"a,b"`
 	}
+	teNestedItemsInts struct {
+		V [][]int `json:"v" items.enum:"1,2"`
+	}
+	teInts struct {
+		V []int `json:"v" enum:"1,2"`
+	}
+	teStringsNumber struct {
+		V []string `json:"v" enum:"1,x"`
+	}
+	teBools struct {
+		V []bool `json:"v" enum:"x"`
+	}
+	teIntValues struct {
+		V map[string]int `json:"v" enum:"1"`
+	}
 	teJSONWrongType struct {
 		V int `json:"v" enum:"[1,\"a\"]"`
 	}
@@ -384,7 +420,10 @@ type (
 // parsed by that type and the Go kind's range, and that a $ref takes none.
 func TestEnumByNodeType(t *testing.T) {
 	const tail = ", the JSON type the field is written as"
-	const hint = "; put the values on the elements with items.enum or additionalProperties.enum"
+	const (
+		items  = "; put the values on the elements with items.enum"
+		values = "; put the values on the elements with additionalProperties.enum"
+	)
 	prop := func(holder, node string) string {
 		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
 	}
@@ -417,9 +456,21 @@ func TestEnumByNodeType(t *testing.T) {
 		{"JSON array on an array", roots(reflect.TypeFor[teArrayJSON]()),
 			prop("teArrayJSON", `{"type":["array","null"],"enum":[[1,2],null]}`), false},
 		{"comma list on an array", roots(reflect.TypeFor[teArrayWords]()),
-			`reflector: teArrayWords.v: tag enum value "a" is not an array` + tail + hint, true},
+			`reflector: teArrayWords.v: tag enum value "a" is not an array` + tail + items, true},
 		{"comma list on an object", roots(reflect.TypeFor[teMapWords]()),
-			`reflector: teMapWords.v: tag enum value "a" is not an object` + tail + hint, true},
+			`reflector: teMapWords.v: tag enum value "a" is not an object` + tail + values, true},
+		// The hint names the key that reaches the elements, and only when they
+		// read the value.
+		{"items comma list on an array of arrays", roots(reflect.TypeFor[teNestedItemsInts]()),
+			`reflector: teNestedItemsInts.v: tag items.enum value "1" is not an array` + tail + "; put the values on the elements with items.items.enum", true},
+		{"comma list on an array of integers", roots(reflect.TypeFor[teInts]()),
+			`reflector: teInts.v: tag enum value "1" is not an array` + tail + items, true},
+		{"number on an array of strings", roots(reflect.TypeFor[teStringsNumber]()),
+			`reflector: teStringsNumber.v: tag enum value "1" is not an array` + tail + items, true},
+		{"word on an array of booleans", roots(reflect.TypeFor[teBools]()),
+			`reflector: teBools.v: tag enum value "x" is not an array` + tail, true},
+		{"comma list on a map of integers", roots(reflect.TypeFor[teIntValues]()),
+			`reflector: teIntValues.v: tag enum value "1" is not an object` + tail + values, true},
 		// A ref tag writes a $ref too, named by the tag's target.
 		{"ref tag", roots(reflect.TypeFor[teRefTag]()),
 			"reflector: teRefTag.v: tag enum cannot constrain a $ref to X; put the constraint on X itself", true},
