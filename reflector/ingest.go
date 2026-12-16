@@ -190,9 +190,6 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 
 	case apidoc.KindArray:
 		n = &apidoc.IRNode{Kind: apidoc.KindArray, Types: types}
-		if len(n.Types) == 0 {
-			n.Types = []string{"array"}
-		}
 		var et reflect.Type
 		if dt != nil && (dt.Kind() == reflect.Slice || dt.Kind() == reflect.Array) {
 			et, _, _, _ = w.substituted(dt.Elem(), reflect.Value{})
@@ -517,9 +514,6 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 // is promoted through; a property no field writes is dropped.
 func (w *walker) ingestObject(props map[string]any, dt reflect.Type, types []string, path string, in ingestion) (*apidoc.IRNode, error) {
 	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: types, Props: []apidoc.Prop{}}
-	if len(n.Types) == 0 {
-		n.Types = []string{"object"}
-	}
 	if dt != nil && dt.Kind() == reflect.Struct {
 		if err := checkFlattenedComponentTags(dt, path); err != nil {
 			return nil, err

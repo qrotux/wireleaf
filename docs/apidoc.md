@@ -118,6 +118,13 @@ addressable); the document then lacks a `null` the wire carries. An `omitzero`
 slice or map type whose own `IsZero` reports false for nil is `VerdictOptional`
 though it is written as `null`.
 
+`Nullable` leaves an object or array node with no `Types` unchanged: it
+constrains only objects or arrays, so it admits `null` already. With a `Const`
+or a `Not`, which may refuse `null`, it is wrapped whole as
+`anyOf[n, {"type":"null","enum":[null]}]`, as an allOf is. `RawFragment` keeps
+such a node typeless: `{"properties":…}` or `{"items":…}` without `type` is
+written back without one.
+
 A nullable reference with annotations (`title`, `description`, `default`,
 `examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them
 on the wrapper: `{"anyOf":[{"$ref":…},{"type":"null","enum":[null]}],"description":"…"}`.
@@ -199,7 +206,8 @@ not argument order:
 
 **`Nullable` vs `AnyOfNull`.** `Nullable` picks the canonical OAS-3.1 idiom
 for the node's kind: scalar/enum/array/object widen their type array (an enum
-also gains a `null` member); a bare `$ref` becomes `anyOf[$ref, null]`; an
+also gains a `null` member), a typeless array or object is left as is (see
+"Nullability of wire fields"); a bare `$ref` becomes `anyOf[$ref, null]`; an
 existing anyOf/oneOf gains a null arm; an allOf is wrapped whole as
 `anyOf[allOf, null]` (appending null inside the allOf would make it
 unsatisfiable). `AnyOfNull` always produces the wrapper form — the shape

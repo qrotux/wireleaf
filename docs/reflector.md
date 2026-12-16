@@ -981,7 +981,20 @@ kind, its `minimum`/`maximum`. When the Preparer's result no longer admits
 value the Preparer sets that differs from the kind's (`maximum: 100` on an
 `int8`) is its own and stays. A result that still admits `integer` keeps them.
 An array `[N]T` likewise hands over its `minItems`/`maxItems`, which are
-removed when the result no longer admits `array`.
+removed when the result no longer admits `array`; a result with `items` and
+no `type` still describes arrays only and keeps them.
+
+A declaration or a Preparer's result without a `type` stays typeless: an
+object that `properties` or `additionalProperties` pick, or an array that
+`items` picks (see "Rejected constructs"), is written with no `type`. Under
+JSON Schema 2020-12 those keywords constrain only an object or an array, so
+`{"additionalProperties":{"type":"integer"}}` admits `[1]`, `"s"` and `null`
+and refuses `{"a":"x"}`; declare `"type":"object"` or `"type":"array"` to admit
+nothing else. Such a node admits `null` already, so where it is inlined a
+nullable verdict leaves it as declared (`apidoc.Nullable`), while a reference to
+it follows the rules of "Nullability". An `allOf` arm of `items` alone, the fix
+a refused `items` names, stays typeless too:
+`{"allOf":[{"type":"string"},{"items":{"type":"string"}}]}` admits strings.
 
 A `$ref` a declaration or a Preparer's result writes at a schema position
 names a component:
@@ -1047,7 +1060,8 @@ Also rejected, with the same philosophy:
   `anyOf`/`oneOf`/`allOf`, `enum`, an object, an array, a scalar `type`, and
   else the typeless fragment (see "Opaque fallback"). `properties` or
   `additionalProperties` make an object, and `items` an array, only when no
-  `type` is declared. Every node carries the annotations, the validation
+  `type` is declared, and that object or array keeps no `type` (see "Schema
+  methods"). Every node carries the annotations, the validation
   keywords, `not`, `x-` extensions and `additionalProperties`, which JSON Schema
   2020-12 applies beside a `$ref` and to a value of any type
   (`{"$ref":"#/definitions/X","additionalProperties":false}` closes `X`). A

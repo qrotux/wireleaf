@@ -265,6 +265,13 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   `opt` (a `*int` with `omitempty` is an integer without null). `encoding/json`
   reads that null as a no-op, so the handler sees the field's zero value, as
   if the key were absent. A required property's null is a 422.
+- **A schema without a `type` is not validated as an object or array.** A
+  declared object or array that keeps no `type` (`{"properties":…}`,
+  `{"additionalProperties":…}`, `{"items":…}`, see
+  [reflector.md → Schema methods](reflector.md#schema-methods)) converts as
+  declared, but huma's validator reads `properties`, `items` and
+  `additionalProperties` only under `"type":"object"` or `"type":"array"`, so
+  it accepts any value there. Declare the `type` to have huma validate it.
 - **A value the decoder refuses is a 422 at `body`.** A value the schema
   admits and `encoding/json` refuses (`5.0` for an `int`, `1e39` for a
   `float32`; the full list is in

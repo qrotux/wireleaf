@@ -772,6 +772,9 @@ func TestIRNonNullInvertsNullable(t *testing.T) {
 		newAnyOf(a, b),
 		newOneOf(a, b),
 		newAllOf(a, b),
+		{Kind: KindObject, Props: []Prop{}, AdditionalProperties: newScalar("integer")},
+		{Kind: KindArray, Items: newScalar("string")},
+		{Kind: KindObject, Props: []Prop{}, Const: map[string]any{"a": 1.0}},
 	} {
 		if got := irNonNull(irNullable(s)); !reflect.DeepEqual(got, s) {
 			t.Errorf("irNonNull(irNullable(s)) = %+v, want %+v", got, s)

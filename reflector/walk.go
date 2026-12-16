@@ -1410,9 +1410,9 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	}
 	// The Preparer is handed the format, bounds and length t's kind derives;
 	// once it moves the type off integer or array they describe nothing, while
-	// a differing value is its own.
+	// a differing value is its own. A typeless array still describes arrays.
 	if (integerSchema(t.Kind()) != nil && !slices.Contains(n.Types, "integer")) ||
-		(t.Kind() == reflect.Array && !slices.Contains(n.Types, "array")) {
+		(t.Kind() == reflect.Array && !slices.Contains(n.Types, "array") && n.Kind != apidoc.KindArray) {
 		c := *n
 		n = &c
 		dropKindKeys(n, t)

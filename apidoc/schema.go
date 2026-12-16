@@ -218,9 +218,6 @@ func fragmentToIRMode(m map[string]any, strict bool) (*IRNode, error) {
 		}
 		n = newObject(props)
 		n.Types = types
-		if len(types) == 0 {
-			n.Types = []string{"object"}
-		}
 		if err := fragApplyRequired(n, m["required"]); err != nil {
 			return nil, err
 		}
@@ -235,9 +232,7 @@ func fragmentToIRMode(m map[string]any, strict bool) (*IRNode, error) {
 			return bail(`"type":"array" without "items" has no typed encoding`)
 		}
 		n = newArray(items)
-		if len(types) > 0 {
-			n.Types = types
-		}
+		n.Types = types
 		claim("type", "items")
 	case hasEnum:
 		vals, ok := m["enum"].([]any)

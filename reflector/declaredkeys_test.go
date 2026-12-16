@@ -266,3 +266,88 @@ func TestRefCannotCarryKeyword(t *testing.T) {
 		t.Errorf("DrHoldDkBlankClosedRef:\n got  %s\n want %s", got, want)
 	}
 }
+
+type (
+	// dkTypelessStruct declares its fields' properties with no type.
+	dkTypelessStruct struct {
+		A string `json:"a"`
+	}
+	// dkTypelessInline is drSchema built inline where it is held.
+	dkTypelessInline     struct{}
+	dkTypelessInlineHold struct {
+		F *dkTypelessInline `json:"f"`
+	}
+	dkTypelessHold struct {
+		P *drDecl  `json:"p"`
+		E []drDecl `json:"e"`
+	}
+)
+
+func (dkTypelessStruct) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"properties":{"a":{"type":"string"}}}`), nil
+}
+func (dkTypelessInline) JSONSchemaBytes() ([]byte, error) { return []byte(drSchema), nil }
+func (dkTypelessInline) InlineJSONSchema()                {}
+
+// TestTypelessDeclarationStaysTypeless pins that a declaration whose
+// additionalProperties, items or properties picks its kind keeps no type, the
+// allOf fix of a refused items included, and that its null is what it admits:
+// held inline under a pointer it stays as declared, since a typeless object or
+// array admits null already, while a typed one widens.
+func TestTypelessDeclarationStaysTypeless(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	component := func(c string) string {
+		return `{"DrHoldDrDecl":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/drDecl"}},"required":["f"]},"drDecl":` + c + `}`
+	}
+	for _, c := range []struct{ schema, want string }{
+		{`{"additionalProperties":{"type":"integer"}}`, component(`{"additionalProperties":{"type":"integer"}}`)},
+		{`{"additionalProperties":false}`, component(`{"additionalProperties":false}`)},
+		{`{"items":{"type":"string"}}`, component(`{"items":{"type":"string"}}`)},
+		{`{"allOf":[{"type":"string"},{"items":{"type":"string"}}]}`, component(`{"allOf":[{"type":"string"},{"items":{"type":"string"}}]}`)},
+		{`{"allOf":[{"$ref":"#/definitions/X"},{"items":{"type":"string"}}]}`, component(`{"allOf":[{"$ref":"#/components/schemas/X"},{"items":{"type":"string"}}]}`)},
+		{`{"allOf":[{"type":"object"},{"items":{"type":"string"}}]}`, component(`{"allOf":[{"type":"object"},{"items":{"type":"string"}}]}`)},
+	} {
+		drSchema = c.schema
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drHold[drDecl]]()}, nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.schema, err)
+			continue
+		}
+		if b, _ := json.Marshal(out); string(b) != c.want {
+			t.Errorf("%s:\n got  %s\n want %s", c.schema, b, c.want)
+		}
+	}
+
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[dkTypelessStruct]()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := componentJSON(t, out, "dkTypelessStruct"), `{"properties":{"a":{"type":"string"}},"required":["a"]}`; got != want {
+		t.Errorf("dkTypelessStruct:\n got  %s\n want %s", got, want)
+	}
+
+	for _, c := range []struct{ schema, inline, held string }{
+		{`{"additionalProperties":{"type":"integer"}}`, `{"additionalProperties":{"type":"integer"}}`, `{"$ref":"#/components/schemas/drDecl"}`},
+		{`{"items":{"type":"string"}}`, `{"items":{"type":"string"}}`, `{"$ref":"#/components/schemas/drDecl"}`},
+		{`{"type":"object","additionalProperties":{"type":"integer"}}`, `{"type":["object","null"],"additionalProperties":{"type":"integer"}}`, `{"$ref":"#/components/schemas/drDecl"}`},
+		{`{"type":["object","null"],"additionalProperties":{"type":"integer"}}`, `{"type":["object","null"],"additionalProperties":{"type":"integer"}}`,
+			`{"anyOf":[{"$ref":"#/components/schemas/drDecl"},{"type":"null","enum":[null]}]}`},
+	} {
+		drSchema = c.schema
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[dkTypelessInlineHold](), reflect.TypeFor[dkTypelessHold]()}, nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.schema, err)
+			continue
+		}
+		if got, want := componentJSON(t, out, "dkTypelessInlineHold"), `{"type":"object","properties":{"f":`+c.inline+`},"required":["f"]}`; got != want {
+			t.Errorf("%s inline:\n got  %s\n want %s", c.schema, got, want)
+		}
+		// A pointer property's null is the policy's, on a reference to either;
+		// an element's is the definition's own.
+		want := `{"type":"object","properties":{"p":{"anyOf":[{"$ref":"#/components/schemas/drDecl"},{"type":"null","enum":[null]}]},` +
+			`"e":{"type":["array","null"],"items":` + c.held + `}},"required":["p","e"]}`
+		if got := componentJSON(t, out, "dkTypelessHold"); got != want {
+			t.Errorf("%s held:\n got  %s\n want %s", c.schema, got, want)
+		}
+	}
+}

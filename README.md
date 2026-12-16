@@ -856,6 +856,11 @@ Known, deliberate limits — read these before porting an existing huma service.
 - **A null optional property passes huma's validation.** huma skips a null
   for a property that is not required, though the document admits none there;
   `encoding/json` reads it as a no-op, so the handler sees the zero value.
+- **A schema without a `type` is not validated as an object or array.** A
+  declared `{"properties":…}`, `{"additionalProperties":…}` or `{"items":…}`
+  with no `type` is served as declared, but huma's validator reads properties,
+  items and additionalProperties only under a `type`, so it accepts any value
+  there. Declare the `type` to have huma validate it.
 - **`additionalProperties` is not emitted by default.** The canonical
   reflector writes no `"additionalProperties": false` unless
   `reflector.Reflector.CloseObjects` is set, while stock huma does for structs.

@@ -472,3 +472,38 @@ func TestNullabilityForeignJSONToMatchesEncodingJSON(t *testing.T) {
 		t.Fatalf("got %s want %s", got, want)
 	}
 }
+
+// TestNullableTypeless pins that a typeless object or array, which constrains
+// only objects or arrays and so admits null already, comes back unchanged,
+// unless a const or not may refuse null, which wraps it as an allOf is.
+func TestNullableTypeless(t *testing.T) {
+	obj := &IRNode{Kind: KindObject, Props: []Prop{}, AdditionalProperties: newScalar("integer")}
+	arr := &IRNode{Kind: KindArray, Items: newScalar("string")}
+	for _, n := range []*IRNode{obj, arr} {
+		if got := Nullable(n); got != n {
+			t.Errorf("Nullable(%s) = %+v, want the same node", n.Kind, got)
+		}
+	}
+	withConst := &IRNode{Kind: KindObject, Props: []Prop{}, Const: map[string]any{"a": 1.0}}
+	withNot := &IRNode{Kind: KindArray, Items: newScalar("string"), Not: &IRNode{Kind: KindArray, Items: newScalar("string"), MaxItems: new(int)}}
+	for _, n := range []*IRNode{withConst, withNot} {
+		got := Nullable(n)
+		want := newAnyOf(n, newScalar("null"))
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Nullable(%s) = %+v, want anyOf[n, null]", n.Kind, got)
+		}
+		if err := got.checkInvariants(); err != nil {
+			t.Error(err)
+		}
+		if again := Nullable(got); !reflect.DeepEqual(again, got) {
+			t.Errorf("Nullable is not idempotent on %s: %+v", n.Kind, again)
+		}
+		b, err := got.MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), `"object"`) || strings.Contains(string(b), `"array"`) {
+			t.Errorf("Nullable(%s) adds a type: %s", n.Kind, b)
+		}
+	}
+}

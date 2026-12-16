@@ -445,6 +445,9 @@ func irNullableRef(name string) *IRNode {
 // appended-to slice copied first. It is idempotent:
 //   - scalar/enum/array/object: "null" appended to Types once (an enum also
 //     gains a null member, without which the null type stays unreachable);
+//   - array/object with no Types: returned unchanged, since it constrains only
+//     arrays or objects and so admits null already; with a Const or Not, which
+//     may refuse null, wrapped in anyOf[n, null] as an allOf is;
 //   - ref: wrapped in the canonical anyOf idiom; the metadata (title,
 //     description, default, examples, deprecated, readOnly, writeOnly and
 //     x-extensions) moves to the wrapper while validating siblings stay on the
@@ -490,6 +493,12 @@ func irNullable(n *IRNode) *IRNode {
 		}
 		return out
 	default:
+		if len(n.Types) == 0 && (n.Kind == KindObject || n.Kind == KindArray) {
+			if n.Const == nil && n.Not == nil {
+				return n
+			}
+			return newAnyOf(n, newScalar("null"))
+		}
 		if n.isNullType() {
 			if n.Kind != KindEnum {
 				return n

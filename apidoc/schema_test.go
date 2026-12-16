@@ -131,6 +131,26 @@ func TestRawFragmentOpaqueIsWholeFragment(t *testing.T) {
 	}
 }
 
+// TestRawFragmentTypelessStaysTypeless pins that properties or items pick an
+// object or array without writing the type the fragment omits.
+func TestRawFragmentTypelessStaysTypeless(t *testing.T) {
+	for _, c := range []struct {
+		frag map[string]any
+		want string
+	}{
+		{map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string"}}}, `{"properties":{"a":{"type":"string"}}}`},
+		{map[string]any{"items": map[string]any{"type": "string"}}, `{"items":{"type":"string"}}`},
+	} {
+		b, err := RawFragment(c.frag).IR().MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != c.want {
+			t.Errorf("got %s, want %s", b, c.want)
+		}
+	}
+}
+
 func TestRawFragmentPanicsOnBadValue(t *testing.T) {
 	assertPanics(t, func() { RawFragment(map[string]any{"type": 42}) })
 	assertPanics(t, func() { RawFragment(map[string]any{"type": "object", "required": []any{"nope"}}) })

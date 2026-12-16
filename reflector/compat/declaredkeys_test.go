@@ -301,3 +301,86 @@ func TestBlankRefKeepsAdditionalProperties(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkTypelessMap    struct{}
+	dkItemsOnScalar  struct{}
+	dkItemsBesideRef struct{}
+	dkItemsOnObject  struct{}
+	dkTypelessOracle struct {
+		M dkTypelessMap    `json:"m"`
+		S dkItemsOnScalar  `json:"s"`
+		R dkItemsBesideRef `json:"r"`
+		O dkItemsOnObject  `json:"o"`
+		P dkOpen           `json:"p"`
+	}
+)
+
+func (dkTypelessMap) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"additionalProperties":{"type":"integer"}}`), nil
+}
+
+// dkItemsOnScalar, dkItemsBesideRef and dkItemsOnObject are the allOf fix a
+// refused items names on a scalar, beside a $ref and on an object.
+func (dkItemsOnScalar) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"allOf":[{"type":"string"},{"items":{"type":"string"}}]}`), nil
+}
+func (dkItemsBesideRef) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"allOf":[{"$ref":"#/definitions/dkOpen"},{"items":{"type":"string"}}]}`), nil
+}
+func (dkItemsOnObject) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"allOf":[{"type":"object"},{"items":{"type":"string"}}]}`), nil
+}
+
+// TestTypelessOracle pins the validator's reading of a declaration without a
+// type: additionalProperties alone constrains only an object's values, so an
+// array, a string and null pass; and the typeless items arm of an allOf fix
+// leaves the scalar or object the original declaration meant admitted.
+func TestTypelessOracle(t *testing.T) {
+	root := reflect.TypeFor[dkTypelessOracle]()
+	for _, doc := range []string{
+		`{"m":[1],"s":"x","r":{"a":1},"o":{"a":1},"p":{}}`,
+		`{"m":"s","s":"x","r":{},"o":{},"p":{}}`,
+		`{"m":null,"s":"x","r":{},"o":{},"p":{}}`,
+		`{"m":{"a":1},"s":"x","r":{},"o":{},"p":{}}`,
+	} {
+		if err := validateDoc(nil, root, []byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+	for _, doc := range []string{
+		`{"m":{"a":"x"},"s":"x","r":{},"o":{},"p":{}}`,
+		`{"m":{},"s":1,"r":{},"o":{},"p":{}}`,
+		`{"m":{},"s":"x","r":"x","o":{},"p":{}}`,
+		`{"m":{},"s":"x","r":{},"o":["x"],"p":{}}`,
+	} {
+		var invalid *oracle.ValidationError
+		if err := validateDoc(nil, root, []byte(doc)); !errors.As(err, &invalid) {
+			t.Errorf("%s: err = %v, want a validation error", doc, err)
+		}
+	}
+}
+
+type (
+	// dkTypelessArray's Preparer drops the type of the array it is handed.
+	dkTypelessArray     [2]int
+	dkTypelessArrayHold struct {
+		A dkTypelessArray `json:"a"`
+	}
+)
+
+func (dkTypelessArray) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.Type = nil
+	return nil
+}
+
+// TestTypelessPreparedArrayKeepsLength pins that a Preparer's typeless array
+// keeps the length the Go array derives, as a typeless array still describes
+// arrays only.
+func TestTypelessPreparedArrayKeepsLength(t *testing.T) {
+	out, err := reflectWith(t, nil, reflect.TypeFor[dkTypelessArrayHold]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantComponent(t, out, "dkTypelessArray", `{"minItems":2,"maxItems":2,"items":{"type":"integer","format":"int64"}}`)
+}
