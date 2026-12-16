@@ -339,6 +339,12 @@ and `A`'s map values refer to `B`). Holding it again inline, through its own
 fields, arrays, slices of maps or another type's inline form, is an error
 (see "Errors"): the nested map value has no component to refer to.
 
+A field's tags are judged against the form written where the field is: a
+struct met only inside map values is checked in that form, so a
+`minItems` tag on a field of such a slice type applies, while its
+definition, which no reach takes, does not fail the call. A struct that also
+has another reach is checked in both forms.
+
 ## What Go maps to what
 
 - **Structs → objects.** Property order is the struct's declaration order,

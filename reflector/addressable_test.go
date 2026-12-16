@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -630,4 +631,52 @@ func TestHiddenNilVerdict(t *testing.T) {
 		{"m", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{` +
 			`"p":{"type":["array","null"],` + items + `},"e":{"type":"array",` + items + `},"z":{"type":"array",` + items + `}},"required":["p"]}}`, true},
 	})
+}
+
+type (
+	adTagIn struct {
+		C adHNS `json:"c" minItems:"1"`
+	}
+	adTagHolder struct {
+		M map[string]adTagIn `json:"m"`
+	}
+	adTagStrIn struct {
+		C adHNS `json:"c" minLength:"1"`
+	}
+	adTagStrHolder struct {
+		M map[string]adTagStrIn `json:"m"`
+	}
+	adTagBoth struct {
+		F adTagIn            `json:"f"`
+		M map[string]adTagIn `json:"m"`
+	}
+)
+
+// TestTagsJudgedByTheEmittedForm pins that a field's tags are judged by the
+// form that is emitted: a struct met only inside map values, where its
+// adHNS field is the array encoding/json writes, takes minItems and refuses
+// minLength, and one also met at a field, where that field is the string
+// MarshalText writes, refuses minItems there.
+func TestTagsJudgedByTheEmittedForm(t *testing.T) {
+	limitStack(t)
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adHNS](): true}}
+	out, err := reflectWith(t, acks, reflect.TypeFor[adTagHolder]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkCompProps(t, out, "adTagHolder", []compPropWant{
+		{"m", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{` +
+			`"c":{"type":["array","null"],"minItems":1,"items":{"type":"integer","format":"int64"}}},"required":["c"]}}`, true},
+	})
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[adTagStrHolder](), "minLength"},
+		{reflect.TypeFor[adTagBoth](), "minItems"},
+	} {
+		if _, err := reflectWith(t, acks, c.root); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: %v, want an error on %s", c.root, err, c.want)
+		}
+	}
 }

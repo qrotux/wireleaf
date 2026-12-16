@@ -380,7 +380,15 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	w.note(t, at)
 	d, err := w.define(t)
 	if err != nil {
-		return nil, err
+		// A reach whose own form may differ is built on its own, so that the
+		// definition, which nothing takes there, does not fail it; t met
+		// again inside has no definition to cut it with.
+		if visible || w.forming[t] > 0 || !w.formDiffers(t, false) {
+			return nil, err
+		}
+		w.forming[t]++
+		defer func() { w.forming[t]-- }()
+		return w.build(t, path, site, at)
 	}
 	// A reach inside t's own value form takes t's reference, whatever fails
 	// on its receiver; the census records it as a cut. One met while t's

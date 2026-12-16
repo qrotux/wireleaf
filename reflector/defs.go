@@ -46,6 +46,9 @@ type definition struct {
 	// mapCut: a map value inside the map-value form being built took t's
 	// reference because t has a definition of another form.
 	mapCut bool
+	// err is why the definition could not be built, which every reach that
+	// takes it reports.
+	err error
 	// mapBuilding: mapNode is being built. mapKids are the census keys of the
 	// value reaches inside it, which every reach of the form hands on.
 	mapBuilding bool
@@ -227,6 +230,9 @@ func schemaInliner(t reflect.Type) bool {
 func (w *walker) define(t reflect.Type) (*definition, error) {
 	d, ok := w.defs[t]
 	if ok && d.defined {
+		if d.err != nil {
+			return nil, d.err
+		}
 		return d, nil
 	}
 	if !ok {
@@ -280,6 +286,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = ctx, untracked, bare, hidden, kids
 	d.building = building
 	if err != nil {
+		d.err = err
 		return nil, err
 	}
 	d.own, d.pre = n, w.pre[t]
