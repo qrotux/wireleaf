@@ -338,7 +338,7 @@ element admits `null` by the reflector's element rule (a pointer, an interface,
 or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
 `anyOf[$ref, {"type":"null"}]`), so a
 top-level body and its elements read as a struct field of the same type does in
-the reflector (a codec or `SchemaProvider` type keeps huma's answer, and the
+the reflector (a `SchemaProvider` type keeps huma's answer, and the
 rule reaches parameter schemas huma builds through the registry too, whose
 top-level null `NewConfig`'s filing hook then removes, so a slice parameter
 reads `"type":"array"`), and an integer kind gets the reflector's `format` and
@@ -404,12 +404,27 @@ Contracts and gotchas:
 - **A parameter is a schema request with an empty hint.** huma builds every
   parameter schema with an empty name hint and names every body and element
   it asks for, and the bridge relies on that to give a parameter its kind
-  instead of the codec rule. A direct `Registry.Schema` call with an empty hint,
-  a `SchemaProvider`'s included, is treated as a parameter.
+  instead of the codec rule. The exceptions are huma's own: a `default` tag,
+  which huma converts with an empty hint and sets by kind, so the parameter
+  answer is right there; autopatch's JSON Patch body, which resolves to a
+  reflected struct either way; and a multipart form field (below). A direct
+  `Registry.Schema` call with an empty hint, a `SchemaProvider`'s included, is
+  treated as a parameter.
 - **A response header gets the body rule.** huma asks for a response header's
   schema under a name hint, like a body's, though it writes the header by
   kind. A header type with a visible `MarshalText` is documented as a string,
   and one with an unacknowledged `MarshalJSON` panics at registration.
+- **A multipart form field gets the body rule in the document.** huma
+  documents a `MultipartFormFiles[T]` field under its form name, like a body
+  element, but parses and validates it as a `form` parameter, by kind. A field
+  type with a visible `MarshalText` (`type VE uint8` with a value
+  `MarshalText`) is documented as `{"type":"string"}` while huma accepts only
+  the integer it parses (`v=3` reaches the handler, `v=eee` is a 422), and one
+  with an unacknowledged `MarshalJSON` panics at registration. Declare such a
+  form field with its underlying kind for the document to match.
+- **The elements of a `SchemaTransformer` slice or map are resolved by huma**,
+  which asks for them without a position, so a pointer-receiver method of the
+  element type never counts there.
 - **An auxiliary component's owner** (the Go type the bridge serves and validates
   it as) is the reached type the reflector defined under that name, found by
   `reflector.ComponentName`, so a generic instantiation (`Page[Leaf]` as

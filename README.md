@@ -868,8 +868,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   or a map value. A parameter keeps its kind with the integer rule whatever its
   methods, because huma parses it by kind: the bridge recognises one by the
   empty name hint huma builds its schema with, so a direct `Registry.Schema`
-  call with an empty hint is treated as a parameter, and a response header,
-  which huma asks for under a name hint, gets the body rule. huma
+  call with an empty hint is treated as a parameter, while a response header
+  and a multipart form field, which huma asks for under a name hint, get the
+  body rule in the document though huma handles them by kind (see
+  `docs/adapters-huma.md`). huma
   reads no array query parameter at request time (it answers 422
   `unsupported param type`), so such a parameter shows only in the document,
   where huma applies a `minItems`/`maxItems` field tag unchecked: `[3]int`

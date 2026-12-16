@@ -159,10 +159,12 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 // A reflection or registration failure PANICS: this runs at startup wiring
 // time, where a half-built document is worse than a loud stop.
 func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Schema {
-	// huma builds a parameter's schema with an empty hint (huma.go:274, and
-	// :332 for a default tag) and names every JSON body and element it asks
-	// for. Breaks if huma names parameters: a codec parameter would get the body
-	// rule and huma, which parses it by kind, would reject it or the wiring panic.
+	// huma builds a parameter's schema with an empty hint (huma.go:274) and
+	// names every body and element it asks for, except a default tag it sets
+	// by kind (huma.go:332), autopatch's struct body and a multipart form field
+	// (formdata.go:221), which gets the body rule. Breaks if huma names
+	// parameters: a codec parameter would get the body rule and huma, which
+	// parses it by kind, would reject it or the wiring panic.
 	return b.schema(t, allowRef, hint, true, pos{param: hint == ""})
 }
 

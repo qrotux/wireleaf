@@ -11,6 +11,7 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -189,4 +190,41 @@ func TestPointerTextByteSliceByPosition(t *testing.T) {
 	if got := postBody[CodecPB](t, api, "/post-b", `"AQI="`); !reflect.DeepEqual(got, CodecPB{1, 2}) {
 		t.Errorf(`CodecPB from "AQI=" = %v, want [1 2]`, got)
 	}
+}
+
+// CodecPJ writes its JSON, and CodecPA its text, through a pointer receiver.
+type (
+	CodecPJ int8
+	CodecPA uint16
+)
+
+func (j *CodecPJ) MarshalJSON() ([]byte, error)        { return []byte(`"pj"`), nil }
+func (a *CodecPA) AppendText(b []byte) ([]byte, error) { return append(b, 'a'), nil }
+
+// TestPointerWriterScalarByPosition pins the position rule for a
+// pointer-receiver MarshalJSON and AppendText: the reflector's check runs, and
+// the text is a string, only where encoding/json can take the value's
+// address; elsewhere the value is its kind. AppendText counts only where the
+// linked encoding/json calls it.
+func TestPointerWriterScalarByPosition(t *testing.T) {
+	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: reflect.TypeFor[CodecPJ](), Tag: `json:"v"`}})
+	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: "Hold"})
+	if err == nil || !strings.Contains(err.Error(), "unacknowledged marshalers") {
+		t.Fatalf("reflector error for a CodecPJ field = %v, want an unacknowledged marshaler", err)
+	}
+	assertPanicsWith(t, err.Error(), func() { registerBody[[]CodecPJ](codecScalarAPI(t), "post-s", "/s") })
+	assertPanicsWith(t, err.Error(), func() { registerBody[*CodecPJ](codecScalarAPI(t), "post-p", "/p") })
+
+	api := func() humatest.TestAPI { return codecScalarAPI(t) }
+	checkBodySchema[CodecPJ](t, api, "/b", int8Rule)
+	checkElemSchema[map[string]CodecPJ](t, api, "/m", int8Rule)
+
+	uint16Rule := `{"format":"uint16","maximum":65535,"minimum":0,"type":"integer"}`
+	items := uint16Rule
+	if jsonshape.V2() {
+		items = byteString
+	}
+	checkElemSchema[[]CodecPA](t, api, "/as", items)
+	checkBodySchema[CodecPA](t, api, "/ab", uint16Rule)
+	checkElemSchema[map[string]CodecPA](t, api, "/am", uint16Rule)
 }
