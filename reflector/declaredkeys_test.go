@@ -351,3 +351,82 @@ func TestTypelessDeclarationStaysTypeless(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkTypelessRefStruct struct {
+		A string `json:"a"`
+	}
+	dkTypelessInlineStruct struct {
+		A string `json:"a"`
+	}
+	dkTypelessTagAP struct {
+		H dkTypelessInline `json:"h" additionalProperties.minLength:"1"`
+	}
+	dkTypelessTagItems struct {
+		H dkTypelessInline `json:"h" items.minLength:"1"`
+	}
+	dkTypelessTagAPEnum struct {
+		H dkTypelessInline `json:"h" additionalProperties.enum:"a"`
+	}
+	dkTypelessTagExample struct {
+		H dkTypelessInline `json:"h" items.example:"a"`
+	}
+	dkTypelessTagRefAP struct {
+		H drDecl `json:"h" additionalProperties.minLength:"1"`
+	}
+	dkTypelessTagRefItems struct {
+		H *drDecl `json:"h" items.minLength:"1"`
+	}
+	dkTypelessTagStructAP struct {
+		H dkTypelessInlineStruct `json:"h" additionalProperties.minLength:"1"`
+	}
+	dkTypelessTagStructItems struct {
+		H dkTypelessRefStruct `json:"h" items.minLength:"1"`
+	}
+	dkTypelessTagNestedItems struct {
+		H []dkTypelessInline `json:"h" items.items.minLength:"1"`
+	}
+	dkTypelessTagNestedAP struct {
+		H []dkTypelessInline `json:"h" items.additionalProperties.minLength:"1"`
+	}
+)
+
+func (dkTypelessRefStruct) JSONSchemaBytes() ([]byte, error)    { return []byte(drSchema), nil }
+func (dkTypelessInlineStruct) JSONSchemaBytes() ([]byte, error) { return []byte(drSchema), nil }
+func (dkTypelessInlineStruct) InlineJSONSchema()                {}
+
+// TestTypelessDeclarationRefusesMissingElementTag pins that an element tag
+// naming an element a typeless object or array declaration lacks is refused
+// as on the typed declaration, inline, behind a $ref and nested.
+func TestTypelessDeclarationRefusesMissingElementTag(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	notApplied := func(root, key, kind string) string {
+		return `reflector: ` + root + `.h: tag ` + key + ` does not apply to ` + kind + `, the JSON type the field is written as`
+	}
+	for _, c := range []struct {
+		schema string
+		root   reflect.Type
+		key    string
+		kind   string
+	}{
+		{`{"items":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagAP](), "additionalProperties.minLength", "an array"},
+		{`{"items":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagAPEnum](), "additionalProperties.enum", "an array"},
+		{`{"items":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagRefAP](), "additionalProperties.minLength", "an array"},
+		{`{"items":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagStructAP](), "additionalProperties.minLength", "an array"},
+		{`{"items":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagNestedAP](), "items.additionalProperties.minLength", "an array"},
+		{`{"additionalProperties":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagItems](), "items.minLength", "an object"},
+		{`{"additionalProperties":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagExample](), "items.example", "an object"},
+		{`{"additionalProperties":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagRefItems](), "items.minLength", "an object"},
+		{`{"additionalProperties":{"type":"string"}}`, reflect.TypeFor[dkTypelessTagNestedItems](), "items.items.minLength", "an object"},
+		{`{"properties":{"a":{"type":"string"}}}`, reflect.TypeFor[dkTypelessTagItems](), "items.minLength", "an object"},
+		{`{"properties":{"a":{"type":"string"}}}`, reflect.TypeFor[dkTypelessTagAP](), "additionalProperties.minLength", "an object"},
+		{`{"properties":{"a":{"type":"string"}}}`, reflect.TypeFor[dkTypelessTagStructAP](), "additionalProperties.minLength", "an object"},
+		{`{"properties":{"a":{"type":"string"}}}`, reflect.TypeFor[dkTypelessTagStructItems](), "items.minLength", "an object"},
+	} {
+		drSchema = c.schema
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if want := notApplied(c.root.Name(), c.key, c.kind); err == nil || err.Error() != want {
+			t.Errorf("%s %v: err = %v, want %s", c.schema, c.root, err, want)
+		}
+	}
+}

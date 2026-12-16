@@ -861,7 +861,10 @@ typed exactly null, which admits no other value), and on a node with no type
 `example:"null"` is written as `"examples":[null]` and a `null` in a list is
 kept, while a null `default` or `const` is an error, since the IR reads a
 null default or const as absent. A node with no type is not judged
-otherwise.
+otherwise, except that a key under `items.` or `additionalProperties.` naming
+an element a typeless object or array declaration lacks is refused as on the
+typed one (`additionalProperties.minLength` on a field of a type declaring
+`{"items":{…}}` does not apply to an array).
 
 - a keyword of another type: `reflector: <path>: tag <k> does not apply to
   <an integer>, the JSON type the field is written as`; drop the tag, or

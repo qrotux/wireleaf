@@ -474,8 +474,8 @@ var elementKeys = []struct {
 
 // checkElements refuses a dialect or enum key below prefix whose element n,
 // t's node, does not have: the key would reach no node. A $ref is judged by
-// its definition, one still being built by its Go kind, and a node with no
-// type is not checked.
+// its definition, one still being built by its Go kind; a typeless object or
+// array by its kind, and another node with no type is not checked.
 func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix, path string) error {
 	if n.Kind == apidoc.KindRef {
 		dt := apidoc.DerefType(t)
@@ -491,6 +491,9 @@ func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.Str
 		}
 	}
 	types := valueTypes(n.Types)
+	if types == nil && (n.Kind == apidoc.KindObject || n.Kind == apidoc.KindArray) {
+		types = []string{n.Kind.String()}
+	}
 	if types == nil || n.Kind == apidoc.KindOpaque || n.Kind == apidoc.KindCombinator || n.Kind == apidoc.KindRef {
 		return nil
 	}
