@@ -3,13 +3,13 @@ module github.com/qrotux/wireleaf/apidoc/crosscheck
 go 1.26
 
 require (
-	github.com/qrotux/wireleaf v0.7.0
-	github.com/qrotux/wireleaf/reflector v0.7.0
+	github.com/qrotux/wireleaf v0.8.0
+	github.com/qrotux/wireleaf/reflector v0.8.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 )
 
 require (
-	github.com/qrotux/wireleaf/jsonshape v0.7.0 // indirect
+	github.com/qrotux/wireleaf/jsonshape v0.8.0 // indirect
 	golang.org/x/text v0.40.0 // indirect
 )
 

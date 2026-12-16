@@ -4,12 +4,12 @@ go 1.26
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.39.1
-	github.com/qrotux/wireleaf v0.7.0
-	github.com/qrotux/wireleaf/adapters/huma v0.7.0
-	github.com/qrotux/wireleaf/reflector v0.7.0
+	github.com/qrotux/wireleaf v0.8.0
+	github.com/qrotux/wireleaf/adapters/huma v0.8.0
+	github.com/qrotux/wireleaf/reflector v0.8.0
 )
 
-require github.com/qrotux/wireleaf/jsonshape v0.7.0 // indirect
+require github.com/qrotux/wireleaf/jsonshape v0.8.0 // indirect
 
 // Examples always build against the sibling checkouts; the require versions
 // above are never fetched.
