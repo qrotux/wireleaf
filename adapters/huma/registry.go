@@ -577,7 +577,7 @@ func pointerCycle(t reflect.Type) (reflect.Type, bool) {
 // exported field counts: huma's walk of a request's input type reads them
 // all, json:"-" or embedded too, and follows such a chain without end. For a
 // response t's container chain and the fields encoding/json writes count, and
-// only a pointer cycle (see pointerCycle): huma walks no output type, and the
+// only a pointer cycle (see pointerCycle): huma walks no response body, and the
 // reflector describes a self-holding slice, array or map (see heldContainer)
 // and a struct field with a component that can refer to itself, but cannot
 // dereference *P.

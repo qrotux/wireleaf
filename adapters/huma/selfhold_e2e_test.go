@@ -431,6 +431,22 @@ func TestRegisterOutputSelfHeld(t *testing.T) {
 	}
 }
 
+// A self-holding output type that is not a struct reaches huma's own refusal
+// instead of the header check, which would follow it without end.
+func TestRegisterNonStructOutputSelfHeld(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	for name, register := range map[string]func(*API){
+		"slice":   registerOutput[SelfL],
+		"pointer": registerOutput[SelfP],
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			assertPanicsWith(t, "output must be a struct", func() { register(a) })
+		})
+	}
+}
+
 // selfHeldAPI is an attached API whose reflector acknowledges acks.
 func selfHeldAPI(t *testing.T, acks ...reflect.Type) (*API, humatest.TestAPI) {
 	t.Helper()

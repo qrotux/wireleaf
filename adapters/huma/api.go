@@ -296,7 +296,9 @@ func dropQueryParams(op *humav2.Operation) {
 }
 
 // Register registers op with its decorators on the attached huma API, once
-// the reflector accepts the parameter tags of I and the response body of O.
+// the reflector accepts the parameter tags of I and the response body of O and,
+// with the bridge registry, no field of I or O holds itself where huma's walk
+// of them would never end.
 func Register[I, O any](a *API, op humav2.Operation, handler func(context.Context, *I) (*O, error), opts ...OpOpt) {
 	if a == nil {
 		panic("adapters/huma: Register on a nil *API")
@@ -429,9 +431,15 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 // checkHeaders panics on a field of out that huma's search for response
 // headers never leaves: findHeaders reads every exported field but Status and
 // Body, the fields of a struct an embedded field reaches through containers
-// included, and its baseType loops on a field whose elements reach a type
-// again with no struct between. It does not enter a named field's struct.
+// included, and follows a field whose elements reach a type again with no
+// struct between without end, in baseType for a named field and by recursion
+// for an embedded one. It does not enter a named field's struct.
 func checkHeaders(out reflect.Type) {
+	// huma refuses an output that is not a struct, which this walk would
+	// follow without end were it self-holding.
+	if out.Kind() != reflect.Struct {
+		return
+	}
 	seen := map[reflect.Type]bool{}
 	var walk func(reflect.Type)
 	walk = func(t reflect.Type) {
