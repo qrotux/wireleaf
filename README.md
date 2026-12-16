@@ -854,10 +854,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   would otherwise wrap a parameter (`?q=200` reaching an `int8` as `-56`); a
   field tag still replaces it, and a codec, `SchemaProvider` or
   `SchemaTransformer` type keeps huma's answer. A fixed-length array `[N]T`
-  has `minItems` and `maxItems` `N` there as in a component, but huma applies
-  a `minItems`/`maxItems` field tag on its own path unchecked: a parameter
-  `[3]int` tagged `maxItems:"5"` is served with `maxItems: 5`, a tag the
-  reflector refuses on a struct field.
+  has `minItems` and `maxItems` `N` there as in a component, and a `[N]byte`
+  is that array of integers, not huma's base64 string. huma reads no array
+  query parameter at request time (it answers 422 `unsupported param type`),
+  so such a parameter shows only in the document, where huma applies a
+  `minItems`/`maxItems` field tag unchecked: `[3]int` tagged `maxItems:"5"`
+  is documented with `maxItems: 5`, a tag the reflector refuses on a struct
+  field.
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as

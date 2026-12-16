@@ -347,7 +347,11 @@ and no upper bound (`int8` is `{"type":"integer","format":"int8","minimum":-128,
 the handler's Go type holds, at the top level, as an element and as a
 parameter, where a `minimum`/`maximum`/`format` field tag still replaces the
 derived value (a codec, `SchemaProvider` or `SchemaTransformer` type keeps
-huma's answer); (7) everything else → canonical reflector,
+huma's answer), and a `[N]byte`, which huma writes as a base64 string, is the
+array of `N` integers `encoding/json` writes (`[3]uint8` is
+`{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}}`;
+a codec, `SchemaProvider` or `SchemaTransformer` type keeps huma's answer, and
+a `[]byte` stays base64); (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`
@@ -410,11 +414,15 @@ Contracts and gotchas:
   defines and accepts. Name the recursive part with a struct.
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
-  its elements, a parameter) from huma, both with `minItems` and `maxItems`
-  `N`. On huma's own path huma applies a `minItems`/`maxItems` field tag after
-  `Registry.Schema` without the reflector's check, so a query parameter
-  `[3]int` tagged `maxItems:"5"` is served with `maxItems: 5`, where the
-  reflector refuses the tag on a struct field.
+  its elements) from huma, both with `minItems` and `maxItems` `N`, a
+  `[N]byte` included (see step 6). For `[0]T` the reflector leaves out the zero
+  `minItems` while huma writes `minItems: 0`, which means the same. huma reads
+  no array query parameter at request time (`[2]int8` with `query:"a"`
+  answers 422 `unsupported param type`), so such a parameter shows only in the
+  document; there huma applies a `minItems`/`maxItems` field tag after
+  `Registry.Schema` without the reflector's check, so `[3]int` tagged
+  `maxItems:"5"` is documented with `maxItems: 5`, where the reflector refuses
+  the tag on a struct field.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would

@@ -448,6 +448,26 @@ func TestOptionalPropertyNullPassesHuma(t *testing.T) {
 	}
 }
 
+type BodyNullRequired struct {
+	Req int `json:"req"`
+}
+
+// TestRequiredPropertyNullIs422 pins the other half of that boundary: huma
+// refuses a required property's null at its location.
+func TestRequiredPropertyNullIs422(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	called := false
+	humav2.Register(api, humav2.Operation{OperationID: "put-req", Method: http.MethodPut, Path: "/req"},
+		func(context.Context, *struct{ Body BodyNullRequired }) (*struct{}, error) {
+			called = true
+			return nil, nil
+		})
+	resp := api.Put("/req", strings.NewReader(`{"req":null}`))
+	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), `"location":"body.req"`) || called {
+		t.Errorf(`PUT {"req":null} = %d %s (handler called: %v), want 422 at body.req`, resp.Code, resp.Body.String(), called)
+	}
+}
+
 type BodyDecodeRefused struct {
 	I   int     `json:"i,omitempty"`
 	I64 int64   `json:"i64,omitempty"`

@@ -146,8 +146,9 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     itself (see the boundary-idiom note at the top of this file), with the
 //     null encoding/json writes: a nil-able slice, map or []byte admits null,
 //     a fixed-length array does not, and an element admits null by the
-//     reflector's element rule (see elementNull), and with the reflector's
-//     format and range for an integer kind (see sizedInteger);
+//     reflector's element rule (see elementNull), with the reflector's
+//     format and range for an integer kind (see sizedInteger), and a [N]byte
+//     as an array of N integers (see byteArray);
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
@@ -207,7 +208,7 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 		return b.answer(b.registerDerived(t, hint, ir), allowRef)
 	}
 	if !componentWorthy(t) {
-		s := b.elementNull(t, sizedInteger(t, humav2.SchemaFromType(b, orig)))
+		s := b.elementNull(t, b.byteArray(t, sizedInteger(t, humav2.SchemaFromType(b, orig))))
 		if substitute {
 			s = wireNull(orig, s)
 		}
@@ -524,6 +525,30 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 	c.Format, c.Minimum, c.Maximum = format, lo, hi
 	c.PrecomputeMessages()
 	return &c
+}
+
+// byteArray is s, huma's answer for the array t, as the array of N integers
+// encoding/json writes for a [N]byte, built as huma builds any other array:
+// huma writes a base64 string for every uint8 element kind. A codec,
+// SchemaProvider or SchemaTransformer type keeps huma's answer.
+func (b *Registry) byteArray(t reflect.Type, s *humav2.Schema) *humav2.Schema {
+	if s == nil || t.Kind() != reflect.Array || t.Elem().Kind() != reflect.Uint8 ||
+		s.Type != humav2.TypeString || s.ContentEncoding != "base64" || jsonshape.CodecOf(t) != (jsonshape.Codec{}) {
+		return s
+	}
+	pt := reflect.PointerTo(t)
+	for _, iface := range []reflect.Type{schemaProviderType, schemaTransformerType} {
+		if t.Implements(iface) || pt.Implements(iface) {
+			return s
+		}
+	}
+	n := t.Len()
+	c := &humav2.Schema{
+		Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable,
+		Items: b.Schema(t.Elem(), true, t.Name()+"Item"), MinItems: &n, MaxItems: &n,
+	}
+	c.PrecomputeMessages()
+	return c
 }
 
 // wireNull is s, huma's answer for t, admitting null as encoding/json writes
