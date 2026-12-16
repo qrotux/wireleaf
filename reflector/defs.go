@@ -118,7 +118,7 @@ func (w *walker) definable(t reflect.Type) bool {
 // met while a retry skips t's methods, whose children depend on more than the
 // key.
 func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
-	key := inlineKey{t: t, addressable: at.addressable, assumed: at.assumed}
+	key := inlineKey{t: t, addressable: at.addressable}
 	for i, r := range w.inlined {
 		if r.inlineKey != key || len(w.inlining) > r.keys || w.held > r.held {
 			continue
@@ -151,9 +151,10 @@ func (w *walker) inline(t reflect.Type, at reach) (leave func(), err error) {
 	stored := !at.val.IsValid() && w.skip[t] == nil
 	if v := layer.seen[key]; stored && v != nil {
 		if v.open {
+			// t is recorded when its group closes on a cycle, which every
+			// leave reaches before the walk ends, an error's included.
 			top := w.inlined[len(w.inlined)-1].v
 			top.low = min(top.low, v.index)
-			w.cycles[t] = true
 			return nil, nil
 		}
 		if v.cyclic {

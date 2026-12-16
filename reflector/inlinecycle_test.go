@@ -756,10 +756,41 @@ func (inlUW) InlineJSONSchema() {}
 func (inlUR) InlineJSONSchema() {}
 func (inlUS) InlineJSONSchema() {}
 
+type (
+	// inlDF meets inlDV after inlDV is walked while its group is still open;
+	// inlDE and inlDD reach inlDR back only through inlDF.
+	inlDR struct {
+		V []inlDV `json:"v"`
+		E []inlDE `json:"e"`
+	}
+	inlDV struct {
+		R []inlDR `json:"r"`
+	}
+	inlDE struct {
+		D []inlDD `json:"d"`
+	}
+	inlDD struct {
+		F []inlDF `json:"f"`
+	}
+	inlDF struct {
+		V []inlDV `json:"v"`
+	}
+	inlDH struct {
+		X []inlDR `json:"x"`
+	}
+)
+
+func (inlDR) InlineJSONSchema() {}
+func (inlDV) InlineJSONSchema() {}
+func (inlDE) InlineJSONSchema() {}
+func (inlDD) InlineJSONSchema() {}
+func (inlDF) InlineJSONSchema() {}
+
 // TestInlineSCCShapes pins the components of groups of inline types that
 // reach each other: a group another group reaches is its own, an inline type
 // several members reach stays inline at each reach, a member reached again
-// through a definition is walked there anew, and a type whose pointer codec
+// through a definition is walked there anew, a group met again while open
+// takes in every type on the way, and a type whose pointer codec
 // makes it a string where addressable joins a group only where it is not: a
 // reach of its string form ends the cycle there. A template value and a
 // retried rejected hook are walked anew, their types reaching what the zero
@@ -837,6 +868,10 @@ func TestInlineSCCShapes(t *testing.T) {
 				`"inlURH":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + ur + `}},"required":["v"]},` +
 				`"inlUW":{"type":"object","properties":{"t":{"type":["object","null"],"properties":{` + arr("q", "inlUQ") + `},"required":["q"],"description":"x"},` +
 				`"r":{"type":["array","null"],"items":` + ur + `},"s":{"type":["array","null"],"items":{"type":"object","properties":{"m":` + um + `},"required":["m"]}}},"required":["t","r","s"]}}`},
+		{"open-group-reached-again", nil, []reflect.Type{reflect.TypeFor[inlDH](), reflect.TypeFor[inlSH]()},
+			`{` + obj("inlDD", arr("f", "inlDF")) + `,` + obj("inlDE", arr("d", "inlDD")) + `,` + obj("inlDF", arr("v", "inlDV")) + `,` +
+				obj("inlDH", arr("x", "inlDR")) + `,` + obj("inlDR", arr("v", "inlDV"), arr("e", "inlDE")) + `,` + obj("inlDV", arr("r", "inlDR")) + `,` +
+				`"inlSH":{"type":"object","properties":{"v":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["v"]}}`},
 		{"codec-reach-string-first", nil, []reflect.Type{reflect.TypeFor[inlFH](), reflect.TypeFor[inlFTH]()},
 			`{"inlFA":{"type":"object","properties":{"t":{"type":["array","null"],"items":` + text + `},"m":` + m("inlFU") + `},"required":["t","m"]},` +
 				holderJSON("inlFH", "inlFA") + `,"inlFTH":{"type":"object","properties":{"v":` + text + `},"required":["v"]},` +
@@ -1062,5 +1097,115 @@ func TestInlineCompleteCycleBounded(t *testing.T) {
 	}
 	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 64<<20 {
 		t.Errorf("allocated %d bytes, want at most %d", alloc, 64<<20)
+	}
+}
+
+type (
+	inlO0 struct {
+		Self []inlO0 `json:"self"`
+		A    []inlO1 `json:"a"`
+		B    []inlO1 `json:"b"`
+	}
+	inlO1 struct {
+		Self []inlO1 `json:"self"`
+		A    []inlO2 `json:"a"`
+		B    []inlO2 `json:"b"`
+	}
+	inlO2 struct {
+		Self []inlO2 `json:"self"`
+		A    []inlO3 `json:"a"`
+		B    []inlO3 `json:"b"`
+	}
+	inlO3 struct {
+		Self []inlO3 `json:"self"`
+		A    []inlO4 `json:"a"`
+		B    []inlO4 `json:"b"`
+	}
+	inlO4 struct {
+		Self []inlO4 `json:"self"`
+		A    []inlO5 `json:"a"`
+		B    []inlO5 `json:"b"`
+	}
+	inlO5 struct {
+		Self []inlO5 `json:"self"`
+		A    []inlO6 `json:"a"`
+		B    []inlO6 `json:"b"`
+	}
+	inlO6 struct {
+		Self []inlO6 `json:"self"`
+		A    []inlO7 `json:"a"`
+		B    []inlO7 `json:"b"`
+	}
+	inlO7 struct {
+		Self []inlO7 `json:"self"`
+		A    []inlO8 `json:"a"`
+		B    []inlO8 `json:"b"`
+	}
+	inlO8 struct {
+		Self []inlO8 `json:"self"`
+		A    []inlO9 `json:"a"`
+		B    []inlO9 `json:"b"`
+	}
+	inlO9 struct {
+		Self []inlO9  `json:"self"`
+		A    []inlO10 `json:"a"`
+		B    []inlO10 `json:"b"`
+	}
+	inlO10 struct {
+		Self []inlO10 `json:"self"`
+		A    []inlO11 `json:"a"`
+		B    []inlO11 `json:"b"`
+	}
+	inlO11 struct {
+		Self []inlO11 `json:"self"`
+	}
+	inlOHolder struct {
+		V []inlO0 `json:"v"`
+	}
+)
+
+func (inlO0) InlineJSONSchema()  {}
+func (inlO1) InlineJSONSchema()  {}
+func (inlO2) InlineJSONSchema()  {}
+func (inlO3) InlineJSONSchema()  {}
+func (inlO4) InlineJSONSchema()  {}
+func (inlO5) InlineJSONSchema()  {}
+func (inlO6) InlineJSONSchema()  {}
+func (inlO7) InlineJSONSchema()  {}
+func (inlO8) InlineJSONSchema()  {}
+func (inlO9) InlineJSONSchema()  {}
+func (inlO10) InlineJSONSchema() {}
+func (inlO11) InlineJSONSchema() {}
+
+// TestInlineSelfReachChainBounded pins that a chain of inline types, each
+// reaching itself and the next twice, ends with each a component within a
+// small allocation bound, which walking each type again at every reach exceeds.
+func TestInlineSelfReachChainBounded(t *testing.T) {
+	limitStack(t)
+	const n = 12
+	var comps []string
+	for i := range n {
+		props := []string{fmt.Sprintf(`"self":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlO%d"}}`, i)}
+		req := `"self"`
+		if i < n-1 {
+			for _, f := range []string{"a", "b"} {
+				props = append(props, fmt.Sprintf(`"%s":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlO%d"}}`, f, i+1))
+			}
+			req += `,"a","b"`
+		}
+		comps = append(comps, fmt.Sprintf(`"inlO%d":{"type":"object","properties":{%s},"required":[%s]}`, i, strings.Join(props, ","), req))
+	}
+	slices.Sort(comps)
+	want := "{" + strings.Join(comps, ",") + `,"inlOHolder":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlO0"}}},"required":["v"]}}`
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	got := walkJSON(t, nil, reflect.TypeFor[inlOHolder]())
+	runtime.ReadMemStats(&after)
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 16<<20 {
+		t.Errorf("allocated %d bytes, want at most %d", alloc, 16<<20)
 	}
 }

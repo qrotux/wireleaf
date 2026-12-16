@@ -111,12 +111,12 @@ type inlineLayer struct {
 	stack []*inlineVisit
 }
 
-// inlineKey is an inline type with the parts of its reach its build reads:
-// addressable decides whether a write method on its pointer is visible, and
-// assumed, handed to an array's elements, changes only what the walk reports.
+// inlineKey is an inline type with the part of its reach that decides what its
+// build walks: a write method on its pointer is visible only where it is
+// addressable.
 type inlineKey struct {
-	t                    reflect.Type
-	addressable, assumed bool
+	t           reflect.Type
+	addressable bool
 }
 
 // inlineVisit is a type's Tarjan visit in a layer, open while on the layer's
