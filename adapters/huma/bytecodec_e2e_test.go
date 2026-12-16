@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -569,25 +570,32 @@ const (
 )
 
 // rowAsDecoded is the row for B posted with each of the inputs in, which
-// are separated by "|".
-func rowAsDecoded[B any](in string) decodedRow {
+// are separated by "|", as are those of unwritten, the inputs json.Unmarshal
+// reads into B that encoding/json never writes for it.
+func rowAsDecoded[B any](in, unwritten string) decodedRow {
 	return decodedRow{reflect.TypeFor[B]().String(), func(t *testing.T) {
+		refused := strings.Split(unwritten, "|")
 		for v := range strings.SplitSeq(in, "|") {
-			checkAsDecoded[B](t, v)
-			checkAsDecoded[map[string]B](t, `{"k":`+v+`}`)
-			checkAsDecoded[[]B](t, `[`+v+`]`)
+			written := !slices.Contains(refused, v)
+			checkAsDecoded[B](t, v, written)
+			checkAsDecoded[map[string]B](t, `{"k":`+v+`}`, written)
+			checkAsDecoded[[]B](t, `[`+v+`]`, written)
 		}
 	}}
 }
 
 // checkAsDecoded posts body as a B request body of an operation Register
 // registers and checks that huma's validator admits it exactly when
-// json.Unmarshal accepts it, and that an accepted body reaches the handler
-// as json.Unmarshal decodes it.
-func checkAsDecoded[B any](t *testing.T, body string) {
+// json.Unmarshal accepts it and it is written, and that an admitted body
+// reaches the handler as json.Unmarshal decodes it. A body that is not
+// written is one json.Unmarshal accepts and huma refuses with 422.
+func checkAsDecoded[B any](t *testing.T, body string, written bool) {
 	t.Helper()
 	var want B
 	decErr := json.Unmarshal([]byte(body), &want)
+	if !written && decErr != nil {
+		t.Errorf("%v request %s is listed as unwritten, but json.Unmarshal refuses it: %v", reflect.TypeFor[B](), body, decErr)
+	}
 	a, h := codecContainerAPI(t, decodedAcks...)
 	var got B
 	Register(a, humav2.Operation{OperationID: "post-r", Method: http.MethodPost, Path: "/r"},
@@ -603,12 +611,15 @@ func checkAsDecoded[B any](t *testing.T, body string) {
 	}
 	res := &humav2.ValidateResult{}
 	humav2.Validate(oapi.Components.Schemas, schema, humav2.NewPathBuffer(nil, 0), humav2.ModeWriteToServer, parsed, res)
-	if admits := len(res.Errors) == 0; admits != (decErr == nil) {
-		t.Errorf("%v request %s: schema %s admits it = %v, json.Unmarshal error = %v",
-			reflect.TypeFor[B](), body, schemaJSON(t, schema), admits, decErr)
+	if admits := len(res.Errors) == 0; admits != (written && decErr == nil) {
+		t.Errorf("%v request %s: schema %s admits it = %v, written = %v, json.Unmarshal error = %v",
+			reflect.TypeFor[B](), body, schemaJSON(t, schema), admits, written, decErr)
 	}
 	resp := h.Post("/r", strings.NewReader(body))
 	switch {
+	case !written && resp.Code != http.StatusUnprocessableEntity:
+		t.Errorf("POST %v %s = %d, want 422 for what encoding/json never writes: %s", reflect.TypeFor[B](), body, resp.Code, resp.Body.String())
+	case !written:
 	case decErr == nil && (!isSuccess(resp.Code) || !reflect.DeepEqual(got, want)):
 		t.Errorf("POST %v %s = %d, handler saw %#v, want 2xx and %#v: %s", reflect.TypeFor[B](), body, resp.Code, got, want, resp.Body.String())
 	case decErr != nil && (resp.Code < 400 || resp.Code >= 500):
@@ -617,47 +628,100 @@ func checkAsDecoded[B any](t *testing.T, body string) {
 }
 
 // TestRequestByteSliceAsDecoded pins that a request body, at its top, as a
-// map value and as a slice element, admits exactly what json.Unmarshal reads
-// there on the linked build: a byte slice the base64 string or the array of
-// its elements unless UnmarshalText alone reads it, and a slice or map null
-// whatever methods it has.
+// map value and as a slice element, admits what json.Unmarshal reads there on
+// the linked build, except what encoding/json never writes at that addressable
+// position: a byte slice the base64 string or the array of its elements unless
+// UnmarshalText alone reads it, and a slice or map null unless a write method
+// of its own writes it.
 func TestRequestByteSliceAsDecoded(t *testing.T) {
 	for _, r := range append([]decodedRow{
-		rowAsDecoded[[]byte](bytesIn),
-		rowAsDecoded[*[]byte](bytesIn),
-		rowAsDecoded[json.RawMessage](bytesIn),
-		rowAsDecoded[BytesPJ](bytesIn),
-		rowAsDecoded[BytesPT](bytesIn),
-		rowAsDecoded[ByteJSONSlice](bytesIn),
-		rowAsDecoded[ByteTextSlice](bytesIn),
-		rowAsDecoded[BytesN](bytesIn),
-		rowAsDecoded[CodecBytesU](bytesIn),
-		rowAsDecoded[ReadBytes](bytesIn),
-		rowAsDecoded[CodecBytesJR](bytesIn),
-		rowAsDecoded[BytesJJ](bytesIn),
-		rowAsDecoded[[]ElemVJ](bytesIn),
-		rowAsDecoded[[]ElemJSONP](bytesIn),
-		rowAsDecoded[[]ElemVT](bytesIn),
-		rowAsDecoded[[]ElemTextP](bytesIn),
-		rowAsDecoded[[]ElemUJ](bytesIn),
-		rowAsDecoded[[]ElemJSON](bytesIn),
-		rowAsDecoded[[]ElemUT](bytesIn),
-		rowAsDecoded[[]int](listIn),
-		rowAsDecoded[CodecListJ](listIn),
-		rowAsDecoded[CodecListPJ](listIn),
-		rowAsDecoded[CodecListT](listIn),
-		rowAsDecoded[CodecListPT](listIn),
-		rowAsDecoded[CodecListU](listIn),
-		rowAsDecoded[ListUJ](listIn),
-		rowAsDecoded[ListJJ](listIn),
-		rowAsDecoded[map[string]int](mapIn),
-		rowAsDecoded[CodecMapJ](mapIn),
-		rowAsDecoded[CodecMapPJ](mapIn),
-		rowAsDecoded[CodecMapT](mapIn),
-		rowAsDecoded[CodecMapU](mapIn),
-		rowAsDecoded[MapUJ](mapIn),
-		rowAsDecoded[MapJJ](mapIn),
+		rowAsDecoded[[]byte](bytesIn, ""),
+		rowAsDecoded[*[]byte](bytesIn, ""),
+		rowAsDecoded[json.RawMessage](bytesIn, ""),
+		rowAsDecoded[BytesPJ](bytesIn, ""),
+		rowAsDecoded[BytesPT](bytesIn, ""),
+		rowAsDecoded[ByteJSONSlice](bytesIn, ""),
+		rowAsDecoded[ByteTextSlice](bytesIn, ""),
+		rowAsDecoded[BytesN](bytesIn, ""),
+		rowAsDecoded[CodecBytesU](bytesIn, ""),
+		rowAsDecoded[ReadBytes](bytesIn, ""),
+		rowAsDecoded[CodecBytesJR](bytesIn, ""),
+		rowAsDecoded[BytesJJ](bytesIn, ""),
+		rowAsDecoded[[]ElemVJ](bytesIn, ""),
+		rowAsDecoded[[]ElemJSONP](bytesIn, ""),
+		rowAsDecoded[[]ElemVT](bytesIn, ""),
+		rowAsDecoded[[]ElemTextP](bytesIn, ""),
+		rowAsDecoded[[]ElemUJ](bytesIn, ""),
+		rowAsDecoded[[]ElemJSON](bytesIn, ""),
+		rowAsDecoded[[]ElemUT](bytesIn, ""),
+		rowAsDecoded[[]int](listIn, ""),
+		rowAsDecoded[CodecListJ](listIn, "null"),
+		rowAsDecoded[CodecListPJ](listIn, "null"),
+		rowAsDecoded[CodecListT](listIn, "null"),
+		rowAsDecoded[CodecListPT](listIn, "null"),
+		rowAsDecoded[CodecListU](listIn, ""),
+		rowAsDecoded[ListUJ](listIn, ""),
+		rowAsDecoded[ListJJ](listIn, "null"),
+		rowAsDecoded[map[string]int](mapIn, ""),
+		rowAsDecoded[CodecMapJ](mapIn, "null"),
+		rowAsDecoded[CodecMapPJ](mapIn, "null"),
+		rowAsDecoded[CodecMapT](mapIn, "null"),
+		rowAsDecoded[CodecMapU](mapIn, ""),
+		rowAsDecoded[MapUJ](mapIn, ""),
+		rowAsDecoded[MapJJ](mapIn, "null"),
 	}, decodedRowsV2...) {
 		t.Run(r.name, r.check)
+	}
+}
+
+// requestAsWritten registers a B request body through Register and returns
+// the served request schema and the status of a POST of each body.
+func requestAsWritten[B any](t *testing.T, bodies ...string) (string, []int) {
+	t.Helper()
+	a, h := codecContainerAPI(t, decodedAcks...)
+	Register(a, humav2.Operation{OperationID: "post-r", Method: http.MethodPost, Path: "/r"},
+		func(context.Context, *struct{ Body B }) (*struct{}, error) { return nil, nil })
+	codes := make([]int, len(bodies))
+	for i, b := range bodies {
+		codes[i] = h.Post("/r", strings.NewReader(b)).Code
+	}
+	return docSchema(t, h, "paths", "/r", "post", "requestBody", "content", "application/json", "schema"), codes
+}
+
+// TestRequestBodyAsWritten pins that a request body describes what a client
+// sends as encoding/json writes it: a slice or map admits null only where no
+// write method of its own writes a nil one, though json.Unmarshal reads null
+// into every one.
+func TestRequestBodyAsWritten(t *testing.T) {
+	for _, c := range []struct {
+		name, schema string
+		post         func(*testing.T, ...string) (string, []int)
+		ok, refused  []string
+	}{
+		{"[]int", `{"items":` + int64Rule + `,"type":["array","null"]}`, requestAsWritten[[]int],
+			[]string{`null`, `[1,2]`}, nil},
+		{"map[string]int", `{"additionalProperties":` + int64Rule + `,"type":["object","null"]}`, requestAsWritten[map[string]int],
+			[]string{`null`, `{"a":1}`}, nil},
+		{"map value MarshalJSON", `{"additionalProperties":` + int64Rule + `,"type":"object"}`, requestAsWritten[CodecMapJ],
+			[]string{`{"a":1}`}, []string{`null`}},
+		{"[]int MarshalText", `{"items":` + int64Rule + `,"type":"array"}`, requestAsWritten[CodecListT],
+			[]string{`[1,2]`}, []string{`null`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			schema, codes := c.post(t, append(slices.Clone(c.ok), c.refused...)...)
+			if schema != c.schema {
+				t.Errorf("request schema = %s, want %s", schema, c.schema)
+			}
+			for i, body := range c.ok {
+				if !isSuccess(codes[i]) {
+					t.Errorf("POST %s = %d, want 2xx", body, codes[i])
+				}
+			}
+			for i, body := range c.refused {
+				if code := codes[len(c.ok)+i]; code != http.StatusUnprocessableEntity {
+					t.Errorf("POST %s = %d, want 422", body, code)
+				}
+			}
+		})
 	}
 }
