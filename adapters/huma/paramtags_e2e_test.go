@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -194,13 +195,16 @@ type ParamTagsEmbed struct {
 }
 
 // ParamTagsUUID is a byte array huma describes as a string for its
-// UnmarshalText; ParamTagsSP describes itself; ParamTagsIDs is bound to a
-// component.
+// UnmarshalText; ParamTagsSP describes itself; ParamTagsIDs and
+// ParamTagsCodec are bound to components, ParamTagsCodec writing its own JSON.
 type (
-	ParamTagsUUID [16]byte
-	ParamTagsSP   int
-	ParamTagsIDs  []int8
+	ParamTagsUUID  [16]byte
+	ParamTagsSP    int
+	ParamTagsIDs   []int8
+	ParamTagsCodec int
 )
+
+func (ParamTagsCodec) MarshalJSON() ([]byte, error) { return []byte(`"c"`), nil }
 
 func (u *ParamTagsUUID) UnmarshalText(b []byte) error { copy(u[:], b); return nil }
 func (ParamTagsSP) Schema(humav2.Registry) *humav2.Schema {
@@ -208,8 +212,9 @@ func (ParamTagsSP) Schema(humav2.Registry) *humav2.Schema {
 }
 
 // TestParamTagsDescribedType pins that a parameter is checked as the type the
-// bridge describes it as: a text-unmarshaling byte array as a string, a bound
-// type as itself beside its $ref, and a SchemaProvider type not at all.
+// bridge describes it as: a text-unmarshaling byte array and a url.URL as a
+// string, a bound type as itself beside its $ref, and a SchemaProvider type
+// not at all.
 func TestParamTagsDescribedType(t *testing.T) {
 	a, api := paramTagAPI(t)
 	b := BridgeOf(a.Config().OpenAPI)
@@ -223,15 +228,20 @@ func TestParamTagsDescribedType(t *testing.T) {
 	}
 	Register(a, humav2.Operation{OperationID: "get-d", Method: http.MethodGet, Path: "/d"},
 		func(context.Context, *struct {
-			U  ParamTagsUUID `query:"u" maxLength:"36"`
-			SP ParamTagsSP   `query:"sp" minLength:"1"`
+			U   ParamTagsUUID `query:"u" maxLength:"36"`
+			SP  ParamTagsSP   `query:"sp" minLength:"1"`
+			URL url.URL       `query:"url" maxLength:"2048"`
+			Ex  url.URL       `query:"ex" example:"https://example.com"`
+			Ref url.URL       `query:"ref" format:"uri-reference"`
 		}) (*struct{}, error) {
 			return nil, nil
 		})
 	op := docOp(t, api, "/d", "get")
 	for name, want := range map[string]string{
-		"u":  `{"maxLength":36,"type":"string"}`,
-		"sp": `{"minLength":1,"type":"string"}`,
+		"u":   `{"maxLength":36,"type":"string"}`,
+		"sp":  `{"minLength":1,"type":"string"}`,
+		"url": `{"format":"uri","maxLength":2048,"type":"string"}`,
+		"ref": `{"format":"uri-reference","type":"string"}`,
 	} {
 		if got := schemaJSON(t, paramSchema(t, op, "query", name)); got != want {
 			t.Errorf("query %s = %s, want %s", name, got, want)
@@ -252,6 +262,32 @@ func TestParamTagsDescribedType(t *testing.T) {
 		Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
 			func(context.Context, *struct {
 				IDs ParamTagsIDs `query:"x" maximum:"10"`
+			}) (*struct{}, error) {
+				return nil, nil
+			})
+	})
+}
+
+// TestParamTagsBoundCodec pins that a bound type with its own MarshalJSON
+// needs the marshaler acknowledgement as a parameter once it carries a
+// checked tag, as a struct field of that type does, and not before.
+func TestParamTagsBoundCodec(t *testing.T) {
+	bind := func() *API {
+		a, _ := paramTagAPI(t)
+		a.Components().Add("ParamTagsCodec", apidoc.RawFragment(map[string]any{"type": "string"}))
+		a.Components().RegisterType(reflect.TypeFor[ParamTagsCodec](), "ParamTagsCodec")
+		return a
+	}
+	Register(bind(), humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+		func(context.Context, *struct {
+			C ParamTagsCodec `query:"c"`
+		}) (*struct{}, error) {
+			return nil, nil
+		})
+	assertPanicsWith(t, "adapters/huma: parameter c: reflector: unacknowledged marshalers", func() {
+		Register(bind(), humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+			func(context.Context, *struct {
+				C ParamTagsCodec `query:"c" minimum:"0"`
 			}) (*struct{}, error) {
 				return nil, nil
 			})

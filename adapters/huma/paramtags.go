@@ -106,7 +106,8 @@ func (b *Registry) checkParam(f reflect.StructField, name string) {
 
 // paramShape is the type the bridge describes the parameter type t as (see
 // Schema and kindOf): a bound type itself, which the holder reaches as its
-// $ref, a scalar's kind, a text unmarshaler as a string, a byte slice or
+// $ref, a scalar's kind, a text unmarshaler or a struct huma describes
+// itself (url.URL; see componentWorthy) as a string, a byte slice or
 // array as []byte, a container of such elements. ok is false for a type that
 // keeps huma's answer.
 func (b *Registry) paramShape(t reflect.Type, seen map[reflect.Type]bool) (reflect.Type, bool) {
@@ -144,7 +145,8 @@ func (b *Registry) paramShape(t reflect.Type, seen map[reflect.Type]bool) (refle
 	switch k := d.Kind(); {
 	case bareKinds[k] != nil:
 		return ptr(bareKinds[k], true)
-	case d.Implements(textUnmarshalerType) || pd.Implements(textUnmarshalerType):
+	case d.Implements(textUnmarshalerType) || pd.Implements(textUnmarshalerType),
+		k == reflect.Struct && !componentWorthy(d):
 		return ptr(reflect.TypeFor[string](), true)
 	case (k == reflect.Slice || k == reflect.Array) && d.Elem().Kind() == reflect.Uint8:
 		return ptr(reflect.TypeFor[[]byte](), true)

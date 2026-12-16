@@ -394,7 +394,8 @@ Contracts and gotchas:
   `MarshalJSONTo` on Go 1.27's default `encoding/json`) visible at its position
   gets the same check and panics with
   `adapters/huma: describing <T>: reflector: unacknowledged marshalers: …`;
-  a parameter never does.
+  a parameter does not, except a type the component set binds that carries a
+  tag `Register` checks (see [API](#api-apigo-requestgo-boundgo)).
   The same check makes `New` panic with `adapters/huma: emitting graph components: …`
   for a node wire type that writes its own JSON, and `NewConfig` panic for such
   a `WithErrorType` type. Describe the type's bytes and acknowledge it with
@@ -575,7 +576,9 @@ loudly:
   parameter as: a type the component set binds as itself, so its tags are
   checked beside its `$ref` as on a struct field, its kind for a scalar,
   whatever its codec methods, a string for a text unmarshaler (a
-  `[16]byte` UUID with `UnmarshalText` included), and `[]byte` for another
+  `[16]byte` UUID with `UnmarshalText` included) and for a struct huma
+  describes as a string (`url.URL`, whose `{"type":"string","format":"uri"}`
+  takes `maxLength` or `format:"uri-reference"`), and `[]byte` for another
   byte slice or array; the type of a `SchemaProvider` or `SchemaTransformer`
   is not checked. huma's own tags are left out, and the tags huma puts on an
   array parameter's items (`format`,
@@ -583,7 +586,12 @@ loudly:
   checked as `items.` tags. So `X int8` tagged `query:"x" default:"300"`
   panics, as `[3]int` tagged `maxItems:"5"` does, and
   `[]int8` tagged `enum:"1,300"` panics on `items.enum`. The schema of the
-  check is discarded: the parameter keeps the kind answer of step 6.
+  check is discarded: the parameter keeps the kind answer of step 6. Because
+  a bound type is checked as a struct field of that type is, a bound type
+  with its own `MarshalJSON` needs the marshaler acknowledgement as a
+  parameter once it carries a checked tag, and panics with
+  `adapters/huma: parameter <name>: reflector: unacknowledged marshalers: …`
+  without it.
 
 `New` does the emission itself: `apidoc.EmitComponents(&reflector.Reflector{},
 g.Roots())` collects the reachable set from the roots and its fragments are
