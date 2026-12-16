@@ -340,13 +340,15 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 		}
 		d.root = true
 	}
-	if w.failed != nil {
-		return nil, w.failed, false
-	}
+	// Liveness is set before a method failure returns, since answersHeld
+	// judges every finished walk's names by what it emits.
 	w.formUses()
 	live := w.live()
 	for t, d := range w.defs {
 		d.live = live[t]
+	}
+	if w.failed != nil {
+		return nil, w.failed, false
 	}
 	if err := w.checkNames(); err != nil {
 		return nil, err, false

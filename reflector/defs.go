@@ -87,12 +87,18 @@ func (d *definition) emitted() bool {
 }
 
 // referable reports a definition a $ref to its name stands for: one being
-// built, or one emitted once live, which is known only when the walk ends. An
-// inlined definition has no component, and checkNames does not count its name,
-// which another package's type may share.
-func (d *definition) referable() bool {
+// built, or one the walk emits. Before the walk has ended, which is when
+// liveness is known, one that would be emitted once live counts, an answer
+// answersHeld checks. A definition the walk does not emit has no component,
+// and checkNames does not count its name, which another package's type may
+// share.
+func (d *definition) referable(ended bool) bool {
 	switch {
-	case d.building || d.mapNode != nil:
+	case d.building:
+		return true
+	case ended:
+		return d.emitted()
+	case d.mapNode != nil:
 		return true
 	case d.node == nil:
 		return false

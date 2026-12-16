@@ -35,3 +35,9 @@ type NullOnly struct{}
 
 // JSONSchemaBytes declares the schema.
 func (NullOnly) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"null"}`), nil }
+
+// Hidden collides by name with a compat test type whose definition is built
+// but never emitted.
+type Hidden struct {
+	B int `json:"b"`
+}

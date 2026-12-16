@@ -1309,3 +1309,115 @@ func TestRefNamesNoInlinedDefinition(t *testing.T) {
 		t.Errorf("null at p: %v", err)
 	}
 }
+
+// dnHidL writes itself only through a pointer, so a map value holding it
+// admits a null its definition lacks: Hidden and dnHidÜ, reached only as map
+// values, have definitions that are built and never emitted.
+type (
+	dnHidL []string
+	Hidden struct{ F dnHidL }
+	dnHidÜ struct{ F dnHidL }
+)
+
+func (*dnHidL) MarshalJSON() ([]byte, error) { return []byte(`[]`), nil }
+
+func (Hidden) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.AddType(jsonschema.Null)
+	return nil
+}
+
+type (
+	dnHidArm   struct{}
+	dnPrepHidU string
+)
+
+func (dnHidArm) JSONSchemaOneOf() []any { return []any{collide.Hidden{}, 1} }
+func (dnPrepHidU) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/dnHidÜ"},{"type":"integer"}]}`), s)
+}
+
+type (
+	dnHidFirst struct {
+		H map[string]Hidden         `json:"h"`
+		L []collide.Hidden          `json:"l"`
+		M map[string]collide.Hidden `json:"m"`
+		O dnHidArm                  `json:"o"`
+	}
+	dnHidLast struct {
+		O dnHidArm                  `json:"o"`
+		M map[string]collide.Hidden `json:"m"`
+		L []collide.Hidden          `json:"l"`
+		H map[string]Hidden         `json:"h"`
+	}
+	dnHidUFirst struct {
+		U map[string]dnHidÜ `json:"u"`
+		P dnPrepHidU        `json:"p"`
+	}
+	dnHidULast struct {
+		P dnPrepHidU        `json:"p"`
+		U map[string]dnHidÜ `json:"u"`
+	}
+	dnHidFailFirst struct {
+		U dnBadÜE    `json:"u"`
+		N dnZeroFail `json:"n"`
+		P dnPrepBadE `json:"p"`
+	}
+	dnHidFailLast struct {
+		P dnPrepBadE `json:"p"`
+		N dnZeroFail `json:"n"`
+		U dnBadÜE    `json:"u"`
+	}
+)
+
+// TestRefNamesNoHiddenDefinition pins that a name resolves only to a
+// definition the call emits: Hidden shares its name with collide's emitted
+// type, so an element, a map value and an arm to Hidden admit no null, and a
+// Preparer's $ref to dnHidÜ names no component. A walk that ends in dnZeroFail's
+// failure still emits dnBadÜE, so the $ref to it is kept and the failure is
+// the error.
+func TestRefNamesNoHiddenDefinition(t *testing.T) {
+	const hidden = `{"$ref":"#/components/schemas/Hidden"}`
+	for _, root := range []reflect.Type{reflect.TypeFor[dnHidFirst](), reflect.TypeFor[dnHidLast]()} {
+		out, err := reflectWith(t, nil, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]string{
+			"Hidden":   `{"type":"object","properties":{"b":{"type":"integer","format":"int64"}},"required":["b"]}`,
+			"dnHidArm": `{"oneOf":[` + hidden + `,{"type":"integer","format":"int64"}]}`,
+		} {
+			wantComponent(t, out, name, want)
+		}
+		checkCompProps(t, out, root.Name(), []compPropWant{
+			{"l", `{"type":["array","null"],"items":` + hidden + `}`, true},
+			{"m", `{"type":["object","null"],"additionalProperties":` + hidden + `}`, true},
+		})
+		r := &reflector.Reflector{}
+		if err := validateDoc(r, root, []byte(`{"h":{"k":null},"l":[{"b":1}],"m":{"k":{"b":1}},"o":1}`)); err != nil {
+			t.Errorf("%v valid document: %v", root, err)
+		}
+		for _, doc := range []string{
+			`{"h":{},"l":[null],"m":{},"o":1}`,
+			`{"h":{},"l":[],"m":{"k":null},"o":1}`,
+			`{"h":{},"l":[],"m":{},"o":null}`,
+		} {
+			if err := validateDoc(r, root, []byte(doc)); err == nil {
+				t.Errorf("%v %s validates, though Hidden admits no null", root, doc)
+			}
+		}
+	}
+	const want = `reflector: dnPrepHidU.oneOf[0]: compat.dnPrepHidU declares $ref "#/components/schemas/dnHidÜ", which names no component; ` +
+		`write "#/definitions/<Name>", or "#/components/schemas/<Name>" in a Preparer's result, with <Name> matching ^[a-zA-Z0-9._-]+$, ` +
+		`and list a schema owned outside the document with Components.ExternalRefs`
+	for _, root := range []reflect.Type{reflect.TypeFor[dnHidUFirst](), reflect.TypeFor[dnHidULast]()} {
+		if _, err := reflectWith(t, nil, root); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", root, err, want)
+		}
+	}
+	for _, root := range []reflect.Type{reflect.TypeFor[dnHidFailFirst](), reflect.TypeFor[dnHidFailLast]()} {
+		want := "reflector: reflecting " + root.String() + ": no inner"
+		if _, err := reflectWith(t, nil, root); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", root, err, want)
+		}
+	}
+}

@@ -226,7 +226,7 @@ an inline `{"type":"null"}` arm in either spelling, a typeless object or array
 arm (see "Schema methods"), or a `$ref` arm to a null-only or typeless
 definition, whether a Preparer writes it or a `JSONSchemaOneOf`,
 `JSONSchemaAnyOf` or `JSONSchemaAllOf` exposer returns it. A `$ref` a Preparer
-writes is judged against every definition the call builds, so neither the arm
+writes is judged against every component the call emits, so neither the arm
 that counts as null nor the widening of another arm depends on reach order
 (field order, or the other roots). A type reached only as a root, and any
 reference to the component from outside the reflector, see the definition
@@ -1519,7 +1519,7 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   supported way to point a field at a named component is `component`;
   combining both on one field is an error. A `$ref` the reflector does not
   produce itself (this tag, or one a Preparer writes) is wrapped as nullable
-  only when the same call also reaches the named type, so the holder can
+  only when the same call also emits the named component, so the holder can
   reflect differently in two calls, which the huma bridge refuses as a
   re-registration.
 - **A `$ref` into another document is not resolved.** A reference names a

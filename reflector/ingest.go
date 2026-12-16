@@ -881,7 +881,7 @@ func (w *walker) claimed(name string) bool {
 // a reached type's override.
 func (w *walker) claims(name string) bool {
 	for t, d := range w.defs {
-		if w.name(t) == name && d.referable() {
+		if w.name(t) == name && d.referable(true) {
 			return true
 		}
 	}

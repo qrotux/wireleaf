@@ -151,18 +151,18 @@ type nullAsk struct {
 // namedNull judges the definition a $ref names, null-only or admitting null,
 // against the finished run when there is one, and records the answer.
 func (w *walker) namedNull(name string, only bool) bool {
-	src := w
+	src, ended := w, false
 	if w.finished != nil {
-		src = w.finished
+		src, ended = w.finished, true
 	}
-	v := src.nullFact(name, only)
+	v := src.nullFact(name, only, ended)
 	w.asked[nullAsk{name, only, v}] = true
 	return v
 }
 
-func (w *walker) nullFact(name string, only bool) bool {
+func (w *walker) nullFact(name string, only, ended bool) bool {
 	for t, d := range w.defs {
-		if w.name(t) == name && d.referable() && (only && nullOnlyDef(d) || !only && w.admitsNull(t)) {
+		if w.name(t) == name && d.referable(ended) && (only && nullOnlyDef(d) || !only && w.admitsNull(t)) {
 			return true
 		}
 	}
@@ -173,7 +173,7 @@ func (w *walker) nullFact(name string, only bool) bool {
 // finished definitions do.
 func (w *walker) answersHeld() bool {
 	for a := range w.asked {
-		if w.nullFact(a.name, a.only) != a.answer {
+		if w.nullFact(a.name, a.only, true) != a.answer {
 			return false
 		}
 	}
