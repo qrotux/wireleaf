@@ -10,9 +10,9 @@ require (
 	github.com/guregu/null/v5 v5.0.0
 	github.com/guregu/null/v6 v6.0.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/qrotux/wireleaf v0.8.0
-	github.com/qrotux/wireleaf/jsonshape v0.8.0
-	github.com/qrotux/wireleaf/reflector v0.8.0
+	github.com/qrotux/wireleaf v0.8.1
+	github.com/qrotux/wireleaf/jsonshape v0.8.1
+	github.com/qrotux/wireleaf/reflector v0.8.1
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/shopspring/decimal v1.6.0
 	github.com/swaggest/jsonschema-go v0.3.79
