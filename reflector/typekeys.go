@@ -238,9 +238,10 @@ func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[str
 	return nil
 }
 
-// keywordValues refuses a count tag under prefix below zero and a multipleOf
-// tag at or below zero: JSON Schema requires a count to be non-negative and
-// multipleOf to be above zero.
+// keywordValues refuses a number tag under prefix that is NaN or infinite,
+// which JSON cannot write, a count tag below zero and a multipleOf tag not
+// above zero: JSON Schema requires a count to be non-negative and multipleOf
+// to be above zero.
 func keywordValues(tag reflect.StructTag, kw map[string]any, prefix, path string) error {
 	for _, d := range dialectKeys {
 		name := prefix + d.key
@@ -250,7 +251,10 @@ func keywordValues(tag reflect.StructTag, kw map[string]any, prefix, path string
 				return fmt.Errorf("reflector: %s: tag %s value %s is negative; a count takes a non-negative integer", path, name, tag.Get(name))
 			}
 		case float64:
-			if d.key == "multipleOf" && v <= 0 {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				return fmt.Errorf("reflector: %s: tag %s value %s is not a finite number", path, name, tag.Get(name))
+			}
+			if d.key == "multipleOf" && !(v > 0) {
 				return fmt.Errorf("reflector: %s: tag %s value %s is not positive", path, name, tag.Get(name))
 			}
 		}
@@ -318,13 +322,13 @@ func checkList(raw string, vals []any, types []string, t reflect.Type, key, path
 	}
 	integer := slices.Contains(types, "integer")
 	for i, lit := range lits {
+		if checked := checkedTypes(types); lit == nil && checked != nil && !nullable {
+			return notOfType(path, key, "null", checked)
+		}
 		if err := checkValue(types, t, key, lit, "", path); err != nil {
 			return err
 		}
 		num, ok := lit.(json.Number)
-		if checked := checkedTypes(types); lit == nil && checked != nil && !nullable {
-			return notOfType(path, key, "null", checked)
-		}
 		if !ok || !integer {
 			continue
 		}

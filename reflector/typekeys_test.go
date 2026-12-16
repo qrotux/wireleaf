@@ -404,6 +404,9 @@ type (
 	teFloatTwice struct {
 		V float64 `json:"v" enum:"1,1.0"`
 	}
+	teFloatZeroTwice struct {
+		V float64 `json:"v" enum:"0,-0"`
+	}
 	teStringJSONTwice struct {
 		V string `json:"v" enum:"[\"a\",\"a\"]"`
 	}
@@ -504,6 +507,9 @@ func TestEnumByNodeType(t *testing.T) {
 			"reflector: teIntTwice.v: tag enum lists 1 twice", true},
 		{"number twice", roots(reflect.TypeFor[teFloatTwice]()),
 			"reflector: teFloatTwice.v: tag enum lists 1 twice", true},
+		// JSON writes -0, but it equals 0.
+		{"signed zero twice", roots(reflect.TypeFor[teFloatZeroTwice]()),
+			"reflector: teFloatZeroTwice.v: tag enum lists 0 twice", true},
 		{"JSON string twice", roots(reflect.TypeFor[teStringJSONTwice]()),
 			`reflector: teStringJSONTwice.v: tag enum lists "a" twice`, true},
 		{"items bool twice", roots(reflect.TypeFor[teItemsBoolTwice]()),
@@ -531,6 +537,9 @@ type (
 	}
 	ikInt8Fraction struct {
 		V int8 `json:"v" maximum:"127.5"`
+	}
+	ikInt8NaN struct {
+		V int8 `json:"v" maximum:"NaN"`
 	}
 	ikInt64Exp struct {
 		V int64 `json:"v" maximum:"1e19"`
@@ -627,6 +636,9 @@ func TestIntegerKindTags(t *testing.T) {
 			"reflector: ikInt8ExclMax.v: tag exclusiveMaximum value 128 is out of range for int8", true},
 		{"fractional maximum past int8", roots(reflect.TypeFor[ikInt8Fraction]()),
 			"reflector: ikInt8Fraction.v: tag maximum value 127.5 is out of range for int8", true},
+		// A non-finite bound is refused before the kind's range is asked.
+		{"NaN maximum on int8", roots(reflect.TypeFor[ikInt8NaN]()),
+			"reflector: ikInt8NaN.v: tag maximum value NaN is not a finite number", true},
 		{"exponent maximum above int64", roots(reflect.TypeFor[ikInt64Exp]()),
 			"reflector: ikInt64Exp.v: tag maximum value 1e19 is out of range for int64", true},
 		// Its float64 is 2^63.
@@ -790,11 +802,40 @@ type (
 	kvArrayDefault struct {
 		V []int `json:"v" default:"[1, 2]"`
 	}
+	kvNullEnum struct {
+		V int `json:"v" enum:"null"`
+	}
+	kvItemsNullEnum struct {
+		V []int `json:"v" items.enum:"null"`
+	}
+	kvNaNMaximum struct {
+		V float64 `json:"v" maximum:"NaN"`
+	}
+	kvInfMinimum struct {
+		V float64 `json:"v" minimum:"-Inf"`
+	}
+	kvInfExclusiveMaximum struct {
+		V float64 `json:"v" exclusiveMaximum:"+Inf"`
+	}
+	kvInfExclusiveMinimum struct {
+		V float64 `json:"v" exclusiveMinimum:"Inf"`
+	}
+	kvItemsNaNMultipleOf struct {
+		V []float64 `json:"v" items.multipleOf:"NaN"`
+	}
+	kvItemsZeroMultipleOf struct {
+		V []float64 `json:"v" items.multipleOf:"0"`
+	}
+	kvBlankMinProperties struct {
+		_ struct{} `minProperties:"-1"`
+		A int      `json:"a"`
+	}
 )
 
-// TestKeywordValues pins the keyword values JSON Schema refuses: a negative
-// count, a multipleOf not above zero, an empty enum, and a value text with
-// surrounding whitespace that only the JSON fallback would read.
+// TestKeywordValues pins the refused keyword values: a negative count and a
+// multipleOf not above zero, which JSON Schema forbids; a non-finite number,
+// which JSON cannot write; an enum with no value, which admits none; and a
+// value text with surrounding whitespace that only the JSON fallback reads.
 func TestKeywordValues(t *testing.T) {
 	const negative = " is negative; a count takes a non-negative integer"
 	prop := func(holder, node string) string {
@@ -817,6 +858,24 @@ func TestKeywordValues(t *testing.T) {
 			"reflector: kvEmptyEnum.v: tag enum lists no values", true},
 		{"empty items.enum", roots(reflect.TypeFor[kvItemsEmptyEnum]()),
 			"reflector: kvItemsEmptyEnum.v: tag items.enum lists no values", true},
+		{"null enum", roots(reflect.TypeFor[kvNullEnum]()),
+			"reflector: kvNullEnum.v: tag enum lists no values", true},
+		{"null items.enum", roots(reflect.TypeFor[kvItemsNullEnum]()),
+			"reflector: kvItemsNullEnum.v: tag items.enum lists no values", true},
+		{"NaN maximum", roots(reflect.TypeFor[kvNaNMaximum]()),
+			"reflector: kvNaNMaximum.v: tag maximum value NaN is not a finite number", true},
+		{"-Inf minimum", roots(reflect.TypeFor[kvInfMinimum]()),
+			"reflector: kvInfMinimum.v: tag minimum value -Inf is not a finite number", true},
+		{"+Inf exclusiveMaximum", roots(reflect.TypeFor[kvInfExclusiveMaximum]()),
+			"reflector: kvInfExclusiveMaximum.v: tag exclusiveMaximum value +Inf is not a finite number", true},
+		{"Inf exclusiveMinimum", roots(reflect.TypeFor[kvInfExclusiveMinimum]()),
+			"reflector: kvInfExclusiveMinimum.v: tag exclusiveMinimum value Inf is not a finite number", true},
+		{"NaN items.multipleOf", roots(reflect.TypeFor[kvItemsNaNMultipleOf]()),
+			"reflector: kvItemsNaNMultipleOf.v: tag items.multipleOf value NaN is not a finite number", true},
+		{"zero items.multipleOf", roots(reflect.TypeFor[kvItemsZeroMultipleOf]()),
+			"reflector: kvItemsZeroMultipleOf.v: tag items.multipleOf value 0 is not positive", true},
+		{"negative count on a blank field", roots(reflect.TypeFor[kvBlankMinProperties]()),
+			"reflector: kvBlankMinProperties._: tag minProperties value -1" + negative, true},
 		{"padded integer default", roots(reflect.TypeFor[kvIntDefault]()),
 			`reflector: kvIntDefault.v: tag default value " 5" is not an integer, the JSON type the field is written as`, true},
 		{"padded integer const", roots(reflect.TypeFor[kvIntConst]()),

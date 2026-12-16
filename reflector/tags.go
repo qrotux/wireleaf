@@ -358,9 +358,9 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, key, path string, nullable bool) ([]any, error) {
 	var out []any
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
-		// JSON Schema requires at least one enum value; "null" decodes to a
-		// nil slice, not an empty one.
-		if out != nil && len(out) == 0 {
+		// An empty enum, or "null", which decodes to a nil slice, admits no
+		// value; JSON Schema expects at least one.
+		if len(out) == 0 {
 			return nil, fmt.Errorf("reflector: %s: tag %s lists no values", path, key)
 		}
 		if err = checkList(raw, out, types, t, key, path, nullable); err != nil {
@@ -412,10 +412,14 @@ func enumHint(err error, n *apidoc.IRNode, t reflect.Type, s, key string) error 
 }
 
 // distinct refuses the first of vals whose JSON text an earlier one has:
-// a comma list reads 1 and true, or 1 and 1.0, as the same value.
+// a comma list reads 1 and true, or 1 and 1.0, as the same value. A float's
+// -0 equals 0, so it is compared as 0, though JSON writes it as -0.
 func distinct(vals []any, key, path string) error {
 	seen := make(map[string]bool, len(vals))
 	for _, v := range vals {
+		if f, ok := v.(float64); ok && f == 0 {
+			v = 0.0
+		}
 		b, _ := json.Marshal(v)
 		if seen[string(b)] {
 			return fmt.Errorf("reflector: %s: tag %s lists %s twice", path, key, b)
