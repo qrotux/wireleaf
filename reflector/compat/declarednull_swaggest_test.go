@@ -784,3 +784,225 @@ func TestPreparerRefArmAdmitsNull(t *testing.T) {
 		}
 	}
 }
+
+// dnZeroFail's Preparer fails on the zero receiver and declares null alone on
+// a template value, so its component is the template's form while its zero
+// reach still builds a failing form of its own.
+type dnZeroFail struct {
+	P *dnInner `json:"-"`
+}
+
+func (z dnZeroFail) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if z.P == nil {
+		return errors.New("no inner")
+	}
+	return json.Unmarshal([]byte(`{"type":"null","maxLength":3}`), s)
+}
+
+type dnZeroFailArm struct{}
+
+func (dnZeroFailArm) JSONSchemaOneOf() []any {
+	return []any{dnZeroFail{P: &dnInner{X: "q"}}, dnCode("")}
+}
+
+// The roots sort by name, so dnZfAArm is walked before dnZfBNull and
+// dnZfANull before dnZfBArm.
+type (
+	dnZeroFailNV struct {
+		N dnZeroFail    `json:"n"`
+		V dnZeroFailArm `json:"v"`
+	}
+	dnZeroFailVN struct {
+		V dnZeroFailArm `json:"v"`
+		N dnZeroFail    `json:"n"`
+	}
+	dnZfAArm struct {
+		V dnZeroFailArm `json:"v"`
+	}
+	dnZfBNull struct {
+		N dnZeroFail `json:"n"`
+	}
+	dnZfANull struct {
+		N dnZeroFail `json:"n"`
+	}
+	dnZfBArm struct {
+		V dnZeroFailArm `json:"v"`
+	}
+)
+
+// TestNullArmPlacedForm pins that a $ref arm counts as the null arm by the
+// component its name stands for: the template's null-only form, though the
+// zero receiver's form fails, so the other arm stays unwrapped.
+func TestNullArmPlacedForm(t *testing.T) {
+	const (
+		ref   = `{"$ref":"#/components/schemas/`
+		code  = `"dnCode":` + dnCodeDef + `,`
+		def   = `"dnZeroFail":{"type":"null","enum":[null],"maxLength":3},`
+		arm   = `"dnZeroFailArm":{"oneOf":[` + ref + `dnZeroFail"},` + dnCodeRef + `]}`
+		nv    = `{"type":"object","properties":{"n":` + ref + `dnZeroFail"},"v":` + ref + `dnZeroFailArm"}},"required":["n","v"]}`
+		vn    = `{"type":"object","properties":{"v":` + ref + `dnZeroFailArm"},"n":` + ref + `dnZeroFail"}},"required":["v","n"]}`
+		onlyV = `{"type":"object","properties":{"v":` + ref + `dnZeroFailArm"}},"required":["v"]}`
+		onlyN = `{"type":"object","properties":{"n":` + ref + `dnZeroFail"}},"required":["n"]}`
+	)
+	for _, c := range []struct {
+		roots []reflect.Type
+		want  string
+	}{
+		{[]reflect.Type{reflect.TypeFor[dnZeroFailNV]()}, `{` + code + def + arm + `,"dnZeroFailNV":` + nv + `}`},
+		{[]reflect.Type{reflect.TypeFor[dnZeroFailVN]()}, `{` + code + def + arm + `,"dnZeroFailVN":` + vn + `}`},
+		{
+			[]reflect.Type{reflect.TypeFor[dnZfAArm](), reflect.TypeFor[dnZfBNull]()},
+			`{` + code + def + arm + `,"dnZfAArm":` + onlyV + `,"dnZfBNull":` + onlyN + `}`,
+		},
+		{
+			[]reflect.Type{reflect.TypeFor[dnZfANull](), reflect.TypeFor[dnZfBArm]()},
+			`{` + code + def + arm + `,"dnZfANull":` + onlyN + `,"dnZfBArm":` + onlyV + `}`,
+		},
+	} {
+		if got := walkJSON(t, nil, c.roots...); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.roots, got, c.want)
+		}
+	}
+	r := &reflector.Reflector{}
+	for _, root := range []reflect.Type{reflect.TypeFor[dnZeroFailNV](), reflect.TypeFor[dnZeroFailVN]()} {
+		for _, doc := range []string{`{"n":null,"v":null}`, `{"n":null,"v":"a"}`} {
+			if err := validateDoc(r, root, []byte(doc)); err != nil {
+				t.Errorf("%v %s: %v", root, doc, err)
+			}
+		}
+		if err := validateDoc(r, root, []byte(`{"n":null,"v":"z"}`)); err == nil {
+			t.Errorf(`%v: "z" validates at v`, root)
+		}
+	}
+}
+
+// dnBadÜ is trivial, so it is inlined and claims its name without a
+// component; dnBadÜE's enum makes it a component.
+type (
+	dnBadÜ  string
+	dnBadÜE string
+)
+
+func (dnBadÜE) Enum() []any { return []any{"a", "b"} }
+
+type (
+	dnPrepBad     string
+	dnPrepBadE    string
+	dnPrepBadO    string
+	dnPrepBadNone string
+)
+
+func (dnPrepBad) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/dnBadÜ"},{"type":"integer"}]}`), s)
+}
+func (dnPrepBadE) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/dnBadÜE"},{"type":"integer"}]}`), s)
+}
+func (dnPrepBadO) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/bad name"},{"type":"integer"}]}`), s)
+}
+func (dnPrepBadNone) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/no name"},{"type":"integer"}]}`), s)
+}
+
+// The roots sort by name, so dnBadAPrep is walked before dnBadBName and
+// dnBadAName before dnBadBPrep.
+type (
+	dnBadUP struct {
+		U dnBadÜ    `json:"u"`
+		P dnPrepBad `json:"p"`
+	}
+	dnBadPU struct {
+		P dnPrepBad `json:"p"`
+		U dnBadÜ    `json:"u"`
+	}
+	dnBadAPrep struct {
+		P dnPrepBad `json:"p"`
+	}
+	dnBadBName struct {
+		U dnBadÜ `json:"u"`
+	}
+	dnBadAName struct {
+		U dnBadÜ `json:"u"`
+	}
+	dnBadBPrep struct {
+		P dnPrepBad `json:"p"`
+	}
+	dnBadUPE struct {
+		U dnBadÜE    `json:"u"`
+		P dnPrepBadE `json:"p"`
+	}
+	dnBadPUE struct {
+		P dnPrepBadE `json:"p"`
+		U dnBadÜE    `json:"u"`
+	}
+	dnBadUPO struct {
+		U dnCode     `json:"u"`
+		P dnPrepBadO `json:"p"`
+	}
+	dnBadPUO struct {
+		P dnPrepBadO `json:"p"`
+		U dnCode     `json:"u"`
+	}
+	dnBadNone struct {
+		U dnCode        `json:"u"`
+		P dnPrepBadNone `json:"p"`
+	}
+)
+
+// TestPreparerRefToBadNameEveryOrder pins that a Preparer's $ref to a name
+// outside the pattern is judged by whether the call gives that name to a type
+// at all, so each shape fails with one error in every reach order.
+func TestPreparerRefToBadNameEveryOrder(t *testing.T) {
+	const pattern = `: want ^[a-zA-Z0-9._-]+$`
+	refusal := func(typ, name string) string {
+		return `reflector: type compat.` + typ + `: apidoc: invalid component name "` + name + `"` + pattern +
+			`; give the type a valid component name through ReflectComponents' overrides or a Components.RegisterType binding`
+	}
+	for _, c := range []struct {
+		name      string
+		roots     [][]reflect.Type
+		overrides map[reflect.Type]string
+		want      string
+	}{
+		{
+			"inlined claimant",
+			[][]reflect.Type{
+				{reflect.TypeFor[dnBadUP]()}, {reflect.TypeFor[dnBadPU]()},
+				{reflect.TypeFor[dnBadAPrep](), reflect.TypeFor[dnBadBName]()},
+				{reflect.TypeFor[dnBadAName](), reflect.TypeFor[dnBadBPrep]()},
+			},
+			nil,
+			`reflector: apidoc: component "dnPrepBad": $ref: invalid component name "dnBadÜ"` + pattern,
+		},
+		{
+			"component claimant",
+			[][]reflect.Type{{reflect.TypeFor[dnBadUPE]()}, {reflect.TypeFor[dnBadPUE]()}},
+			nil,
+			refusal("dnBadÜE", "dnBadÜE"),
+		},
+		{
+			"override claimant",
+			[][]reflect.Type{{reflect.TypeFor[dnBadUPO]()}, {reflect.TypeFor[dnBadPUO]()}},
+			map[reflect.Type]string{reflect.TypeFor[dnCode](): "bad name"},
+			refusal("dnCode", "bad name"),
+		},
+		{
+			"no claimant",
+			[][]reflect.Type{{reflect.TypeFor[dnBadNone]()}},
+			nil,
+			`reflector: dnPrepBadNone.oneOf[0]: compat.dnPrepBadNone declares $ref "#/components/schemas/no name", which names no component; ` +
+				`write "#/definitions/<Name>", or "#/components/schemas/<Name>" in a Preparer's result, with <Name> matching ^[a-zA-Z0-9._-]+$, ` +
+				`and list a schema owned outside the document with Components.ExternalRefs`,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, roots := range c.roots {
+				_, err := (&reflector.Reflector{}).ReflectComponents(roots, c.overrides)
+				if err == nil || err.Error() != c.want {
+					t.Errorf("%v:\n got  %v\n want %s", roots, err, c.want)
+				}
+			}
+		})
+	}
+}

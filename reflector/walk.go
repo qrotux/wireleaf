@@ -108,10 +108,11 @@ type walker struct {
 	// writes for a value reach stands for, which its field's tags are judged by.
 	formTypes map[*apidoc.IRNode][]string
 	// finished is an earlier run of this pass, whose definitions every by-name
-	// judgement of a $ref reads; without it the judgement reads the
-	// definitions built so far. asked holds each answer given.
-	finished *walker
-	asked    map[nullAsk]bool
+	// judgement of a $ref reads; without it a null judgement reads the
+	// definitions built so far. asked and claimAsked hold each answer given.
+	finished   *walker
+	asked      map[nullAsk]bool
+	claimAsked map[string]bool
 }
 
 // inlineReach is an InlineJSONSchema type being built inline, with the size of
@@ -179,6 +180,7 @@ func (w *walker) reset() {
 	w.cycles = map[reflect.Type]bool{}
 	w.formTypes = map[*apidoc.IRNode][]string{}
 	w.asked = map[nullAsk]bool{}
+	w.claimAsked = map[string]bool{}
 }
 
 // sortRoots is turned off only by tests, to see an order dependence the sort
@@ -254,15 +256,14 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 }
 
 // pass runs a walk newPass makes and, when a by-name judgement of a $ref
-// answered otherwise than the finished definitions do, a new one that reads
-// them. An answer only decides whether a reference inside a form is wrapped,
-// while a definition's null facts come from its own top-level type, so the
-// second run agrees, short of a Preparer that rewrites its type from the arms
-// it is handed, and is the last.
+// answered otherwise than the run's definitions do, a second walk that reads
+// them. An answer only keeps, wraps or refuses a reference, never a
+// definition's own type or name, so the second walk agrees unless a Preparer
+// rewrites its type from the arms it is handed.
 func (r *Reflector) pass(types []reflect.Type, newPass func() *walker) (w *walker, out map[string]*apidoc.IRNode, err error, final bool) {
 	w = newPass()
 	out, err, final = w.run(r, types)
-	if !final && !w.answersHeld() {
+	if !w.answersHeld() {
 		done := w
 		w = newPass()
 		w.finished = done

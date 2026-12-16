@@ -177,18 +177,20 @@ func (w *walker) answersHeld() bool {
 			return false
 		}
 	}
+	for name, v := range w.claimAsked {
+		if w.claims(name) != v {
+			return false
+		}
+	}
 	return true
 }
 
-// nullOnlyDef reports a definition whose schema admits null alone. A type
-// placed from its value reaches has no own form; the form placed is its
-// component.
+// nullOnlyDef reports a definition whose component, the form that owns its
+// name, admits null alone. A failing method vetoes the zero receiver's form,
+// which is built without it, not a form placed from value reaches.
 func nullOnlyDef(d *definition) bool {
-	n := d.own
-	if n == nil {
-		n = d.node
-	}
-	return d.fail == nil && n != nil && nullOnly(n)
+	n := d.form()
+	return n != nil && (n != d.own || d.fail == nil) && nullOnly(n)
 }
 
 func nullOnly(n *apidoc.IRNode) bool {

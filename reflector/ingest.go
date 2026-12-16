@@ -863,9 +863,21 @@ func (w *walker) refName(ref string, in ingestion) (string, bool) {
 	return name, ok && (apidoc.ValidateComponentName(name) == nil || in.prepared && w.claimed(name))
 }
 
-// claimed reports whether this walk gives name to a type: a defined type's
-// component name or a reached type's override.
+// claimed reports whether the walk gives name to a type, read from the
+// finished run and recorded. Without a finished run the name is taken as
+// claimed, since refusing it would end the walk before a later claimant is
+// met; answersHeld sends a wrong guess to a second run.
 func (w *walker) claimed(name string) bool {
+	v := true
+	if w.finished != nil {
+		v = w.finished.claims(name)
+	}
+	w.claimAsked[name] = v
+	return v
+}
+
+// claims reports a defined type's component name or a reached type's override.
+func (w *walker) claims(name string) bool {
 	for t := range w.defs {
 		if w.name(t) == name {
 			return true
