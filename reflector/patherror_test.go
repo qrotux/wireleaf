@@ -70,7 +70,7 @@ func TestPathError(t *testing.T) {
 			"reflector_test.pePanic.Enum panicked on a zero receiver: no values; a schema method must not depend on field values", nil},
 		{"enum value of another type", reflect.TypeFor[peMixedHolder](), "peMixed",
 			`reflector_test.peMixed.Enum value "one" is not an integer, the JSON type the type is written as; return values of that type`, nil},
-		// The declaration's refusal is carried by the method's failure.
+		// A refusal of a declared schema's keyword is reported at the declaring type.
 		{"declared keyword", reflect.TypeFor[peIfDeclHolder](), "peIfDecl",
 			`keyword "if" is outside the typed IR`, nil},
 		{"invalid ref name", reflect.TypeFor[peRef](), "peRef.v",

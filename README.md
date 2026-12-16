@@ -781,10 +781,10 @@ it in brackets after the path.
 | `FILTER_TOO_DEEP` | 400 | `Limits.MaxFilterDepth`, `Limits.MaxFilterMany` **or** `Limits.MaxFilterNodes` exceeded. |
 | `FILTER_TOO_EXPENSIVE` | 400 | `Limits.MaxFilterSubqueries` exceeded: the filter tree's to-many hops, summed over every condition, are more correlated subqueries than allowed. Drop conditions that cross to-many edges. |
 
-Reflection errors at a location are `*reflector.PathError`, with the walk
-path or root type the message names after `reflector: ` as `Path` and the
-rest as the wrapped `Err`. `errors.As` finds one through the reflector's own
-wrappers; see [`docs/reflector.md` → Errors](docs/reflector.md#errors).
+A reflection error of the form `reflector: <path>: …`, `<path>` a walk path
+or a root type, is a `*reflector.PathError` with that location as `Path` and
+the rest as the wrapped `Err`. `errors.As` finds one through the reflector's
+own wrappers; see [`docs/reflector.md` → Errors](docs/reflector.md#errors).
 
 ## Boundaries
 

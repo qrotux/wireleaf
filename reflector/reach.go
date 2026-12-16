@@ -34,10 +34,6 @@ func (f *methodFailure) Error() string {
 	return f.err.Error()
 }
 
-// Unwrap keeps a *PathError the failure carries visible to errors.As where
-// the failure itself is returned.
-func (f *methodFailure) Unwrap() error { return f.err }
-
 // reported is the error a failure is reported with at path: a panic is named
 // with the receiver it ran on, any other failure is reported as it is.
 func (f *methodFailure) reported(path string, zero bool) error {
