@@ -357,13 +357,6 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 // and they make pointer methods visible. site carries the tags of the field
 // being walked, which never reach a definition.
 func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*apidoc.IRNode, error) {
-	// A struct's fields are checked in object; this catches a template value
-	// or an As.
-	if t.Kind() == reflect.Pointer {
-		if c, ok := pointerCycle(t); ok {
-			return nil, pointerCycleErr(path, c)
-		}
-	}
 	k := pointers(t)
 	at.typ = t
 	at.val = liveElem(at.val, k)
@@ -381,7 +374,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// At a value reach an interface holding a value is described by the
 	// value's own type, which the value is not addressable as.
 	if t.Kind() == reflect.Interface && at.val.IsValid() && !at.val.IsNil() {
-		leave, err := w.enter(at.val.Elem().Type())
+		leave, err := w.enter(at.val.Elem().Type(), path)
 		if err != nil {
 			return nil, err
 		}
@@ -701,6 +694,17 @@ func pointerCycleErr(path string, t reflect.Type) error {
 	return pathErrorf(path, "%v reaches itself through pointers and unnamed slices, arrays or maps only, so no component cuts its recursion; hold the recursive part in a named struct type, such as type T struct{ Items []T }, or make a named slice or map the recursive element", t)
 }
 
+// rootCycle refuses a requested root pointerCycle finds, which nothing may
+// dereference: on type P *P that never ends.
+func rootCycle(t reflect.Type) error {
+	if t != nil && t.Kind() == reflect.Pointer {
+		if c, ok := pointerCycle(t); ok {
+			return pointerCycleErr(fmt.Sprint(t), c)
+		}
+	}
+	return nil
+}
+
 func emptyOpaque() *apidoc.IRNode {
 	return &apidoc.IRNode{Kind: apidoc.KindOpaque, Opaque: json.RawMessage("{}")}
 }
@@ -859,7 +863,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 		}
 	} else {
 		var leave func()
-		if leave, err = w.enter(f.Type); err != nil {
+		if leave, err = w.enter(f.Type, path); err != nil {
 			return nil, err
 		}
 		if leave == nil {
@@ -1021,7 +1025,7 @@ func (w *walker) array(t reflect.Type, path string, site *tagSite, elem reach) (
 // encoding/json may write one: see nilElement, and a Null entry's key. step is
 // the element's segment of the error path.
 func (w *walker) element(et reflect.Type, path string, site *tagSite, step string, at reach) (*apidoc.IRNode, error) {
-	leave, err := w.enter(et)
+	leave, err := w.enter(et, path)
 	if err != nil {
 		return nil, err
 	}
@@ -1325,7 +1329,7 @@ func (w *walker) arm(v any, path string, parent *apidoc.IRNode) (*apidoc.IRNode,
 	if rv.Kind() == reflect.Pointer && rv.IsNil() {
 		rv = reflect.New(rv.Type().Elem())
 	}
-	leave, err := w.enter(rv.Type())
+	leave, err := w.enter(rv.Type(), path)
 	if err != nil {
 		return nil, err
 	}

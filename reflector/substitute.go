@@ -116,7 +116,14 @@ func (w *walker) substituted(t reflect.Type, val reflect.Value) (reflect.Type, r
 // inline As holding its own key has no $ref to cut the recursion. The census
 // records the refusal and cuts the reach with a nil leave, walking on, since
 // a cycle it finds later may make a type on the way a definition.
-func (w *walker) enter(t reflect.Type) (leave func(), err error) {
+func (w *walker) enter(t reflect.Type, path string) (leave func(), err error) {
+	// A struct's fields are checked in object; this catches the reaches of an
+	// element, a template value and an As before anything dereferences them.
+	if t.Kind() == reflect.Pointer {
+		if c, ok := pointerCycle(t); ok {
+			return nil, pointerCycleErr(path, c)
+		}
+	}
 	k := apidoc.DerefType(t)
 	s, ok := w.substituteOf(k)
 	if !ok {

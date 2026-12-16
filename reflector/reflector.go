@@ -97,6 +97,21 @@ func (r *Reflector) policy() apidoc.NullabilityPolicy {
 // when several fail, the error returned is the first in that sorted order.
 // Roots alike in all of these keep the caller's order.
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	// Ahead of the walk, whose root order dereferences each root; of several
+	// such roots the error names the first by package path and spelling.
+	var refused error
+	first := ""
+	for _, t := range types {
+		if err := rootCycle(t); err != nil {
+			c, _ := pointerCycle(t)
+			if key := c.PkgPath() + " " + t.String(); refused == nil || key < first {
+				refused, first = err, key
+			}
+		}
+	}
+	if refused != nil {
+		return nil, refused
+	}
 	return r.walkComponents(types, overrides)
 }
 
@@ -170,6 +185,9 @@ func Reflect[T any]() apidoc.Schema {
 func ReflectType(t reflect.Type) apidoc.Schema { return reflectOne(t) }
 
 func reflectOne(orig reflect.Type) apidoc.Schema {
+	if err := rootCycle(orig); err != nil {
+		panic(fmt.Sprintf("reflector: Reflect[%v]: %v", orig, err))
+	}
 	t := apidoc.DerefType(orig)
 	if t == nil || t.Kind() != reflect.Struct {
 		panic(fmt.Sprintf("reflector: Reflect[%v]: T must be a struct", orig))

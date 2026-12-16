@@ -2,8 +2,8 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/qrotux/wireleaf/reflector"
@@ -54,56 +54,101 @@ type (
 	pcEmbedded struct {
 		pcQField
 	}
-	pcArm struct{}
+	pcPArm   struct{}
+	pcQArm   struct{}
+	pcKey    struct{}
+	pcSubbed struct {
+		V pcKey `json:"v"`
+	}
 )
 
-func (pcArm) JSONSchemaOneOf() []any { return []any{pcQ(nil), ""} }
+func (pcPArm) JSONSchemaOneOf() []any { return []any{pcP(nil), ""} }
+func (pcQArm) JSONSchemaOneOf() []any { return []any{pcQ(nil), ""} }
+
+// pcCycleErr is the refusal of the pointer cycle through reflector_test.typ
+// met at path.
+func pcCycleErr(path, typ string) string {
+	return "reflector: " + path + ": reflector_test." + typ + " reaches itself through pointers and unnamed slices, arrays or maps only, so no component cuts its recursion; hold the recursive part in a named struct type, such as type T struct{ Items []T }, or make a named slice or map the recursive element"
+}
 
 // TestPointerCycleRefused pins that a cycle whose only named types are
 // pointers, which no component can cut, is an error at the reach that meets it
-// rather than a walk without end.
+// rather than a walk without end: at a field, an element, a map value, a
+// template value, an As and a root.
 func TestPointerCycleRefused(t *testing.T) {
 	limitStack(t)
-	const fix = "hold the recursive part in a named struct type, such as type T struct{ Items []T }, or make a named slice or map the recursive element"
+	as := func(as reflect.Type) map[reflect.Type]reflector.Substitute {
+		return map[reflect.Type]reflector.Substitute{reflect.TypeFor[pcKey](): {As: as}}
+	}
 	cases := []struct {
+		name      string
 		root      reflect.Type
+		subs      map[reflect.Type]reflector.Substitute
 		path, typ string
 	}{
-		{reflect.TypeFor[pcPField](), "pcPField.v", "pcP"},
-		{reflect.TypeFor[pcPSlice](), "pcPSlice.v", "pcP"},
-		{reflect.TypeFor[pcPMap](), "pcPMap.v", "pcP"},
-		{reflect.TypeFor[pcQField](), "pcQField.v", "pcQ"},
-		{reflect.TypeFor[pcQSlice](), "pcQSlice.v", "pcQ"},
-		{reflect.TypeFor[pcQMap](), "pcQMap.v", "pcQ"},
-		{reflect.TypeFor[pcRField](), "pcRField.v", "pcR"},
-		{reflect.TypeFor[pcRSlice](), "pcRSlice.v", "pcR"},
-		{reflect.TypeFor[pcRMap](), "pcRMap.v", "pcR"},
-		{reflect.TypeFor[pcAField](), "pcAField.v", "pcA"},
-		{reflect.TypeFor[pcASlice](), "pcASlice.v", "pcA"},
-		{reflect.TypeFor[pcAMap](), "pcAMap.v", "pcA"},
-		{reflect.TypeFor[pcEmbedded](), "pcEmbedded.v", "pcQ"},
-		{reflect.TypeFor[pcArm](), "pcArm.oneOf[0]", "pcQ"},
+		{"PField", reflect.TypeFor[pcPField](), nil, "pcPField.v", "pcP"},
+		{"PSlice", reflect.TypeFor[pcPSlice](), nil, "pcPSlice.v", "pcP"},
+		{"PMap", reflect.TypeFor[pcPMap](), nil, "pcPMap.v", "pcP"},
+		{"QField", reflect.TypeFor[pcQField](), nil, "pcQField.v", "pcQ"},
+		{"QSlice", reflect.TypeFor[pcQSlice](), nil, "pcQSlice.v", "pcQ"},
+		{"QMap", reflect.TypeFor[pcQMap](), nil, "pcQMap.v", "pcQ"},
+		{"RField", reflect.TypeFor[pcRField](), nil, "pcRField.v", "pcR"},
+		{"RSlice", reflect.TypeFor[pcRSlice](), nil, "pcRSlice.v", "pcR"},
+		{"RMap", reflect.TypeFor[pcRMap](), nil, "pcRMap.v", "pcR"},
+		{"AField", reflect.TypeFor[pcAField](), nil, "pcAField.v", "pcA"},
+		{"ASlice", reflect.TypeFor[pcASlice](), nil, "pcASlice.v", "pcA"},
+		{"AMap", reflect.TypeFor[pcAMap](), nil, "pcAMap.v", "pcA"},
+		{"Embedded", reflect.TypeFor[pcEmbedded](), nil, "pcEmbedded.v", "pcQ"},
+		{"PArm", reflect.TypeFor[pcPArm](), nil, "pcPArm.oneOf[0]", "pcP"},
+		{"QArm", reflect.TypeFor[pcQArm](), nil, "pcQArm.oneOf[0]", "pcQ"},
+		{"PAs", reflect.TypeFor[pcSubbed](), as(reflect.TypeFor[[]pcP]()), "pcSubbed.v.items", "pcP"},
+		{"QAs", reflect.TypeFor[pcSubbed](), as(reflect.TypeFor[[]pcQ]()), "pcSubbed.v.items", "pcQ"},
+		{"PRoot", reflect.TypeFor[pcP](), nil, "reflector_test.pcP", "pcP"},
+		{"PtrPRoot", reflect.TypeFor[*pcP](), nil, "*reflector_test.pcP", "pcP"},
+		{"QRoot", reflect.TypeFor[pcQ](), nil, "reflector_test.pcQ", "pcQ"},
+		{"RRoot", reflect.TypeFor[pcR](), nil, "reflector_test.pcR", "pcR"},
+		{"ARoot", reflect.TypeFor[pcA](), nil, "reflector_test.pcA", "pcA"},
 	}
 	for _, c := range cases {
-		t.Run(c.root.Name(), func(t *testing.T) {
-			_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
-			want := "reflector: " + c.path + ": reflector_test." + c.typ + " reaches itself through pointers and unnamed slices, arrays or maps only, so no component cuts its recursion; " + fix
-			if err == nil || err.Error() != want {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := (&reflector.Reflector{Substitutes: c.subs}).ReflectComponents([]reflect.Type{c.root}, nil)
+			if want := pcCycleErr(c.path, c.typ); err == nil || err.Error() != want {
 				t.Fatalf("err = %v, want %s", err, want)
 			}
 		})
 	}
 }
 
-// TestPointerCycleRoot pins that such a type requested as a root is refused
-// as any non-struct root is.
-func TestPointerCycleRoot(t *testing.T) {
+// TestPointerCycleRootOrder pins that of several such roots the error names
+// the same one in every order, as the walk's own errors do.
+func TestPointerCycleRootOrder(t *testing.T) {
 	limitStack(t)
-	for _, root := range []reflect.Type{reflect.TypeFor[pcQ](), reflect.TypeFor[pcR](), reflect.TypeFor[pcA]()} {
-		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
-		if err == nil || !strings.Contains(err.Error(), "only struct types can be reflected into components") {
-			t.Errorf("%v: err = %v, want the non-struct root error", root, err)
+	p, q, s := reflect.TypeFor[pcP](), reflect.TypeFor[pcQ](), reflect.TypeFor[pcQField]()
+	for _, roots := range permutations([]reflect.Type{q, s, p}) {
+		_, err := (&reflector.Reflector{}).ReflectComponents(roots, nil)
+		if want := pcCycleErr("reflector_test.pcP", "pcP"); err == nil || err.Error() != want {
+			t.Errorf("%v: err = %v, want %s", roots, err, want)
 		}
+	}
+}
+
+// TestPointerCycleReflect pins that Reflect and ReflectType panic with the
+// refusal, not with apidoc.DerefType's.
+func TestPointerCycleReflect(t *testing.T) {
+	limitStack(t)
+	want := "reflector: Reflect[reflector_test.pcP]: " + pcCycleErr("reflector_test.pcP", "pcP")
+	for name, call := range map[string]func(){
+		"Reflect":     func() { reflector.Reflect[pcP]() },
+		"ReflectType": func() { reflector.ReflectType(reflect.TypeFor[pcP]()) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if got := fmt.Sprint(recover()); got != want {
+					t.Fatalf("panic = %s, want %s", got, want)
+				}
+			}()
+			call()
+		})
 	}
 }
 
@@ -168,25 +213,5 @@ func TestPointerCycleIgnoredField(t *testing.T) {
 	const want = `{"pcIgnored":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`
 	if string(raw) != want {
 		t.Fatalf("got  %s\nwant %s", raw, want)
-	}
-}
-
-type (
-	pcKey    struct{}
-	pcSubbed struct {
-		V pcKey `json:"v"`
-	}
-)
-
-// TestPointerCycleAs pins the refusal of such a cycle met inside a substitute.
-func TestPointerCycleAs(t *testing.T) {
-	limitStack(t)
-	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
-		reflect.TypeFor[pcKey](): {As: reflect.TypeFor[[]pcQ]()},
-	}}
-	_, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[pcSubbed]()}, nil)
-	want := "reflector: pcSubbed.v.items: reflector_test.pcQ reaches itself through pointers"
-	if err == nil || !strings.HasPrefix(err.Error(), want) {
-		t.Fatalf("err = %v, want %s…", err, want)
 	}
 }
