@@ -919,19 +919,22 @@ Known, deliberate limits — read these before porting an existing huma service.
   unchecked. huma applies tags unchecked elsewhere on its own path: a `Body`
   field's own tags, a response header and a multipart form field (see
   `docs/adapters-huma.md`).
-- **A body that holds itself through containers alone panics.** A slice,
-  array, map or pointer type whose elements reach the same type again with no
-  struct between (`type L []L`, `type S []*S`) panics at registration; wrap
-  the recursive part in a named struct type (`type T struct{ Items []T }`) or
-  use a named struct as the recursive element. In a request body, and in any
-  body registered through `humav2.Register`, it panics as the body or as any
-  exported field of a struct the body reaches, `json:"-"` included, because
-  huma's own walk of a request's input type never ends on it. In the response
-  body of an operation `wfhuma.Register` registers it panics only along the
-  body's container chain, which huma describes inline, and as a written field
-  only for a pointer cycle (`type P *P`); other struct fields are left to the
-  reflector, which describes them with a component that refers to itself (see
-  `docs/adapters-huma.md`).
+- **A body that holds itself through containers alone panics, except where
+  the reflector describes it.** A slice, array, map or pointer type whose
+  elements reach the same type again with no struct between (`type L []L`,
+  `type S []*S`) panics at registration; wrap the recursive part in a named
+  struct type (`type T struct{ Items []T }`) or use a named struct as the
+  recursive element. In a request body, and in any body registered through
+  `humav2.Register`, it panics as the body or as any exported field of a
+  struct the body reaches, `json:"-"` included, because huma's own walk of a
+  request's input type never ends on it. In the response body of an operation
+  `wfhuma.Register` registers, a named slice, array or map on such a cycle is
+  described by the component the reflector defines for it, whose `$ref` ends
+  the recursion, and struct fields are left to the reflector, which describes
+  them with a component that refers to itself. It panics there only where
+  nothing describes it: a pointer cycle (`type P *P`), a container whose
+  write method needs a pointer met by value, a `SchemaTransformer`, or a
+  component name the set binds to another type (see `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON

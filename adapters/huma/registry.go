@@ -187,8 +187,10 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 // a top-level body is met as huma writes a response body. huma stores an
 // operation's request and response schemas apart, so one type as both bodies
 // is served in both forms. The response body of such an operation is checked
-// for holding itself by the response rule of assertNotSelfHeld; anywhere else
-// every exported field counts, as in huma's walk of a request's input type.
+// for holding itself by the response rule of assertNotSelfHeld, and a slice,
+// array or map in it that holds itself is answered by heldContainer ahead of
+// step 6; anywhere else every exported field counts, as in huma's walk of a
+// request's input type.
 //
 // A reflection or registration failure PANICS: this runs at startup wiring
 // time, where a half-built document is worse than a loud stop.
@@ -294,6 +296,11 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 	// not its Go field shape. Everything else falls through untouched.
 	if ir, ok := b.envelopeIR(t, hint); ok {
 		return b.answer(b.registerDerived(t, hint, ir), allowRef)
+	}
+	if b.response && !p.param {
+		if s, ok := b.heldContainer(orig, t, allowRef, p); ok {
+			return s
+		}
 	}
 	if !componentWorthy(t) {
 		s := b.elementNull(t, b.inline(orig, p), p)
@@ -538,7 +545,10 @@ func selfHeld(t reflect.Type) (reflect.Type, bool) {
 }
 
 // pointerCycle returns the first type t's element chain meets a second time
-// when every type on the cycle is a pointer (type P *P).
+// when every named type on the cycle is a pointer (type P *P, type Q *[]Q).
+// The reflector defines a named slice, array or map on a cycle as a component
+// whose $ref ends it, and has nothing to define for a named pointer, which it
+// dereferences.
 func pointerCycle(t reflect.Type) (reflect.Type, bool) {
 	var chain []reflect.Type
 	for t != nil {
@@ -549,7 +559,7 @@ func pointerCycle(t reflect.Type) (reflect.Type, bool) {
 		}
 		if i := slices.Index(chain, t); i >= 0 {
 			for _, c := range chain[i:] {
-				if c.Kind() != reflect.Pointer {
+				if c.Kind() != reflect.Pointer && c.Name() != "" {
 					return nil, false
 				}
 			}
@@ -565,28 +575,28 @@ func pointerCycle(t reflect.Type) (reflect.Type, bool) {
 // selfHeld finds. For a request, or a body whose side is unknown, every
 // exported field counts: huma's walk of a request's input type reads them
 // all, json:"-" or embedded too, and follows such a chain without end. For a
-// response t's container chain counts, which huma describes inline, and of a
-// field encoding/json writes only a pointer cycle (see pointerCycle): huma
-// walks no output type, and the reflector describes a struct field with a
-// component that can refer to itself, but cannot dereference *P.
+// response t's container chain and the fields encoding/json writes count, and
+// only a pointer cycle (see pointerCycle): huma walks no output type, and the
+// reflector describes a self-holding slice, array or map (see heldContainer)
+// and a struct field with a component that can refer to itself, but cannot
+// dereference *P.
 func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 	if b.notSelfHeld[heldSide{t, response}] {
 		return
 	}
-	reason := "which huma's walk of a request's input type never leaves"
+	why := "which huma's walk of a request's input type never leaves"
 	if response {
-		reason = "which huma describes inline in a response body, with no $ref to end it"
+		why = "which the reflector cannot describe"
 	}
 	seen := map[reflect.Type]bool{}
 	var walk func(cur reflect.Type, field string)
 	walk = func(cur reflect.Type, field string) {
 		again, ok := selfHeld(cur)
-		why := reason
-		if ok && response && field != "" {
+		if ok && response {
 			if again, ok = pointerCycle(cur); !ok {
+				// A chain of containers that meets a type again holds no struct.
 				return
 			}
-			why = "which the reflector cannot describe"
 		}
 		if ok {
 			what := cur.String()
@@ -596,9 +606,7 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 			if again != cur {
 				what = fmt.Sprintf("%v, reached from %s", again, strings.TrimSuffix(what, ",")+",")
 			}
-			panic(fmt.Sprintf("adapters/huma: %s holds itself: its elements reach %v again through pointers, slices, arrays or maps "+
-				"with no struct between, %s; "+
-				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again, why))
+			panic(selfHeldPanic(what, again, why))
 		}
 		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
 			cur = cur.Elem()
@@ -624,6 +632,101 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 	for s := range seen {
 		b.notSelfHeld[heldSide{s, response}] = true
 	}
+}
+
+// selfHeldPanic is the refusal of what, whose elements reach again a second
+// time, for the reason why.
+func selfHeldPanic(what string, again reflect.Type, why string) string {
+	return fmt.Sprintf("adapters/huma: %s holds itself: its elements reach %v again through pointers, slices, arrays or maps "+
+		"with no struct between, %s; "+
+		"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again, why)
+}
+
+// heldContainer is the schema of t, a slice, array or map on a cycle of its
+// own elements, at p in a response body, where huma's inline schema would
+// recurse without end: the component the reflector defines for it when a
+// struct field holds it, whose $ref ends the cycle, admitting null where
+// encoding/json writes it. It reports false for any other t, and for a
+// SchemaProvider or a text writer encoding/json calls at p, which are written
+// whole and so not walked into; it panics where that component would not be
+// what encoding/json writes at p, or huma would recurse anyway.
+func (b *Registry) heldContainer(orig, t reflect.Type, allowRef bool, p pos) (*humav2.Schema, bool) {
+	if again, ok := selfHeld(t); !ok || again != t {
+		return nil, false
+	}
+	pt := reflect.PointerTo(t)
+	if t.Implements(schemaProviderType) || pt.Implements(schemaProviderType) {
+		return nil, false
+	}
+	if t.Implements(schemaTransformerType) || pt.Implements(schemaTransformerType) {
+		panic(selfHeldPanic(t.String(), t, "which huma describes inline from its SchemaTransformer, with no $ref to end it"))
+	}
+	c := jsonshape.CodecOf(t)
+	switch c.Writer(p.addressable) {
+	case jsonshape.TextWriter:
+		return nil, false
+	case jsonshape.NoWriter:
+		// The reflector's component describes what a field writes, where the
+		// method is called.
+		if c.Writer(true) != jsonshape.NoWriter {
+			panic(fmt.Sprintf("adapters/huma: %v holds itself, and encoding/json calls its write method only through a pointer, "+
+				"which is not where it is met here (a response body, a map value, an element of an array held by value); "+
+				"hold it through a pointer there (Body *%[2]s, map[K]*%[2]s, [N]*%[2]s) or give the method a value receiver", t, typeName(t)))
+		}
+	}
+	s := b.answer(b.reflectHeld(t), allowRef)
+	if orig.Kind() == reflect.Pointer {
+		return nullable(s), true
+	}
+	return wireNull(orig, s, p), true
+}
+
+// reflectHeld registers the components the reflector defines for a struct
+// field of the self-holding type t and returns the name of t's. The reflector
+// defines no component for an anonymous root, so the holder's own is absent.
+func (b *Registry) reflectHeld(t reflect.Type) string {
+	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: t, Tag: `json:"v"`}})
+	overrides := b.c.TypeNames()
+	overrides[hold] = "wireleaf-hold"
+	comps, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides)
+	if err != nil {
+		panic(fmt.Sprintf("adapters/huma: describing %v: %v", t, err))
+	}
+	name := reflector.ComponentName(t)
+	if _, ok := comps[name]; !ok {
+		panic(fmt.Sprintf("adapters/huma: describing %v: the reflector defines no component %q for it", t, name))
+	}
+	// The types on t's cycle, which the holder reaches.
+	cycle := map[reflect.Type]bool{}
+	for c := t; !cycle[c]; c = c.Elem() {
+		cycle[c] = true
+	}
+	names := make([]string, 0, len(comps))
+	for n := range comps {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if owner, bound := b.c.TypeOf(n); bound {
+			for c := range cycle {
+				if c != owner && overrides[c] == "" && c.Name() != "" && reflector.ComponentName(c) == n {
+					what := c.String() + ", which"
+					if c != t {
+						what = fmt.Sprintf("%v reaches %v, which", t, c)
+					}
+					panic(fmt.Sprintf("adapters/huma: %s the reflector names %q, a name the component set binds to another type; "+
+						"rename the type or bind it to a component of its own with RegisterType", what, n))
+				}
+			}
+			continue // named by an override: the set already owns this component
+		}
+		// Bound to no type: a bound t would be answered ahead of heldContainer,
+		// without the null a nil value writes.
+		if err := b.c.RegisterReflected(n, comps[n], nil); err != nil {
+			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
+		}
+	}
+	return name
 }
 
 // registerDerived registers a DERIVED component (a success envelope) under the

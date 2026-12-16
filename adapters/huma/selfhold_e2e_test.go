@@ -2,6 +2,7 @@ package huma
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"runtime/debug"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/include"
+	"github.com/qrotux/wireleaf/reflector"
 )
 
 type (
@@ -32,7 +34,37 @@ type (
 		L SelfL `json:"-"`
 		N int   `json:"n"`
 	}
+	SelfPL  *[]SelfPL
+	SelfPLW struct {
+		F SelfPL `json:"f"`
+	}
+	SelfText    []SelfText
+	SelfPtrText []SelfPtrText
+	SelfPtrMap  map[string]SelfPtrMap
+	SelfJSON    []SelfJSON
+	SelfUText   []SelfUText
+	SelfSP      []SelfSP
+	SelfST      []SelfST
 )
+
+func (SelfText) MarshalText() ([]byte, error)     { return []byte("t"), nil }
+func (*SelfPtrText) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (*SelfPtrMap) MarshalText() ([]byte, error)  { return []byte("t"), nil }
+func (*SelfUText) UnmarshalText([]byte) error     { return nil }
+
+// MarshalJSON writes the Go shape, a nil value as [].
+func (l SelfJSON) MarshalJSON() ([]byte, error) {
+	if l == nil {
+		return []byte("[]"), nil
+	}
+	return json.Marshal([]SelfJSON(l))
+}
+
+func (SelfSP) Schema(humav2.Registry) *humav2.Schema {
+	return &humav2.Schema{Type: humav2.TypeArray, Items: &humav2.Schema{Type: humav2.TypeArray}}
+}
+
+func (SelfST) TransformSchema(_ humav2.Registry, s *humav2.Schema) *humav2.Schema { return s }
 
 // selfHeldFix is the end of the panic for a registration through entry: only
 // the bridge's Register tells the bridge which body huma asks for, so only
@@ -40,7 +72,7 @@ type (
 func selfHeldFix(entry string) string {
 	reason := "which huma's walk of a request's input type never leaves; "
 	if entry == "Register response" {
-		reason = "which huma describes inline in a response body, with no $ref to end it; "
+		reason = "which the reflector cannot describe; "
 	}
 	return " again through pointers, slices, arrays or maps with no struct between, " + reason +
 		"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
@@ -62,11 +94,11 @@ func selfHeldRegistrations[B any]() map[string]func(*testing.T) {
 }
 
 // A body that holds itself through containers or pointers alone is refused at
-// registration with the fix, on both entry points and both sides, instead of
-// recursing without end: huma's own walk of a request's input type would
-// overflow the stack on it, and so would its inline schema of a response body.
-// A struct field holding one is refused everywhere but the response body of
-// Register (see TestSelfHeldClearedPerSide).
+// registration with the fix, instead of recursing without end: huma's own
+// walk of a request's input type would overflow the stack on it. The response
+// body of Register is refused only where no named slice, array or map closes
+// the cycle (see TestSelfHeldResponseBodyRegisters), and a struct field
+// holding one there likewise (see TestSelfHeldClearedPerSide).
 func TestSelfHeldBodyPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
@@ -84,9 +116,12 @@ func TestSelfHeldBodyPanics(t *testing.T) {
 			"adapters/huma: huma.SelfL, reached from map[string]huma.SelfL, holds itself: its elements reach huma.SelfL"},
 		"struct field": {selfHeldRegistrations[SelfW](),
 			"adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"},
+		"named pointer": {selfHeldRegistrations[SelfPL](), "adapters/huma: huma.SelfPL holds itself: its elements reach huma.SelfPL"},
+		"named pointer field": {selfHeldRegistrations[SelfPLW](),
+			"adapters/huma: field F of huma.SelfPLW, of type huma.SelfPL, holds itself: its elements reach huma.SelfPL"},
 	} {
 		for entry, register := range c.regs {
-			if name == "struct field" && entry == "Register response" {
+			if entry == "Register response" && name != "pointer" && name != "named pointer" && name != "named pointer field" {
 				continue
 			}
 			t.Run(name+"/"+entry, func(t *testing.T) { assertPanicsWith(t, c.want+selfHeldFix(entry), func() { register(t) }) })
@@ -186,11 +221,135 @@ func TestSelfHeldPointerFieldPanics(t *testing.T) {
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
 	const what = "adapters/huma: field P of huma.SelfPW, of type huma.SelfP, holds itself: its elements reach huma.SelfP"
 	for entry, register := range selfHeldRegistrations[SelfPW]() {
-		want := what + selfHeldFix(entry)
-		if entry == "Register response" {
-			want = what + " again through pointers, slices, arrays or maps with no struct between, which the reflector cannot describe; " +
-				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+		t.Run(entry, func(t *testing.T) { assertPanicsWith(t, what+selfHeldFix(entry), func() { register(t) }) })
+	}
+}
+
+// selfHeldAPI is an attached API whose reflector acknowledges acks.
+func selfHeldAPI(t *testing.T, acks ...reflect.Type) (*API, humatest.TestAPI) {
+	t.Helper()
+	m := map[reflect.Type]bool{}
+	for _, typ := range acks {
+		m[typ] = true
+	}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(&reflector.Reflector{Marshalers: m})))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	return a, h
+}
+
+// checkServed fails unless GET path serves the response schema want writing
+// wire, which servedWire checks against that schema, components included.
+func checkServed(t *testing.T, h humatest.TestAPI, path, want, wire string) {
+	t.Helper()
+	if schema, got := servedWire(t, h, path); schema != want || got != wire {
+		t.Errorf("GET %s: response schema %s writing %s, want %s writing %s", path, schema, got, want, wire)
+	}
+}
+
+// selfLRef is a response body schema of the component SelfL admitting null.
+const selfLRef = `{"anyOf":[{"$ref":"#/components/schemas/SelfL"},{"enum":[null],"type":"null"}]}`
+
+// A named slice, array or map that holds itself registers as the response
+// body of Register, also reached through an unnamed container or a pointer:
+// it is described by the component the reflector defines for it when a field
+// holds it, whose $ref ends the recursion huma's inline schema never would,
+// with the null a nil value writes. Each serves bytes its schema accepts, and
+// the type is still refused as a request body.
+func TestSelfHeldResponseBodyRegisters(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	a, h := selfHeldAPI(t)
+	registerGet(a, "/l", SelfL{{}, {{}}})
+	registerGet(a, "/l-nil", SelfL(nil))
+	registerGet(a, "/m", SelfM{"a": {"b": {}}})
+	registerGet(a, "/s", SelfS{nil, &SelfS{}})
+	registerGet(a, "/ls", []SelfL{nil, {}})
+	registerGet(a, "/ml", map[string]SelfL{"a": nil, "b": {{}}})
+	registerGet(a, "/pl", &SelfL{{}})
+	assertPanicsWith(t, "adapters/huma: huma.SelfL holds itself: its elements reach huma.SelfL"+selfHeldFix("Register request"), func() {
+		Register(a, humav2.Operation{OperationID: "put-l", Method: http.MethodPut, Path: "/l"},
+			func(context.Context, *struct{ Body SelfL }) (*struct{}, error) { return &struct{}{}, nil })
+	})
+	checkServed(t, h, "/l", selfLRef, `[[],[[]]]`)
+	checkServed(t, h, "/l-nil", selfLRef, `null`)
+	checkServed(t, h, "/m", `{"anyOf":[{"$ref":"#/components/schemas/SelfM"},{"enum":[null],"type":"null"}]}`, `{"a":{"b":{}}}`)
+	checkServed(t, h, "/s", `{"anyOf":[{"$ref":"#/components/schemas/SelfS"},{"enum":[null],"type":"null"}]}`, `[null,[]]`)
+	checkServed(t, h, "/ls", `{"items":`+selfLRef+`,"type":["array","null"]}`, `[null,[]]`)
+	checkServed(t, h, "/ml", `{"additionalProperties":`+selfLRef+`,"type":["object","null"]}`, `{"a":null,"b":[[]]}`)
+	checkServed(t, h, "/pl", selfLRef, `[[]]`)
+	comps := servedDoc(t, h)["components"].(map[string]any)["schemas"].(map[string]any)
+	for name, want := range map[string]string{
+		"SelfL": `{"items":` + selfLRef + `,"type":"array"}`,
+		"SelfM": `{"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/SelfM"},{"enum":[null],"type":"null"}]},"type":"object"}`,
+		"SelfS": `{"items":{"anyOf":[{"$ref":"#/components/schemas/SelfS"},{"enum":[null],"type":"null"}]},"type":"array"}`,
+	} {
+		if got := schemaJSON(t, comps[name]); got != want {
+			t.Errorf("component %s = %s, want %s", name, got, want)
 		}
-		t.Run(entry, func(t *testing.T) { assertPanicsWith(t, want, func() { register(t) }) })
+	}
+}
+
+// A self-holding container is not walked into where huma takes its schema
+// from a SchemaProvider, or where encoding/json calls a text write method,
+// which writes it whole. A JSON write method's Go shape and the Go shape of
+// one with UnmarshalText alone are the reflector's to describe, so each needs
+// the acknowledgement the reflector asks for.
+func TestSelfHeldCodecResponseBody(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	a, h := selfHeldAPI(t, reflect.TypeFor[SelfJSON](), reflect.TypeFor[SelfUText]())
+	registerGet(a, "/sp", SelfSP{{}})
+	registerGet(a, "/text", SelfText{{}})
+	registerGet(a, "/ptr-text", &SelfPtrText{{}})
+	registerGet(a, "/ptr-texts", []SelfPtrText{{}})
+	registerGet(a, "/ptr-map", &SelfPtrMap{})
+	registerGet(a, "/json", SelfJSON{nil, {{}}})
+	registerGet(a, "/utext", SelfUText{{}, nil})
+	checkServed(t, h, "/sp", `{"items":{"type":"array"},"type":"array"}`, `[[]]`)
+	checkServed(t, h, "/text", `{"type":"string"}`, `"t"`)
+	checkServed(t, h, "/ptr-text", `{"type":["string","null"]}`, `"t"`)
+	checkServed(t, h, "/ptr-texts", `{"items":{"type":"string"},"type":["array","null"]}`, `["t"]`)
+	checkServed(t, h, "/ptr-map", `{"type":["string","null"]}`, `"t"`)
+	checkServed(t, h, "/json", `{"$ref":"#/components/schemas/SelfJSON"}`, `[[],[[]]]`)
+	checkServed(t, h, "/utext", `{"anyOf":[{"$ref":"#/components/schemas/SelfUText"},{"enum":[null],"type":"null"}]}`, `[[],null]`)
+
+	b, _ := selfHeldAPI(t)
+	assertPanicsWith(t, "adapters/huma: describing huma.SelfUText: reflector: unacknowledged marshalers",
+		func() { registerGet(b, "/utext", SelfUText{}) })
+}
+
+// A response body is still refused where the bridge cannot describe what
+// encoding/json writes: a self-holding container whose write method needs a
+// pointer, met by value, which the reflector's component for it describes as
+// the method's bytes, with the fix; one whose schema huma builds inline from
+// a SchemaTransformer, with no $ref to end it; and one whose component name
+// the component set binds to another type, which its $ref would describe.
+func TestSelfHeldResponseBodyPanics(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	const byValue = " holds itself, and encoding/json calls its write method only through a pointer, " +
+		"which is not where it is met here (a response body, a map value, an element of an array held by value); " +
+		"hold it through a pointer there (Body *"
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"slice":     {func(a *API) { registerGet(a, "/b", SelfPtrText{}) }, "adapters/huma: huma.SelfPtrText" + byValue + "SelfPtrText, map[K]*SelfPtrText, [N]*SelfPtrText) or give the method a value receiver"},
+		"map":       {func(a *API) { registerGet(a, "/b", SelfPtrMap{}) }, "adapters/huma: huma.SelfPtrMap" + byValue + "SelfPtrMap, map[K]*SelfPtrMap, [N]*SelfPtrMap) or give the method a value receiver"},
+		"map value": {func(a *API) { registerGet(a, "/b", map[string]SelfPtrText{}) }, "adapters/huma: huma.SelfPtrText" + byValue + "SelfPtrText, map[K]*SelfPtrText, [N]*SelfPtrText) or give the method a value receiver"},
+		"bound name": {func(a *API) {
+			a.Components().Add("SelfL", apidoc.RawFragment(map[string]any{"type": "object"}))
+			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "SelfL")
+			registerGet(a, "/b", SelfL{})
+		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; rename the type`},
+		"transformer": {func(a *API) { registerGet(a, "/b", SelfST{}) },
+			"adapters/huma: huma.SelfST holds itself: its elements reach huma.SelfST again through pointers, slices, arrays or maps with no struct between, " +
+				"which huma describes inline from its SchemaTransformer, with no $ref to end it; wrap the recursive part in a named struct type"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := selfHeldAPI(t)
+			assertPanicsWith(t, c.want, func() { c.register(a) })
+		})
 	}
 }
