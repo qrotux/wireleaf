@@ -811,11 +811,6 @@ func TestInlineSCCShapes(t *testing.T) {
 	m := func(name string) string {
 		return `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/` + name + `"}}`
 	}
-	// inlNT is written as its fields as a map value, which the marshaler check
-	// asks to acknowledge.
-	ackNT := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[inlNT](): true}}
-	// inlNB, whose map values hold inlNT as an addressable field: a string.
-	nb := `{"type":"object","properties":{"s":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"t":{"type":"string"}},"required":["t"]}}},"required":["s"]}`
 	// inlUT's declaration, as inlUR and a map value write it.
 	ud := `{"type":"string","description":"d"}`
 	ur := `{"type":"object","properties":{"t":{"type":["array","null"],"items":` + ud + `}},"required":["t"]}`
@@ -856,9 +851,13 @@ func TestInlineSCCShapes(t *testing.T) {
 				obj("inlMW", arr("y", "inlMY")) + `,` +
 				obj("inlMY", `"t":{"type":["array","null"],"items":{"type":"string"}}`, arr("w", "inlMW")) + `,` +
 				obj("inlMYH", arr("v", "inlMY")) + `}`},
-		{"codec-field-in-map-value", ackNT, []reflect.Type{reflect.TypeFor[inlNTH](), reflect.TypeFor[inlNBH]()},
-			`{"inlNBH":{"type":"object","properties":{"v":` + nb + `},"required":["v"]},` +
-				`"inlNTH":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"b":{"type":["array","null"],"items":` + nb + `}},"required":["b"]}}},"required":["v"]}}`},
+		// inlNT is not addressable as a map value nor as the field of the map
+		// value inlNS, so it is written as its fields at both and closes a
+		// cycle with inlNB and inlNS there: all three are components.
+		{"codec-field-in-map-value", nil, []reflect.Type{reflect.TypeFor[inlNTH](), reflect.TypeFor[inlNBH]()},
+			`{` + obj("inlNB", `"s":`+m("inlNS")) + `,` + holderJSON("inlNBH", "inlNB") + `,` +
+				obj("inlNS", `"t":{"$ref":"#/components/schemas/inlNT"}`) + `,` + obj("inlNT", arr("b", "inlNB")) + `,` +
+				obj("inlNTH", `"v":`+m("inlNT")) + `}`},
 		{"template-value", nil, []reflect.Type{reflect.TypeFor[inlVH](), reflect.TypeFor[inlVXH]()},
 			`{"inlVH":{"type":"object","properties":{"v":{"type":"object","properties":{` + arr("a", "inlVX") + `,` + arr("c", "inlVZ") + `},"required":["a","c"]}},"required":["v"]},` +
 				obj("inlVX", `"back":{"type":"boolean"}`, arr("self", "inlVX")) + `,` + obj("inlVXH", arr("v", "inlVX")) + `,` +
