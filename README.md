@@ -871,6 +871,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   `additionalProperties`, `minProperties`/`maxProperties`, `items`,
   `minItems`/`maxItems`, `uniqueItems`) only under that `type`, so it accepts
   any value there. Declare the `type` to have huma validate it.
+- **A keyword beside a `$ref` is not validated.** A declared
+  `{"$ref":…,"additionalProperties":false}`, or any other keyword beside a
+  `$ref`, is served as declared, but huma's validator follows the `$ref` and
+  drops its siblings, so a request is checked against the target alone. Move
+  the keyword into an `allOf` arm beside the `$ref`, with the `type` it
+  applies to (`{"allOf":[{"$ref":…},{"type":"object","minProperties":1}]}`),
+  to have huma check it.
 - **`additionalProperties` is not emitted by default.** The canonical
   reflector writes no `"additionalProperties": false` unless
   `reflector.Reflector.CloseObjects` is set, while stock huma does for structs.
