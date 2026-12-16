@@ -394,36 +394,35 @@ body `[2]PE`; without an `UnmarshalText` such a type cannot be sent in a request
 body where it is a string, because `encoding/json` reads only a number into it.
 The request body of an operation `wfhuma.Register` registers is addressable at
 every depth: huma decodes it into an addressable field, and `encoding/json`
-decodes a map value into an addressable temporary. huma's `Registry.Schema`
-call does not say which body it asks for, so `Register` tells the bridge `I`'s
-and `O`'s `Body` types for the duration of the registration. There a scalar or
-byte type is what `encoding/json` reads, whatever its write methods: the plain
-string for a type with `UnmarshalText` and no JSON read method
-(`UnmarshalJSON`, or `UnmarshalJSONFrom` where `encoding/json` is backed by
-`encoding/json/v2`), its kind for a type with no read method, and the rule
-above for a type with a JSON read method. A request `Body PE` with
-`(*PE).UnmarshalText` is `{"type":"string"}` and accepts `"eee"`, as do the
-values of a `Body map[string]PE`; without the `UnmarshalText` it is the
-integer rule and accepts `3`; a response `Body PE` is the integer rule. A
-struct reached inside a request body is its shared component, described as
-the reflector describes it, so a map field inside it keeps the reflector's map
-value rule. One type as both the request and the response body of an
-operation is served in both forms, because huma stores the two schemas
-apart: a `Body PE` on both sides is `{"type":"string"}` in the request and
-the integer rule in the response, and a `ZLevel int` with a value
-`MarshalText` and no read method is the integer rule in the request and
-`{"type":"string"}` in the response.
-A request body registered through `humav2.Register` directly is met
-as a response body is (see the parameter tag bullet below). A parameter keeps
-its kind with the integer rule whatever its methods, since huma parses it by
-kind and `encoding/json` never reads it, and an `http.Cookie` parameter is
-`{"type":"string"}`, the cookie value huma parses it from, where huma
-describes the struct; (7) everything else → canonical reflector,
-with the top component *and* every auxiliary registered into the shared set.
-Every binding the set already holds (`Components.TypeNames`) goes to the
-reflector as a name override, so a nested wire type the graph binds as `Book`
-is `$ref`'d as `Book`, not `BookWire`; the component the reflector emits under
-such a name is skipped, since the set's version is the authority.
+decodes a map value into an addressable temporary. huma's `Registry.Schema` call
+does not say which body it asks for, so `Register` tells the bridge `I`'s and
+`O`'s `Body` types for the duration of the registration. There a scalar or byte
+type is what `encoding/json` reads, whatever its write methods: the plain string
+for a type with `UnmarshalText` and no JSON read method (`UnmarshalJSON`, or
+`UnmarshalJSONFrom` where `encoding/json` is backed by `encoding/json/v2`), its
+kind for a type with no read method, and the rule above for a type with a JSON
+read method. A request `Body PE` with `(*PE).UnmarshalText` is
+`{"type":"string"}` and accepts `"eee"`, as do the values of a
+`Body map[string]PE`; without the `UnmarshalText` it is the integer rule and
+accepts `3`; a response `Body PE` is the integer rule. A struct reached inside a
+request body is its shared component, described as the reflector describes it,
+so a map field inside it keeps the reflector's map value rule. One type as both
+the request and the response body of an operation is served in both forms,
+because huma stores the two schemas apart: a `Body PE` on both sides is
+`{"type":"string"}` in the request and the integer rule in the response, and a
+`ZLevel int` with a value `MarshalText` and no read method is the integer rule
+in the request and `{"type":"string"}` in the response. A request body
+registered through `humav2.Register` directly is met as a response body is (see
+the parameter tag bullet below). A parameter keeps its kind with the integer
+rule whatever its methods, since huma parses it by kind and `encoding/json`
+never reads it, and an `http.Cookie` parameter is `{"type":"string"}`, the
+cookie value huma parses it from, where huma describes the struct; (7)
+everything else → canonical reflector, with the top component *and* every
+auxiliary registered into the shared set. Every binding the set already holds
+(`Components.TypeNames`) goes to the reflector as a name override, so a nested
+wire type the graph binds as `Book` is `$ref`'d as `Book`, not `BookWire`; the
+component the reflector emits under such a name is skipped, since the set's
+version is the authority.
 
 Contracts and gotchas:
 
