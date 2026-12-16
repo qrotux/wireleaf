@@ -124,8 +124,8 @@ func embedsJSONCodec(st reflect.Type, seen map[reflect.Type]bool) bool {
 
 // formDiffers reports a reach of t whose schema may differ from t's
 // definition, which is built where every method is visible. An array passes
-// its visibility on to its elements, and a struct with no write method left
-// to the fields it holds by value.
+// its visibility on to its elements, whose null may differ too, and a struct
+// with no write method left to the fields it holds by value.
 func (w *walker) formDiffers(t reflect.Type, visible bool) bool {
 	if visible {
 		return false
@@ -147,6 +147,10 @@ func (w *walker) hiddenDiffers(t reflect.Type, seen map[reflect.Type]bool) bool 
 	}
 	switch t.Kind() {
 	case reflect.Array:
+		// The element rule reads the element type as declared.
+		if nilElement(t.Elem(), false) != nilElement(t.Elem(), true) {
+			return true
+		}
 		et, _, _, _ := w.substituted(t.Elem(), reflect.Value{})
 		return et.Kind() != reflect.Pointer && w.hiddenDiffers(et, seen)
 	case reflect.Struct:

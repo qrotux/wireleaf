@@ -20,6 +20,13 @@ type adMixed struct{ X int }
 func (*adMixed) MarshalJSON() ([]byte, error) { return []byte(`"mj"`), nil }
 func (adMixed) MarshalText() ([]byte, error)  { return []byte("mt"), nil }
 
+// adAT appends text through a pointer only: the v2-backed encoding/json writes
+// it as a string where it is addressable and a nil one as null elsewhere;
+// legacy encoding/json never calls AppendText.
+type adAT []int
+
+func (*adAT) AppendText(b []byte) ([]byte, error) { return append(b, "at"...), nil }
+
 // adPtrSlice writes "[]" through a pointer only: a nil one in a value that is
 // not addressable is written as null.
 type adPtrSlice []int
@@ -59,6 +66,12 @@ type (
 	}
 	adMixedHolder struct {
 		M map[string]adInMixed `json:"m"`
+	}
+	adSAT struct {
+		A [1]adAT `json:"a"`
+	}
+	adSATHolder struct {
+		M map[string]adSAT `json:"m"`
 	}
 	adNilElem struct {
 		M map[string]struct{ A [1]adPtrSlice } `json:"m"`
@@ -138,6 +151,8 @@ func TestNonAddressableFidelity(t *testing.T) {
 		{Name: "NilElem", T: reflect.TypeFor[adNilElem](),
 			Samples:    []any{adNilElem{}, adNilElem{M: map[string]struct{ A [1]adPtrSlice }{"k": {}, "j": {A: [1]adPtrSlice{{1}}}}}},
 			Marshalers: []reflect.Type{reflect.TypeFor[adPtrSlice]()}},
+		{Name: "AppendTextElem", T: reflect.TypeFor[adSATHolder](),
+			Samples: []any{adSATHolder{}, adSATHolder{M: map[string]adSAT{"k": {}, "j": {A: [1]adAT{{1}}}}}}},
 		{Name: "ArrayCycle", T: reflect.TypeFor[adN2Holder](),
 			Samples: []any{adN2Holder{},
 				adN2Holder{M: map[string]adN2{"a": n2(map[string][1]adN2{"b": {n2(nil)}})}},
