@@ -1527,6 +1527,11 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   refused even where null is admitted (`*int`, an element that admits null, a
   node typed exactly null, a node with no type); an `example:"null"` there is written as
   `"examples":[null]` (see "Errors").
+- **An empty `Enum` in a swaggest `jsonschema.Schema` is lost.** A
+  `JSONSchema()` returning `Enum: []any{}` declares a schema that admits no
+  value, but swaggest's own encoder leaves the empty list out before the walk
+  reads the schema, so the type is described without it, not refused. Write a
+  non-empty enum, or drop it.
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch. So does a cycle made only of
   sub-schema exposer templates, such as a `JSONSchemaOneOf` returning a value

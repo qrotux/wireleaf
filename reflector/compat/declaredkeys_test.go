@@ -687,3 +687,27 @@ func TestOpaqueEmptyListOracle(t *testing.T) {
 		t.Errorf("empty enum: %v", err)
 	}
 }
+
+type (
+	dkExposerEmptyEnum     string
+	dkExposerEmptyEnumHold struct {
+		E dkExposerEmptyEnum `json:"e"`
+	}
+)
+
+func (dkExposerEmptyEnum) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.String)
+	s.Enum = []any{}
+	return s, nil
+}
+
+// TestExposerEmptyEnumIsLost pins a documented boundary (docs/reflector.md,
+// "Known boundaries"): swaggest's own encoder leaves an empty Enum out before
+// the walk reads the schema, so the type is a plain string, not refused.
+func TestExposerEmptyEnumIsLost(t *testing.T) {
+	const want = `{"dkExposerEmptyEnumHold":{"type":"object","properties":{"e":{"type":"string"}},"required":["e"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[dkExposerEmptyEnumHold]()); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
