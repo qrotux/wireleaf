@@ -243,3 +243,133 @@ func TestNonAddressableFidelity(t *testing.T) {
 		})
 	}
 }
+
+// The adIC, adNC and adOC types close a map-value cycle of adXT2, which also
+// has an addressable reach, through adXT0, a map value: adIC's adXT0 embeds
+// the InlineJSONSchema type adICT4, whose pointer MarshalText it gains; adNC's
+// adNCT4 has no inline marker; adOC declares the method on adOCT0 itself.
+type (
+	adICT0 struct {
+		F2 [2]adICT2 `json:"f2"`
+		adICT4
+	}
+	adICT1 struct {
+		F4 []map[string]adICT4 `json:"f4"`
+	}
+	adICT2 struct {
+		F0 []map[string]adICT0 `json:"f0"`
+		F4 [1]adICT4           `json:"f4"`
+	}
+	adICT3 struct {
+		F2 *adICT2 `json:"f2"`
+	}
+	adICT4 struct {
+		F3 []adICT3 `json:"f3"`
+	}
+	adICH struct {
+		V map[string]adICT1 `json:"v"`
+	}
+	adICF struct {
+		V adICT1 `json:"v"`
+	}
+)
+
+func (adICT4) InlineJSONSchema() {}
+
+func (*adICT4) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+type (
+	adNCT0 struct {
+		F2 [2]adNCT2 `json:"f2"`
+		adNCT4
+	}
+	adNCT1 struct {
+		F4 []map[string]adNCT4 `json:"f4"`
+	}
+	adNCT2 struct {
+		F0 []map[string]adNCT0 `json:"f0"`
+		F4 [1]adNCT4           `json:"f4"`
+	}
+	adNCT3 struct {
+		F2 *adNCT2 `json:"f2"`
+	}
+	adNCT4 struct {
+		F3 []adNCT3 `json:"f3"`
+	}
+	adNCH struct {
+		V map[string]adNCT1 `json:"v"`
+	}
+	adNCF struct {
+		V adNCT1 `json:"v"`
+	}
+)
+
+func (*adNCT4) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+type (
+	adOCT0 struct {
+		F2 [2]adOCT2 `json:"f2"`
+		adOCT4
+	}
+	adOCT1 struct {
+		F4 []map[string]adOCT4 `json:"f4"`
+	}
+	adOCT2 struct {
+		F0 []map[string]adOCT0 `json:"f0"`
+		F4 [1]adOCT4           `json:"f4"`
+	}
+	adOCT3 struct {
+		F2 *adOCT2 `json:"f2"`
+	}
+	adOCT4 struct {
+		F3 []adOCT3 `json:"f3"`
+	}
+	adOCH struct {
+		V map[string]adOCT1 `json:"v"`
+	}
+	adOCF struct {
+		V adOCT1 `json:"v"`
+	}
+)
+
+func (adOCT4) InlineJSONSchema() {}
+
+func (*adOCT0) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+// TestInlineTypeOnMapFormCycleFidelity checks the documents of the adIC, adNC
+// and adOC shapes against what encoding/json writes, three map values deep.
+func TestInlineTypeOnMapFormCycleFidelity(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	adic := func() adICH {
+		inner := adICT2{F0: []map[string]adICT0{{"c": {}}}}
+		t2 := &adICT2{F0: []map[string]adICT0{{"b": {F2: [2]adICT2{inner, {}}}}}}
+		return adICH{V: map[string]adICT1{"k": {F4: []map[string]adICT4{{"a": {F3: []adICT3{{F2: t2}}}}}}}}
+	}()
+	adnc := func() adNCH {
+		inner := adNCT2{F0: []map[string]adNCT0{{"c": {}}}}
+		t2 := &adNCT2{F0: []map[string]adNCT0{{"b": {F2: [2]adNCT2{inner, {}}}}}}
+		return adNCH{V: map[string]adNCT1{"k": {F4: []map[string]adNCT4{{"a": {F3: []adNCT3{{F2: t2}}}}}}}}
+	}()
+	adoc := func() adOCH {
+		inner := adOCT2{F0: []map[string]adOCT0{{"c": {}}}}
+		t2 := &adOCT2{F0: []map[string]adOCT0{{"b": {F2: [2]adOCT2{inner, {}}}}}}
+		return adOCH{V: map[string]adOCT1{"k": {F4: []map[string]adOCT4{{"a": {F3: []adOCT3{{F2: t2}}}}}}}}
+	}()
+	for _, c := range []corpus.Case{
+		{Name: "Inline", T: reflect.TypeFor[adICH](), Roots: []reflect.Type{reflect.TypeFor[adICH](), reflect.TypeFor[adICF]()},
+			Samples:    []any{adICH{}, adic},
+			Marshalers: []reflect.Type{reflect.TypeFor[adICT0](), reflect.TypeFor[adICT2](), reflect.TypeFor[adICT4]()}},
+		{Name: "Definable", T: reflect.TypeFor[adNCH](), Roots: []reflect.Type{reflect.TypeFor[adNCH](), reflect.TypeFor[adNCF]()},
+			Samples:    []any{adNCH{}, adnc},
+			Marshalers: []reflect.Type{reflect.TypeFor[adNCT0](), reflect.TypeFor[adNCT2](), reflect.TypeFor[adNCT4]()}},
+		{Name: "MethodOnHolder", T: reflect.TypeFor[adOCH](), Roots: []reflect.Type{reflect.TypeFor[adOCH](), reflect.TypeFor[adOCF]()},
+			Samples:    []any{adOCH{}, adoc},
+			Marshalers: []reflect.Type{reflect.TypeFor[adOCT0](), reflect.TypeFor[adOCT2]()}},
+	} {
+		t.Run(c.Name, func(t *testing.T) {
+			if failure := fidelityFailure(t, c); failure != "" {
+				t.Error(failure)
+			}
+		})
+	}
+}

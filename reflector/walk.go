@@ -176,33 +176,47 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	}
 	calls := map[callKey]callResult{}
 	promoted := map[reflect.Type]bool{}
-	census := r.newWalker(overrides, calls, nil, subs)
-	out, err, final := census.run(r, types)
-	for len(census.cycles) > 0 {
-		maps.Copy(promoted, census.cycles)
-		census = r.newWalker(overrides, calls, nil, subs)
+	for {
+		census := r.newWalker(overrides, calls, nil, subs)
 		census.promoted = promoted
-		out, err, final = census.run(r, types)
-	}
-	if census.refused != nil {
-		return nil, census.refused
-	}
-	if final {
-		return out, err
-	}
-	for t, d := range census.defs {
-		if d.mapNode != nil {
-			census.facts.mapNodes[t] = true
+		out, err, final := census.run(r, types)
+		for len(census.cycles) > 0 {
+			maps.Copy(promoted, census.cycles)
+			census = r.newWalker(overrides, calls, nil, subs)
+			census.promoted = promoted
+			out, err, final = census.run(r, types)
+		}
+		if census.refused != nil {
+			return nil, census.refused
+		}
+		if final {
+			return out, err
+		}
+		for t, d := range census.defs {
+			if d.mapNode != nil {
+				census.facts.mapNodes[t] = true
+			}
+		}
+		census.facts.settle(census.roots)
+		if !census.facts.placed() {
+			return out, err
+		}
+		w := r.newWalker(overrides, calls, census.facts, subs)
+		w.promoted = promoted
+		out, err, _ = w.run(r, types)
+		// Inline types that alone close a nested map value's cycle become
+		// definitions, as on a cycle of inline types, and the call is walked
+		// again.
+		grown := false
+		for t := range w.cycles {
+			if !promoted[t] {
+				promoted[t], grown = true, true
+			}
+		}
+		if err == nil || !grown {
+			return out, err
 		}
 	}
-	census.facts.settle(census.roots)
-	if !census.facts.placed() {
-		return out, err
-	}
-	w := r.newWalker(overrides, calls, census.facts, subs)
-	w.promoted = promoted
-	out, err, _ = w.run(r, types)
-	return out, err
 }
 
 // rootKey orders the roots: by package path, then by the type's spelling.
@@ -339,6 +353,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	}
 	w.report(t, k, at)
 	def := w.definable(t)
+	met := w.inlined
 	if def && (len(w.inlining) > 0 || len(w.inlined) > 0) {
 		// Every way through a definable type cuts its recursion with a $ref.
 		inlining, inlined := w.inlining, w.inlined
@@ -406,7 +421,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// value again.
 	if c, _ := visibleCodec(t, false); !at.addressable && k == 0 && c.MarshalJSON == jsonshape.NoMethod &&
 		c.MarshalText == jsonshape.NoMethod && w.formDiffers(t, false) && w.mapRecursive(t) {
-		return w.mapFormReach(t, path, site, at, d)
+		return w.mapFormReach(t, path, site, at, d, met)
 	}
 	if !d.building && w.formDiffers(t, visible) {
 		// The comparison is with the definition, which has its nulls.

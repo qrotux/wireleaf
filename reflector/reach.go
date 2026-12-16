@@ -699,7 +699,9 @@ func (w *walker) formOf(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 	n, err := w.valueForm(t, r)
 	d.building = false
 	if err == nil {
-		err = d.mapFormErr(t, n)
+		if err = d.mapFormErr(t, n); err != nil {
+			w.promoteCut(d)
+		}
 	}
 	return n, err
 }
@@ -1028,7 +1030,7 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 // definition's takes t's usual reference, any other is inline, and one that
 // holds t again, where t's reference would stand for the wrong form, is
 // refused.
-func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition) (*apidoc.IRNode, error) {
+func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, met []inlineReach) (*apidoc.IRNode, error) {
 	w.facts.mapForms[t] = true
 	other := !w.census() && (w.prev.plain[t] || w.prev.valued[t]) && (w.roots[t] || !d.inline)
 	ref := func() (*apidoc.IRNode, error) {
@@ -1043,6 +1045,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	if w.mapForming[t] > 0 || d.placing {
 		d.mapCut = true
+		d.cutBy = append(d.cutBy, met...)
 		return w.usualRef(t, d, at, site)
 	}
 	w.mapForming[t]++
@@ -1080,6 +1083,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		return w.usualRef(t, d, at, site)
 	case nested:
 		// The nested map value took t's component, of another form.
+		w.promoteCut(d)
 		return nil, nestedMapFormError(t, path)
 	}
 	if site == nil {
@@ -1170,6 +1174,15 @@ func (w *walker) apartForm(t reflect.Type, d *definition) (*apidoc.IRNode, error
 		d.apart = n
 	}
 	return d.apart, nil
+}
+
+// promoteCut marks for promotion the inline types built between a map value
+// of d's type and the nested one that took its reference, which alone close
+// that cycle.
+func (w *walker) promoteCut(d *definition) {
+	for _, r := range d.cutBy {
+		w.cycles[r.t] = true
+	}
 }
 
 // mapFormErr refuses n, t's definition just built, when a map value of t met

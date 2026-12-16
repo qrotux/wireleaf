@@ -337,7 +337,9 @@ map[string]B }` and `type B struct{ A A }`, with `A` also a root: `B`'s
 definition is its map-value form, which holds `A`'s map-value form inline,
 and `A`'s map values refer to `B`). Holding it again inline, through its own
 fields, arrays, slices of maps or another type's inline form, is an error
-(see "Errors"): the nested map value has no component to refer to.
+(see "Errors"): the nested map value has no component to refer to. An
+`InlineJSONSchema()` type on that way becomes a component instead (see
+"Schema methods").
 
 A field's tags are judged against the form written where the field is: a
 struct met only inside map values is checked in that form, so a
@@ -883,7 +885,10 @@ receiver has one form where it is addressable and another where it is not, as
 a map value: only a form that reaches itself again counts, so a reach of the
 other form ends the cycle there. A cycle through a `Substitutes` key does not make
 a marked type a component, but one that is a component by its own cycle cuts
-the key's recursion as a named type does.
+the key's recursion as a named type does. A marked type that closes the
+map-value cycle of a type with another form, where no component would cut it
+(see "Positions and rules"), is a component too, as on a cycle of marked
+types, so that the nested map value has a component to refer to.
 
 A declaration is read from its JSON bytes, so the user's value is never edited.
 A Preparer receives `T`'s own schema, with no `required` list and references as

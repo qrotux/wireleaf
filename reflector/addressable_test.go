@@ -680,3 +680,140 @@ func TestTagsJudgedByTheEmittedForm(t *testing.T) {
 		}
 	}
 }
+
+// The adIC, adNC and adOC types close a map-value cycle of adXT2, which also
+// has an addressable reach, through adXT0, a map value: adIC's adXT0 embeds
+// the InlineJSONSchema type adICT4, whose pointer MarshalText it gains; adNC's
+// adNCT4 has no inline marker; adOC declares the method on adOCT0 itself.
+type (
+	adICT0 struct {
+		F2 [2]adICT2 `json:"f2"`
+		adICT4
+	}
+	adICT1 struct {
+		F4 []map[string]adICT4 `json:"f4"`
+	}
+	adICT2 struct {
+		F0 []map[string]adICT0 `json:"f0"`
+		F4 [1]adICT4           `json:"f4"`
+	}
+	adICT3 struct {
+		F2 *adICT2 `json:"f2"`
+	}
+	adICT4 struct {
+		F3 []adICT3 `json:"f3"`
+	}
+	adICH struct {
+		V map[string]adICT1 `json:"v"`
+	}
+	adICF struct {
+		V adICT1 `json:"v"`
+	}
+)
+
+func (adICT4) InlineJSONSchema() {}
+
+func (*adICT4) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+type (
+	adNCT0 struct {
+		F2 [2]adNCT2 `json:"f2"`
+		adNCT4
+	}
+	adNCT1 struct {
+		F4 []map[string]adNCT4 `json:"f4"`
+	}
+	adNCT2 struct {
+		F0 []map[string]adNCT0 `json:"f0"`
+		F4 [1]adNCT4           `json:"f4"`
+	}
+	adNCT3 struct {
+		F2 *adNCT2 `json:"f2"`
+	}
+	adNCT4 struct {
+		F3 []adNCT3 `json:"f3"`
+	}
+	adNCH struct {
+		V map[string]adNCT1 `json:"v"`
+	}
+	adNCF struct {
+		V adNCT1 `json:"v"`
+	}
+)
+
+func (*adNCT4) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+type (
+	adOCT0 struct {
+		F2 [2]adOCT2 `json:"f2"`
+		adOCT4
+	}
+	adOCT1 struct {
+		F4 []map[string]adOCT4 `json:"f4"`
+	}
+	adOCT2 struct {
+		F0 []map[string]adOCT0 `json:"f0"`
+		F4 [1]adOCT4           `json:"f4"`
+	}
+	adOCT3 struct {
+		F2 *adOCT2 `json:"f2"`
+	}
+	adOCT4 struct {
+		F3 []adOCT3 `json:"f3"`
+	}
+	adOCH struct {
+		V map[string]adOCT1 `json:"v"`
+	}
+	adOCF struct {
+		V adOCT1 `json:"v"`
+	}
+)
+
+func (adOCT4) InlineJSONSchema() {}
+
+func (*adOCT0) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+// TestInlineTypeOnMapFormCycle pins that an inline type that alone closes the
+// map-value cycle of a type with another form becomes a definition, as on a
+// cycle of inline types, so that the cycle has a component to refer to; the
+// same shape with a definable adXT0 needs no promotion. Every root order gives
+// the same document.
+func TestInlineTypeOnMapFormCycle(t *testing.T) {
+	limitStack(t)
+	for _, c := range []struct {
+		name  string
+		roots []reflect.Type
+		acks  []reflect.Type
+	}{
+		{"inline", roots(reflect.TypeFor[adICH](), reflect.TypeFor[adICF]()),
+			roots(reflect.TypeFor[adICT0](), reflect.TypeFor[adICT2](), reflect.TypeFor[adICT4]())},
+		{"definable", roots(reflect.TypeFor[adNCH](), reflect.TypeFor[adNCF]()),
+			roots(reflect.TypeFor[adNCT0](), reflect.TypeFor[adNCT2](), reflect.TypeFor[adNCT4]())},
+		{"method on the holder", roots(reflect.TypeFor[adOCH](), reflect.TypeFor[adOCF]()),
+			roots(reflect.TypeFor[adOCT0](), reflect.TypeFor[adOCT2]())},
+	} {
+		acks := map[reflect.Type]bool{}
+		for _, a := range c.acks {
+			acks[a] = true
+		}
+		var first string
+		for _, rs := range permutations(c.roots) {
+			got := walkJSON(t, &reflector.Reflector{Marshalers: acks}, rs...)
+			if first == "" {
+				first = got
+			} else if got != first {
+				t.Errorf("%s %v:\n got  %s\n want %s", c.name, rs, got, first)
+			}
+		}
+	}
+	out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[adICT0](): true, reflect.TypeFor[adICT2](): true, reflect.TypeFor[adICT4](): true,
+	}}, reflect.TypeFor[adICH]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantComponent(t, out, "adICT0", `{"type":"object","properties":{"f2":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"object","properties":{`+
+		`"f0":{"type":["array","null"],"items":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adICT0"}}},`+
+		`"f4":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","properties":{"f3":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adICT3"}}},"required":["f3"]}}},"required":["f0","f4"]}},`+
+		`"f3":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adICT3"}}},"required":["f2","f3"]}`)
+}

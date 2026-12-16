@@ -46,6 +46,9 @@ type definition struct {
 	// mapCut: a map value inside the map-value form being built took t's
 	// reference because t has a definition of another form.
 	mapCut bool
+	// cutBy are the inline types built between a map value of t and a nested
+	// one that took t's reference.
+	cutBy []inlineReach
 	// err is why the definition could not be built, which every reach that
 	// takes it reports.
 	err error
@@ -279,7 +282,9 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		n, err = w.build(t, w.name(t), nil, at)
 	}
 	if err == nil {
-		err = d.mapFormErr(t, n)
+		if err = d.mapFormErr(t, n); err != nil {
+			w.promoteCut(d)
+		}
 	}
 	delete(w.skip, t)
 	w.forming, w.mapForming = forming, mapForming
