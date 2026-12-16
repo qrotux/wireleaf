@@ -829,6 +829,26 @@ func TestPresetRequestSchemaKeepsResponseRule(t *testing.T) {
 	}
 }
 
+// TestRequestRuleSkipsResponseHeader pins that only the first ask for the
+// request body's type takes the request rule: a response header of the same
+// type, which huma asks for later under a name hint, keeps the body rule of a
+// value encoding/json cannot take the address of.
+func TestRequestRuleSkipsResponseHeader(t *testing.T) {
+	a, h := ptrCodecAPI(t, false)
+	Register(a, humav2.Operation{OperationID: "post-h", Method: http.MethodPost, Path: "/h"},
+		func(_ context.Context, in *struct{ Body CodecPE }) (*struct {
+			H CodecPE `header:"X-H"`
+		}, error) {
+			return nil, nil
+		})
+	if s := docSchema(t, h, "paths", "/h", "post", "requestBody", "content", "application/json", "schema"); s != `{"type":"string"}` {
+		t.Errorf("CodecPE request body = %s, want the text string", s)
+	}
+	if s := docSchema(t, h, "paths", "/h", "post", "responses", "204", "headers", "X-H", "schema"); s != uint8Rule {
+		t.Errorf("CodecPE response header = %s, want %s", s, uint8Rule)
+	}
+}
+
 // TestSharedBodyPointerMethodPanics pins that Register refuses one type as
 // both the request and the response body when encoding/json reads the one and
 // writes the other in different forms, and that the request body rule ends
