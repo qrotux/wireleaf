@@ -26,8 +26,10 @@ const (
 	// fields, which the schema describes, but read by an unmarshal method;
 	// never inside an interface's value, which decoding does not read so.
 	labelMapValue
-	// A type with no write method, written as its kind or fields, which the
-	// schema describes, but read only from the JSON string UnmarshalText takes.
+	// A type with no write method encoding/json calls, written as its kind or
+	// fields, which the schema describes, but read only from the JSON string
+	// UnmarshalText takes; never inside an interface's value, which decoding
+	// does not read so.
 	labelTextUnmarshaler
 )
 
@@ -55,7 +57,7 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 	case k == 0 && !at.addressable && !at.held && written == jsonshape.NoWriter && full.Writer(true) != jsonshape.NoWriter &&
 		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
 		return labelMapValue
-	case full.Writer(true) == jsonshape.NoWriter &&
+	case !at.held && full.Writer(true) == jsonshape.NoWriter &&
 		full.UnmarshalJSON == jsonshape.NoMethod && full.UnmarshalText != jsonshape.NoMethod &&
 		t.Kind() != reflect.String && (t.Kind() != reflect.Slice || !base64Slice(t)):
 		// A string kind or a base64 byte slice writes the JSON string it reads.

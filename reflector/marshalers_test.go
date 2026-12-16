@@ -1,6 +1,8 @@
 package reflector_test
 
 import (
+	"encoding/json"
+	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -415,5 +417,50 @@ func TestStrictMarshalersEnumFlip(t *testing.T) {
 	want := marWant(marTestPkg + "marPtrOk (pointer-receiver codec in a map value: written as its fields, read by its method)")
 	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[marPtrOkHolder]()); err == nil || err.Error() != want {
 		t.Errorf("hidden at a map value:\n got  %v\n want %s", err, want)
+	}
+}
+
+// tuHeld reads only a JSON string, through UnmarshalText, and writes its
+// kind.
+type tuHeld int
+
+func (*tuHeld) UnmarshalText([]byte) error { return errors.New("tuHeld: text") }
+
+// tuHeldArm reaches tuHeld only as the value an interface holds; tuHeldPlain
+// reaches it as a field too.
+type (
+	tuHeldTpl struct {
+		X any `json:"x"`
+	}
+	tuHeldArm  struct{}
+	tuHeldRoot struct {
+		A tuHeldArm `json:"a"`
+	}
+	tuHeldPlain struct {
+		A tuHeldArm `json:"a"`
+		P tuHeld    `json:"p"`
+	}
+)
+
+func (tuHeldArm) JSONSchemaOneOf() []any { return []any{tuHeldTpl{X: tuHeld(1)}, 1} }
+
+// Decoding into an interface never calls the held value's UnmarshalText, so
+// a text unmarshaler held there is read as it is written.
+func TestTextUnmarshalerHeld(t *testing.T) {
+	const label = "text unmarshaler: written as its kind or fields, read only from a JSON string"
+	checkWire(t, nil, reflect.TypeFor[tuHeldTpl](), &tuHeldTpl{X: tuHeld(1)}, `{"x":1}`)
+	if err := json.Unmarshal([]byte(`{"x":1}`), &tuHeldTpl{X: tuHeld(1)}); err != nil {
+		t.Errorf("decode into the interface: %v", err)
+	}
+	if err := json.Unmarshal([]byte(`{"p":1}`), &tuHeldPlain{}); err == nil {
+		t.Error("decode into the field: no error, want UnmarshalText's refusal of a number")
+	}
+
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[tuHeldRoot]()); err != nil {
+		t.Errorf("held only: %v, want no report", err)
+	}
+	want := marWant(marTestPkg + "tuHeld (" + label + ")")
+	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[tuHeldPlain]()); err == nil || err.Error() != want {
+		t.Errorf("held and plain:\n got  %v\n want %s", err, want)
 	}
 }

@@ -1103,10 +1103,12 @@ combinator arm or `not` template) yields at most one label:
    `encoding/json` calls (rule 5's, of either receiver), other than a string kind or a byte slice written as
    base64, which write the JSON string they read. `encoding/json` writes its
    kind or fields, which the schema describes, but reads it only from a JSON
-   string, so a body matching the document is rejected. A type whose write
-   methods exist but are hidden at the reach gets label 2 or 3 instead, and a
-   type with `UnmarshalJSON` is not reported, since that method may read the
-   form it writes.
+   string, so a body matching the document is rejected. Not given inside a
+   value an interface holds (a live template's `any` field), which decoding
+   never reads through `UnmarshalText`; the same type reached elsewhere is
+   reported. A type whose write methods exist but are hidden at the reach gets
+   label 2 or 3 instead, and a type with `UnmarshalJSON` is not reported, since
+   that method may read the form it writes.
 
 A type gets one entry, its strongest label (1 over 2 over 3 over 4). A type
 whose schema matches what it writes is not reported: a text marshaler
