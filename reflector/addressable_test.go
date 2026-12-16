@@ -1545,3 +1545,71 @@ func TestHeldFormErrorNamesTheOffender(t *testing.T) {
 		}
 	}
 }
+
+type (
+	// adDCItem's template value, which an interface holds by value, holds
+	// adDCPair values in a map; adDCPair is placed from that value reach and
+	// holds adDCItem again through a pointer, where its p is a string.
+	adDCItem struct {
+		P adP                 `json:"p"`
+		M map[string]adDCPair `json:"m"`
+	}
+	adDCPair struct {
+		I *adDCItem `json:"i"`
+		P adP       `json:"p"`
+	}
+	adDCArm struct {
+		V any `json:"v"`
+	}
+	adDCTpl struct {
+		V any `json:"v"`
+	}
+	adDCHold struct {
+		T adDCArm `json:"t"`
+	}
+)
+
+func (adDCArm) JSONSchemaOneOf() []any {
+	return []any{adDCTpl{V: adDCItem{M: map[string]adDCPair{"k": {}}}}}
+}
+
+// TestMapValuePlacedFromValueReach pins that a map value inside a template
+// value refers to adDCPair's component, placed from that value reach, which
+// admits what the map value writes: p as an object, and through the pointer
+// an adDCItem whose p is a string.
+func TestMapValuePlacedFromValueReach(t *testing.T) {
+	limitStack(t)
+	v := adDCHold{T: adDCArm{V: adDCItem{M: map[string]adDCPair{"k": {I: &adDCItem{}}}}}}
+	wire, err := json.Marshal(&v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"t":{"v":{"p":{"X":0},"m":{"k":{"i":{"p":"p","m":null},"p":{"X":0}}}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	want := `{"adDCArm":{"oneOf":[{"$ref":"#/components/schemas/adDCTpl"}]},` +
+		`"adDCHold":{"type":"object","properties":{"t":{"$ref":"#/components/schemas/adDCArm"}},"required":["t"]},` +
+		`"adDCItem":{"type":"object","properties":{"p":{"type":"string"},"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adDCPair"}}},"required":["p","m"]},` +
+		`"adDCPair":{"type":"object","properties":{"i":{"anyOf":[{"$ref":"#/components/schemas/adDCItem"},{"type":"null","enum":[null]}]},` +
+		`"p":{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]}},"required":["i","p"]},` +
+		`"adDCTpl":{"type":"object","properties":{"v":{"type":["object","null"],"properties":{` +
+		`"p":{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]},` +
+		`"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adDCPair"}}},"required":["p","m"]}},"required":["v"]}}`
+	roots := []reflect.Type{reflect.TypeFor[adDCHold](), reflect.TypeFor[adDCItem]()}
+	check := func(t *testing.T, roots []reflect.Type) {
+		t.Helper()
+		if got := walkJSON(t, r, roots...); got != want {
+			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
+		}
+	}
+	for _, rs := range append(permutations(roots), roots[:1]) {
+		check(t, rs)
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, rs := range append(permutations(roots), roots[:1]) {
+			check(t, rs)
+		}
+	})
+}
