@@ -430,3 +430,91 @@ func TestTypelessDeclarationRefusesMissingElementTag(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkEnumObject struct {
+		H dkTypelessInlineStruct `json:"h" enum:"[{\"a\":\"x\"}]"`
+	}
+	dkEnumObjectPtr struct {
+		H *dkTypelessInlineStruct `json:"h" enum:"[{\"a\":\"x\"}]"`
+	}
+	dkEnumMap struct {
+		H dkTypelessInline `json:"h" enum:"[{\"a\":\"x\"}]"`
+	}
+	dkEnumArray struct {
+		H dkTypelessInline `json:"h" enum:"[[\"a\"]]"`
+	}
+	dkEnumText struct {
+		H dkTypelessInline `json:"h" enum:"a"`
+	}
+	dkEnumTextStruct struct {
+		H dkTypelessInlineStruct `json:"h" enum:"a"`
+	}
+	dkEnumItemsText struct {
+		H []dkTypelessInline `json:"h" items.enum:"a"`
+	}
+	dkEnumItemsObject struct {
+		H []dkTypelessInline `json:"h" items.enum:"[{\"a\":\"x\"}]"`
+	}
+)
+
+// TestTypelessDeclarationEnumTag pins that an enum tag on a typeless object
+// or array declaration is judged by its kind: values all of that kind are
+// carried with its type, which admits the same values, and another value is
+// refused with a hint only to an element the node has.
+func TestTypelessDeclarationEnumTag(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	const (
+		props = `{"properties":{"a":{"type":"string"}}}`
+		ap    = `{"additionalProperties":{"type":"string"}}`
+		items = `{"items":{"type":"string"}}`
+	)
+	notOf := func(root, key, v, kind string) string {
+		return `reflector: ` + root + `.h: tag ` + key + ` value ` + v + ` is not ` + kind + `, the JSON type the field is written as`
+	}
+	for _, c := range []struct {
+		schema string
+		root   reflect.Type
+		want   string
+	}{
+		{props, reflect.TypeFor[dkEnumObject](), `{"type":"object","enum":[{"a":"x"}]}`},
+		{ap, reflect.TypeFor[dkEnumObject](), `{"type":"object","enum":[{"a":"x"}]}`},
+		{props, reflect.TypeFor[dkEnumObjectPtr](), `{"type":["object","null"],"enum":[{"a":"x"},null]}`},
+		{ap, reflect.TypeFor[dkEnumMap](), `{"type":"object","enum":[{"a":"x"}]}`},
+		{props, reflect.TypeFor[dkEnumMap](), `{"type":"object","enum":[{"a":"x"}]}`},
+		{items, reflect.TypeFor[dkEnumArray](), `{"type":"array","enum":[["a"]]}`},
+		{ap, reflect.TypeFor[dkEnumItemsObject](), `{"type":["array","null"],"items":{"type":"object","enum":[{"a":"x"}]}}`},
+	} {
+		drSchema = c.schema
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err != nil {
+			t.Errorf("%s %v: %v", c.schema, c.root, err)
+			continue
+		}
+		if got, want := componentJSON(t, out, c.root.Name()), `{"type":"object","properties":{"h":`+c.want+`},"required":["h"]}`; got != want {
+			t.Errorf("%s %v:\n got  %s\n want %s", c.schema, c.root, got, want)
+		}
+	}
+	for _, c := range []struct {
+		schema string
+		root   reflect.Type
+		want   string
+	}{
+		{props, reflect.TypeFor[dkEnumText](), notOf("dkEnumText", "enum", `"a"`, "an object")},
+		{props, reflect.TypeFor[dkEnumTextStruct](), notOf("dkEnumTextStruct", "enum", `"a"`, "an object")},
+		{props, reflect.TypeFor[dkEnumArray](), notOf("dkEnumArray", "enum", `["a"]`, "an object")},
+		{props, reflect.TypeFor[dkEnumItemsText](), notOf("dkEnumItemsText", "items.enum", `"a"`, "an object")},
+		{ap, reflect.TypeFor[dkEnumText](), notOf("dkEnumText", "enum", `"a"`, "an object") + `; put the values on the elements with additionalProperties.enum`},
+		{ap, reflect.TypeFor[dkEnumItemsText](), notOf("dkEnumItemsText", "items.enum", `"a"`, "an object") + `; put the values on the elements with items.additionalProperties.enum`},
+		{items, reflect.TypeFor[dkEnumText](), notOf("dkEnumText", "enum", `"a"`, "an array") + `; put the values on the elements with items.enum`},
+		{items, reflect.TypeFor[dkEnumItemsText](), notOf("dkEnumItemsText", "items.enum", `"a"`, "an array") + `; put the values on the elements with items.items.enum`},
+		{items, reflect.TypeFor[dkEnumMap](), notOf("dkEnumMap", "enum", `{"a":"x"}`, "an array")},
+		{items, reflect.TypeFor[dkEnumItemsObject](), notOf("dkEnumItemsObject", "items.enum", `{"a":"x"}`, "an array")},
+	} {
+		drSchema = c.schema
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s %v: err = %v, want %s", c.schema, c.root, err, c.want)
+		}
+	}
+}

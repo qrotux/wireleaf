@@ -590,11 +590,14 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 			}
 		}
 	}
-	if len(n.Types) == 0 {
+	// Values all of a typeless object's or array's kind admit what its type
+	// beside them admits.
+	types := kindTypes(n, n.Types)
+	if len(types) == 0 {
 		return nil, pathErrorf(path, "enum without a type is not canonical")
 	}
 	c := *n
-	c.Kind, c.Enum = apidoc.KindEnum, slices.Clone(vals)
+	c.Kind, c.Types, c.Enum = apidoc.KindEnum, types, slices.Clone(vals)
 	c.Items, c.Props, c.AdditionalProperties = nil, nil, nil
 	return &c, nil
 }
@@ -696,7 +699,7 @@ func (w *walker) reachEnum(n *apidoc.IRNode, t reflect.Type, tag reflect.StructT
 	}
 	if raw := tag.Get(prefix + "enum"); raw != "" {
 		var err error
-		if vals, err = enumValues(raw, n, types, apidoc.DerefType(t), prefix+"enum", path, nullable); err != nil {
+		if vals, err = enumValues(raw, n, kindTypes(n, types), apidoc.DerefType(t), prefix+"enum", path, nullable); err != nil {
 			return nil, nil, err
 		}
 	}

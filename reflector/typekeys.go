@@ -51,6 +51,15 @@ func valueTypes(types []string) []string {
 	return checkedTypes(types)
 }
 
+// kindTypes is types, or for n an object or array with no type its kind,
+// the only JSON type its keywords constrain, by which a tag is judged.
+func kindTypes(n *apidoc.IRNode, types []string) []string {
+	if valueTypes(types) == nil && (n.Kind == apidoc.KindObject || n.Kind == apidoc.KindArray) {
+		return []string{n.Kind.String()}
+	}
+	return types
+}
+
 // checkKeys refuses a dialect keyword under prefix that applies to none of
 // types, the node n's; where an element of n takes it, the error names the
 // key that reaches the element.
@@ -490,10 +499,7 @@ func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.Str
 			return nil
 		}
 	}
-	types := valueTypes(n.Types)
-	if types == nil && (n.Kind == apidoc.KindObject || n.Kind == apidoc.KindArray) {
-		types = []string{n.Kind.String()}
-	}
+	types := valueTypes(kindTypes(n, n.Types))
 	if types == nil || n.Kind == apidoc.KindOpaque || n.Kind == apidoc.KindCombinator || n.Kind == apidoc.KindRef {
 		return nil
 	}

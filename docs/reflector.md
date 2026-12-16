@@ -800,7 +800,15 @@ every other: a field's own tags by the field's node, an `items.` or
 field's tags by the object it configures. A `$ref` is judged by its
 definition's type, a nullable node by its type besides null, and a node of
 several types takes what fits any of them. A node with no type (`{}`, an
-interface, a combinator) takes every tag. A node typed exactly null is judged
+interface, a combinator, a declared object or array without `type`) takes
+every tag, with two exceptions on the declared object or array, which are
+judged by their kind: a key under `items.` or `additionalProperties.` must name
+an element the node has, and an `enum` tag's values must all be objects or
+arrays, and are then written with that `type`, which admits the same values. A
+constraint tag on such a node is written on the node itself, so `minLength` on
+a field of a type declaring `{"items":{"type":"string"}}` constrains a string
+the field may hold, not the elements; `items.minLength` constrains the
+elements. A node typed exactly null is judged
 by null alone: a value tag (`default`, `const`, `example`, `examples`, `enum`)
 must be null, and no constraint keyword or key under `items.` or
 `additionalProperties.` applies to it.
@@ -861,10 +869,8 @@ typed exactly null, which admits no other value), and on a node with no type
 `example:"null"` is written as `"examples":[null]` and a `null` in a list is
 kept, while a null `default` or `const` is an error, since the IR reads a
 null default or const as absent. A node with no type is not judged
-otherwise, except that a key under `items.` or `additionalProperties.` naming
-an element a typeless object or array declaration lacks is refused as on the
-typed one (`additionalProperties.minLength` on a field of a type declaring
-`{"items":{…}}` does not apply to an array).
+otherwise, except a declared object or array without `type` as described
+under "Flipped nodes".
 
 - a keyword of another type: `reflector: <path>: tag <k> does not apply to
   <an integer>, the JSON type the field is written as`; drop the tag, or

@@ -269,9 +269,11 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   declared object or array that keeps no `type` (`{"properties":…}`,
   `{"additionalProperties":…}`, `{"items":…}`, see
   [reflector.md → Schema methods](reflector.md#schema-methods)) converts as
-  declared, but huma's validator reads `properties`, `items` and
-  `additionalProperties` only under `"type":"object"` or `"type":"array"`, so
-  it accepts any value there. Declare the `type` to have huma validate it.
+  declared, but huma's validator applies the object and array keywords
+  (`properties`, `required`, `dependentRequired`, `additionalProperties`,
+  `minProperties`/`maxProperties`, `items`, `minItems`/`maxItems`,
+  `uniqueItems`) only under `"type":"object"` or `"type":"array"`, so it
+  accepts any value there. Declare the `type` to have huma validate it.
 - **A value the decoder refuses is a 422 at `body`.** A value the schema
   admits and `encoding/json` refuses (`5.0` for an `int`, `1e39` for a
   `float32`; the full list is in

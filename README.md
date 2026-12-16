@@ -858,9 +858,11 @@ Known, deliberate limits — read these before porting an existing huma service.
   `encoding/json` reads it as a no-op, so the handler sees the zero value.
 - **A schema without a `type` is not validated as an object or array.** A
   declared `{"properties":…}`, `{"additionalProperties":…}` or `{"items":…}`
-  with no `type` is served as declared, but huma's validator reads properties,
-  items and additionalProperties only under a `type`, so it accepts any value
-  there. Declare the `type` to have huma validate it.
+  with no `type` is served as declared, but huma's validator applies the object
+  and array keywords (`properties`, `required`, `dependentRequired`,
+  `additionalProperties`, `minProperties`/`maxProperties`, `items`,
+  `minItems`/`maxItems`, `uniqueItems`) only under that `type`, so it accepts
+  any value there. Declare the `type` to have huma validate it.
 - **`additionalProperties` is not emitted by default.** The canonical
   reflector writes no `"additionalProperties": false` unless
   `reflector.Reflector.CloseObjects` is set, while stock huma does for structs.
