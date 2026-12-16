@@ -319,9 +319,8 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 }
 
 // checkResponseBody panics on a struct the Body field of out holds by value,
-// directly or as the value of a map or an array held by value, unless that
-// container has a write method of its own, whose write method needs a
-// pointer. huma marshals a copy of the response body
+// directly or as the value of a map or an array held by value, whose write
+// method needs a pointer. huma marshals a copy of the response body
 // (huma.go:1284), so encoding/json never calls that method and writes bytes
 // the struct's schema does not describe. A request body is decoded into an
 // addressable field and is not checked.
