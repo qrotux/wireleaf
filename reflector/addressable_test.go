@@ -174,6 +174,22 @@ type (
 		M   map[string]adCA `json:"m"`
 		Arm adCVArm         `json:"arm"`
 	}
+	// adOA1 is reached at a field and, through adOA3's definition, as a map
+	// value, where its form is another but holds adOA1 only through adOA3's
+	// component.
+	adOA1 struct {
+		F3 adOA3 `json:"f3"`
+		P  adP   `json:"p"`
+	}
+	adOA3 struct {
+		M map[string]adOA1 `json:"m"`
+	}
+	adOAH struct {
+		A adOA1 `json:"a"`
+	}
+	adOA3H struct {
+		V adOA3 `json:"v"`
+	}
 	adCVArm struct{}
 	adCVTpl struct {
 		V any `json:"v"`
@@ -191,6 +207,18 @@ func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
 const adCycAB = `"adCA":{"type":"object","properties":{"p":` + adObjX +
 	`,"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCB"}}},"required":["p","m"]},` +
 	`"adCB":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adCA"}},"required":["a"]}`
+
+// adOA1's form as a map value, which writes its field p from its fields, and
+// adOA3's definition holding that form inline, as it does when adOA1 also has
+// a field and so a component of its addressable form; adOA is both
+// components then.
+const (
+	adOA1Map = `{"type":"object","properties":{"f3":{"$ref":"#/components/schemas/adOA3"},"p":` + adObjX + `},"required":["f3","p"]}`
+	adOA3Def = `{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` + adOA1Map + `}},"required":["m"]}`
+	adOA     = `"adOA1":{"type":"object","properties":{"f3":{"$ref":"#/components/schemas/adOA3"},"p":{"type":"string"}},"required":["f3","p"]},"adOA3":` + adOA3Def
+	adOAHJ   = `"adOAH":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adOA1"}},"required":["a"]}`
+	adOA3HJ  = `"adOA3H":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/adOA3"}},"required":["v"]}`
+)
 
 // TestNonAddressableCycles pins types whose map-value form holds itself again
 // through an array or a struct field: that form is the component when the
@@ -223,9 +251,12 @@ func TestNonAddressableCycles(t *testing.T) {
 			`,"adCR1":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCA"}}},"required":["m"]}` +
 			`,"adCR2":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCB"}}},"required":["m"]}}`, false},
 		{"cycle through a named struct and its root", roots(reflect.TypeFor[adCR1](), reflect.TypeFor[adCA]()),
-			nestedMapFormWant("adCA.m.additionalProperties.a", "reflector_test.adCA", "adCA"), true},
+			nestedMapFormWant("adCR1.m.additionalProperties", "reflector_test.adCA", "adCA"), true},
+		{"other form through another component", roots(reflect.TypeFor[adOAH](), reflect.TypeFor[adOA3H]()), `{` + adOA + `,` + adOA3HJ + `,` + adOAHJ + `}`, false},
+		{"other form through another component, field root", roots(reflect.TypeFor[adOAH]()), `{` + adOA + `,` + adOAHJ + `}`, false},
+		{"other form through another component, map root", roots(reflect.TypeFor[adOA3H]()), `{"adOA1":` + adOA1Map + `,"adOA3":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adOA1"}}},"required":["m"]},` + adOA3HJ + `}`, false},
 		{"cycle through a named struct held by pointer in a template", roots(reflect.TypeFor[adCVHold]()),
-			nestedMapFormWant("adCA.m.additionalProperties.a", "reflector_test.adCA", "adCA"), true},
+			nestedMapFormWant("adCVHold.m.additionalProperties", "reflector_test.adCA", "adCA"), true},
 	}, reflect.TypeFor[adP]())
 }
 

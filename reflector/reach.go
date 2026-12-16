@@ -1049,14 +1049,14 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		return nil, err
 	}
 	switch {
-	case d.building:
-		// The reach takes the reference of t's definition in progress, which
-		// define holds to this form once built.
+	case d.building && nested:
+		// The form holds t again, which takes the reference of t's definition
+		// in progress; define holds that definition to this form once built.
 		if d.mapForm == nil {
 			d.mapForm, d.mapFormPath = own, path
 		}
 		return w.usualRef(t, d, at, site)
-	case other && sameSchema(own, d.node):
+	case other && !d.building && sameSchema(own, d.node):
 		return w.usualRef(t, d, at, site)
 	case other && nested:
 		// The nested map value took t's component, of another form.

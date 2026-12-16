@@ -119,6 +119,21 @@ type (
 	adCR2 struct {
 		M map[string]adCB `json:"m"`
 	}
+	// adOA1 is reached at a field and, inside adOA3, as a map value whose
+	// form holds adOA1 only through adOA3's component.
+	adOA1 struct {
+		F3 adOA3 `json:"f3"`
+		P  adP   `json:"p"`
+	}
+	adOA3 struct {
+		M map[string]adOA1 `json:"m"`
+	}
+	adOAH struct {
+		A adOA1 `json:"a"`
+	}
+	adOA3H struct {
+		V adOA3 `json:"v"`
+	}
 )
 
 func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
@@ -134,6 +149,12 @@ func TestNonAddressableFidelity(t *testing.T) {
 	n2 := func(k map[string][1]adN2) adN2 { return adN2{K: k} }
 	q := func(m map[string]adQ) adQ { return adQ{M: m} }
 	ca := func(m map[string]adCB) adCA { return adCA{M: m} }
+	oa1 := func(in ...adOA1) adOA1 {
+		if len(in) == 0 {
+			return adOA1{}
+		}
+		return adOA1{F3: adOA3{M: map[string]adOA1{"k": in[0]}}}
+	}
 	cb := func(m map[string]adCB) adCB { return adCB{A: ca(m)} }
 	for _, c := range []corpus.Case{
 		{Name: "Direct", T: reflect.TypeFor[adDirect](),
@@ -184,6 +205,14 @@ func TestNonAddressableFidelity(t *testing.T) {
 				adQHolder{M: map[string]adQ{"a": q(map[string]adQ{"b": {}})}},
 				adQHolder{M: map[string]adQ{"a": q(map[string]adQ{"b": q(map[string]adQ{"c": {}})})}}},
 			Never: []string{`{"m":{"a":{"p":"p","m":null}}}`, `{"m":{"a":{"p":{"X":0},"m":{"b":{"p":"p","m":null}}}}}`}},
+		{Name: "OtherFormField", T: reflect.TypeFor[adOAH](),
+			Samples:    []any{&adOAH{}, &adOAH{A: oa1(oa1(oa1()))}},
+			Never:      []string{`{"a":{"f3":{"m":{"k":{"f3":{"m":null},"p":"p"}}},"p":"p"}}`},
+			Marshalers: []reflect.Type{reflect.TypeFor[adP]()}},
+		{Name: "OtherFormMap", T: reflect.TypeFor[adOA3H](), Roots: []reflect.Type{reflect.TypeFor[adOAH](), reflect.TypeFor[adOA3H]()},
+			Samples:    []any{adOA3H{}, adOA3H{V: oa1(oa1(oa1())).F3}},
+			Never:      []string{`{"v":{"m":{"k":{"f3":{"m":null},"p":"p"}}}}`},
+			Marshalers: []reflect.Type{reflect.TypeFor[adP]()}},
 		{Name: "NamedCycle", T: reflect.TypeFor[adCR1](),
 			Samples: []any{adCR1{},
 				adCR1{M: map[string]adCA{"a": ca(map[string]adCB{"b": cb(nil)})}},
