@@ -333,6 +333,9 @@ inline object as a map value, a type with a pointer `MarshalJSON` and a value
 object whose `P` is the object of `PT`'s fields. A type met only where it is
 not addressable, whose form there holds itself again inside a map value, has
 that form as its definition, built once, and every such reach refers to it. A
+value an interface holds by value in a template is not addressable either, so
+a type met only there and where it is not addressable has its form there as
+its definition, and a map value of the same form refers to it. A
 type that also has a reach at a root, a field, a slice element, a pointer or a
 template value has its form there as its definition, and its map-value form is
 inline at each map value. That inline form may hold the type again only

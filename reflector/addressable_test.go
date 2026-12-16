@@ -918,3 +918,113 @@ func TestNestedFormMetInsideItsOwnDefinition(t *testing.T) {
 		}
 	})
 }
+
+type (
+	// adCVValHold holds adCA in map values and adCB by value in its template,
+	// where an interface holds it: encoding/json writes both where they are
+	// not addressable. adCVAHold holds adCB in map values and adCA in its
+	// template, and adQVHold holds adQ in both.
+	adCVValHold struct {
+		M   map[string]adCA `json:"m"`
+		Arm adCVValArm      `json:"arm"`
+	}
+	adCVValArm   struct{}
+	adCVValZHold struct {
+		M   map[string]adCA `json:"m"`
+		Arm adCVValZArm     `json:"arm"`
+	}
+	adCVValZArm struct{}
+	adCVAHold   struct {
+		M   map[string]adCB `json:"m"`
+		Arm adCVAArm        `json:"arm"`
+	}
+	adCVAArm struct{}
+	adQVHold struct {
+		M   map[string]adQ `json:"m"`
+		Arm adQVArm        `json:"arm"`
+	}
+	adQVArm struct{}
+)
+
+func (adCVValArm) JSONSchemaOneOf() []any {
+	return []any{adCVTpl{V: adCB{A: adCA{M: map[string]adCB{"k": {}}}}}}
+}
+
+func (adCVValZArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adCB{}}} }
+func (adCVAArm) JSONSchemaOneOf() []any    { return []any{adCVTpl{V: adCA{}}} }
+func (adQVArm) JSONSchemaOneOf() []any     { return []any{adCVTpl{V: adQ{M: map[string]adQ{"k": {}}}}} }
+
+// TestTemplateValueBesideMapValues pins that a struct an interface holds by
+// value in a template, beside map values of the same types, takes the
+// components of the form encoding/json writes at both, in every root order.
+func TestTemplateValueBesideMapValues(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	tpl := func(name string) string {
+		return `"adCVTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}},"required":["v"]}`
+	}
+	holder := func(name, value, arm string) string {
+		return `"` + name + `Arm":{"oneOf":[{"$ref":"#/components/schemas/adCVTpl"}]},` +
+			`"` + name + `Hold":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/` + value + `"}},` +
+			`"arm":{"$ref":"#/components/schemas/` + arm + `"}},"required":["m","arm"]}`
+	}
+	adQDef := `"adQ":{"type":"object","properties":{"p":` + adObjX + `,"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adQ"}}},"required":["p","m"]}`
+	val, zero := reflect.TypeFor[adCVValHold](), reflect.TypeFor[adCVValZHold]()
+	for _, c := range []struct {
+		name  string
+		roots []reflect.Type
+		want  string
+	}{
+		{"populated", roots(val), `{` + adCycAB + `,` + tpl("adCB") + `,` + holder("adCVVal", "adCA", "adCVValArm") + `}`},
+		{"zero", roots(zero), `{` + adCycAB + `,` + tpl("adCB") + `,` + holder("adCVValZ", "adCA", "adCVValZArm") + `}`},
+		{"both", roots(val, zero), `{` + adCycAB + `,` + tpl("adCB") + `,` + holder("adCVVal", "adCA", "adCVValArm") + `,` +
+			holder("adCVValZ", "adCA", "adCVValZArm") + `}`},
+		{"other type in the template", roots(reflect.TypeFor[adCVAHold]()), `{` + adCycAB + `,` + holder("adCVA", "adCB", "adCVAArm") + `,` + tpl("adCA") + `}`},
+		{"field cycle", roots(reflect.TypeFor[adQVHold]()), `{` + tpl("adQ") + `,` + adQDef + `,` + holder("adQV", "adQ", "adQVArm") + `}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			check := func(t *testing.T) {
+				t.Helper()
+				for _, rs := range permutations(c.roots) {
+					out, err := reflectWith(t, r, rs...)
+					if err != nil {
+						t.Fatalf("%v: %v", rs, err)
+					}
+					if got := jsonOf(t, out); got != c.want {
+						t.Errorf("%v:\n got  %s\n want %s", rs, got, c.want)
+					}
+				}
+			}
+			check(t)
+			t.Run("caller order", func(t *testing.T) {
+				reflector.DisableRootSort(t)
+				check(t)
+			})
+		})
+	}
+	// Both values are written with p as adP's fields, the form adCA's
+	// component gives p.
+	out, err := reflectWith(t, r, val)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inTpl := adCVTpl{V: adCB{A: adCA{M: map[string]adCB{"k": {}}}}}
+	inMap := adCVValHold{M: map[string]adCA{"k": {M: map[string]adCB{"j": {}}}}}
+	for _, c := range []struct {
+		v    any
+		want string
+	}{
+		{inTpl, `{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}`},
+		{inMap, `{"m":{"k":{"p":{"X":0},"m":{"j":{"a":{"p":{"X":0},"m":null}}}}},"arm":{}}`},
+	} {
+		if got := jsonOf(t, c.v); got != c.want {
+			t.Errorf("wire:\n got  %s\n want %s", got, c.want)
+		}
+	}
+	checkWireAgrees(t, out["adCB"], inTpl.V)
+	checkWireAgrees(t, out["adCA"], inMap.M["k"])
+	checkWireAgrees(t, out["adCVValHold"], inMap)
+	if got := jsonOf(t, out["adCA"].Props[0].Schema); got != adObjX {
+		t.Errorf("adCA.p:\n got  %s\n want %s", got, adObjX)
+	}
+}

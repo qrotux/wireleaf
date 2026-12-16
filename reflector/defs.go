@@ -282,8 +282,18 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		n, err = w.build(t, w.name(t), nil, at)
 	}
 	if err == nil {
-		if err = d.mapFormErr(t, n); err != nil {
-			w.promoteCut(d)
+		// A map value inside took t's reference, which stands for a value
+		// reach's form, not this one, when the census places t from one.
+		placed := n
+		if w.prev != nil && d.mapForm != nil {
+			if kind, _, _ := w.prev.placement(t); kind == fromValues {
+				placed, err = w.apartForm(t, d)
+			}
+		}
+		if err == nil {
+			if err = d.mapFormErr(t, placed); err != nil {
+				w.promoteCut(d)
+			}
 		}
 	}
 	delete(w.skip, t)

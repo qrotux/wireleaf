@@ -140,6 +140,11 @@ type facts struct {
 	// of them is emitted as built.
 	zero, fresh, hidden, plain map[reflect.Type]bool
 	plainIn                    map[reflect.Type]map[reflect.Type]bool
+	// zeroIn is plainIn without the reaches met inside T's own value form,
+	// which take T's reference whatever form T is placed from; zeroPlain is
+	// plain settled from it.
+	zeroIn    map[reflect.Type]map[reflect.Type]bool
+	zeroPlain map[reflect.Type]bool
 	// formIn holds, by the context a map-value form is built in, the
 	// contexts whose reaches took that form.
 	formIn map[reflect.Type]map[reflect.Type]bool
@@ -210,6 +215,7 @@ func newFacts() *facts {
 		forms: map[reflect.Type]map[string]formRec{}, zeroFailed: map[reflect.Type]bool{},
 		failed: map[reflect.Type]bool{}, cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
 		rejects: map[reflect.Type]*methodFailure{}, plainIn: map[reflect.Type]map[reflect.Type]bool{},
+		zeroIn:   map[reflect.Type]map[reflect.Type]bool{},
 		formIn:   map[reflect.Type]map[reflect.Type]bool{},
 		mapNodes: map[reflect.Type]bool{},
 	}
@@ -242,39 +248,6 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			f.fresh[e.t] = true
 		}
 	}
-	// A plain reach met only inside definitions that are never emitted, or
-	// emitted only because of such reaches, does not give T a definition of
-	// another form than its map-value one. A value reach may take T's
-	// definition as built, so one met where it counts makes T's own reaches
-	// count too, and a map-value form counts where a reach that counts takes
-	// it.
-	valueIn := map[reflect.Type]map[reflect.Type]bool{}
-	for _, r := range f.recs {
-		if valueIn[r.t] == nil {
-			valueIn[r.t] = map[reflect.Type]bool{}
-		}
-		valueIn[r.t][r.ctx] = true
-	}
-	plain, valued, formed := map[reflect.Type]bool{}, map[reflect.Type]bool{}, map[reflect.Type]bool{}
-	counts := func(c reflect.Type) bool {
-		return c == nil || !f.mapNodes[c] && mapFormOf(c) == nil || plain[c] || valued[c] || formed[c]
-	}
-	for grown := true; grown; {
-		grown = false
-		for _, met := range []struct {
-			in  map[reflect.Type]map[reflect.Type]bool
-			set map[reflect.Type]bool
-		}{{f.plainIn, plain}, {valueIn, valued}, {f.formIn, formed}} {
-			for t, ctxs := range met.in {
-				for c := range ctxs {
-					if !met.set[t] && counts(c) {
-						met.set[t], grown = true, true
-					}
-				}
-			}
-		}
-	}
-	f.plain, f.valued = plain, valued
 	for _, r := range f.recs {
 		if !walked[r.ctx] {
 			continue
@@ -286,6 +259,46 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			f.forms[r.t][r.key] = r
 		}
 	}
+	// A plain reach met only inside definitions that are never emitted, or
+	// emitted only because of such reaches, does not give T a definition of
+	// another form than its map-value one. A value reach may take T's
+	// definition as built when T is placed from its zero receiver, so one met
+	// where it counts makes T's own reaches count too, and a map-value form
+	// counts where a reach that counts takes it.
+	valueIn := map[reflect.Type]map[reflect.Type]bool{}
+	for _, r := range f.recs {
+		if valueIn[r.t] == nil {
+			valueIn[r.t] = map[reflect.Type]bool{}
+		}
+		valueIn[r.t][r.ctx] = true
+	}
+	plain, valued, formed := map[reflect.Type]bool{}, map[reflect.Type]bool{}, map[reflect.Type]bool{}
+	zeroPlain := map[reflect.Type]bool{}
+	counts := func(c reflect.Type) bool {
+		switch {
+		case c == nil || !f.mapNodes[c] && mapFormOf(c) == nil || formed[c]:
+			return true
+		case len(f.forms[c]) > 0:
+			return f.zeroReached(c, zeroPlain) && !f.zeroFailed[c]
+		}
+		return plain[c] || valued[c]
+	}
+	for grown := true; grown; {
+		grown = false
+		for _, met := range []struct {
+			in  map[reflect.Type]map[reflect.Type]bool
+			set map[reflect.Type]bool
+		}{{f.plainIn, plain}, {f.zeroIn, zeroPlain}, {valueIn, valued}, {f.formIn, formed}} {
+			for t, ctxs := range met.in {
+				for c := range ctxs {
+					if !met.set[t] && counts(c) {
+						met.set[t], grown = true, true
+					}
+				}
+			}
+		}
+	}
+	f.plain, f.valued, f.zeroPlain = plain, valued, zeroPlain
 	// Each rejected reach is also one of the new reaches noted. The least
 	// method name picks one failure, whatever the order of the reaches.
 	fresh, rejected := map[reflect.Type]int{}, map[reflect.Type]int{}
@@ -315,6 +328,16 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 
 // notePlain records a plain reach of t in the definition being built.
 func (w *walker) notePlain(t reflect.Type) {
+	w.noteRef(t)
+	if w.facts.zeroIn[t] == nil {
+		w.facts.zeroIn[t] = map[reflect.Type]bool{}
+	}
+	w.facts.zeroIn[t][w.ctx] = true
+}
+
+// noteRef records a reach of t that takes t's usual reference, whatever form
+// t is placed from, in the definition being built.
+func (w *walker) noteRef(t reflect.Type) {
 	w.facts.plain[t] = true
 	if w.facts.plainIn[t] == nil {
 		w.facts.plainIn[t] = map[reflect.Type]bool{}
@@ -482,13 +505,26 @@ const (
 	noComponent
 )
 
+// zeroReached reports a reach of t that takes the definition its zero
+// receiver builds. Of a type with a map-value form of its own and working
+// value reaches, only a new reach or a plain one outside its own value forms,
+// in a definition that counts, does: its other zero reaches are map values or
+// values held there, which take another form, or lie in definitions never
+// emitted.
+func (f *facts) zeroReached(t reflect.Type, plain map[reflect.Type]bool) bool {
+	if f.mapForms[t] && len(f.forms[t]) > 0 {
+		return plain[t] || f.fresh[t] || f.hidden[t]
+	}
+	return f.zero[t] || f.fresh[t] || f.hidden[t]
+}
+
 // placement is where t's definition comes from, in this order: the zero
 // receiver at a zero or new reach (without its failing methods when they
 // fail there and t has no working value reach), agreeing value reaches (the
 // least when one is met inside t's own form). Otherwise t has no component,
 // and r is its least value-reach form, if any.
 func (f *facts) placement(t reflect.Type) (placing, formRec, bool) {
-	reached := f.zero[t] || f.fresh[t] || f.hidden[t]
+	reached := f.zeroReached(t, f.zeroPlain)
 	keys := slices.Sorted(maps.Keys(f.forms[t]))
 	switch {
 	case reached && (!f.zeroFailed[t] || len(keys) == 0):
@@ -1044,6 +1080,14 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	if !other {
 		return w.mapComponent(t, path, at, d, ref)
+	}
+	if !d.building {
+		// The form is compared with the definition the census places, which
+		// may be a value reach's form rather than the zero receiver's.
+		var err error
+		if d, err = w.decide(t); err != nil {
+			return nil, err
+		}
 	}
 	if w.mapForming[t] > 0 || d.placing {
 		d.mapCut = true

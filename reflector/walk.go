@@ -435,7 +435,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// on its receiver; the census records it as a cut. One met while t's
 	// definition is being built goes on to the reference below.
 	if w.forming[t] > 0 && !d.building {
-		w.notePlain(t)
+		w.noteRef(t)
 		w.facts.cut[t] = true
 		return w.usualRef(t, d, at, site)
 	}
