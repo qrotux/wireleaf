@@ -472,7 +472,9 @@ error (see "Errors"): that nested map value has no component to refer to.
   one beyond 64 bits kept exactly, as in the JSON array form), a number by
   `strconv.ParseFloat` at the kind's size, a boolean by `strconv.ParseBool`.
   Two values JSON writes alike are an error in either form (`enum:"1,true"`
-  on a `*bool`, `enum:"1,01"` on an `int`).
+  on a `*bool`, `enum:"1,01"` on an `int`), and so is a text that starts or
+  ends with whitespace (`enum:" [1,2]"`, `enum:"a,b "`), which the JSON form
+  would skip and the comma list keep in a value.
   An array or object node takes only the JSON array form (`enum:"[[1,2]]"` on
   `[]int`); its error on a comma list points to the key that reaches its
   elements (`items.enum`, `additionalProperties.enum`, `items.items.enum`
@@ -594,6 +596,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | an integer value outside the range of the field's or element's sized Go integer kind (`default:"300"` on an `int8`, `items.default:"300"` on a `[]int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | an `enum` tag, at any prefix, comma list or JSON array, listing two values JSON writes alike (`enum:"1,true"` on a `*bool`, `enum:"1,01"` on an `int`, `enum:"1,1.0"` or `enum:"0,-0"` on a `float64`, `items.enum:"t,true"` on a `[]bool`) | `tag <k> lists <v> twice`, `<v>` the value as JSON text, `-0` written as `0` | list each value once |
 | an `enum` tag, at any prefix, that is an empty JSON array or JSON `null` (`enum:"[]"`, `enum:"null"`, `items.enum:"[]"`) | `tag <k> lists no values` | list at least one value, or drop the tag |
+| an `enum` tag, at any prefix, JSON array or comma list, whose text starts or ends with whitespace (`enum:" [1,2]"`, `enum:"[1,2] "`, `items.enum:" [1]"`, `enum:"a,b "` on a `string`); whitespace inside a JSON array is kept (`enum:"[1, 2]"`) | `tag <k> value "<v>" has surrounding spaces; write the list without them`, `<v>` the tag's text | the list without the surrounding whitespace |
 | an `examples` tag, at any prefix, whose text is JSON but not an array (`examples:"null"`, `examples:"5"`, `items.examples:"{}"`); a text that is not JSON keeps the dialect's parse error (`failed to parse examples in field <Field>: …`) | `tag <k> value <v> is not a JSON array; examples takes a JSON array of values`, `<v>` the tag's text | a JSON array (`examples:"[5]"`) |
 | a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer`, `<v>` the tag's text | a count of zero or more |
 | a `multipleOf` tag at any prefix at or below zero (`multipleOf:"0"`, `multipleOf:"-2"`) | `tag <k> value <v> is not positive`, `<v>` the tag's text | a divisor above zero |
@@ -747,7 +750,9 @@ otherwise.
   default or const cannot be written; drop the tag`;
 - an `enum` listing two values JSON writes alike, `0` and `-0` included:
   `reflector: <path>: tag <k> lists <v> twice`; an `enum` that is `[]` or
-  `null`: `reflector: <path>: tag <k> lists no values`;
+  `null`: `reflector: <path>: tag <k> lists no values`; an `enum` whose text
+  starts or ends with whitespace: `reflector: <path>: tag <k> value "<v>" has
+  surrounding spaces; write the list without them`;
 - a count below zero: `reflector: <path>: tag <k> value <v> is negative; a
   count takes a non-negative integer`; a `multipleOf` at or below zero:
   `reflector: <path>: tag <k> value <v> is not positive`; a number keyword

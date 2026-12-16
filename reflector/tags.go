@@ -356,6 +356,11 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 // written as that type. Two values JSON writes alike are refused. n is nil
 // where no element can take the values.
 func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, key, path string, nullable bool) ([]any, error) {
+	// json.Unmarshal skips the whitespace a comma list would keep in its first
+	// or last value, so neither form takes it.
+	if strings.TrimSpace(raw) != raw {
+		return nil, fmt.Errorf("reflector: %s: tag %s value %q has surrounding spaces; write the list without them", path, key, raw)
+	}
 	var out []any
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
 		// An empty enum, or "null", which decodes to a nil slice, admits no
