@@ -17,6 +17,7 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -40,14 +41,17 @@ jobs:
           failed=()
           for path in "${paths[@]}"; do
             # curl prints 000 when the request itself fails; every status but 200, 404 and 410 fails the job once all paths are probed.
-            status=$(curl -sS -o "$body" -w '%{http_code}' "https://proxy.golang.org/$path/@latest") || true
+            status=$(curl -sS --max-time 30 -o "$body" -w '%{http_code}' "https://proxy.golang.org/$path/@latest") || true
             echo "$status $path"
             case "$status" in
               404 | 410) continue ;;
               200) ;;
               *) failed+=("$path: proxy status $status"); continue ;;
             esac
-            version=$(jq -r '.Version' "$body")
+            if ! version=$(jq -er '.Version' "$body"); then
+              failed+=("$path: no version in the @latest response")
+              continue
+            fi
             title="New major version: $path"
             # Search matches loosely (pgx/v6 also finds pgx/v60), so only an exact title counts; a closed issue counts too and is not reopened.
             if ! titles=$(gh issue list --state all --limit 100 --search "in:title \"$path\"" --json title --jq '.[].title'); then
@@ -67,7 +71,7 @@ jobs:
               echo "would open $title ($version)"
               printf '%s\n' "$issue_body"
             else
-              gh issue create --title "$title" --body "$issue_body"
+              gh issue create --title "$title" --body "$issue_body" || failed+=("$path: issue create failed")
             fi
           done
           if ((${#failed[@]})); then
