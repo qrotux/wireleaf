@@ -796,7 +796,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	if c.enum, c.names, err = w.reachEnum(n, et, tag, pre, val, n.Types, site, nullable); err != nil {
 		return nil, err
 	}
-	if len(c.enum) == 0 && s != nil && pointers(et) > 1 && w.rejected(apidoc.DerefType(et), retried) {
+	if len(c.enum) == 0 && s != nil && (pointers(et) > 1 || w.hidden > 0) && w.rejected(apidoc.DerefType(et), retried) {
 		c.enum, c.names = w.rejectedEnum(apidoc.DerefType(et))
 	}
 	return finish(n, c, path)
@@ -827,12 +827,12 @@ func valuesReplaced(t reflect.Type) bool {
 	return false
 }
 
-// rejectedEnum is t's own enum on an inline element behind two pointers whose
-// $ref the field's tags rejected: the methods work, so the values stand, as
-// t's definition has already judged them. A type whose definition the values
-// do not settle keeps its kind without them: sub-schema arms or a Preparer
-// replace them, and a MarshalJSON writes them as their own JSON type (see
-// "Flipped nodes" in docs/reflector.md).
+// rejectedEnum is t's own enum on an inline element, behind two pointers or
+// inside a tagged unexported embed, whose $ref the field's tags rejected: the
+// methods work, so the values stand, as t's definition has already judged
+// them. A type whose definition the values do not settle keeps its kind
+// without them: sub-schema arms or a Preparer replace them, and a MarshalJSON
+// writes them as their own JSON type (see "Flipped nodes" in docs/reflector.md).
 func (w *walker) rejectedEnum(t reflect.Type) ([]any, []string) {
 	if valuesReplaced(t) {
 		return nil, nil

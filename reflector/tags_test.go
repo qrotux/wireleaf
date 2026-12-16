@@ -1191,3 +1191,108 @@ func TestTwoPointerElementKeepsEnum(t *testing.T) {
 			`reflector: tpText: reflector_test.tpText.Enum value "x" is not an integer, the JSON type the type is written as; return values of that type`, true},
 	})
 }
+
+// thPT's pointer-only MarshalText gives its holders another form inside a map
+// value, which walks the tagged embed there inline; without it the embed's own
+// definition refuses the items tag.
+type (
+	thE   int
+	thN   int
+	thArm int
+	thPT  struct{ X int }
+
+	thSlice struct {
+		A []thE `json:"a" items.maximum:"5"`
+		P thPT  `json:"p"`
+	}
+	thSliceOuter struct {
+		thSlice `json:"in"`
+	}
+	thSliceRoot struct {
+		M map[string]thSliceOuter `json:"m"`
+		E thE                     `json:"e"`
+	}
+
+	thPtr struct {
+		A []*thE `json:"a" items.maximum:"5"`
+		P thPT   `json:"p"`
+	}
+	thPtrOuter struct {
+		thPtr `json:"in"`
+	}
+	thPtrRoot struct {
+		M map[string]thPtrOuter `json:"m"`
+		E thE                   `json:"e"`
+	}
+
+	thMap struct {
+		A map[string]thE `json:"a" additionalProperties.maximum:"5"`
+		P thPT           `json:"p"`
+	}
+	thMapOuter struct {
+		thMap `json:"in"`
+	}
+	thMapRoot struct {
+		M map[string]thMapOuter `json:"m"`
+		E thE                   `json:"e"`
+	}
+
+	thNamed struct {
+		A []thN `json:"a" items.maximum:"5"`
+		P thPT  `json:"p"`
+	}
+	thNamedOuter struct {
+		thNamed `json:"in"`
+	}
+	thNamedRoot struct {
+		M map[string]thNamedOuter `json:"m"`
+		E thN                     `json:"e"`
+	}
+
+	thArms struct {
+		A []thArm `json:"a" items.maximum:"5"`
+		P thPT    `json:"p"`
+	}
+	thArmsOuter struct {
+		thArms `json:"in"`
+	}
+	thArmsRoot struct {
+		M map[string]thArmsOuter `json:"m"`
+		E thArm                  `json:"e"`
+	}
+)
+
+func (thE) Enum() []any                    { return []any{1, 2} }
+func (thN) NamedEnum() ([]any, []string)   { return []any{1, 2}, []string{"a", "b"} }
+func (thArm) Enum() []any                  { return []any{1, 2} }
+func (thArm) JSONSchemaOneOf() []any       { return []any{"", 0} }
+func (*thPT) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+// TestHiddenEmbedElementKeepsEnum pins that an element retried inline inside a
+// tagged unexported embed reached through a map value keeps its type's Enum or
+// NamedEnum values, as behind two pointers, unless sub-schema arms replace them.
+func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
+	doc := func(root, elem, def, a string) string {
+		return `{"` + elem + `":` + def + `,"` + root + `":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
+			`{"type":"object","properties":{"in":{"type":"object","properties":{"a":` + a +
+			`,"p":{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]}},"required":["a","p"]}},"required":["in"]}},` +
+			`"e":{"$ref":"#/components/schemas/` + elem + `"}},"required":["m","e"]}}`
+	}
+	const (
+		thEDef   = `{"type":"integer","enum":[1,2],"format":"int64"}`
+		thNDef   = `{"type":"integer","enum":[1,2],"format":"int64","x-enum-names":["a","b"]}`
+		thArmDef = `{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]}`
+	)
+	checkReaches(t, []reachCase{
+		{"slice", roots(reflect.TypeFor[thSliceRoot]()), doc("thSliceRoot", "thE", thEDef,
+			`{"type":["array","null"],"items":{"type":"integer","enum":[1,2],"maximum":5,"format":"int64"}}`), false},
+		{"slice of pointers", roots(reflect.TypeFor[thPtrRoot]()), doc("thPtrRoot", "thE", thEDef,
+			`{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"maximum":5,"format":"int64"}}`), false},
+		{"map", roots(reflect.TypeFor[thMapRoot]()), doc("thMapRoot", "thE", thEDef,
+			`{"type":["object","null"],"additionalProperties":{"type":"integer","enum":[1,2],"maximum":5,"format":"int64"}}`), false},
+		{"named values", roots(reflect.TypeFor[thNamedRoot]()), doc("thNamedRoot", "thN", thNDef,
+			`{"type":["array","null"],"items":{"type":"integer","enum":[1,2],"maximum":5,"format":"int64","x-enum-names":["a","b"]}}`), false},
+		{"arms replace the values", roots(reflect.TypeFor[thArmsRoot]()), doc("thArmsRoot", "thArm", thArmDef,
+			`{"type":["array","null"],"items":{"type":"integer","maximum":5,"format":"int64"}}`), false},
+	})
+}

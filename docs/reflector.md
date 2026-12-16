@@ -685,7 +685,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 | Input | Error | Fix |
 | --- | --- | --- |
-| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error); the inline element keeps the type's `Enum()`/`NamedEnum()` values, null added, unless an `enum` tag under its prefix replaces them, the type has sub-schema arms (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`) or a Preparer, whose definition does not write them, or the type is flipped (see "Flipped nodes"), and a tag beside them is written, not judged by them (`[]**E` with `items.maximum:"1"`, `E`'s `Enum()` returning `1` and `2`, writes `"enum":[1,2,null]` and `"maximum":1`) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
+| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers, or inside a tagged unexported embed, the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error); the inline element keeps the type's `Enum()`/`NamedEnum()` values, null added where the element admits it, unless an `enum` tag under its prefix replaces them, the type has sub-schema arms (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`) or a Preparer, whose definition does not write them, or the type is flipped (see "Flipped nodes"), and a tag beside them is written, not judged by them (`[]**E` with `items.maximum:"1"`, `E`'s `Enum()` returning `1` and `2`, writes `"enum":[1,2,null]` and `"maximum":1`) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
 | a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
 | a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
 | swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
@@ -971,7 +971,8 @@ A method that panics, returns an error or declares something the IR refuses
 
 - behind two or more pointers, or inside a tagged unexported embed, `T` is
   described there without its methods, with no error, except that an element
-  behind two pointers whose tags rejected its `$ref` keeps its
+  behind two pointers, or inside a tagged unexported embed, whose tags
+  rejected its `$ref` keeps its
   `Enum()`/`NamedEnum()` values unless `T` has sub-schema arms or a Preparer
   or is flipped (see "Errors");
 - a Preparer, `Description`, `Title` or sub-schema exposer that works at
