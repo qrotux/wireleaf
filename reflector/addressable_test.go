@@ -308,12 +308,28 @@ func (adIfArm) JSONSchemaOneOf() []any {
 	return []any{adIfTpl{V: adPU{}}, adIfTpl{V: adInPU{}}, adIfTpl{V: map[string]adPU{"k": {}}}}
 }
 
+// adIfSliceArm's template holds a slice of maps in an interface: the slice
+// elements are addressable, but still inside the held value.
+type (
+	adIfSliceArm    struct{}
+	adIfSliceHolder struct {
+		A adIfSliceArm `json:"a"`
+	}
+)
+
+func (adIfSliceArm) JSONSchemaOneOf() []any {
+	return []any{adIfTpl{V: []map[string]adPU{{"k": {}}}}}
+}
+
 // TestHeldValueLabels pins that a value an interface holds is never reported
-// for its unmarshal method: decoding into an interface never calls it.
+// for its unmarshal method, behind a slice element too: decoding into an
+// interface never calls it.
 func TestHeldValueLabels(t *testing.T) {
 	limitStack(t)
-	if err := strictErr(t, &reflector.Reflector{}, reflect.TypeFor[adIfHolder]()); err != nil {
-		t.Errorf("%v", err)
+	for _, root := range []reflect.Type{reflect.TypeFor[adIfHolder](), reflect.TypeFor[adIfSliceHolder]()} {
+		if err := strictErr(t, &reflector.Reflector{}, root); err != nil {
+			t.Errorf("%v: %v", root, err)
+		}
 	}
 }
 
