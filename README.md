@@ -1029,11 +1029,11 @@ Known, deliberate limits — read these before porting an existing huma service.
   `other.json#/X` or `other.json`) is refused where wireleaf first reads it,
   and the error names the fix: copy that schema into the document and
   reference it by name. A declared schema or a Preparer's result gives
-  `<pkg.Type> declares $ref "<ref>" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>"`;
+  `<pkg.Type> declares $ref "<ref>" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>"`;
   a `ref` tag target that is a URI or a path, a `RawFragment`, `Set` or
-  `OpaqueFragment` `$ref`, and a `RefTo` or `Schema.Ref` target that holds a
-  scheme or a fragment end with
-  `copy that schema into the document with Components.Add or RawFragment and reference it by name`,
+  `OpaqueFragment` `$ref`, and a `RefTo` or `Schema.Ref` target that is a URI
+  or a path end with
+  `copy that schema into the document with Components.Add(<Name>, RawFragment(...)) and reference it by name`,
   which the reflector's tag error spells `apidoc.RawFragment`. `Components.ExternalRefs`
   whitelists component names of the same document, not other documents. See
   [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries)

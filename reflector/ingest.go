@@ -811,7 +811,7 @@ func refErr(ref, path string, in ingestion) error {
 		if in.prepared {
 			form += ` or "` + apidoc.RefPrefix + `<Name>"`
 		}
-		return pathErrorf(path, "%v declares $ref %q into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as %s",
+		return pathErrorf(path, "%v declares $ref %q into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as %s",
 			in.owner, ref, form)
 	}
 	form := `"` + defPrefix + `<Name>"`

@@ -143,7 +143,9 @@ func (s Schema) NoFormat(keys ...string) Schema {
 
 // Ref REPLACES a property with a bare $ref to a named component.
 func (s Schema) Ref(key, component string) Schema {
-	s.mustProp(key).Schema = newRef(component)
+	p := s.mustProp(key)
+	mustRefTarget(fmt.Sprintf("Ref(%q)", key), component)
+	p.Schema = newRef(component)
 	return s
 }
 
@@ -612,8 +614,21 @@ func toInt(v any) (int, bool) {
 // constructors / combinators
 // ---------------------------------------------------------------------------
 
+// mustRefTarget panics when component, a $ref target the DSL takes as a
+// name, is a reference into another document. A bare name is a relative
+// reference too, so only a scheme, a path or a fragment marks one; past this
+// point a target is indistinguishable from a stripped pointer's rest.
+func mustRefTarget(caller, component string) {
+	if schemaref.External(component) && strings.ContainsAny(component, ":/#") {
+		panic(fmt.Sprintf("apidoc: %s: %v %q: a $ref into another document, %s", caller, ErrInvalidComponentName, component, externalRefFix))
+	}
+}
+
 // RefTo is a bare $ref to a named component.
-func RefTo(component string) Schema { return Schema{n: newRef(component)} }
+func RefTo(component string) Schema {
+	mustRefTarget("RefTo", component)
+	return Schema{n: newRef(component)}
+}
 
 // StringEnum is a string enum over values, in declaration order.
 func StringEnum[S ~string](values ...S) Schema {

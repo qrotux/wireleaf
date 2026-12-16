@@ -573,11 +573,12 @@ func TestComponentsTypeOf(t *testing.T) {
 // TestRefIntoAnotherDocumentNamesFix pins that a $ref into another document is
 // refused where apidoc first sees it, with the working fix named: a
 // RawFragment or Set $ref and an opaque fragment's when the fragment is built,
-// a RefTo or Schema.Ref target holding a scheme or a fragment when the
-// component is registered. A same-document pointer that names no component
-// keeps the name refusal, and "other.json" handed to RefTo is a component name.
+// a RefTo or Schema.Ref target holding a scheme, a path or a fragment when it
+// is handed over. A same-document pointer that names no component keeps the
+// name refusal at registration, whatever its rest holds, and "other.json"
+// handed to RefTo is a component name.
 func TestRefIntoAnotherDocumentNamesFix(t *testing.T) {
-	const fix = `, which wireleaf does not resolve; copy that schema into the document with Components.Add or RawFragment and reference it by name`
+	const fix = `, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, RawFragment(...)) and reference it by name`
 	panicText := func(fn func()) (got string) {
 		defer func() { got = fmt.Sprint(recover()) }()
 		fn()
@@ -608,23 +609,30 @@ func TestRefIntoAnotherDocumentNamesFix(t *testing.T) {
 		}
 	}
 
-	for _, ref := range []string{"https://example.com/s.json#/X", "other.json#/X", "urn:x"} {
-		want := `apidoc: component "Holder": $ref: invalid component name "` + ref + `": a $ref into another document` + fix
-		for name, s := range map[string]Schema{
-			"RefTo":      RefTo(ref),
-			"Schema.Ref": RawFragment(map[string]any{"type": "object", "properties": map[string]any{"p": map[string]any{"type": "string"}}}).Ref("p", ref),
+	for _, ref := range []string{"https://example.com/s.json#/X", "other.json#/X", "urn:x", "dir/other.json"} {
+		tail := `: invalid component name "` + ref + `": a $ref into another document` + fix
+		for name, fn := range map[string]func(){
+			"RefTo": func() { RefTo(ref) },
+			"Ref": func() {
+				RawFragment(map[string]any{"type": "object", "properties": map[string]any{"p": map[string]any{"type": "string"}}}).Ref("p", ref)
+			},
 		} {
-			err := NewComponents().RegisterReflected("Holder", s.IR(), nil)
-			if err == nil || err.Error() != want || !errors.Is(err, ErrInvalidComponentName) {
-				t.Errorf("%s %s: err = %v, want %q wrapping ErrInvalidComponentName", name, ref, err, want)
+			want := `apidoc: RefTo` + tail
+			if name == "Ref" {
+				want = `apidoc: Ref("p")` + tail
 			}
-			if got := panicText(func() { NewComponents().Add("Holder", s) }); got != want {
-				t.Errorf("%s %s: Add panic = %q, want %q", name, ref, got, want)
+			if got := panicText(fn); got != want {
+				t.Errorf("%s %s: panic = %q, want %q", name, ref, got, want)
 			}
 		}
 	}
 
-	for ref, name := range map[string]string{"#/definitions/X": "#/definitions/X", RefPrefix + "A/properties/b": "A/properties/b"} {
+	for ref, name := range map[string]string{
+		"#/definitions/X":            "#/definitions/X",
+		RefPrefix + "A/properties/b": "A/properties/b",
+		RefPrefix + "a:b":            "a:b",
+		RefPrefix + "other.json#/X":  "other.json#/X",
+	} {
 		err := NewComponents().RegisterReflected("Holder", RawFragment(map[string]any{"$ref": ref}).IR(), nil)
 		if want := `apidoc: component "Holder": $ref: invalid component name "` + name + `": want ^[a-zA-Z0-9._-]+$`; err == nil || err.Error() != want {
 			t.Errorf("%s: err = %v, want %q", ref, err, want)
@@ -642,5 +650,23 @@ func TestRefIntoAnotherDocumentNamesFix(t *testing.T) {
 
 	if got := RefTo("other.json").Map()["$ref"]; got != RefPrefix+"other.json" {
 		t.Errorf(`RefTo("other.json") = %v, want a component reference`, got)
+	}
+}
+
+// TestCopiedSchemaResolves pins the fix a refused $ref into another document
+// names: the schema copied in under a component name resolves from a typed
+// $ref, an opaque fragment's and RefTo alike.
+func TestCopiedSchemaResolves(t *testing.T) {
+	c := NewComponents()
+	c.Add("Ext", RawFragment(map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "string"}}}))
+	c.Add("Typed", RawFragment(map[string]any{"type": "object", "properties": map[string]any{"e": map[string]any{"$ref": RefPrefix + "Ext"}}}))
+	opaque, err := OpaqueFragment(json.RawMessage(`{"not":{"$ref":"#/components/schemas/Ext"}}`))
+	if err != nil {
+		t.Fatalf("OpaqueFragment: %v", err)
+	}
+	c.Add("Opaque", opaque)
+	c.Add("Named", RefTo("Ext"))
+	if err := c.Verify(); err != nil {
+		t.Errorf("Verify = %v, want nil", err)
 	}
 }

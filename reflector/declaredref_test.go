@@ -221,7 +221,7 @@ func TestDataRefIsNotARef(t *testing.T) {
 // the working fix named, as a typed node and inside an opaque fragment,
 // whether the declarer is a root or held in a field.
 func TestDeclaredRefIntoAnotherDocumentNamesFix(t *testing.T) {
-	const tail = ` into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>"`
+	const tail = ` into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>"`
 	t.Cleanup(func() { drSchema = "" })
 	for _, ref := range []string{
 		"https://example.com/s.json#/X",
@@ -263,14 +263,14 @@ type (
 // reference into another document is refused at the field with the working
 // fix named, still wrapping apidoc.ErrInvalidComponentName.
 func TestRefTagIntoAnotherDocumentNamesFix(t *testing.T) {
-	const fix = `: a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it by name`
+	const fix = `: a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it by name`
 	for _, c := range []struct {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[drTagURI](), `reflector: drTagURI.v: tag ref: invalid component name "https://example.com/s.json"` + fix},
-		{reflect.TypeFor[drTagItems](), `reflector: drTagItems.v: tag items.ref: invalid component name "other.json#/X"` + fix},
-		{reflect.TypeFor[drTagValues](), `reflector: drTagValues.v: tag additionalProperties.ref: invalid component name "dir/other.json"` + fix},
+		{reflect.TypeFor[drTagURI](), `reflector: drTagURI.v: tag ref: apidoc: invalid component name "https://example.com/s.json"` + fix},
+		{reflect.TypeFor[drTagItems](), `reflector: drTagItems.v: tag items.ref: apidoc: invalid component name "other.json#/X"` + fix},
+		{reflect.TypeFor[drTagValues](), `reflector: drTagValues.v: tag additionalProperties.ref: apidoc: invalid component name "dir/other.json"` + fix},
 	} {
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
 		if err == nil || err.Error() != c.want || !errors.Is(err, apidoc.ErrInvalidComponentName) {

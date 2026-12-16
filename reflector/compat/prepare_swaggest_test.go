@@ -551,7 +551,7 @@ func TestPreparerRefIntoAnotherDocumentNamesFix(t *testing.T) {
 			{reflect.TypeFor[prExtRef](), "compat.prExtRef"},
 			{reflect.TypeFor[prExtNot](), "compat.prExtNot"},
 		} {
-			want := c.owner + ` declares $ref "` + ref + `" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>" or "#/components/schemas/<Name>"`
+			want := c.owner + ` declares $ref "` + ref + `" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>" or "#/components/schemas/<Name>"`
 			if _, err := reflectWith(t, &reflector.Reflector{}, c.root); err == nil || !strings.HasSuffix(err.Error(), want) {
 				t.Errorf("%v %s: err = %v, want it to end with %q", c.root, ref, err, want)
 			}

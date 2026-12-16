@@ -166,7 +166,7 @@ A `$ref` names a component of the same document: the IR keeps the component
 name and writes `RefPrefix` at serialization, and huma's validator resolves
 only `#/components/schemas/`. A `$ref` into another document is therefore
 refused where apidoc first reads it, each error ending with the working fix
-`copy that schema into the document with Components.Add or RawFragment and reference it by name`:
+`copy that schema into the document with Components.Add(<Name>, RawFragment(...)) and reference it by name`:
 
 - a fragment `$ref` (`RawFragment`, `Set`) that does not start with `#`
   (`https://example.com/s.json#/X`, `other.json#/X`, `other.json`): the
@@ -176,17 +176,17 @@ refused where apidoc first reads it, each error ending with the working fix
 - the same `$ref` at a schema position of opaque bytes (`OpaqueFragment`, or
   a `RawFragment` that folds into one): `OpaqueFragment` returns
   `apidoc: opaque schema fragment $ref "<ref>" points into another document, which wireleaf does not resolve; …`;
-- a typed `$ref` target (`RefTo`, `Schema.Ref`, `IRNode.Ref`) that does not
-  start with `#` and holds a scheme or a fragment (a `:` or a `#`):
-  registration refuses it with
-  `apidoc: component "<Owner>": $ref: invalid component name "<target>": a $ref into another document, which wireleaf does not resolve; …`,
-  wrapping `ErrInvalidComponentName`. Another target outside the name pattern
-  keeps the name refusal, a `/` included, since the rest of a
-  `#/components/schemas/A/properties/b` pointer holds one.
-  `RefTo("other.json")` is the component name `other.json`.
+- a `RefTo` or `Schema.Ref` target that does not start with `#` and holds a
+  scheme, a path or a fragment (a `:`, `/` or `#`): the call panics with
+  `apidoc: RefTo: invalid component name "<target>": a $ref into another document, which wireleaf does not resolve; …`
+  (`apidoc: Ref("<key>"): …` for `Schema.Ref`). `RefTo("other.json")` is the
+  component name `other.json`.
 
-A `#` pointer that is not a component path (`#/definitions/X`) keeps the name
-refusal, or, inside opaque bytes, `Verify`'s unresolved report.
+A `#` pointer that is not a component path (`#/definitions/X`,
+`#/components/schemas/a:b`) keeps the name refusal at registration, whatever
+its rest holds, or, inside opaque bytes, `Verify`'s unresolved report; so does
+an `IRNode.Ref` set directly, which registration cannot tell from a pointer's
+rest.
 
 `RawFragment` conversion rule: a fragment made only of keywords the IR models
 parses into a typed node; any standard-but-untyped keyword (`if`,

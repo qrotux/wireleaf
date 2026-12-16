@@ -234,7 +234,7 @@ func refTagCheck(ref, key, path string) error {
 	// A bare component name is a relative reference too, so only a scheme, a
 	// path or a fragment marks a target in another document.
 	if schemaref.External(ref) && strings.ContainsAny(ref, ":/#") {
-		return pathErrorf(path, "tag %s: %w %q: a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it by name",
+		return pathErrorf(path, "tag %s: apidoc: %w %q: a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it by name",
 			key, apidoc.ErrInvalidComponentName, ref)
 	}
 	if err := apidoc.ValidateComponentName(refTagName(ref)); err != nil {

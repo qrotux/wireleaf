@@ -18,9 +18,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strings"
-
-	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // Components is a registry of named doc component fragments plus the two type
@@ -274,7 +271,7 @@ func ValidateComponentName(name string) error {
 
 // externalRefFix names the working fix for a $ref into another document,
 // which the document's component names cannot reach.
-const externalRefFix = "which wireleaf does not resolve; copy that schema into the document with Components.Add or RawFragment and reference it by name"
+const externalRefFix = "which wireleaf does not resolve; copy that schema into the document with Components.Add(<Name>, RawFragment(...)) and reference it by name"
 
 // externalRefErr refuses a $ref into another document met in a fragment.
 func externalRefErr(where, ref string) error {
@@ -324,12 +321,6 @@ func validateComponent(name string, n *IRNode) error {
 		}
 		if cur.Ref != "" {
 			if err := invalidName(cur.Ref); err != nil {
-				// The name may be a "#/components/schemas/" pointer's rest,
-				// which can hold a '/', so only a scheme or a fragment marks
-				// a target in another document.
-				if schemaref.External(cur.Ref) && strings.ContainsAny(cur.Ref, ":#") {
-					err = fmt.Errorf("%w %q: a $ref into another document, %s", ErrInvalidComponentName, cur.Ref, externalRefFix)
-				}
 				return fmt.Errorf("apidoc: component %q: $ref: %w", name, err)
 			}
 		}
