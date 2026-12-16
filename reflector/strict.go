@@ -42,26 +42,20 @@ var strictLabelText = [...]string{
 // marks a scalar typed by its Enum values there, whose node describes what
 // its JSON writer writes.
 func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
-	_, lost := visibleCodec(t, k > 0 || at.addressable)
 	full := jsonshape.CodecOf(t)
+	written := full.Writer(k > 0 || at.addressable)
 	switch {
-	case jsonWriter(t, k > 0 || at.addressable) && !flipped && t != bigIntType:
+	case written == jsonshape.JSONWriter && !flipped && t != bigIntType:
 		// A big.Int's node is the integer its MarshalJSON writes.
 		return labelMarshaler
-	case flipped:
-		// Through a value encoding/json bypasses only a pointer MarshalJSON; a
-		// pointer MarshalText beside a value MarshalJSON is never called.
-		if k == 0 && at.assumed && full.MarshalJSON == jsonshape.PointerMethod {
-			return labelPointerCodec
-		}
-		return labelNone
-	case k == 0 && at.assumed &&
-		(full.MarshalJSON == jsonshape.PointerMethod || full.MarshalText == jsonshape.PointerMethod):
+	case k == 0 && at.assumed && pointerWriter(t):
 		return labelPointerCodec
-	case k == 0 && !at.addressable && !at.held && lost &&
+	case flipped:
+		return labelNone
+	case k == 0 && !at.addressable && !at.held && written == jsonshape.NoWriter && full.Writer(true) != jsonshape.NoWriter &&
 		(full.UnmarshalJSON != jsonshape.NoMethod || full.UnmarshalText != jsonshape.NoMethod):
 		return labelMapValue
-	case full.MarshalJSON == jsonshape.NoMethod && full.MarshalText == jsonshape.NoMethod &&
+	case full.Writer(true) == jsonshape.NoWriter &&
 		full.UnmarshalJSON == jsonshape.NoMethod && full.UnmarshalText != jsonshape.NoMethod &&
 		t.Kind() != reflect.String && (t.Kind() != reflect.Slice || !base64Slice(t)):
 		// A string kind or a base64 byte slice writes the JSON string it reads.

@@ -48,36 +48,25 @@ type reach struct {
 	parent *apidoc.IRNode
 }
 
-// visibleCodec is t's codec with the pointer-receiver write methods
-// encoding/json cannot call cleared, when visible is false. lost reports that
-// t had a write method and none is left, so encoding/json writes its kind or
-// fields.
-func visibleCodec(t reflect.Type, visible bool) (c jsonshape.Codec, lost bool) {
-	c = jsonshape.CodecOf(t)
-	if visible {
-		return c, false
-	}
-	had := c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod
-	if c.MarshalJSON == jsonshape.PointerMethod {
-		c.MarshalJSON = jsonshape.NoMethod
-	}
-	if c.MarshalText == jsonshape.PointerMethod {
-		c.MarshalText = jsonshape.NoMethod
-	}
-	return c, had && c.MarshalJSON == jsonshape.NoMethod && c.MarshalText == jsonshape.NoMethod
-}
-
-// textString reports a type with a visible MarshalText and no JSON writer
-// encoding/json calls: it writes the string MarshalText returns.
+// textString reports a type encoding/json writes at a reach as the string
+// its AppendText or MarshalText returns.
 func textString(t reflect.Type, visible bool) bool {
-	c, _ := visibleCodec(t, visible)
-	return c.MarshalText != jsonshape.NoMethod && !jsonWriter(t, visible)
+	return jsonshape.CodecOf(t).Writer(visible) == jsonshape.TextWriter
 }
 
 // jsonWriter reports a type encoding/json writes through its MarshalJSONTo or
 // MarshalJSON at a reach.
 func jsonWriter(t reflect.Type, visible bool) bool {
 	return jsonshape.CodecOf(t).Writer(visible) == jsonshape.JSONWriter
+}
+
+// pointerWriter reports a type whose writer at an addressable reach has a
+// pointer receiver and that a value writes as another kind of writer or as its
+// kind or fields. A value falling back to another writer of the same kind
+// writes the same JSON type, which the schema describes either way.
+func pointerWriter(t reflect.Type) bool {
+	c := jsonshape.CodecOf(t)
+	return c.Writer(true) != c.Writer(false)
 }
 
 // bigInteger reports a big.Int whose MarshalJSON is visible, which writes
@@ -142,8 +131,7 @@ func (w *walker) formDiffers(t reflect.Type, visible bool) bool {
 // hiddenDiffers is formDiffers at a reach that is not addressable; seen holds
 // the structs on the way, whose fields are already being asked.
 func (w *walker) hiddenDiffers(t reflect.Type, seen map[reflect.Type]bool) bool {
-	c := jsonshape.CodecOf(t)
-	if c.MarshalJSON == jsonshape.PointerMethod || c.MarshalText == jsonshape.PointerMethod {
+	if pointerWriter(t) {
 		return true
 	}
 	switch t.Kind() {
@@ -157,7 +145,7 @@ func (w *walker) hiddenDiffers(t reflect.Type, seen map[reflect.Type]bool) bool 
 	case reflect.Struct:
 		// A value write method writes the struct whatever its fields, and
 		// build describes the types below without reading their fields.
-		if c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod || seen[t] ||
+		if jsonshape.CodecOf(t).Writer(false) != jsonshape.NoWriter || seen[t] ||
 			declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
 			return false
 		}

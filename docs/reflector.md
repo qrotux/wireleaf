@@ -79,7 +79,7 @@ func ComponentName(t reflect.Type) string
   (nested structs still reflect to `$ref`s). Gotchas: the result goes through
   `apidoc.RawFragment`, so properties come out in **sorted-key order** and
   numbers decode as `float64` — not byte-identical to the emitter's output.
-  A struct with a visible `MarshalText` returns its string schema
+  A struct written as text (rule 6) returns its string schema
   (`{"type":"string"}`). Both **panic** on a non-struct `T` or a reflection failure: they are meant
   for registration and test time, never per-request. Reach for
   `ReflectComponents` when declaration order or exact numeric types matter.
@@ -183,9 +183,10 @@ included) without a codec method of its own, the same test that makes a field
 `{"type":["array","null"],…}` and `map[string][]byte` values are
 `{"type":["string","null"],"contentEncoding":"base64"}`. An `any` element is `{}`,
 which admits null already, unless a live value describes it; a named
-interface's reference is wrapped. A named slice or map with `MarshalJSON`,
-`MarshalText`, `AppendText` or `MarshalJSONTo` stays non-null, as a field of
-it does, except where the element is not addressable: a map value, or an array
+interface's reference is wrapped. A named slice or map with `MarshalJSON` or
+`MarshalText`, or on Go 1.27's default `encoding/json` `AppendText` or
+`MarshalJSONTo`, stays non-null, as a field of it does, except where the
+element is not addressable: a map value, or an array
 element reached from one by value, is written by its value methods only, so
 a slice or map with pointer-receiver methods alone admits null there
 (`map[string]Tags{"a": nil}` writes `{"a":null}`). A substituted element is
@@ -288,12 +289,16 @@ rule decides:
    → `{"type":"number"}`, the number it writes.
 4. **A struct whose codec comes from an embedded non-struct type** → `{}` (see
    "What Go maps to what").
-5. **A write method the position hides** (a pointer-receiver `MarshalJSON` or
-   `MarshalText` at a map value, or in an array or struct field held there by
-   value) is ignored; with no write method left, `T` is walked from its kind
-   or fields, as `encoding/json` writes it.
-6. **A text marshaler** (`big.Float`, `net.IP`: a visible `MarshalText`, no
-   JSON writer `encoding/json` calls there, see rule 8) is `{"type":"string"}`, the string it writes, at
+5. **A write method the position hides** (a pointer-receiver `MarshalJSON`,
+   `MarshalText`, or on Go 1.27's default `encoding/json` `MarshalJSONTo` or
+   `AppendText`, at a map value, or in an array or struct field held there by
+   value) is ignored; `encoding/json` calls the next write method in its order
+   (`MarshalJSONTo`, `MarshalJSON`, `AppendText`, `MarshalText`), and with no
+   write method left `T` is walked from its kind or fields, as `encoding/json`
+   writes it.
+6. **A text marshaler** (`big.Float`, `net.IP`: a visible `MarshalText`, or
+   on Go 1.27's default `encoding/json` a visible `AppendText`, and no JSON
+   writer `encoding/json` calls there, see rule 8) is `{"type":"string"}`, the string it writes, at
    every position, a **struct requested as a root** included. Such a root is
    a string component, which `SchemaFor`, edge stitching, `FieldUnion` and
    `Set` refuse with their non-object errors. `UnmarshalText` plays no part: a
@@ -302,7 +307,10 @@ rule decides:
    reports it with label 4 unless it writes a JSON string itself (see "Marshaler
    check"). A non-struct type with `MarshalJSON`,
    `MarshalText` and `UnmarshalText` (the `type Status int` enum pattern)
-   follows rule 8.
+   follows rule 8. Legacy `encoding/json` (`GOEXPERIMENT=nojsonv2`) never
+   calls `AppendText`: a type with only that write method is its Go shape
+   there (a `[4]byte` an array of 4 integers, a nil named slice `null`), and
+   the method alone is never reported.
 7. **`math/big.Int`** with a visible `MarshalJSON` is `{"type":"integer"}`, the
    number it writes, with no `format`, since it is unbounded. Where rule 5
    hides its methods (a map value, or a field held in one by value) it is the
@@ -1076,8 +1084,9 @@ combinator arm or `not` template) yields at most one label:
    writes (rule 7).
 2. `pointer-receiver codec: written as its fields when marshalled through a value`:
    a field or root reached by value, or an array element through one, whose
-   `MarshalJSON` or `MarshalText` has a pointer receiver (a `big.Int` field, a
-   struct root with a pointer `MarshalText`), outside a map value. The schema
+   write method there (rule 5) has a pointer receiver while a value is written
+   another way (a `big.Int` field, a struct root with a pointer `MarshalText`,
+   or a pointer `AppendText` on Go 1.27's default), outside a map value. The schema
    assumes `json.Marshal` gets a pointer; through a value `encoding/json`
    writes the fields instead.
 3. `pointer-receiver codec in a map value: written as its fields, read by its method`:
@@ -1090,8 +1099,8 @@ combinator arm or `not` template) yields at most one label:
    method. Fix: acknowledge it, use `map[K]*T`, or give the methods value
    receivers.
 4. `text unmarshaler: written as its kind or fields, read only from a JSON string`:
-   a type with `UnmarshalText` and none of `MarshalJSON`, `MarshalText` and
-   `UnmarshalJSON`, other than a string kind or a byte slice written as
+   a type with `UnmarshalText`, no `UnmarshalJSON` and no write method
+   `encoding/json` calls (rule 5's, of either receiver), other than a string kind or a byte slice written as
    base64, which write the JSON string they read. `encoding/json` writes its
    kind or fields, which the schema describes, but reads it only from a JSON
    string, so a body matching the document is rejected. A type whose write

@@ -13,6 +13,7 @@ import (
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/internal/corpus"
+	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -732,4 +733,84 @@ func TestAckMarshalJSONByteSlice(t *testing.T) {
 	}
 	checkWire(t, acks, root, &posField[ackBytes]{F: ackBytes{1, 2}}, `{"f":"AQI="}`)
 	checkWire(t, acks, reflect.TypeFor[posMap[ackBytes]](), posMap[ackBytes]{M: map[string]ackBytes{"a": {1, 2}}}, `{"m":{"a":"AQI="}}`)
+}
+
+// atList is a slice of int whose pointer AppendText only the v2-backed
+// encoding/json calls; legacy writes a nil atList as null.
+type atList []int
+
+func (*atList) AppendText(b []byte) ([]byte, error) { return append(b, "at"...), nil }
+
+// atPtr is a struct whose pointer AppendText only the v2-backed encoding/json
+// calls, and only where atPtr is addressable.
+type atPtr struct{ N int }
+
+func (*atPtr) AppendText(b []byte) ([]byte, error) { return append(b, "p"...), nil }
+
+// atQuad is a byte array whose AppendText only the v2-backed encoding/json
+// calls.
+type atQuad [4]byte
+
+func (atQuad) AppendText(b []byte) ([]byte, error) { return append(b, "q"...), nil }
+
+// An AppendText the linked encoding/json calls writes a string, an element of
+// a slice included; one it does not call leaves the Go shape and its null.
+func TestAppendTextAddressable(t *testing.T) {
+	root := reflect.TypeFor[posElem[atList]]()
+	want, wire := `{"PosElemAtList":{"type":"object","properties":{"s":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/atList"},{"type":"null"}]}}},"required":["s"]},`+
+		`"atList":{"type":"array","items":{"type":"integer","format":"int64"}}}`, `{"s":[null,[1]]}`
+	if jsonshape.V2() {
+		want, wire = `{"PosElemAtList":{"type":"object","properties":{"s":{"type":["array","null"],"items":{"type":"string"}}},"required":["s"]}}`, `{"s":["at","at"]}`
+	}
+	if got := walkJSON(t, nil, root); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	checkWire(t, nil, root, &posElem[atList]{S: []atList{nil, {1}}}, wire)
+
+	// A pointer AppendText is a writer like a pointer MarshalText: a field
+	// assumes a pointer, and a map value is written from its fields.
+	field, mapped := reflect.TypeFor[posField[atPtr]](), reflect.TypeFor[posMap[atPtr]]()
+	ref := `{"$ref":"#/components/schemas/atPtr"}`
+	fieldNode, mapNode, fieldWire, report := ref, ref, `{"f":{"N":0}}`, ""
+	if jsonshape.V2() {
+		fieldNode, mapNode, fieldWire, report = `{"type":"string"}`,
+			`{"type":"object","properties":{"N":{"type":"integer","format":"int64"}},"required":["N"]}`,
+			`{"f":"p"}`, marWant(marTestPkg+"atPtr ("+labelPointer+")")
+	}
+	acks := map[reflect.Type]bool{reflect.TypeFor[atPtr](): true}
+	out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, field, mapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := posNode(t, out, field, "field", ""); got != fieldNode {
+		t.Errorf("field:\n got  %s\n want %s", got, fieldNode)
+	}
+	if got, _ := posNode(t, out, mapped, "map", ""); got != mapNode {
+		t.Errorf("map value:\n got  %s\n want %s", got, mapNode)
+	}
+	if err := strictErr(t, &reflector.Reflector{}, field); report == "" && err != nil || report != "" && (err == nil || err.Error() != report) {
+		t.Errorf("strict:\n got  %v\n want %s", err, report)
+	}
+	checkWire(t, acks, field, &posField[atPtr]{}, fieldWire)
+	checkWire(t, acks, mapped, posMap[atPtr]{M: map[string]atPtr{"a": {}}}, `{"m":{"a":{"N":0}}}`)
+}
+
+// An AppendText-only type is a string where encoding/json calls the method and
+// its Go shape elsewhere, at every reach, and never reported.
+func TestAppendTextOnly(t *testing.T) {
+	field, mapped := reflect.TypeFor[posField[atQuad]](), reflect.TypeFor[posMap[atQuad]]()
+	want, fieldWire, mapWire := `{"PosFieldAtQuad":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/atQuad"}},"required":["f"]},`+
+		`"PosMapAtQuad":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/atQuad"}}},"required":["m"]},`+
+		`"atQuad":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"integer","minimum":0,"maximum":255,"format":"uint8"}}}`,
+		`{"f":[1,2,3,4]}`, `{"m":{"a":[1,2,3,4]}}`
+	if jsonshape.V2() {
+		want, fieldWire, mapWire = `{"PosFieldAtQuad":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]},`+
+			`"PosMapAtQuad":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"type":"string"}}},"required":["m"]}}`,
+			`{"f":"q"}`, `{"m":{"a":"q"}}`
+	}
+	if got := walkJSON(t, nil, field, mapped); got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	checkWire(t, nil, field, &posField[atQuad]{F: atQuad{1, 2, 3, 4}}, fieldWire)
+	checkWire(t, nil, mapped, posMap[atQuad]{M: map[string]atQuad{"a": {1, 2, 3, 4}}}, mapWire)
 }

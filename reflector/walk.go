@@ -448,8 +448,8 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// A value that is not addressable, with no write method left, is written
 	// as its kind or fields in a form of its own, which may hold the same
 	// value again.
-	if c, _ := visibleCodec(t, false); !at.addressable && k == 0 && c.MarshalJSON == jsonshape.NoMethod &&
-		c.MarshalText == jsonshape.NoMethod && w.formDiffers(t, false) && w.mapRecursive(t) {
+	if !at.addressable && k == 0 && jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter &&
+		w.formDiffers(t, false) && w.mapRecursive(t) {
 		return w.mapFormReach(t, path, site, at, d, met)
 	}
 	if !d.building && w.formDiffers(t, visible) {
@@ -1010,9 +1010,7 @@ func nilElement(t reflect.Type, addressable bool) bool {
 	if addressable || t.Kind() != reflect.Slice && t.Kind() != reflect.Map {
 		return false
 	}
-	c := jsonshape.CodecOf(t)
-	return c.MarshalJSON != jsonshape.ValueMethod && c.MarshalText != jsonshape.ValueMethod &&
-		c.AppendText != jsonshape.ValueMethod && c.MarshalJSONTo != jsonshape.ValueMethod
+	return jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter
 }
 
 // hiddenNil reports a slice or map type that encoding/json writes as null

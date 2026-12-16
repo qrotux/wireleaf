@@ -76,7 +76,9 @@ func checkGolden(t *testing.T, path string, got string) {
 func TestCorpusGolden(t *testing.T) {
 	var b strings.Builder
 	for _, c := range corpus.Cases {
-		if c.Name == "BadTag" {
+		// AppendOnly's components differ by build; TestAppendOnlyFidelity pins
+		// them.
+		if c.Name == "BadTag" || c.Name == "AppendOnly" {
 			continue
 		}
 		b.WriteString(c.Name + "\t" + reflectLine(t, caseRoots(c), c.Marshalers) + "\n")

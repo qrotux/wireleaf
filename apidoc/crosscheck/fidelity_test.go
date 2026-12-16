@@ -175,20 +175,25 @@ type appendProbe struct{ N int }
 
 func (appendProbe) AppendText(b []byte) ([]byte, error) { return append(b, "p"...), nil }
 
-// TestAppendOnlyFidelity checks AppendOnly where the reflector's model of the
-// wire holds: the v2-backed encoding/json writes an AppendText-only type as a
-// string, legacy writes its fields, and the reflector models the legacy wire.
+// TestAppendOnlyFidelity pins AppendOnly on each build: the v2-backed
+// encoding/json writes an AppendText-only type as a string, legacy writes its
+// fields, and the reflector describes the wire of the build it links.
 func TestAppendOnlyFidelity(t *testing.T) {
 	b, err := json.Marshal(appendProbe{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	want := `{"AppendOnly":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/Appender"}},"required":["v"]},` +
+		`"Appender":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}}`
 	if strings.HasPrefix(string(b), `"`) {
-		t.Skipf("this encoding/json honours AppendText (writes %s)", b)
+		want = `{"AppendOnly":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`
 	}
 	c, ok := corpus.Find("AppendOnly")
 	if !ok {
 		t.Fatal("AppendOnly is not in the corpus")
+	}
+	if got := reflectLine(t, caseRoots(c), c.Marshalers); got != want {
+		t.Errorf("components:\n got  %s\n want %s", got, want)
 	}
 	if failure := fidelityFailure(t, c); failure != "" {
 		t.Error(failure)
