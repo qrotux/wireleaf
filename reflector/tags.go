@@ -619,7 +619,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
-	if n, err = w.examples(n, types, t, f.Tag, "", f.Name, path, nullable, nil); err != nil {
+	if n, err = w.examples(n, types, t, f.Tag, "", path, nullable, nil); err != nil {
 		return nil, none, err
 	}
 	// An inline node takes its type's own enum again, which a declared schema
@@ -687,7 +687,7 @@ func (w *walker) reachEnum(n *apidoc.IRNode, t reflect.Type, tag reflect.StructT
 // examples applies the example tag under prefix, which replaces the
 // examples, then the examples tag, a JSON array appended to them, each value
 // checked against types and t's range. encode, when set, rewrites each value.
-func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, prefix, field, path string, nullable bool, encode func(any) any) (*apidoc.IRNode, error) {
+func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, prefix, path string, nullable bool, encode func(any) any) (*apidoc.IRNode, error) {
 	if encode == nil {
 		encode = func(v any) any { return v }
 	}
@@ -712,11 +712,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	}
 	var parsed any
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		// An element's field is its trail step from the reflected root.
-		if prefix != "" {
-			field = w.trailPath(field)
-		}
-		return nil, pathErrorf(path, "failed to parse %sexamples in field %s: %w", prefix, field, err)
+		return nil, pathErrorf(path, "failed to parse %sexamples: %w", prefix, err)
 	}
 	// A null would decode to no examples and drop the tag unseen.
 	more, ok := parsed.([]any)
@@ -738,11 +734,10 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 // elementTags applies a field's prefixed tags to the element node n of type
 // et, as swaggest does for an element that is not a reference, in a field's
 // order with doc after the examples, and et's own enum, also where no field's
-// tags reach. step names the element on the trail in the dialect's examples
-// parse error. nullable is whether the element admits null, which a value tag may
-// then hold. retried reports the inline retry of an element whose $ref the
+// tags reach. nullable is whether the element admits null, which a value tag
+// may then hold. retried reports the inline retry of an element whose $ref the
 // tags rejected.
-func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path, step string, val reflect.Value, nullable, retried bool) (*apidoc.IRNode, error) {
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value, nullable, retried bool) (*apidoc.IRNode, error) {
 	if s != nil {
 		if err := w.checkElements(n, et, s.tag, s.prefix, s.path); err != nil {
 			return nil, err
@@ -787,7 +782,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		if c.ref != "" && tag.Get(pre+"enum") != "" {
 			return nil, &PathError{Path: site, Err: &refEnumError{key: pre + "enum", name: refTagName(c.ref)}}
 		}
-		if n, err = w.examples(n, n.Types, t, tag, pre, step, site, nullable, nil); err != nil {
+		if n, err = w.examples(n, n.Types, t, tag, pre, site, nullable, nil); err != nil {
 			return nil, err
 		}
 		if n, err = w.docTag(n, tag, pre, site); err != nil {
@@ -951,7 +946,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
 		return nil, none, err
 	}
-	if n, err = w.examples(n, kind.Types, t, f.Tag, "", f.Name, path, nullable, quoted); err != nil {
+	if n, err = w.examples(n, kind.Types, t, f.Tag, "", path, nullable, quoted); err != nil {
 		return nil, none, err
 	}
 	if c.ref != "" {
@@ -1070,7 +1065,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 				}
 				n.AdditionalProperties = v
 			}
-			if n, err = w.examples(n, n.Types, st, f.Tag, "", f.Name, path+"."+f.Name, false, nil); err != nil {
+			if n, err = w.examples(n, n.Types, st, f.Tag, "", path+"."+f.Name, false, nil); err != nil {
 				return err
 			}
 		}

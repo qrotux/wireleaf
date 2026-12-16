@@ -115,7 +115,7 @@ func TestPathError(t *testing.T) {
 		{"blank field keyword that does not parse", reflect.TypeFor[peBlankFloat](), "peBlankFloat._",
 			`failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax`, nil},
 		{"examples that are no JSON", reflect.TypeFor[peExamples](), "peExamples.v",
-			"failed to parse examples in field V: unexpected end of JSON input", nil},
+			"failed to parse examples: unexpected end of JSON input", nil},
 		// The hint naming the elements' key belongs to Err.
 		{"enum hint", reflect.TypeFor[peEnumHint](), "peEnumHint.l",
 			`tag enum value "a" is not an array, the JSON type the field is written as; put the values on the elements with items.enum`, nil},
