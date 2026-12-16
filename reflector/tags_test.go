@@ -755,9 +755,9 @@ func TestElementValueTags(t *testing.T) {
 			prop("evConstExamples", `{"type":["array","null"],"items":{"type":"string","const":"a","examples":["a"]}}`), false},
 		{"items default on a shared definition", roots(reflect.TypeFor[evShared]()),
 			"reflector: evShared.v: tag items.default would constrain the shared definition Leaf; put the constraint on Leaf itself", true},
-		// Behind two pointers the element is retried inline without Enum.
+		// Behind two pointers the element is retried inline with its Enum.
 		{"items default behind two pointers", roots(reflect.TypeFor[evDeepLevels]()),
-			prop("evDeepLevels", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","default":1}}`), false},
+			prop("evDeepLevels", `{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"format":"int64","default":1}}`), false},
 		{"items default the inline element refuses", roots(reflect.TypeFor[evDeepLevelsText]()),
 			`reflector: evDeepLevelsText.v: tag items.default value "x" is not an integer, the JSON type the field is written as`, true},
 		// A value or examples that are no JSON are refused at the field; the
@@ -1003,5 +1003,64 @@ func TestArrayEnumElementHint(t *testing.T) {
 			"reflector: aehNested.v: tag items.enum value 1 is not an array" + tail + "; put the values on the elements with items.items.enum", true},
 		{"null on a nullable element", roots(reflect.TypeFor[aehNullables]()),
 			"reflector: aehNullables.v: tag enum value 1 is not an array" + tail + "; put the values on the elements with items.enum", true},
+	})
+}
+
+type (
+	tpE   int
+	tpN   int
+	tpMax struct {
+		V []**tpE `json:"v" items.maximum:"5"`
+	}
+	tpMapMax struct {
+		V map[string]**tpE `json:"v" additionalProperties.maximum:"5"`
+	}
+	tpNamedMax struct {
+		V []**tpN `json:"v" items.maximum:"5"`
+	}
+	tpEnumTag struct {
+		V []**tpE `json:"v" items.enum:"1"`
+	}
+	tpBelow struct {
+		V []**tpE `json:"v" items.maximum:"1"`
+	}
+	tpBare struct {
+		V []**tpE `json:"v"`
+	}
+	tpText    int
+	tpTextMax struct {
+		V []**tpText `json:"v" items.maximum:"5"`
+	}
+)
+
+func (tpE) Enum() []any    { return []any{1, 2} }
+func (tpText) Enum() []any { return []any{"x"} }
+
+func (tpN) NamedEnum() ([]any, []string) { return []any{1, 2}, []string{"a", "b"} }
+
+// TestTwoPointerElementKeepsEnum pins that an element retried inline behind
+// two pointers keeps its type's Enum or NamedEnum values, null added, unless
+// an enum tag replaces them. A tag the values contradict is written beside
+// them, not refused; a value the kind refuses is the type's own error.
+func TestTwoPointerElementKeepsEnum(t *testing.T) {
+	prop := func(holder, node string) string {
+		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
+	}
+	checkReaches(t, []reachCase{
+		{"items maximum", roots(reflect.TypeFor[tpMax]()),
+			prop("tpMax", `{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"maximum":5,"format":"int64"}}`), false},
+		{"additionalProperties maximum", roots(reflect.TypeFor[tpMapMax]()),
+			prop("tpMapMax", `{"type":["object","null"],"additionalProperties":{"type":["integer","null"],"enum":[1,2,null],"maximum":5,"format":"int64"}}`), false},
+		{"named values", roots(reflect.TypeFor[tpNamedMax]()),
+			prop("tpNamedMax", `{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"maximum":5,"format":"int64","x-enum-names":["a","b"]}}`), false},
+		{"enum tag replaces the values", roots(reflect.TypeFor[tpEnumTag]()),
+			prop("tpEnumTag", `{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,null],"format":"int64"}}`), false},
+		{"a bound below a value", roots(reflect.TypeFor[tpBelow]()),
+			prop("tpBelow", `{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"maximum":1,"format":"int64"}}`), false},
+		{"no tag keeps the reference", roots(reflect.TypeFor[tpBare]()),
+			`{"tpBare":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/tpE"},{"type":"null","enum":[null]}]}}},"required":["v"]},` +
+				`"tpE":{"type":"integer","enum":[1,2],"format":"int64"}}`, false},
+		{"a value the kind refuses", roots(reflect.TypeFor[tpTextMax]()),
+			`reflector: tpText: reflector_test.tpText.Enum value "x" is not an integer, the JSON type the type is written as; return values of that type`, true},
 	})
 }

@@ -206,7 +206,7 @@ var flipAndBlankCases = []string{
 // The numbered cases come first in their order, then the additions sorted by
 // name; a case's type carries its name, which the goldens key on.
 func TestTagMatrixShape(t *testing.T) {
-	const numbered = 467
+	const numbered = 469
 	if got, want := len(TagMatrix), numbered+len(flipAndBlankCases); got != want {
 		t.Fatalf("len(TagMatrix) = %d, want %d", got, want)
 	}

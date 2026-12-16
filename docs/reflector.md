@@ -651,7 +651,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 | Input | Error | Fix |
 | --- | --- | --- |
-| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
+| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error); the inline element keeps the type's `Enum()`/`NamedEnum()` values, null added, unless an `enum` tag under its prefix replaces them or the type is flipped (see "Flipped nodes"), and a tag beside them is written, not judged by them (`[]**E` with `items.maximum:"1"`, `E`'s `Enum()` returning `1` and `2`, writes `"enum":[1,2,null]` and `"maximum":1`) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
 | a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
 | a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
 | swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
@@ -866,7 +866,8 @@ tag) its `$ref` cannot take, is a failure of the `Enum` method there, so by
 under `items.enum`, on `[]**E`, `E` an `int`) is the error, not the `$ref`'s.
 On a type with `Description()` a refused tag's failure is the description's,
 the node stays flipped and the tag is the error; a tag its `$ref` cannot take
-stays the `Enum` method's.
+stays the `Enum` method's. An element of a type that is not flipped keeps its
+values there (see "Errors").
 
 The articles follow the type: `an integer`, `an object`, `an array`.
 

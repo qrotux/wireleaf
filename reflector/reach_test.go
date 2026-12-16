@@ -808,8 +808,9 @@ func TestNewReachRejectedResult(t *testing.T) {
 
 // TestNewReachTagConflict pins a hook reached only behind two pointers whose
 // result the field's tags reject: the hook falls back there, as the baseline
-// never calls it, so the bytes are the baseline's. Behind one pointer the
-// baseline's error or bytes stay. Every literal is the baseline's.
+// never calls it, so the bytes are the baseline's, except that an element
+// retried inline keeps its type's enum. Behind one pointer the baseline's
+// error or bytes stay. Every other literal is the baseline's.
 func TestNewReachTagConflict(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"description behind two pointers", roots(reflect.TypeFor[rcDescDeep]()),
@@ -847,11 +848,11 @@ func TestNewReachTagConflict(t *testing.T) {
 		{"described enum element behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsDeep]()),
 			`{"rcDescEnumItemsDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"enum":["x","y",null]}}},"required":["v"]}}`, false},
 		{"described enum element with a description behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsDescDeep]()),
-			`{"rcDescEnumItemsDescDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"description":"x"}}},"required":["v"]}}`, false},
+			`{"rcDescEnumItemsDescDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"enum":["a","b",null],"description":"x"}}},"required":["v"]}}`, false},
 		{"described enum element with a title behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsTitleDeep]()),
-			`{"rcDescEnumItemsTitleDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"title":"x"}}},"required":["v"]}}`, false},
+			`{"rcDescEnumItemsTitleDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"enum":["a","b",null],"title":"x"}}},"required":["v"]}}`, false},
 		{"described enum map value with a description behind two pointers", roots(reflect.TypeFor[rcDescEnumValuesDescDeep]()),
-			`{"rcDescEnumValuesDescDeep":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":["string","null"],"description":"x"}}},"required":["v"]}}`, false},
+			`{"rcDescEnumValuesDescDeep":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":["string","null"],"enum":["a","b",null],"description":"x"}}},"required":["v"]}}`, false},
 		{"described enum element with a description behind a pointer", roots(reflect.TypeFor[rcDescEnumItemsDescPtr]()),
 			"reflector: rcDescEnumItemsDescPtr.v: tag items.description would constrain the shared definition rcDescEnum; put the constraint on rcDescEnum itself", true},
 		// The $ref takes no enum tag.

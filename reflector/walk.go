@@ -960,7 +960,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	null := nilElement(et, at.addressable)
 	var sub Substitute
 	et, at.val, sub, _ = w.substituted(et, at.val)
-	attempt := func() (*apidoc.IRNode, conversion, error) {
+	attempt := func(retried bool) (*apidoc.IRNode, conversion, error) {
 		var none conversion
 		w.trail = append(w.trail, step)
 		n, err := w.node(et, path, site, at)
@@ -968,13 +968,14 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		if err != nil {
 			return nil, none, err
 		}
-		n, err = w.elementTags(n, et, site, path, step, at.val, null || sub.Null)
+		n, err = w.elementTags(n, et, site, path, step, at.val, null || sub.Null, retried)
 		return n, none, err
 	}
-	n, _, err := attempt()
+	n, _, err := attempt(false)
 	t := apidoc.DerefType(et)
 	if site != nil && w.rejectsHook(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {
-		if m, _, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, attempt); ok {
+		retry := func() (*apidoc.IRNode, conversion, error) { return attempt(true) }
+		if m, _, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, retry); ok {
 			n, err = m, nil
 		} else {
 			err = rerr

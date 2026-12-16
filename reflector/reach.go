@@ -25,6 +25,8 @@ type methodFailure struct {
 	panicked bool
 	value    any
 	err      error
+	// rejected: the method works, but the field's tags rejected its result.
+	rejected bool
 }
 
 func (f *methodFailure) Error() string {
@@ -385,7 +387,7 @@ func rejectedHook(t reflect.Type, err error) *methodFailure {
 	}
 	for _, m := range methods {
 		if has[m] {
-			return &methodFailure{t: t, method: m, err: err}
+			return &methodFailure{t: t, method: m, err: err, rejected: true}
 		}
 	}
 	return nil

@@ -739,8 +739,9 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 // order with doc after the examples, and et's own enum, also where no field's
 // tags reach. step names the element on the trail in the dialect's examples
 // parse error. nullable is whether the element admits null, which a value tag may
-// then hold.
-func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path, step string, val reflect.Value, nullable bool) (*apidoc.IRNode, error) {
+// then hold. retried reports the inline retry of an element whose $ref the
+// tags rejected.
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path, step string, val reflect.Value, nullable, retried bool) (*apidoc.IRNode, error) {
 	if s != nil {
 		if err := w.checkElements(n, et, s.tag, s.prefix, s.path); err != nil {
 			return nil, err
@@ -795,7 +796,44 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	if c.enum, c.names, err = w.reachEnum(n, et, tag, pre, val, n.Types, site, nullable); err != nil {
 		return nil, err
 	}
+	if len(c.enum) == 0 && s != nil && pointers(et) > 1 && w.rejected(apidoc.DerefType(et), retried) {
+		c.enum, c.names = w.rejectedEnum(apidoc.DerefType(et))
+	}
 	return finish(n, c, path)
+}
+
+// rejected reports that t's node at this reach is its kind only because the
+// field's tags rejected a method's result: in this retry, or at every reach
+// of t, which t's definition then takes as its failure. A method that fails
+// on its own leaves t's values out.
+func (w *walker) rejected(t reflect.Type, retried bool) bool {
+	if d := w.defs[t]; d != nil && d.fail != nil {
+		return d.fail.rejected
+	}
+	return retried
+}
+
+// rejectedEnum is t's own enum on an inline element behind two pointers whose
+// $ref the field's tags rejected: the methods work, so the values stand, as
+// t's definition has already judged them. A type its MarshalJSON writes as
+// its values' JSON type keeps its kind without them (see "Flipped nodes" in
+// docs/reflector.md).
+func (w *walker) rejectedEnum(t reflect.Type) ([]any, []string) {
+	skip, skipped := w.skip[t]
+	delete(w.skip, t)
+	defer func() {
+		if skipped {
+			w.skip[t] = skip
+		}
+	}()
+	if w.enumType(t, true) != "" {
+		return nil, nil
+	}
+	vals, names, fail := w.typeEnum(t, reflect.Value{})
+	if fail != nil {
+		return nil, nil
+	}
+	return vals, names
 }
 
 // sharedTags refuses the field's tags that swaggest would write into the
