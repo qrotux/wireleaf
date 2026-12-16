@@ -795,11 +795,112 @@ type ntNull struct{}
 func (ntNull) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"null"}`), nil }
 
 type (
+	ntItemsDefault struct {
+		V []ntNull `json:"v" items.default:"null"`
+	}
+	ntItemsConst struct {
+		V []ntNull `json:"v" items.const:"null"`
+	}
+	ntItemsExample struct {
+		V []ntNull `json:"v" items.example:"null"`
+	}
+	ntItemsExamples struct {
+		V []ntNull `json:"v" items.examples:"[null]"`
+	}
+	ntItemsNumber struct {
+		V []ntNull `json:"v" items.default:"5"`
+	}
+	ntItemsText struct {
+		V []ntNull `json:"v" items.example:"abc"`
+	}
+	ntItemsPadded struct {
+		V []ntNull `json:"v" items.example:" null"`
+	}
+	ntItemsListed struct {
+		V []ntNull `json:"v" items.examples:"[null,5]"`
+	}
+	ntValuesDefault struct {
+		V map[string]ntNull `json:"v" additionalProperties.default:"null"`
+	}
+	ntValuesExample struct {
+		V map[string]ntNull `json:"v" additionalProperties.example:"null"`
+	}
+	ntItemsEnumNull struct {
+		V []ntNull `json:"v" items.enum:"[null]"`
+	}
+	ntItemsEnumArray struct {
+		V []ntNull `json:"v" items.enum:"[5]"`
+	}
+	ntItemsEnumList struct {
+		V []ntNull `json:"v" items.enum:"5"`
+	}
+	ntItemsEnumBare struct {
+		V []ntNull `json:"v" items.enum:"null"`
+	}
+	ntStringDefault struct {
+		V []*string `json:"v" items.default:"null"`
+	}
+)
+
+// TestNullOnlyNodeValueTags pins that an element typed exactly null reads its
+// value tags as null alone: an example or an enum null is written, a default
+// or const is refused as a null one is elsewhere, and any other value is of
+// another type.
+func TestNullOnlyNodeValueTags(t *testing.T) {
+	prop := func(holder, node string) string {
+		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
+	}
+	const unsupported = " value null is not supported: a null default or const cannot be written; drop the tag"
+	checkReaches(t, []reachCase{
+		{"items default null", roots(reflect.TypeFor[ntItemsDefault]()),
+			"reflector: ntItemsDefault.v: tag items.default" + unsupported, true},
+		{"items const null", roots(reflect.TypeFor[ntItemsConst]()),
+			"reflector: ntItemsConst.v: tag items.const" + unsupported, true},
+		{"items example null", roots(reflect.TypeFor[ntItemsExample]()),
+			prop("ntItemsExample", `{"type":["array","null"],"items":{"type":"null","enum":[null],"examples":[null]}}`), false},
+		{"items examples null", roots(reflect.TypeFor[ntItemsExamples]()),
+			prop("ntItemsExamples", `{"type":["array","null"],"items":{"type":"null","enum":[null],"examples":[null]}}`), false},
+		{"items default number", roots(reflect.TypeFor[ntItemsNumber]()),
+			"reflector: ntItemsNumber.v: tag items.default value 5 is not null, the JSON type the field is written as", true},
+		{"items example text", roots(reflect.TypeFor[ntItemsText]()),
+			`reflector: ntItemsText.v: tag items.example value "abc" is not null, the JSON type the field is written as`, true},
+		{"items example padded", roots(reflect.TypeFor[ntItemsPadded]()),
+			`reflector: ntItemsPadded.v: tag items.example value " null" is not null, the JSON type the field is written as`, true},
+		{"items examples number", roots(reflect.TypeFor[ntItemsListed]()),
+			"reflector: ntItemsListed.v: tag items.examples value 5 is not null, the JSON type the field is written as", true},
+		{"values default null", roots(reflect.TypeFor[ntValuesDefault]()),
+			"reflector: ntValuesDefault.v: tag additionalProperties.default" + unsupported, true},
+		{"values example null", roots(reflect.TypeFor[ntValuesExample]()),
+			prop("ntValuesExample", `{"type":["object","null"],"additionalProperties":{"type":"null","enum":[null],"examples":[null]}}`), false},
+		{"items enum null", roots(reflect.TypeFor[ntItemsEnumNull]()),
+			prop("ntItemsEnumNull", `{"type":["array","null"],"items":{"type":"null","enum":[null]}}`), false},
+		{"items enum array", roots(reflect.TypeFor[ntItemsEnumArray]()),
+			"reflector: ntItemsEnumArray.v: tag items.enum value 5 is not null, the JSON type the field is written as", true},
+		{"items enum list", roots(reflect.TypeFor[ntItemsEnumList]()),
+			`reflector: ntItemsEnumList.v: tag items.enum value "5" is not null, the JSON type the field is written as`, true},
+		{"items enum bare null", roots(reflect.TypeFor[ntItemsEnumBare]()),
+			"reflector: ntItemsEnumBare.v: tag items.enum value null is a bare null, not a list; write the values as a JSON array or a comma list", true},
+		// A nullable string element reads the text as a string first.
+		{"nullable string element", roots(reflect.TypeFor[ntStringDefault]()),
+			prop("ntStringDefault", `{"type":["array","null"],"items":{"type":["string","null"],"default":"null"}}`), false},
+	})
+}
+
+type (
 	ntField struct {
 		V ntNull `json:"v"`
 	}
 	ntFieldElem struct {
 		V []ntNull `json:"v"`
+	}
+	ntFieldDefault struct {
+		V ntNull `json:"v" default:"null"`
+	}
+	ntFieldExample struct {
+		V ntNull `json:"v" example:"null"`
+	}
+	ntFieldNumber struct {
+		V ntNull `json:"v" default:"5"`
 	}
 	ntFieldPtr struct {
 		V *ntNull `json:"v"`
@@ -810,7 +911,8 @@ type (
 )
 
 // TestNullOnlyField pins that a field of a type declaring null alone is the
-// node its element gets, under the policy's verdict.
+// node its element gets, under the policy's verdict, with the element's value
+// tag rules.
 func TestNullOnlyField(t *testing.T) {
 	const null = `{"type":"null","enum":[null]}`
 	checkReaches(t, []reachCase{
@@ -818,6 +920,12 @@ func TestNullOnlyField(t *testing.T) {
 			`{"ntField":{"type":"object","properties":{"v":` + null + `},"required":["v"]}}`, false},
 		{"element", roots(reflect.TypeFor[ntFieldElem]()),
 			`{"ntFieldElem":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + null + `}},"required":["v"]}}`, false},
+		{"default null", roots(reflect.TypeFor[ntFieldDefault]()),
+			"reflector: ntFieldDefault.v: tag default value null is not supported: a null default or const cannot be written; drop the tag", true},
+		{"example null", roots(reflect.TypeFor[ntFieldExample]()),
+			`{"ntFieldExample":{"type":"object","properties":{"v":{"type":"null","enum":[null],"examples":[null]}},"required":["v"]}}`, false},
+		{"default number", roots(reflect.TypeFor[ntFieldNumber]()),
+			"reflector: ntFieldNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
 		// The pointer's null is the node's own, and omitempty never omits a
 		// struct, so both stay required.
 		{"pointer", roots(reflect.TypeFor[ntFieldPtr]()),

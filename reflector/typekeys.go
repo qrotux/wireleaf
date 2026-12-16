@@ -41,6 +41,15 @@ func checkedTypes(types []string) []string {
 	return out
 }
 
+// valueTypes is the types a value tag's value is judged by: checkedTypes, but
+// null alone on a node typed exactly null, which admits no other value.
+func valueTypes(types []string) []string {
+	if slices.Equal(types, []string{"null"}) {
+		return types
+	}
+	return checkedTypes(types)
+}
+
 // checkKeys refuses a dialect keyword under prefix that applies to none of
 // types, the node n's; where an element of n takes it, the error names the
 // key that reaches the element.
@@ -123,7 +132,7 @@ func typed(key string) bool {
 // rewrites an exponent. The value is not validated further: JSON Schema only
 // recommends that a default validate.
 func checkValue(types []string, t reflect.Type, key string, v any, text, path string) error {
-	types = checkedTypes(types)
+	types = valueTypes(types)
 	if types == nil {
 		return nil
 	}

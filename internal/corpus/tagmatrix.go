@@ -9,6 +9,11 @@ import (
 type NamedS string
 type NamedL []string
 
+// NullOnly declares a schema that admits null alone.
+type NullOnly struct{}
+
+func (NullOnly) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"null"}`), nil }
+
 type T1_minimum_Str_ struct {
 	V string `json:"v" minimum:"1"`
 }
@@ -1359,6 +1364,51 @@ type T449_xext_NList_items struct {
 type T450_xext_Tm_ struct {
 	V time.Time `json:"v" x-ext:"v"`
 }
+type T451_enum_Null_ struct {
+	V NullOnly `json:"v" enum:"[null]"`
+}
+type T452_enum_SNull_items struct {
+	V []NullOnly `json:"v" items.enum:"[null]"`
+}
+type T453_enum_MNull_additionalProperties struct {
+	V map[string]NullOnly `json:"v" additionalProperties.enum:"[null]"`
+}
+type T454_const_Null_ struct {
+	V NullOnly `json:"v" const:"null"`
+}
+type T455_const_SNull_items struct {
+	V []NullOnly `json:"v" items.const:"null"`
+}
+type T456_const_MNull_additionalProperties struct {
+	V map[string]NullOnly `json:"v" additionalProperties.const:"null"`
+}
+type T457_default_Null_ struct {
+	V NullOnly `json:"v" default:"null"`
+}
+type T458_default_SNull_items struct {
+	V []NullOnly `json:"v" items.default:"null"`
+}
+type T459_default_MNull_additionalProperties struct {
+	V map[string]NullOnly `json:"v" additionalProperties.default:"null"`
+}
+type T460_example_Null_ struct {
+	V NullOnly `json:"v" example:"null"`
+}
+type T461_example_SNull_items struct {
+	V []NullOnly `json:"v" items.example:"null"`
+}
+type T462_example_MNull_additionalProperties struct {
+	V map[string]NullOnly `json:"v" additionalProperties.example:"null"`
+}
+type T463_examples_Null_ struct {
+	V NullOnly `json:"v" examples:"[null]"`
+}
+type T464_examples_SNull_items struct {
+	V []NullOnly `json:"v" items.examples:"[null]"`
+}
+type T465_examples_MNull_additionalProperties struct {
+	V map[string]NullOnly `json:"v" additionalProperties.examples:"[null]"`
+}
 
 // TagCase is one tag-matrix case: a struct whose field carries the tag under test.
 type TagCase struct {
@@ -1825,4 +1875,19 @@ var numberedTagCases = []TagCase{
 	{"T448_xext_NList_", reflect.TypeFor[T448_xext_NList_]()},
 	{"T449_xext_NList_items", reflect.TypeFor[T449_xext_NList_items]()},
 	{"T450_xext_Tm_", reflect.TypeFor[T450_xext_Tm_]()},
+	{"T451_enum_Null_", reflect.TypeFor[T451_enum_Null_]()},
+	{"T452_enum_SNull_items", reflect.TypeFor[T452_enum_SNull_items]()},
+	{"T453_enum_MNull_additionalProperties", reflect.TypeFor[T453_enum_MNull_additionalProperties]()},
+	{"T454_const_Null_", reflect.TypeFor[T454_const_Null_]()},
+	{"T455_const_SNull_items", reflect.TypeFor[T455_const_SNull_items]()},
+	{"T456_const_MNull_additionalProperties", reflect.TypeFor[T456_const_MNull_additionalProperties]()},
+	{"T457_default_Null_", reflect.TypeFor[T457_default_Null_]()},
+	{"T458_default_SNull_items", reflect.TypeFor[T458_default_SNull_items]()},
+	{"T459_default_MNull_additionalProperties", reflect.TypeFor[T459_default_MNull_additionalProperties]()},
+	{"T460_example_Null_", reflect.TypeFor[T460_example_Null_]()},
+	{"T461_example_SNull_items", reflect.TypeFor[T461_example_SNull_items]()},
+	{"T462_example_MNull_additionalProperties", reflect.TypeFor[T462_example_MNull_additionalProperties]()},
+	{"T463_examples_Null_", reflect.TypeFor[T463_examples_Null_]()},
+	{"T464_examples_SNull_items", reflect.TypeFor[T464_examples_SNull_items]()},
+	{"T465_examples_MNull_additionalProperties", reflect.TypeFor[T465_examples_MNull_additionalProperties]()},
 }

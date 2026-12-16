@@ -284,8 +284,8 @@ func (w *walker) typeHint(n *apidoc.IRNode, t reflect.Type) []string {
 // with the JSON parse error; a number beyond float64 is out of range for t's
 // float kind. A JSON null is a value of another type on a typed node unless
 // nullable, the field's verdict, admits null; where null is admitted, a node
-// with no type included, an example takes it and a default or const is
-// refused.
+// with no type or one typed exactly null included, an example takes it and a
+// default or const is refused.
 func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, key, path string, nullable bool) (any, bool, error) {
 	raw, ok := tag.Lookup(key)
 	if !ok {
@@ -324,12 +324,12 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 	if has("string") {
 		return raw, true, nil
 	}
-	if slices.Equal(types, []string{"null"}) || raw == "" {
+	if raw == "" {
 		return nil, false, nil
 	}
 	// json.Unmarshal skips the surrounding whitespace the parsers above refuse,
 	// so a padded text is refused here, as an untrimmed enum part is.
-	if checked := checkedTypes(types); checked != nil && strings.TrimSpace(raw) != raw {
+	if checked := valueTypes(types); checked != nil && strings.TrimSpace(raw) != raw {
 		return nil, false, notOfType(path, key, strconv.Quote(raw), checked)
 	}
 	var v any
@@ -352,7 +352,7 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 		n.Kind == apidoc.KindArray && n.Items != nil && n.Items.Kind != apidoc.KindRef && slices.Contains(n.Items.Types, "string") {
 		return strings.Split(raw[1:len(raw)-1], ","), true, nil
 	}
-	if checked := checkedTypes(types); checked != nil {
+	if checked := valueTypes(types); checked != nil {
 		if wide {
 			kind := reflect.Float64
 			if t != nil && kindType(t) == "number" {
@@ -380,7 +380,7 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 	// A JSON null decodes to a nil slice: a string node reads the text as a
 	// one-value comma list, another typed node refuses it as a bare null, and
 	// a node with no type finds no values in it.
-	if checked := checkedTypes(types); array && out == nil && checked != nil {
+	if checked := valueTypes(types); array && out == nil && checked != nil {
 		if !slices.Contains(checked, "string") {
 			return nil, pathErrorf(path, "tag %s value null is a bare null, not a list; write the values as a JSON array or a comma list", key)
 		}
@@ -397,7 +397,7 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 		}
 		return out, distinct(out, key, path)
 	}
-	types = checkedTypes(types)
+	types = valueTypes(types)
 	parts := strings.Split(raw, ",")
 	out = make([]any, 0, len(parts))
 	for _, s := range parts {

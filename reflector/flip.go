@@ -107,8 +107,12 @@ func singleType(types []string) string {
 	return out
 }
 
-// article is the indefinite article of a JSON type name.
+// article is the indefinite article of a JSON type name; null, a single
+// value, takes none.
 func article(typ string) string {
+	if typ == "null" {
+		return typ
+	}
 	if strings.ContainsRune("aeiou", rune(typ[0])) {
 		return "an " + typ
 	}
