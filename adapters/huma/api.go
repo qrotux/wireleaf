@@ -319,8 +319,9 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 }
 
 // checkResponseBody panics on a struct the Body field of out holds by value,
-// directly or as the value of a map or an array held by value, whose write
-// method needs a pointer. huma marshals a copy of the response body
+// directly or as the value of a map or an array held by value, unless that
+// container has a write method of its own, whose write method needs a
+// pointer. huma marshals a copy of the response body
 // (huma.go:1284), so encoding/json never calls that method and writes bytes
 // the struct's schema does not describe. A request body is decoded into an
 // addressable field and is not checked.
@@ -333,7 +334,9 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 		return
 	}
 	t := f.Type
-	for t.Kind() == reflect.Map || t.Kind() == reflect.Array {
+	// A container with its own write method is written whole, so its elements
+	// are never reached.
+	for (t.Kind() == reflect.Map || t.Kind() == reflect.Array) && jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter {
 		t = t.Elem()
 	}
 	// A SchemaProvider's schema and a substitute's As are the caller's own
@@ -349,7 +352,10 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 	}
 	fix := fmt.Sprintf("declare the field as Body *%s", t.Name())
 	if t != f.Type {
-		fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", t.Name())
+		fix = fmt.Sprintf("hold it through a pointer in the body ([N]*%[1]s)", t.Name())
+		if f.Type.Kind() == reflect.Map {
+			fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", t.Name())
+		}
 	}
 	panic(fmt.Sprintf("adapters/huma: %v is held by value in the response body %v, where encoding/json cannot take its address "+
 		"(huma marshals a copy of the response body, and a map value or an element of an array held by value is not addressable), "+

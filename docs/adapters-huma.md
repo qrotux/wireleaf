@@ -541,14 +541,16 @@ Contracts and gotchas:
   `wfhuma.Register` panics with
   `adapters/huma: <T> is held by value in the response body <B>, where encoding/json cannot take its address …`,
   whether or not `Reflector.Marshalers` acknowledges `T`. Declare `Body *T`,
-  hold a map value or array element as `*T`, or make the body a named struct
-  type holding the map; the reflector describes `*T` once `Marshalers`
+  hold a map value or array element as `*T`, or, for a map, make the body a
+  named struct type holding it; the reflector describes `*T` once `Marshalers`
   acknowledges `T`. Or give the method a value receiver; a value-receiver
   `MarshalJSON` still needs that acknowledgement. The check reads `T`'s own
   methods only, so a by-value field of `T` with a pointer write method is
-  still described in its addressable form. A request body is decoded into an
-  addressable field and is not checked, and neither is a `SchemaProvider` or
-  substituted `T`.
+  still described in its addressable form. The check stops at a map or an
+  array with its own write method that `encoding/json` calls by value
+  (`type Tags map[string]T` with a value `MarshalJSON`), which writes its
+  elements itself. A request body is decoded into an addressable field and is
+  not checked, and neither is a `SchemaProvider` or substituted `T`.
 - **An unnamed map body documents its values by their component.** huma
   inlines a body of an unnamed map type (`map[string]T`) and asks the bridge
   for `T`, which answers `T`'s component `$ref`, the form `T` has where it is
