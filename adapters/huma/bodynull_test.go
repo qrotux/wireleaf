@@ -578,3 +578,44 @@ func reflectorMapValueItemsNull[C any](t *testing.T) bool {
 	t.Fatalf("%v: no property v", ft)
 	return false
 }
+
+// BodyAddrP writes text only through its pointer, which encoding/json does not
+// take at a value reached by value from a map value.
+type BodyAddrP struct{ X int }
+
+func (*BodyAddrP) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+type (
+	BodyAddrInP struct{ P BodyAddrP }
+	BodyAddrMap struct{ M map[string]BodyAddrInP }
+)
+
+// TestNamedBodyHoldsMapValueForm pins that a named body struct holding a map of
+// a struct with a pointer-method field documents that field as the object
+// encoding/json writes there, and that huma accepts those bytes.
+func TestNamedBodyHoldsMapValueForm(t *testing.T) {
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyAddrP](): true}
+	cfg := NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks}))
+	_, api := humatest.New(t, cfg)
+	if got, want := putBody[BodyAddrMap](t, api, "/m"), `{"$ref":"#/components/schemas/BodyAddrMap"}`; got != want {
+		t.Fatalf("request schema = %s, want %s", got, want)
+	}
+	comp, err := json.Marshal(servedDoc(t, api)["components"].(map[string]any)["schemas"].(map[string]any)["BodyAddrMap"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"properties":{"M":{"additionalProperties":{"properties":{"P":{"properties":{"X":{"format":"int64","type":"integer"}},"required":["X"],"type":"object"}},"required":["P"],"type":"object"},"type":["object","null"]}},"required":["M"],"type":"object"}`
+	if string(comp) != want {
+		t.Errorf("BodyAddrMap = %s, want %s", comp, want)
+	}
+	b, err := json.Marshal(BodyAddrMap{M: map[string]BodyAddrInP{"a": {}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != `{"M":{"a":{"P":{"X":0}}}}` {
+		t.Errorf("encoding/json writes %s", b)
+	}
+	if r := api.Put("/m", strings.NewReader(string(b))); r.Code >= 300 {
+		t.Errorf("PUT /m %s = %d: %s", b, r.Code, r.Body.String())
+	}
+}
