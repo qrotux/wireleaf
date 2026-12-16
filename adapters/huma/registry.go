@@ -219,9 +219,9 @@ func typeName(t reflect.Type) string {
 
 // pos is where huma's own path meets a type. addressable is whether
 // encoding/json can call a pointer-receiver method there: never for a
-// top-level body, which huma marshals from a copy of the output field
-// (huma.go:1284, vo.Field(outBodyIndex).Interface()), or a map value, always
-// for a slice element or a value behind a pointer, as its array for an array
+// top-level body, which huma's Register handler marshals from a copy of the
+// output field, vo.Field(outBodyIndex).Interface(), or a map value, always for
+// a slice element or a value behind a pointer, as its array for an array
 // element. request marks the request body of an operation Register registers:
 // huma decodes it into an addressable field and encoding/json decodes a map
 // value into an addressable temporary, so every position in it is addressable.

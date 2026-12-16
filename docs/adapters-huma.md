@@ -243,9 +243,10 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
     because its author asked for it. The document cannot express that, so with
     open objects a mis-cased key fills such a field without its constraints
     being checked; under `CloseObjects` it is a 422.
-  - A type with its own `UnmarshalJSON` or `UnmarshalText`, and an `any` or
-    `json.RawMessage` value, receives its bytes untouched and matches keys by
-    its own rules.
+  - A type with its own `UnmarshalJSON` or `UnmarshalText`, or
+    `UnmarshalJSONFrom` where `encoding/json` is backed by
+    `encoding/json/v2`, and an `any` or `json.RawMessage` value, receives its
+    bytes untouched and matches keys by its own rules.
   - Known edge: on Go 1.26 built with `GOEXPERIMENT=jsonv2`, a struct with a
     `json:",embed"` field keeps all its keys, so a mis-cased key may still fold
     onto a named field.
@@ -550,9 +551,10 @@ Contracts and gotchas:
   `maximum: 1000`, and `default:"300"` on an `int8` documents `44`, the value
   huma converts it to, and answers every request that omits it with a 422.
 - **`Register` refuses a response struct held by value whose write method
-  needs a pointer.** huma marshals a copy of the response body
-  (`huma.go:1284`), so a `Body T` is not addressable, and neither is a map
-  value or the element of an array held by value. A value behind a pointer and
+  needs a pointer.** huma's `Register` handler marshals
+  `vo.Field(outBodyIndex).Interface()`, a copy of the response body, so a
+  `Body T` is not addressable, and neither is a map value or the element of an
+  array held by value. A value behind a pointer and
   a slice element are addressable, so the check follows pointers and slices to
   the map values and array elements they hold: `Body *T` and `Body []T` are
   not refused, while `Body *map[string]T` and `Body []map[string]T` are. When

@@ -825,7 +825,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   implementations, as strict casing validates them, so a mis-cased key is an
   additional property: ignored with open objects, a 422 under `CloseObjects`.
   A field tagged `case:ignore` and a type with its own `UnmarshalJSON` or
-  `UnmarshalText` keep their own matching; see
+  `UnmarshalText`, or `UnmarshalJSONFrom` where `encoding/json` is backed by
+  `encoding/json/v2`, keep their own matching; see
   [`docs/adapters-huma.md` → Config](docs/adapters-huma.md#config-configgo).
 - **`readOnly` properties stay required.** One component serves responses and
   requests, so a `readOnly` property stays in `required`, as OpenAPI 3.1.1

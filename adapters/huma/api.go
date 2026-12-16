@@ -335,10 +335,11 @@ func bodyType(t reflect.Type) reflect.Type {
 
 // checkResponseBody panics on a struct the Body field of out holds where
 // encoding/json cannot take its address (directly, as a map value, or as the
-// element of an array held so) whose write method needs a pointer. huma
-// marshals a copy of the response body (huma.go:1284), so encoding/json never
-// calls that method and writes bytes the struct's schema does not describe. A
-// request body is decoded into an addressable field and is not checked.
+// element of an array held so) whose write method needs a pointer. huma's
+// Register handler marshals vo.Field(outBodyIndex).Interface(), a copy of the
+// response body, so encoding/json never calls that method and writes bytes the
+// struct's schema does not describe. A request body is decoded into an
+// addressable field and is not checked.
 func (b *Registry) checkResponseBody(out reflect.Type) {
 	if out.Kind() != reflect.Struct {
 		return
