@@ -8,6 +8,118 @@ Each release tags the core as `vX.Y.Z` and the nested modules under their
 prefix: `jsonshape/`, `reflector/`, `apidoc/crosscheck/`, `adapters/huma/`.
 `reflector/compat` and `examples` are never tagged and are not for import.
 
+## [0.8.1] - 2026-12-16
+
+Tags: `v0.8.1`, `jsonshape/v0.8.1`, `reflector/v0.8.1`,
+`apidoc/crosscheck/v0.8.1`, `adapters/huma/v0.8.1`.
+
+This release follows the `encoding/json/v2` methods (`MarshalJSONTo`,
+`AppendText`, `UnmarshalJSONFrom`) where Go 1.27's default `encoding/json`
+calls them, writes a null-only schema in one spelling, checks huma bodies
+against what huma marshals and decodes, makes `ReflectComponents` independent
+of root order around map values, and types the location of reflection errors.
+
+### Added
+
+- `wfhuma.Register` panics when a response body holds a struct by value (the
+  body itself, a map value or an array element) whose write method needs a
+  pointer, because huma marshals a copy and `encoding/json` never calls that
+  method on it.
+- A reflection error `<T> is held here inside its own form in a template
+  value, ...` for a template value nesting `T` in its own form where it is
+  written in another form than its component, which it cannot refer to.
+- `reflector.PathError{Path, Err}`: every error of the form `reflector:
+  <path>: ...` is one, so `errors.As` reads the location instead of the text.
+- `(*wfhuma.Registry).CheckParams(in reflect.Type) error` runs `Register`'s
+  parameter tag check for operations registered with `humav2.Register`
+  directly, which were never checked.
+- `jsonshape.Codec.Writer(addressable)` (`NoWriter`, `JSONWriter`,
+  `TextWriter`) names the write method `encoding/json` calls at a position.
+- CI watches the built-in table's libraries: a weekly Dependabot PR runs the
+  oracle tests on each release, and an issue flags each new major.
+
+### Changed
+
+- A null-only schema is written as `{"type":"null","enum":[null]}`
+  everywhere, as huma already did, because huma's validator accepts any value
+  on a bare `{"type":"null"}`; opaque fragments are written as given.
+- On Go 1.27's default build, `MarshalJSONTo` is a JSON writer called before
+  `MarshalText` and reported by the marshaler check, a type with `AppendText`
+  and no JSON writer is `{"type":"string"}`, and a struct embedding a
+  non-struct `MarshalJSONTo` type is `{}`, because `encoding/json` v2 calls
+  them. `DefaultNullability` counts these methods only on that build, and a
+  `MarshalJSONTo` with another signature on none.
+- A pointer-receiver write method hidden at a position falls through to the
+  next method `encoding/json` calls there, and an acknowledged `[]byte`
+  marshaler is the base64 string its delta is based on.
+- The huma bridge reads the write method from `jsonshape`. A top-level
+  response body is not addressable, a request body registered through
+  `Register` is addressable at every depth and described by its read methods
+  (one type on both sides gets each form in its own schema), and an unnamed
+  map body refers to its values' component only for a value held by value
+  inside them. A `[N]byte` or named byte slice with a read method is the
+  array `encoding/json` writes, not a base64 string.
+- A type met only where it is not addressable (map values, values a template's
+  interface holds by value) has its form there as its component, which map
+  values of that form refer to, not an addressable form no reach writes.
+- Tag-parse, `examples` parse and `Substitutes` `,string` errors name the
+  field (`reflector: T.limit: failed to parse int value abc in tag ...`), so a
+  `Register` parameter panic names the parameter. A JSON-array `enum` on a
+  container hints `put the values on the elements with items.enum`, and a
+  parameter error adds `; on a parameter, drop the tag` to such hints.
+
+### Fixed
+
+- A type declaring `{"type":"null"}` no longer fails with `invalid scalar
+  node`, its value tags are read instead of dropped, and its enum spelling
+  reads as the plain one, so a `oneOf` with such an arm no longer matches null
+  twice.
+- `ReflectComponents` gives one result in every root order where a struct is
+  a map value and is held in a template value or a named slice element:
+  documents that `encoding/json`'s output failed, and internal errors, are
+  now a matching document or the "another form inside a map value" error.
+- A struct met only where it is not addressable is judged in that form in
+  every root order, and is no longer refused for a tag, an `Enum()` or a
+  schema method of its addressable form, which no reach writes.
+- `[]**E` and `map[string]**E` elements with element tags keep `E`'s `Enum()`
+  values, with null added.
+- A type that holds itself through containers alone (`type L []L`) panics at
+  registration where huma's request walk would overflow the stack: anywhere in
+  a request body or a `humav2.Register` body. A `Register` response body is
+  refused only along its inline container chain and for a pointer cycle, since
+  the reflector describes other struct fields. `apidoc.DerefType` panics on
+  `type P *P` instead of looping.
+- `UnmarshalJSONFrom` counts as a read method on Go 1.27's default build, and
+  the text-unmarshaler label skips a value inside an interface and, on that
+  build, a type whose `AppendText` writes what `UnmarshalText` reads.
+- The huma bridge no longer looks for a component's owner inside a type that
+  declares its own schema, which the reflector never reads.
+
+### Upgrading
+
+1. Regenerate committed documents and snapshots: every null arm changes from
+   `{"type":"null"}` to `{"type":"null","enum":[null]}`. A type declaring the
+   enum spelling is now inlined, not a component. On Go 1.27's default build
+   `AppendText` types become strings; `nojsonv2` and Go 1.26 are unchanged.
+2. A marshaler-check error for a `MarshalJSONTo` type, or for a request
+   `Body T` with a pointer-receiver JSON writer: acknowledge `T` in
+   `Reflector.Marshalers` with a `Set` delta, or describe it in `Substitutes`.
+3. On a type admitting only null, drop `default`, `const`, non-null
+   `example`/`enum` and constraint or element tags: `tag <k> value null is not
+   supported: ...; drop the tag`, `value <v> is not null` and `does not apply
+   to null`.
+4. Registration panics name their fix. `is held by value in the response
+   body`: "declare the field as Body *T", hold values as `map[K]*T` or `[N]*T`,
+   acknowledging `T`, or "give the method a value receiver". `holds itself`:
+   "wrap the recursive part in a named struct type".
+5. The "another form inside a map value" error now appears in every root
+   order: hold the type as `map[K]*T`. `is held here inside its own form in a
+   template value`: hold the inner value through a pointer
+   (`tpl{V: A{X: &A{}}}`), or by value with no pointer up to the interface.
+6. Tests matching tag-parse, `examples` or `Substitutes` error texts: match
+   `*reflector.PathError` with `errors.As`. With `humav2.Register`, call
+   `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())`.
+
 ## [0.8.0] - 2026-12-15
 
 Tags: `v0.8.0`, `jsonshape/v0.8.0`, `reflector/v0.8.0`,
