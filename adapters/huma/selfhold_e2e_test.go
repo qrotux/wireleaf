@@ -253,12 +253,9 @@ func registerInput[I any](op humav2.Operation) func(*API) {
 	}
 }
 
-// An input field that is neither a parameter nor a body huma asks the
-// registry for reaches no Registry call before huma's walk of the input type
-// follows it without end, so Register refuses a self-holding one anywhere in
-// the input before calling huma: without that check each refused shape here
-// hangs. huma follows a Resolver's fields too. What huma does not walk, an
-// unexported field or an interface, and a recursion a struct ends, register.
+// Register refuses a self-holding input field huma's walk of the input type
+// follows, which without the check hangs inside huma, and registers the fields
+// that walk skips and a struct-ended recursion.
 func TestRegisterInputSelfHeld(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })

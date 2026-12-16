@@ -306,8 +306,6 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 	}
 	a.checkBound(reflect.TypeFor[O]())
 	hop := Op(op, opts...)
-	// huma applies a parameter field's tags after Registry.Schema, which sees
-	// only the type, so they are checked here, before huma serves them.
 	if c := a.huma.OpenAPI().Components; c != nil {
 		if b, ok := c.Schemas.(*Registry); ok {
 			// huma's walk of the input type follows every exported field, and
@@ -316,6 +314,8 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			// Schema could refuse it.
 			b.assertNotSelfHeld(reflect.TypeFor[I](), false)
 			checkHeaders(reflect.TypeFor[O]())
+			// huma applies a parameter field's tags after Registry.Schema, which
+			// sees only the type, so they are checked here, before huma serves them.
 			if err := b.checkParams(reflect.TypeFor[I]()); err != nil {
 				panic(err.Error())
 			}
