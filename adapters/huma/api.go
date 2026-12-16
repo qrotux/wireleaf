@@ -316,6 +316,12 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			// Schema could refuse it.
 			b.assertNotSelfHeld(reflect.TypeFor[I](), false, "")
 			b.checkHeaders(reflect.TypeFor[O]())
+			// huma searches a multipart form for parameters whether or not it
+			// describes it, and asks for its fields first only when it does.
+			form, asked := formType(reflect.TypeFor[I](), hop)
+			if form != nil && !asked {
+				checkSearch(form, "which huma's search of a multipart form's fields for parameters never leaves", "Body")
+			}
 			// huma applies a parameter field's tags after Registry.Schema, which
 			// sees only the type, so they are checked here, before huma serves them.
 			if err := b.checkParams(reflect.TypeFor[I]()); err != nil {
@@ -326,7 +332,10 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			// body, a response header or a multipart form field, so the
 			// registry is told which is which for this operation.
 			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), responseBodyType(reflect.TypeFor[O]())
-			b.out, b.form = reflect.TypeFor[O](), formType(reflect.TypeFor[I](), hop)
+			b.out = reflect.TypeFor[O]()
+			if asked {
+				b.form = form
+			}
 			defer func() { b.reqBody, b.respBody, b.out, b.form = nil, nil, nil, nil }()
 		}
 	}
@@ -353,29 +362,26 @@ func responseBodyType(out reflect.Type) reflect.Type {
 	return nil
 }
 
-// formType is the struct T of in's RawBody MultipartFormFiles[T] when huma
-// asks for T's fields, or nil: huma takes a RawBody whose type is named
+// formType is the struct T of in's RawBody MultipartFormFiles[T], or nil, and
+// whether huma asks for T's fields: huma takes a RawBody whose type is named
 // MultipartFormFiles for one, and asks for its fields unless the field's
 // content type is another or op already holds a multipart/form-data schema.
-func formType(in reflect.Type, op humav2.Operation) reflect.Type {
+func formType(in reflect.Type, op humav2.Operation) (reflect.Type, bool) {
 	if in.Kind() != reflect.Struct {
-		return nil
+		return nil, false
 	}
 	f, ok := in.FieldByName("RawBody")
 	if !ok || f.Type.Kind() != reflect.Struct || !strings.HasPrefix(f.Type.Name(), "MultipartFormFiles") {
-		return nil
-	}
-	if c := f.Tag.Get("contentType"); c != "" && c != "multipart/form-data" {
-		return nil
-	}
-	if op.RequestBody != nil && op.RequestBody.Content["multipart/form-data"] != nil {
-		return nil
+		return nil, false
 	}
 	data, ok := f.Type.FieldByName("data")
 	if !ok || data.Type.Kind() != reflect.Pointer || data.Type.Elem().Kind() != reflect.Struct {
-		return nil
+		return nil, false
 	}
-	return data.Type.Elem()
+	if c := f.Tag.Get("contentType"); c != "" && c != "multipart/form-data" {
+		return data.Type.Elem(), false
+	}
+	return data.Type.Elem(), op.RequestBody == nil || op.RequestBody.Content["multipart/form-data"] == nil
 }
 
 // requestBodyType is bodyType of in, or nil when op already holds a schema
@@ -465,17 +471,23 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 }
 
 // checkHeaders panics on a field of out that huma's search for response
-// headers never leaves: findHeaders reads every exported field but Status and
-// Body, the fields of a struct an embedded field reaches through containers
-// included, and follows a field whose elements reach a type again with no
-// struct between without end, in baseType for a named field and by recursion
-// for an embedded one.
+// headers, findHeaders, never leaves (see checkSearch).
 func (b *Registry) checkHeaders(out reflect.Type) {
 	// huma refuses an output that is not a struct, which this walk would
 	// follow without end were it self-holding.
 	if out.Kind() != reflect.Struct {
 		return
 	}
+	checkSearch(out, "which huma's search of a response's fields for headers never leaves", "Status", "Body")
+}
+
+// checkSearch panics on a field of the struct t that huma's findInType,
+// searching it without recursing into named struct fields, never leaves: it
+// reads every exported field but those named in skip, the fields of a struct
+// an embedded field reaches through containers included, and follows a field
+// whose elements reach a type again with no struct between without end, in
+// baseType for a named field and by recursion for an embedded one.
+func checkSearch(t reflect.Type, why string, skip ...string) {
 	seen := map[reflect.Type]bool{}
 	var walk func(t reflect.Type)
 	walk = func(t reflect.Type) {
@@ -488,19 +500,18 @@ func (b *Registry) checkHeaders(out reflect.Type) {
 		seen[t] = true
 		for i := range t.NumField() {
 			f := t.Field(i)
-			if !f.IsExported() || f.Name == "Status" || f.Name == "Body" {
+			if !f.IsExported() || slices.Contains(skip, f.Name) {
 				continue
 			}
 			if again, ok := selfHeld(f.Type); ok {
-				panic(selfHeldPanic(selfHeldWhat(f.Type, again, fmt.Sprintf("field %s of %v", f.Name, t)), again,
-					"which huma's search of a response's fields for headers never leaves"))
+				panic(selfHeldPanic(selfHeldWhat(f.Type, again, fmt.Sprintf("field %s of %v", f.Name, t)), again, why))
 			}
 			if f.Anonymous {
 				walk(f.Type)
 			}
 		}
 	}
-	walk(out)
+	walk(t)
 }
 
 // checkBound walks t and panics on a Node[W] wrapper no Bind registered:

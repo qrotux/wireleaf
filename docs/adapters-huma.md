@@ -622,7 +622,12 @@ Contracts and gotchas:
   before it searches `T` for parameters, so the request rule refuses a
   self-holding form field there (`struct{ X L }`, `struct{ X []L }`,
   `struct{ X W }` as `T`); under `wfhuma.Register` the panic says the type is
-  asked for as a multipart form field's schema and names `T`. In the response
+  asked for as a multipart form field's schema and names `T`. Where the
+  operation already declares a `multipart/form-data` schema, or the raw body's
+  `contentType` is another, huma asks for none of them but still searches `T`
+  for parameters, which follows a field whose own type holds itself
+  (`struct{ X L }`, embedded too) without end: `wfhuma.Register` refuses it
+  first, naming the field, and `humav2.Register` directly hangs. In the response
   body of an operation `wfhuma.Register` registers, a named slice, array or map
   on such a cycle is described by the component the reflector defines for it
   when a struct field holds it, whose `$ref` ends the recursion huma's inline

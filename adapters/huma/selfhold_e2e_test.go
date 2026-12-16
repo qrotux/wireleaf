@@ -72,6 +72,12 @@ type (
 		File humav2.FormFile `form:"file"`
 		Name string          `form:"name"`
 	}
+	FormTagged struct {
+		X SelfL `form:"x"`
+	}
+	FormEmb struct {
+		FormSelfL
+	}
 )
 
 // SelfHintL and SelfHintSP ask for a self-holding type with an empty name
@@ -638,6 +644,66 @@ func TestRegisterFormSelfHeld(t *testing.T) {
 			}
 		})
 	}
+}
+
+// huma does not ask for the fields of a multipart form whose schema the
+// operation already declares, or whose raw body has another content type, but
+// still searches it for parameters, which follows a self-holding field without
+// end, so Register refuses such a field first, naming it. A field of a struct
+// type, which that search does not enter, and a form without one register,
+// and the form is served. The test runs in a child process, where a hang
+// inside huma fails it.
+func TestRegisterDeclaredFormSelfHeld(t *testing.T) {
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
+	post := humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f", RequestBody: &humav2.RequestBody{
+		Content: map[string]*humav2.MediaType{"multipart/form-data": {
+			Schema:   &humav2.Schema{Type: humav2.TypeObject},
+			Encoding: map[string]*humav2.Encoding{"file": {ContentType: "text/plain"}},
+		}},
+	}}
+	const (
+		self = " holds itself: its elements reach huma.SelfL again through pointers, slices, arrays or maps with no struct between, " +
+			"which huma's search of a multipart form's fields for parameters never leaves; " +
+			"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+	)
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"field":    {registerForm[FormSelfL, struct{ Body int }](post, nil), "field X of huma.FormSelfL, of type huma.SelfL,"},
+		"element":  {registerForm[FormSelfLs, struct{ Body int }](post, nil), "huma.SelfL, reached from field X of huma.FormSelfLs, of type []huma.SelfL,"},
+		"tagged":   {registerForm[FormTagged, struct{ Body int }](post, nil), "field X of huma.FormTagged, of type huma.SelfL,"},
+		"embedded": {registerForm[FormEmb, struct{ Body int }](post, nil), "field X of huma.FormSelfL, of type huma.SelfL,"},
+		"content type": {func(a *API) {
+			Register(a, humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f"},
+				func(context.Context, *struct {
+					RawBody humav2.MultipartFormFiles[FormSelfL] `contentType:"application/octet-stream"`
+				}) (*struct{}, error) {
+					return &struct{}{}, nil
+				})
+		}, "field X of huma.FormSelfL, of type huma.SelfL,"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			assertPanicsExactly(t, "adapters/huma: "+c.want+self, func() { c.register(a) })
+		})
+	}
+	t.Run("struct field", func(t *testing.T) {
+		a, _ := paramTagAPI(t)
+		registerForm[FormSelfW, struct{ Body int }](post, new(FormSelfW))(a)
+	})
+	t.Run("served", func(t *testing.T) {
+		a, h := paramTagAPI(t)
+		var got FormOK
+		registerForm[FormOK, struct{ Body int }](post, &got)(a)
+		postForm(t, h)
+		if got.Name != "bob" || got.File.Filename != "a.txt" {
+			t.Errorf("the handler got name %q and file %q, want bob and a.txt", got.Name, got.File.Filename)
+		}
+	})
 }
 
 // A self-holding container asked for with an empty name hint inside a
