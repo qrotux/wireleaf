@@ -97,9 +97,28 @@ type (
 	}
 	dkRefPrepared struct{ A int }
 	dkRefWidened  struct{ A int }
-	dkRefHold     struct {
-		R dkRefPrepared `json:"r"`
+	// dkClosedRefPrepared, dkMapRefPrepared and dkClosedOneOfPrepared are a
+	// closed object and a map whose Preparer writes a $ref or arms of its own.
+	dkClosedRefPrepared struct {
+		_ struct{} `additionalProperties:"false"`
+		A int
 	}
+	dkMapRefPrepared      map[string]int
+	dkClosedOneOfPrepared struct {
+		_ struct{} `additionalProperties:"false"`
+		A int
+	}
+	dkRefHold struct {
+		R dkRefPrepared         `json:"r"`
+		C dkClosedRefPrepared   `json:"c"`
+		M dkMapRefPrepared      `json:"m"`
+		O dkClosedOneOfPrepared `json:"o"`
+		T dkTarget              `json:"t"`
+	}
+	// dkObjectEnum is written as an object, so its string Enum value is
+	// refused, with a Preparer or without.
+	dkObjectEnum         struct{}
+	dkObjectEnumPrepared struct{}
 )
 
 func (dkMapArmed) JSONSchemaOneOf() []any                            { return []any{dkTarget{}, ""} }
@@ -112,6 +131,24 @@ func (dkRefPrepared) PrepareJSONSchema(s *jsonschema.Schema) error {
 	s.WithRef("#/definitions/dkTarget")
 	return nil
 }
+func (dkClosedRefPrepared) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithRef("#/definitions/dkTarget")
+	return nil
+}
+func (dkMapRefPrepared) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithRef("#/definitions/dkTarget")
+	return nil
+}
+func (dkClosedOneOfPrepared) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithOneOf(
+		(&jsonschema.Schema{}).WithRef("#/definitions/dkTarget").ToSchemaOrBool(),
+		(&jsonschema.Schema{}).WithType(jsonschema.String.Type()).ToSchemaOrBool(),
+	)
+	return nil
+}
+func (dkObjectEnum) Enum() []any                                        { return []any{"a"} }
+func (dkObjectEnumPrepared) Enum() []any                                { return []any{"a"} }
+func (dkObjectEnumPrepared) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
 func (dkRefWidened) PrepareJSONSchema(s *jsonschema.Schema) error {
 	s.WithRef("#/definitions/dkTarget")
 	s.WithPropertiesItem("extra", (&jsonschema.Schema{}).WithType(jsonschema.String.Type()).ToSchemaOrBool())
@@ -159,13 +196,22 @@ func TestPreparerWalkedShapeGivesWay(t *testing.T) {
 		t.Errorf("%s: %v", doc, err)
 	}
 
-	// A Preparer that turns the object into a $ref leaves the walked type and
-	// properties, which give way to it.
+	// A Preparer that turns an object or a map into a $ref or arms leaves the
+	// walked type, properties and additionalProperties, which give way to it.
 	if got, want := walkJSON(t, nil, reflect.TypeFor[dkRefHold]()),
-		`{"dkRefHold":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/dkTarget"}},"required":["r"]}}`; got != want {
+		`{"dkClosedOneOfPrepared":{"oneOf":[{"$ref":"#/components/schemas/dkTarget"},{"type":"string"}]},`+
+			`"dkRefHold":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/dkTarget"},"c":{"$ref":"#/components/schemas/dkTarget"},`+
+			`"m":{"anyOf":[{"$ref":"#/components/schemas/dkTarget"},{"type":"null","enum":[null]}]},"o":{"$ref":"#/components/schemas/dkClosedOneOfPrepared"},`+
+			`"t":{"$ref":"#/components/schemas/dkTarget"}},"required":["r","c","m","o","t"]},`+
+			`"dkTarget":{"type":"object","properties":{"B":{"type":"string"}},"required":["B"]}}`; got != want {
 		t.Errorf("dkRefHold:\n got  %s\n want %s", got, want)
 	}
+	const refDoc = `{"r":{"B":"x"},"c":{"B":"x"},"m":{"B":"x"},"o":{"B":"x"},"t":{"B":"x"}}`
+	if err := validateDoc(nil, reflect.TypeFor[dkRefHold](), []byte(refDoc)); err != nil {
+		t.Errorf("%s: %v", refDoc, err)
+	}
 
+	const enumElems = `enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum`
 	const arm = ` is not representable on oneOf; drop it, or list it in an allOf arm of its own`
 	for _, c := range []struct {
 		root reflect.Type
@@ -174,6 +220,8 @@ func TestPreparerWalkedShapeGivesWay(t *testing.T) {
 		{reflect.TypeFor[dkArmedRequired](), `reflector: dkArmedRequired: keyword "required"` + arm},
 		{reflect.TypeFor[dkArmedRetyped](), `reflector: dkArmedRetyped: keyword "type"` + arm},
 		{reflect.TypeFor[dkRefWidened](), `reflector: dkRefWidened: keyword "properties" is not representable on a $ref; drop it`},
+		{reflect.TypeFor[dkObjectEnum](), `reflector: dkObjectEnum: ` + enumElems},
+		{reflect.TypeFor[dkObjectEnumPrepared](), `reflector: dkObjectEnumPrepared: ` + enumElems},
 	} {
 		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
 			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)

@@ -50,9 +50,6 @@ type ingestion struct {
 	// keyword the walker wrote there and the Preparer left unchanged is not a
 	// declaration: it gives way to the kind the result picks, unrefused.
 	walked map[string]any
-	// merged: the keys of walked that come from the walked shape beside arms;
-	// left unchanged they give way to arms or a $ref even where it carries them.
-	merged []string
 }
 
 // ingest reads a schema's JSON into IR under the typed-ingress rules: a
@@ -73,11 +70,14 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	if err := rejectKeywords(m, path); err != nil {
 		return nil, err
 	}
-	walked, merged := in.walked, in.merged
-	in.walked, in.merged = nil, nil
-	if len(merged) > 0 && (m["$ref"] != nil || declaresArms(m)) {
+	walked := in.walked
+	in.walked = nil
+	// The walked shape in a Preparer's input, merged beside arms or left beside
+	// the $ref or arms the Preparer writes, gives way to them unchanged, even
+	// where they carry the keyword.
+	if walked != nil && (m["$ref"] != nil || declaresArms(m)) {
 		m = maps.Clone(m)
-		for _, k := range merged {
+		for _, k := range shapeKeywords {
 			if reflect.DeepEqual(m[k], walked[k]) {
 				delete(m, k)
 			}
@@ -380,10 +380,32 @@ var anyKind = map[string]bool{
 	"writeOnly": true,
 }
 
+// shapeKeywords are the keywords that give an object, an array or a scalar its
+// shape: those kinds' own keywords and additionalProperties.
+var shapeKeywords = func() []string {
+	out := []string{"additionalProperties"}
+	for _, k := range []apidoc.Kind{apidoc.KindObject, apidoc.KindArray, apidoc.KindScalar} {
+		for _, kw := range kindKeywords(k, true) {
+			if !slices.Contains(out, kw) {
+				out = append(out, kw)
+			}
+		}
+	}
+	return out
+}()
+
 // consumed reports whether a node of kind carries a keyword. An object
 // carries required only for a struct type, whose fields and the policy own
 // required-ness.
 func consumed(kind apidoc.Kind, structType bool) func(keyword string) bool {
+	own := kindKeywords(kind, structType)
+	return func(k string) bool {
+		return anyKind[k] || strings.HasPrefix(k, "x-") || slices.Contains(own, k)
+	}
+}
+
+// kindKeywords are the keywords a node of kind carries beyond anyKind.
+func kindKeywords(kind apidoc.Kind, structType bool) []string {
 	var own []string
 	switch kind {
 	case apidoc.KindRef:
@@ -402,9 +424,7 @@ func consumed(kind apidoc.Kind, structType bool) func(keyword string) bool {
 	case apidoc.KindScalar:
 		own = []string{"type"}
 	}
-	return func(k string) bool {
-		return anyKind[k] || strings.HasPrefix(k, "x-") || slices.Contains(own, k)
-	}
+	return own
 }
 
 // present reports a keyword value that says something: a null, an empty list

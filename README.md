@@ -798,7 +798,9 @@ A declared schema (`JSONSchema`, `JSONSchemaBytes`, a Preparer's result) is
 read into one IR node, and every keyword it writes is carried by that node or
 refused, with two exceptions: a struct's properties and `required` come from
 its fields and the policy, and a key the walker wrote into a Preparer's input
-that the Preparer left unchanged gives way to the kind its result picks.
+that the Preparer left unchanged gives way to the kind its result picks; when
+that is a `$ref` or arms, so do the walked `type`, `properties`, `required`,
+`items` and `additionalProperties`.
 `additionalProperties` is carried on every kind, a `$ref` included. A `null`
 `const` or `default` and `"items": false` on a typed node are refused. Any
 other keyword the node cannot carry fails with

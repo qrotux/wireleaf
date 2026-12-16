@@ -569,10 +569,10 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 		return n, nil
 	}
 	var open byte
-	switch {
-	case n.Kind == apidoc.KindArray:
+	switch n.Kind {
+	case apidoc.KindArray:
 		open = '['
-	case len(n.Props) > 0 || n.AdditionalProperties != nil:
+	case apidoc.KindObject:
 		open = '{'
 	}
 	if open != 0 {

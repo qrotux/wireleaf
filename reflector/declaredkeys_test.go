@@ -238,8 +238,8 @@ func TestRefCannotCarryKeyword(t *testing.T) {
 		{reflect.TypeFor[dkRefOnItems](), `dkRefOnItems.f: keyword "items" of the schema tag ref replaces is not representable on its $ref; drop the tag`},
 		{reflect.TypeFor[dkRefOnProps](), `dkRefOnProps.f: keyword "properties" of the schema tag ref replaces is not representable on its $ref; drop the tag`},
 		{reflect.TypeFor[dkItemsRefOnEnum](), `dkItemsRefOnEnum.f.items: keyword "enum" from reflector_test.dkInlineEnum.Enum is not representable on the $ref of tag items.ref; drop the tag or the method`},
-		{reflect.TypeFor[dkBlankRefEnum](), `dkBlankRefEnum: keyword "enum" from reflector_test.dkBlankRefEnum.Enum is not representable on a $ref; drop the method or the $ref`},
-		{reflect.TypeFor[dkBlankRefArms](), `dkBlankRefArms: keyword "oneOf" from reflector_test.dkBlankRefArms.JSONSchemaOneOf is not representable on a $ref; drop the method or the $ref`},
+		{reflect.TypeFor[dkBlankRefEnum](), `dkBlankRefEnum: keyword "enum" from reflector_test.dkBlankRefEnum.Enum is not representable on a $ref; drop the method or the ref tag`},
+		{reflect.TypeFor[dkBlankRefArms](), `dkBlankRefArms: keyword "oneOf" from reflector_test.dkBlankRefArms.JSONSchemaOneOf is not representable on a $ref; drop the method or the ref tag`},
 	} {
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
 		if err == nil || err.Error() != "reflector: "+c.want {
