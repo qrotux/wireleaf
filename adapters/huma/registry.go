@@ -145,8 +145,8 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //  6. a type wireleaf does not model as a component is generated inline by huma
 //     itself (see the boundary-idiom note at the top of this file), with the
 //     null encoding/json writes: a nil-able slice, map or []byte admits null,
-//     a fixed-length array does not, and an element admits null by the
-//     reflector's element rule (see elementNull), with the reflector's
+//     a fixed-length array only through a pointer, and an element admits null
+//     by the reflector's element rule (see elementNull), with the reflector's
 //     format and range for an integer kind (see sizedInteger), and a [N]byte
 //     as an array of N integers (see byteArray);
 //  7. anything else is reflected through the canonical reflector and every
@@ -553,9 +553,9 @@ func (b *Registry) byteArray(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 
 // wireNull is s, huma's answer for t, admitting null as encoding/json writes
 // it whatever huma.DefaultArrayNullable says: a slice or map the default
-// policy makes VerdictNull as a field admits null, an array never does unless
-// reached through a pointer. A SchemaProvider's schema, which may be shared,
-// and a codec type keep huma's answer.
+// policy makes VerdictNull as a field admits null, an array admits it only
+// through a pointer. A SchemaProvider's schema, which may be shared, and a
+// codec type keep huma's answer.
 func wireNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
 	t = apidoc.DerefType(t)
@@ -569,8 +569,14 @@ func wireNull(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 		}
 	case reflect.Array:
 		c := jsonshape.CodecOf(t)
-		if s.Nullable && !ptr && c.MarshalJSON == jsonshape.NoMethod && c.MarshalText == jsonshape.NoMethod &&
-			c.AppendText == jsonshape.NoMethod && c.MarshalJSONTo == jsonshape.NoMethod {
+		if c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod ||
+			c.AppendText != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod {
+			return s
+		}
+		if ptr && !s.Nullable {
+			return nullable(s)
+		}
+		if !ptr && s.Nullable {
 			out := *s
 			out.Nullable = false
 			return &out

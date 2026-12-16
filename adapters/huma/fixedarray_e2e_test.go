@@ -110,3 +110,48 @@ func TestByteArrayOnHumaPath(t *testing.T) {
 		t.Errorf(`POST /l [[1,2,3,256]] = %d, want 422: %s`, resp.Code, resp.Body.String())
 	}
 }
+
+// TestPointerArrayBodyAdmitsNull pins that a top-level *[N]T body admits the
+// null encoding/json writes for a nil pointer, and that a [N]T body does not,
+// whatever huma.DefaultArrayNullable says. It sets that global, so it is not
+// parallel.
+func TestPointerArrayBodyAdmitsNull(t *testing.T) {
+	prev := humav2.DefaultArrayNullable
+	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
+	for _, arrayNullable := range []bool{true, false} {
+		humav2.DefaultArrayNullable = arrayNullable
+		_, api := humatest.New(t, NewConfig("t", "1"))
+		gotInt := &[2]int8{1, 2}
+		humav2.Register(api, humav2.Operation{OperationID: "post-i", Method: http.MethodPost, Path: "/i"},
+			func(_ context.Context, in *struct{ Body *[2]int8 }) (*struct{}, error) {
+				gotInt = in.Body
+				return nil, nil
+			})
+		gotByte := &[2]byte{1, 2}
+		humav2.Register(api, humav2.Operation{OperationID: "post-b", Method: http.MethodPost, Path: "/b"},
+			func(_ context.Context, in *struct{ Body *[2]byte }) (*struct{}, error) {
+				gotByte = in.Body
+				return nil, nil
+			})
+		registerBody[[2]int8](api, "post-v", "/v")
+
+		for _, c := range []struct{ path, want string }{
+			{"/i", `{"items":` + int8Rule + `,"maxItems":2,"minItems":2,"type":["array","null"]}`},
+			{"/b", `{"items":` + uint8Rule + `,"maxItems":2,"minItems":2,"type":["array","null"]}`},
+			{"/v", `{"items":` + int8Rule + `,"maxItems":2,"minItems":2,"type":"array"}`},
+		} {
+			if got := schemaJSON(t, bodySchema(t, api, docOp(t, api, c.path, "post"))); got != c.want {
+				t.Errorf("DefaultArrayNullable=%v: %s body = %s, want %s", arrayNullable, c.path, got, c.want)
+			}
+		}
+		if resp := api.Post("/i", strings.NewReader(`null`)); !isSuccess(resp.Code) || gotInt != nil {
+			t.Errorf("DefaultArrayNullable=%v: POST /i null = %d, handler saw %v, want 2xx and nil: %s", arrayNullable, resp.Code, gotInt, resp.Body.String())
+		}
+		if resp := api.Post("/b", strings.NewReader(`null`)); !isSuccess(resp.Code) || gotByte != nil {
+			t.Errorf("DefaultArrayNullable=%v: POST /b null = %d, handler saw %v, want 2xx and nil: %s", arrayNullable, resp.Code, gotByte, resp.Body.String())
+		}
+		if resp := api.Post("/v", strings.NewReader(`null`)); resp.Code != http.StatusUnprocessableEntity {
+			t.Errorf("DefaultArrayNullable=%v: POST /v null = %d, want 422: %s", arrayNullable, resp.Code, resp.Body.String())
+		}
+	}
+}
