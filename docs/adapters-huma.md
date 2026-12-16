@@ -157,6 +157,20 @@ wfhuma.ApplyRequestBodyDoc(api.OpenAPI(), http.MethodPost, "/notes/raw", reflect
 huma answers an extra request key with 422. The runnable version is
 `TestGraphlessServiceOnServeMux`.
 
+huma applies a parameter field's tags unchecked on this path. `CheckParams`
+runs the check `Register` runs on a graph service and returns the reflector's
+refusal as an error, so `Loose int8` tagged `query:"x" maximum:"1000"` is
+caught before huma documents `maximum: 1000`. It reads the component set as
+it stands, so call it after the bindings, before the register call or in a
+test that loops over the input types:
+
+```go
+if err := wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[GetNoteInput]()); err != nil {
+	panic(err)
+}
+humav2.Register(api, op, getNote) // getNote takes *GetNoteInput
+```
+
 A reflector with a `SubstituteOf` method, as `*reflector.Reflector` has, carries
 its substitutes (its `Substitutes` entries and its built-in table) into the
 bridge. A body that is itself a substituted type is documented and validated as
@@ -320,6 +334,7 @@ policy.
 ```go
 func NewRegistry(c *apidoc.Components, r apidoc.Reflector) humav2.Registry // panics on nil args
 func (b *Registry) Components() *apidoc.Components
+func (b *Registry) CheckParams(in reflect.Type) error // see the parameter tag check under API
 ```
 
 `Schema(t, allowRef, hint)` resolution order: (1) `RegisterTypeAlias` aliases;
@@ -491,14 +506,19 @@ Contracts and gotchas:
   answers 422 `unsupported param type`), so such a parameter shows only in the
   document. `Register` refuses a `minItems`/`maxItems` tag there that
   contradicts the length, as the reflector does on a struct field (see the
-  parameter tag check below); through `humav2.Register` directly, huma applies
-  it unchecked, so `[3]int` tagged `maxItems:"5"` is documented with
-  `maxItems: 5`.
-- **`Register` checks parameter tags; huma's own path elsewhere does not.**
+  parameter tag check below), and `CheckParams` returns the same refusal for
+  an operation registered through `humav2.Register` directly; without that
+  call huma applies the tag unchecked, so `[3]int` tagged `maxItems:"5"` is
+  documented with `maxItems: 5`.
+- **`Register` checks parameter tags; `CheckParams` checks them for huma's
+  own `Register`; huma's own path elsewhere does not.**
   huma applies a field's tags after `Registry.Schema`, which sees only the
   type, so `Register` checks the parameters itself (see
-  [API](#api-apigo-requestgo-boundgo)). Still applied unchecked: the tags of
-  a parameter of an operation registered through `humav2.Register` directly,
+  [API](#api-apigo-requestgo-boundgo)), and an operation registered through
+  `humav2.Register` directly is checked only by calling
+  `BridgeOf(api.OpenAPI()).CheckParams` on its input type (see
+  [Without a graph](#without-a-graph)). Still applied unchecked: the tags of
+  a parameter of such an operation without that call,
   of a request or response `Body` field itself, of a response header field
   and of a multipart form field, and the tags huma reads that the dialect
   does not (`doc`, `encoding`, `nullable`, `patternDescription`,
@@ -615,6 +635,14 @@ loudly:
   parameter once it carries a checked tag, and panics with
   `adapters/huma: parameter <name> (field <Field> of <input type>): reflector: unacknowledged marshalers: …`
   without it.
+- `Registry.CheckParams(in)` runs the same check on the input type `in`
+  (pointers dereferenced) and returns the first refusal as an error with
+  `Register`'s panic text instead of panicking; the error unwraps to the
+  reflector's own, so `errors.As` finds its `*reflector.PathError`. A nil
+  `*Registry` returns `adapters/huma: CheckParams on a nil *Registry`, and an
+  `in` that is not a struct, `nil` included, returns
+  `adapters/huma: CheckParams: input <in> is not a struct`, as huma requires
+  a struct input.
 
 `New` does the emission itself: `apidoc.EmitComponents(&reflector.Reflector{},
 g.Roots())` collects the reachable set from the roots and its fragments are

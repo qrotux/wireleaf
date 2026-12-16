@@ -22,33 +22,64 @@ var (
 		"readOnly", "writeOnly", "deprecated"}
 )
 
-// checkParams panics with the reflector's error when it refuses the tags of
-// a parameter field of the input struct in, found as huma's findParams finds
-// them, as huma would apply them unchecked to the parameter schema.
-func (b *Registry) checkParams(in reflect.Type) {
+// CheckParams reports the first parameter field of the input struct in whose
+// tags the reflector refuses, as Register checks them. Call it before
+// humav2.Register, which applies the tags unchecked; it reads the component
+// set as it stands at the call.
+func (b *Registry) CheckParams(in reflect.Type) error {
+	if b == nil {
+		return errors.New("adapters/huma: CheckParams on a nil *Registry")
+	}
+	if d := apidoc.DerefType(in); d == nil || d.Kind() != reflect.Struct {
+		return fmt.Errorf("adapters/huma: CheckParams: input %v is not a struct", in)
+	}
+	return b.checkParams(in)
+}
+
+// checkParams returns the reflector's error for the first parameter field of
+// the input struct in, found as huma's findParams finds them, whose tags it
+// refuses, as huma would apply them unchecked to the parameter schema.
+func (b *Registry) checkParams(in reflect.Type) error {
 	seen := map[reflect.Type]bool{}
-	var walk func(reflect.Type)
-	walk = func(t reflect.Type) {
+	var walk func(reflect.Type) error
+	walk = func(t reflect.Type) error {
 		t = apidoc.DerefType(t)
 		if t.Kind() != reflect.Struct || seen[t] {
-			return
+			return nil
 		}
 		seen[t] = true
 		for i := range t.NumField() {
 			f := t.Field(i)
+			var err error
 			switch {
 			case !f.IsExported() || f.Name == "Body":
 			case f.Anonymous:
-				walk(f.Type)
+				err = walk(f.Type)
 			default:
 				if name, ok := paramName(f); ok {
-					b.checkParam(t, f, name)
+					err = b.checkParam(t, f, name)
 				}
 			}
+			if err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-	walk(in)
+	return walk(in)
 }
+
+// paramError is a refused parameter: its text names the parameter, and it
+// unwraps to the reflector's whole error, so errors.As still finds the
+// PathError whose location the text replaces.
+type paramError struct {
+	msg string
+	err error
+}
+
+func (e *paramError) Error() string { return e.msg }
+
+func (e *paramError) Unwrap() error { return e.err }
 
 // paramName is the name of the parameter f declares, read as huma reads it.
 func paramName(f reflect.StructField) (string, bool) {
@@ -63,14 +94,14 @@ func paramName(f reflect.StructField) (string, bool) {
 
 // checkParam reflects a holder of f's tags, a field of the struct owner, on
 // the type the bridge describes f as, its schema discarded.
-func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name string) {
+func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name string) error {
 	t := f.Type
 	if t == cookieType {
 		t = stringType // as Schema describes it
 	}
 	shape, ok := b.paramShape(t, map[reflect.Type]bool{})
 	if !ok {
-		return
+		return nil
 	}
 	d := apidoc.DerefType(shape)
 	// huma puts no keyword on the items of a bound type's $ref.
@@ -100,7 +131,7 @@ func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name st
 		}
 	}
 	if tag.Len() == 0 {
-		return
+		return nil
 	}
 	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: shape, Tag: reflect.StructTag(`json:"v"` + tag.String())}})
 	overrides := b.c.TypeNames()
@@ -110,8 +141,9 @@ func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name st
 		if pe := (*reflector.PathError)(nil); errors.As(err, &pe) && pe.Path == hold.String()+".v" {
 			msg = pe.Err.Error()
 		}
-		panic(fmt.Sprintf("adapters/huma: parameter %s (field %s of %v): %s", name, f.Name, owner, msg))
+		return &paramError{msg: fmt.Sprintf("adapters/huma: parameter %s (field %s of %v): %s", name, f.Name, owner, msg), err: err}
 	}
+	return nil
 }
 
 // paramShape is the type the bridge describes the parameter type t as (see

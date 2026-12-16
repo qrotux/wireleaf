@@ -404,3 +404,40 @@ func TestParamTagsLocation(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckParamsDirect pins the check an operation registered through
+// humav2.Register directly gets from CheckParams: Register's panic text as an
+// error that unwraps to the reflector's, nil for tags the reflector accepts.
+func TestCheckParamsDirect(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	b := BridgeOf(api.OpenAPI())
+
+	err := b.CheckParams(reflect.TypeFor[ParamTagsNamedInput]())
+	const want = "adapters/huma: parameter x (field Loose of huma.ParamTagsNamedInput): tag maximum value 1000 is out of range for int8"
+	if err == nil || err.Error() != want {
+		t.Fatalf("CheckParams = %v, want %q", err, want)
+	}
+	if pe := (*reflector.PathError)(nil); !errors.As(err, &pe) {
+		t.Fatalf("CheckParams = %#v, want it to wrap a *reflector.PathError", err)
+	}
+
+	type goodInput struct {
+		X int8 `query:"x" maximum:"100"`
+	}
+	if err := b.CheckParams(reflect.TypeFor[*goodInput]()); err != nil {
+		t.Fatalf("CheckParams(*goodInput) = %v, want nil", err)
+	}
+	humav2.Register(api, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+		func(context.Context, *goodInput) (*struct{}, error) { return nil, nil })
+
+	for _, in := range []reflect.Type{nil, reflect.TypeFor[*int]()} {
+		want := fmt.Sprintf("adapters/huma: CheckParams: input %v is not a struct", in)
+		if err := b.CheckParams(in); err == nil || err.Error() != want {
+			t.Errorf("CheckParams(%v) = %v, want %q", in, err, want)
+		}
+	}
+	const wantNil = "adapters/huma: CheckParams on a nil *Registry"
+	if err := (*Registry)(nil).CheckParams(reflect.TypeFor[goodInput]()); err == nil || err.Error() != wantNil {
+		t.Errorf("nil CheckParams = %v, want %q", err, wantNil)
+	}
+}

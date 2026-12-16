@@ -342,7 +342,7 @@ wfhuma.Register(a, humav2.Operation{
 
 `wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema. `wfhuma.WithConfig(wfhuma.WithErrorType(reflect.TypeFor[AppError]()))` names the application's error type `Error`, and `Errors(...)` documents whatever `huma.NewError` returns (huma's `ErrorModel` as `application/problem+json` on stock huma).
 
-A service without a graph can use the doc layer alone: `NewConfig` with `WithReflector` and `WithErrorType`, `Op` and huma's own `Register`. The setup order and a code sketch are in [docs/adapters-huma.md](docs/adapters-huma.md#without-a-graph).
+A service without a graph can use the doc layer alone: `NewConfig` with `WithReflector` and `WithErrorType`, `Op` and huma's own `Register`. huma applies parameter tags unchecked there; `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` before the register call, or in a test loop over the input types, returns the reflector's refusal as an error. The setup order and a code sketch are in [docs/adapters-huma.md](docs/adapters-huma.md#without-a-graph).
 
 `listBooksInput` embeds `wfhuma.ListQuery`; `book.Inputs()` documents the list
 parameters from the node's declaration and `book.List` enforces the same one,
@@ -383,7 +383,7 @@ needs.
 | reflector | `reflector` | `jsonshape` | `*reflector.Reflector` — the canonical `apidoc.Reflector`: Go struct → wireleaf IR, with the nullability policy, naming, and constraint mapping the whole stack agrees on; `reflector.ComponentName`, the component name a type is emitted under (a generic instantiation's name sanitised, `Page[pkg.Leaf]` as `PageLeaf`, `Page[*pkg.Leaf]` as `PagePtrLeaf`, `Page[[]pkg.Leaf]` as `PageListLeaf`); a name outside the OpenAPI key alphabet (`type Ünit`) is a reflection error wrapping `apidoc.ErrInvalidComponentName`, fixed through an `overrides` entry. |
 | compat | `reflector/compat` | `jsonschema-go`, `santhosh-tekuri/jsonschema/v6`, the library types of the reflector's built-in table (pgx v5, `google/uuid`, `gofrs/uuid`, `shopspring/decimal`, gorm, gorm `datatypes`, guregu `null`), `reflector` (tests only) | Test-only and untagged; no module requires it. It holds the tests that need swaggest's own types or a library type, so that it is the only module that requires `jsonschema-go` or those libraries; among them, the oracle tests of every built-in substitute row. |
 | crosscheck | `apidoc/crosscheck` | `santhosh-tekuri/jsonschema/v6`, `reflector` (tests only) | Test-only: compiles an emitted component set with a real draft-2020-12 validator and validates instances against it. |
-| huma adapter | `adapters/huma` | huma, reflector, jsonshape | The `API` facade (`New`, `Attach`, `Bind` → `Bound[W]` with `Get`/`Hydrate`/`List`/`ListQuery`/`Page[W]`, `Register`), `NewConfig` / `WithRegistry` / `WithReflector` / `WithErrorType`, the `Registry` bridge, `Op` and its decorators, the envelope and `Node[W]` types, `BuildInto`. |
+| huma adapter | `adapters/huma` | huma, reflector, jsonshape | The `API` facade (`New`, `Attach`, `Bind` → `Bound[W]` with `Get`/`Hydrate`/`List`/`ListQuery`/`Page[W]`, `Register`), `NewConfig` / `WithRegistry` / `WithReflector` / `WithErrorType`, the `Registry` bridge (`CheckParams` for operations registered with huma directly), `Op` and its decorators, the envelope and `Node[W]` types, `BuildInto`. |
 | examples | `examples` | core, reflector, huma adapter | `basic`, `policies`, `costlimit`, `filter`, `huma`, `declarative`, `modular` — runnable programs, `basic` is the quick-start. |
 
 An application on another documentation stack implements `apidoc.Reflector`
@@ -884,10 +884,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   `unsupported param type`), so such a parameter shows only in the document.
   `wfhuma.Register` runs each parameter field's tags through the reflector's
   tag check and panics at registration with its error (`default:"300"` on an
-  `int8`, `maxItems:"5"` on a `[3]int`). huma applies tags unchecked
-  elsewhere on its own path: a parameter of an operation registered through
-  `humav2.Register` directly, a `Body` field's own tags, a response header
-  and a multipart form field (see `docs/adapters-huma.md`).
+  `int8`, `maxItems:"5"` on a `[3]int`). For an operation registered through
+  `humav2.Register` directly,
+  `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` runs
+  the same check and returns the error; without it huma applies those tags
+  unchecked. huma applies tags unchecked elsewhere on its own path: a `Body`
+  field's own tags, a response header and a multipart form field (see
+  `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON

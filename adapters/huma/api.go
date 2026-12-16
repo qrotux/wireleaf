@@ -308,7 +308,9 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 	// only the type, so they are checked here, before huma serves them.
 	if c := a.huma.OpenAPI().Components; c != nil {
 		if b, ok := c.Schemas.(*Registry); ok {
-			b.checkParams(reflect.TypeFor[I]())
+			if err := b.checkParams(reflect.TypeFor[I]()); err != nil {
+				panic(err.Error())
+			}
 		}
 	}
 	humav2.Register(a.huma, Op(op, opts...), handler)
