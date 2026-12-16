@@ -414,7 +414,12 @@ is the integer rule for an `int` and accepts `3`, and a slice, array or map of
 that kind is built as an array or object. A request `Body PE` with `(*PE).UnmarshalText` is
 `{"type":"string"}` and accepts `"eee"`, as do the values of a
 `Body map[string]PE`; without the `UnmarshalText` it is the integer rule and
-accepts `3`; a response `Body PE` is the integer rule. A struct reached inside a
+accepts `3`; a response `Body PE` is the integer rule, as is the response
+`Body map[string]PE` value that `encoding/json` writes as `{"k":3}`. The
+reflector refuses such a map value unless `Marshalers` acknowledges it,
+because its one component serves both directions; the bridge does not apply
+that check, because it serves the request schema and the response schema apart,
+each as `encoding/json` reads or writes it. A struct reached inside a
 request body is its shared component, described as the reflector describes it,
 so a map field inside it keeps the reflector's map value rule. One type as both
 the request and the response body of an operation is served in both forms,

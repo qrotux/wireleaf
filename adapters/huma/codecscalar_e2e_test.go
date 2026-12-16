@@ -228,3 +228,55 @@ func TestPointerWriterScalarByPosition(t *testing.T) {
 	checkBodySchema[CodecPA](t, api, "/ab", uint16Rule)
 	checkElemSchema[map[string]CodecPA](t, api, "/am", uint16Rule)
 }
+
+// TestPointerCodecMapValueBothDirections pins that a map value or an element
+// of an array held by value with pointer-receiver MarshalText and
+// UnmarshalText registers unacknowledged, where the reflector refuses it: the
+// bridge serves the response the kind encoding/json writes there and the
+// request the string it reads, and each validates its own direction.
+func TestPointerCodecMapValueBothDirections(t *testing.T) {
+	hold := reflect.TypeFor[struct {
+		V map[string]CodecPE `json:"v"`
+	}]()
+	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: "Hold"})
+	if err == nil || !strings.Contains(err.Error(), "pointer-receiver codec in a map value") {
+		t.Fatalf("reflector error for a map[string]CodecPE field = %v, want the map value label", err)
+	}
+	a, h := ptrCodecAPI(t, false)
+	var m map[string]CodecPE
+	var arr [2]CodecPE
+	registerGet(a, "/m", map[string]CodecPE{"k": 3})
+	registerGet(a, "/a", [2]CodecPE{3, 1})
+	Register(a, humav2.Operation{OperationID: "post-m", Method: http.MethodPost, Path: "/m"},
+		func(_ context.Context, in *struct{ Body map[string]CodecPE }) (*struct{}, error) {
+			m = in.Body
+			return nil, nil
+		})
+	Register(a, humav2.Operation{OperationID: "post-a", Method: http.MethodPost, Path: "/a"},
+		func(_ context.Context, in *struct{ Body [2]CodecPE }) (*struct{}, error) {
+			arr = in.Body
+			return nil, nil
+		})
+	for _, c := range []struct{ path, schema, wire string }{
+		{"/m", `{"additionalProperties":` + uint8Rule + `,"type":["object","null"]}`, `{"k":3}`},
+		{"/a", `{"items":` + uint8Rule + `,"maxItems":2,"minItems":2,"type":"array"}`, `[3,1]`},
+	} {
+		if schema, wire := servedWire(t, h, c.path); schema != c.schema || wire != c.wire {
+			t.Errorf("GET %s = %s writing %s, want %s writing %s", c.path, schema, wire, c.schema, c.wire)
+		}
+	}
+	for _, c := range []struct{ path, body, schema string }{
+		{"/m", `{"k":"eee"}`, `{"additionalProperties":{"type":"string"},"type":["object","null"]}`},
+		{"/a", `["eee","e"]`, `{"items":{"type":"string"},"maxItems":2,"minItems":2,"type":"array"}`},
+	} {
+		if s := servedRequest(t, h, c.path, c.body); s != c.schema {
+			t.Errorf("POST %s request schema = %s, want %s", c.path, s, c.schema)
+		}
+		if r := h.Post(c.path, strings.NewReader(c.body)); !isSuccess(r.Code) {
+			t.Errorf("POST %s %s = %d: %s", c.path, c.body, r.Code, r.Body.String())
+		}
+	}
+	if m["k"] != 3 || arr != [2]CodecPE{3, 1} {
+		t.Errorf("handlers saw %v and %v, want k: 3 and [3 1]", m, arr)
+	}
+}
