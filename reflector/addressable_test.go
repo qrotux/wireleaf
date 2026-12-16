@@ -287,3 +287,55 @@ func TestHeldValueForms(t *testing.T) {
 		t.Errorf("\n got  %s\n want %s", got, want)
 	}
 }
+
+// adPJ writes JSON through a pointer only; adPJU reads it through a pointer
+// too.
+type (
+	adPJ  struct{ X int }
+	adPJU struct{ X int }
+)
+
+func (*adPJ) MarshalJSON() ([]byte, error)  { return []byte(`"pj"`), nil }
+func (*adPJU) MarshalJSON() ([]byte, error) { return []byte(`"pju"`), nil }
+func (*adPJU) UnmarshalJSON([]byte) error   { return nil }
+
+// adMapAt holds T as a map value; adFieldAt holds it as a struct field
+// inside one.
+type (
+	adMapAt[T any] struct {
+		M map[string]T `json:"m"`
+	}
+	adFieldAt[T any] struct {
+		M map[string]struct{ V T } `json:"m"`
+	}
+)
+
+// TestMapValueLabelParity pins that a pointer-receiver codec held directly as
+// a map value and one held as a struct field inside a map value get the same
+// report: none without an unmarshal method, label 3 with one.
+func TestMapValueLabelParity(t *testing.T) {
+	limitStack(t)
+	for _, c := range []struct {
+		typ   reflect.Type
+		roots []reflect.Type
+		label string
+	}{
+		{reflect.TypeFor[adP](), roots(reflect.TypeFor[adMapAt[adP]](), reflect.TypeFor[adFieldAt[adP]]()), ""},
+		{reflect.TypeFor[adPJ](), roots(reflect.TypeFor[adMapAt[adPJ]](), reflect.TypeFor[adFieldAt[adPJ]]()), ""},
+		{reflect.TypeFor[adPU](), roots(reflect.TypeFor[adMapAt[adPU]](), reflect.TypeFor[adFieldAt[adPU]]()), labelMapValue},
+		{reflect.TypeFor[adPJU](), roots(reflect.TypeFor[adMapAt[adPJU]](), reflect.TypeFor[adFieldAt[adPJU]]()), labelMapValue},
+	} {
+		for _, root := range c.roots {
+			err := strictErr(t, &reflector.Reflector{}, root)
+			switch {
+			case c.label == "" && err != nil:
+				t.Errorf("%v: %v, want no report", root, err)
+			case c.label != "":
+				want := marWant(marTestPkg + c.typ.Name() + " (" + c.label + ")")
+				if err == nil || err.Error() != want {
+					t.Errorf("%v:\n got  %v\n want %s", root, err, want)
+				}
+			}
+		}
+	}
+}
