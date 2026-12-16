@@ -623,10 +623,11 @@ func (seNamedMixed) NamedEnum() ([]any, []string) {
 	return []any{true, "a"}, []string{"Yes", "A"}
 }
 
-// TestEnumFlipScalarEnumBounds pins where the scalar Enum check stays out:
-// an enum beside arms is refused before its values are judged. It also pins the value
-// E1 names beside a MarshalJSON, the NamedEnum supplier in E2, and the error
-// at a reach behind two pointers, which no method failure fallback swallows.
+// TestEnumFlipScalarEnumBounds pins where the scalar Enum check stays out: an
+// enum beside arms is refused before its values are judged. It also pins the
+// value E1 names beside a MarshalJSON, the NamedEnum supplier in E2, and the
+// error at a reach behind two pointers, which no method failure fallback
+// swallows.
 func TestEnumFlipScalarEnumBounds(t *testing.T) {
 	const tail = ", the JSON type the type is written as; return values of that type"
 	const several = "; a type with MarshalJSON takes its JSON type from its Enum values only when they share one"

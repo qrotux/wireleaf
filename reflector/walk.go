@@ -1203,8 +1203,8 @@ func (w *walker) declared(t reflect.Type, path string, recv reflect.Value) (*api
 // and title, turns n into the combinator or the enum, and runs the Preparer
 // last. As in swaggest, arms replace the walked shape, while an enum beside
 // them, which they would drop, is refused; a description or title from a
-// blank field's tags wins over the method's. A failure, the methods' results refused included, is the
-// failing method's.
+// blank field's tags wins over the method's. A failure, the methods' results
+// refused included, is the failing method's.
 func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
 	recv := at.val
 	failed := func(method string, err error) error { return &methodFailure{t: t, method: method, err: err} }

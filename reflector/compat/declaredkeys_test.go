@@ -521,10 +521,10 @@ type (
 	// dkPrepEnumFixed moves the values into an allOf arm with a type, the fix
 	// the refusal names.
 	dkPrepEnumFixed string
+	dkEnumValues    string
+	dkEnumArms      string
 	// dkEnumAllOfFix is the fix the refusal of an Enum beside an arms method
 	// names: the values and the arms on types of their own, listed in allOf.
-	dkEnumValues   string
-	dkEnumArms     string
 	dkEnumAllOfFix string
 	dkEnumFixHold  struct {
 		A dkEnumAllOfFix  `json:"a"`

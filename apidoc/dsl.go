@@ -113,10 +113,10 @@ func (s Schema) RequiredAll() Schema {
 
 // Nullable folds "null" into each key using the canonical OAS-3.1 idiom for the
 // node's shape: scalar/enum/array/object → type-array (an enum also gains a
-// null member); bare $ref → anyOf[$ref, null]; anyOf/oneOf → a null arm appended
-// to the existing arms unless one admits null already; allOf → the whole allOf WRAPPED as one arm of a new
-// anyOf beside null (appending null to an allOf would demand the value be null
-// AND everything else). Idempotent.
+// null member); bare $ref → anyOf[$ref, null]; anyOf/oneOf → a null arm
+// appended to the existing arms unless one admits null already; allOf → the
+// whole allOf WRAPPED as one arm of a new anyOf beside null (appending null to
+// an allOf would demand the value be null AND everything else). Idempotent.
 func (s Schema) Nullable(keys ...string) Schema {
 	for _, k := range keys {
 		p := s.mustProp(k)
