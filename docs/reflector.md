@@ -525,13 +525,15 @@ addressable reach is checked in both forms.
 - **The `string` option** (`json:",string"`) makes the property
   `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
-  re-encoded as the JSON text of the value (`1` becomes `"1"`). The type's
-  `Enum()`/`NamedEnum()` values are left out when the type has a Preparer,
-  which may replace them, so the type's definition does not settle them; an
-  `enum` tag on the field still applies. Beside sub-schema arms they are an
-  error here as at every other reach of the type, an `enum` tag on the field
-  notwithstanding (see "Errors"). A named type that would otherwise be a
-  definition is inlined there. A validation tag
+  re-encoded as the JSON text of the value (`1` becomes `"1"`); an `enum` tag
+  on the field replaces the type's values. The type's `Title()` and
+  `Description()` are carried, a `title` or `description` tag winning over
+  them. A type with a method that describes the unquoted value is an error
+  there: a declared schema (`JSONSchema`, `JSONSchemaBytes`), a Preparer,
+  sub-schema arms, `JSONSchemaNot`, `JSONSchemaIf`/`Then`/`Else`; so is an
+  `Enum()` beside arms or one returning no values, as at every other reach of
+  the type (see "Errors"). A named type that would otherwise be a definition
+  is inlined there. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
   On a type with a `MarshalJSON` or `MarshalText` `encoding/json` ignores the
@@ -697,6 +699,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | --- | --- | --- |
 | an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers, or inside a tagged unexported embed, the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error); the inline element keeps the type's `Enum()`/`NamedEnum()` values, null added where the element admits it, unless an `enum` tag under its prefix replaces them, the type has sub-schema arms (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`) or a Preparer, which may replace them, so the type's definition does not settle them, or the type is flipped (see "Flipped nodes"), and a tag beside them is written, not judged by them (`[]**E` with `items.maximum:"1"`, `E`'s `Enum()` returning `1` and `2`, writes `"enum":[1,2,null]` and `"maximum":1`) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
 | a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
+| a `,string` field of a type with a declared schema (`JSONSchema`, `JSONSchemaBytes`), a `PrepareJSONSchema`, a sub-schema arms method, `JSONSchemaNot` or `JSONSchemaIf`/`Then`/`Else`, each describing the unquoted value, not the JSON string the field is written as | `option ,string writes <pkg.Type> as a JSON string, which <pkg.Type>.<Method> does not describe; drop the ,string option or the method`, `<Method>` the first of those in that order | drop the `,string` option, or the method |
 | a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
 | swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
 | an embed reference: an untagged embedded struct with `refer:"true"`, or whose type has `ReferEmbedded()` | `embed references (refer) are not supported` | drop the marker |

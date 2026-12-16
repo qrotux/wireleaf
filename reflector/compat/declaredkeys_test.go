@@ -762,3 +762,39 @@ func TestSwaggestDeclarationRefused(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkStringExposer      int
+	dkStringPreparer     int
+	dkStringDeclaredHold struct {
+		E dkStringExposer  `json:"e,string"`
+		P dkStringPreparer `json:"p,string"`
+	}
+	dkStringPreparerHold struct {
+		P dkStringPreparer `json:"p,string"`
+	}
+)
+
+func (dkStringExposer) JSONSchema() (jsonschema.Schema, error) {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.Integer)
+	return s, nil
+}
+func (dkStringPreparer) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+
+// TestStringOptionRefusesSwaggestDeclaration pins the ,string refusal for the
+// two declaration sources typed by swaggest: an Exposer and a Preparer.
+func TestStringOptionRefusesSwaggestDeclaration(t *testing.T) {
+	const fix = ` does not describe; drop the ,string option or the method`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[dkStringDeclaredHold](), `reflector: dkStringDeclaredHold.e: option ,string writes compat.dkStringExposer as a JSON string, which compat.dkStringExposer.JSONSchema` + fix},
+		{reflect.TypeFor[dkStringPreparerHold](), `reflector: dkStringPreparerHold.p: option ,string writes compat.dkStringPreparer as a JSON string, which compat.dkStringPreparer.PrepareJSONSchema` + fix},
+	} {
+		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
+			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)
+		}
+	}
+}

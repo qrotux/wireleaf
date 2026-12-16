@@ -951,8 +951,8 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 // stringOption is a ,string field's node: a JSON string, its value tags and
 // its type's own enum read by the node of its kind, then quoted as
 // encoding/json writes them. The type is not walked: the string form is not
-// its definition, so a type whose arms or Preparer may replace its enum gives
-// none (see stringEnum).
+// its definition, so a type with a method that describes the unquoted value
+// is refused, and its title and description are carried.
 func (w *walker) stringOption(f reflect.StructField, path string, nullable bool) (*apidoc.IRNode, conversion, error) {
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
@@ -969,6 +969,19 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		}
 	}
 	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}
+	// A title or description annotates a value of any JSON type; the tags
+	// applied below win over it.
+	for _, a := range []struct {
+		method string
+		has    func(reflect.Type) bool
+		dst    *string
+	}{{"Title", titled, &n.Title}, {"Description", described, &n.Description}} {
+		v, _, fail := w.annotation(t, a.method, a.has, reflect.Value{})
+		if fail != nil {
+			return nil, none, fail.reported(path, true)
+		}
+		*a.dst = v
+	}
 	set := map[string]any{}
 	for _, key := range []string{"default", "const"} {
 		v, ok, err := w.inlineValue(kind, kind.Types, t, f.Tag, key, path, nullable)
@@ -1006,6 +1019,9 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	if fail != nil {
 		return nil, none, fail.reported(path, true)
 	}
+	if m := declaration(t); m != "" {
+		return nil, none, pathErrorf(path, "option ,string writes %v as a JSON string, which %v.%s does not describe; drop the ,string option or the method", t, methodOwner(t, m), m)
+	}
 	if raw := f.Tag.Get("enum"); raw != "" {
 		if vals, err = enumValues(raw, nil, kind.Types, t, "enum", path, nullable); err != nil {
 			return nil, none, err
@@ -1017,9 +1033,31 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	return n, c, nil
 }
 
+// declaration is the first of t's methods that describes the value a ,string
+// field quotes, not the JSON string it writes; "" when t has none.
+func declaration(t reflect.Type) string {
+	if declares(t) {
+		return declaredMethod(t)
+	}
+	if preparer(t) {
+		return "PrepareJSONSchema"
+	}
+	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
+		if armsExposer(t, m) {
+			return m
+		}
+	}
+	for _, m := range []string{"JSONSchemaNot", "JSONSchemaIf", "JSONSchemaThen", "JSONSchemaElse"} {
+		if valueExposer(t, m) {
+			return m
+		}
+	}
+	return ""
+}
+
 // stringEnum is t's own enum at a ,string reach. The string form is not t's
 // definition, which may be met nowhere else, so the values are refused here as
-// the definition refuses them, and left out where it does not settle them.
+// the definition refuses them.
 func (w *walker) stringEnum(t reflect.Type, path string) ([]any, *methodFailure) {
 	if !enumer(t) && !namedEnumer(t) {
 		return nil, nil
@@ -1034,7 +1072,7 @@ func (w *walker) stringEnum(t reflect.Type, path string) ([]any, *methodFailure)
 			fail = enumBesideArms(t, armed, vals, path)
 		}
 	}
-	if fail != nil || valuesReplaced(t) {
+	if fail != nil {
 		return nil, fail
 	}
 	return vals, nil

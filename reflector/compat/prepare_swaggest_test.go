@@ -422,8 +422,8 @@ func (ptEnum) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 type (
-	// ptStr's definition is its Preparer's result, which replaces its Enum
-	// values.
+	// ptStr's Preparer writes an integer enum, which the JSON string a ,string
+	// field writes ("7") would fail.
 	ptStr     int
 	ptStrHold struct {
 		V ptStr `json:"v,string"`
@@ -438,15 +438,12 @@ func (ptStr) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 // TestPreparerStringOptionEnum pins that a ,string field whose type has a
-// Preparer writes none of the type's Enum values: the field holding 7, which
-// the Preparer allows, is written "7".
+// Preparer is refused: the Preparer describes the unquoted value, so neither
+// its result nor the type's Enum values describe the string written.
 func TestPreparerStringOptionEnum(t *testing.T) {
-	want := `{"ptStrHold":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`
-	if got := walkJSON(t, nil, reflect.TypeFor[ptStrHold]()); got != want {
-		t.Errorf("ptStrHold:\n got  %s\n want %s", got, want)
-	}
-	if err := validateDoc(nil, reflect.TypeFor[ptStrHold](), []byte(`{"v":"7"}`)); err != nil {
-		t.Errorf("ptStrHold {\"v\":\"7\"}: %v", err)
+	const want = `reflector: ptStrHold.v: option ,string writes compat.ptStr as a JSON string, which compat.ptStr.PrepareJSONSchema does not describe; drop the ,string option or the method`
+	if _, err := reflectWith(t, nil, reflect.TypeFor[ptStrHold]()); err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }
 

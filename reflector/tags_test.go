@@ -53,6 +53,71 @@ func (soArm) JSONSchemaOneOf() []any { return []any{"", 0} }
 
 func (soOnlyArm) JSONSchemaOneOf() []any { return []any{"", 0} }
 
+type (
+	soAnnotated     int
+	soAnnotatedHold struct {
+		V soAnnotated `json:"v,string"`
+		W soAnnotated `json:"w,string" title:"w"`
+	}
+	soBytes     int
+	soBytesHold struct {
+		V soBytes `json:"v,string"`
+	}
+	soAnyOf     int
+	soAnyOfHold struct {
+		V soAnyOf `json:"v,string"`
+	}
+	soAllOf     int
+	soAllOfHold struct {
+		V soAllOf `json:"v,string"`
+	}
+	soNot     int
+	soNotHold struct {
+		V soNot `json:"v,string"`
+	}
+	soIf     int
+	soIfHold struct {
+		V soIf `json:"v,string"`
+	}
+)
+
+func (soAnnotated) Title() string       { return "t" }
+func (soAnnotated) Description() string { return "d" }
+func (soBytes) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"integer","minimum":1}`), nil
+}
+func (soAnyOf) JSONSchemaAnyOf() []any { return []any{0} }
+func (soAllOf) JSONSchemaAllOf() []any { return []any{0} }
+func (soNot) JSONSchemaNot() any       { return "" }
+func (soIf) JSONSchemaIf() any         { return "" }
+
+// TestStringOptionRefusesDeclaredType pins that a ,string field of a type
+// declaring its schema, a Preparer, arms, not or if is refused with the
+// method named: encoding/json writes the value as a JSON string, which the
+// declaration, describing the unquoted value, does not describe.
+func TestStringOptionRefusesDeclaredType(t *testing.T) {
+	const fix = ` does not describe; drop the ,string option or the method`
+	for _, c := range []struct {
+		root   reflect.Type
+		typ    string
+		method string
+	}{
+		{reflect.TypeFor[soBytesHold](), "soBytes", "JSONSchemaBytes"},
+		{reflect.TypeFor[soOnlyArmHold](), "soOnlyArm", "JSONSchemaOneOf"},
+		{reflect.TypeFor[soOnlyArmTag](), "soOnlyArm", "JSONSchemaOneOf"},
+		{reflect.TypeFor[soAnyOfHold](), "soAnyOf", "JSONSchemaAnyOf"},
+		{reflect.TypeFor[soAllOfHold](), "soAllOf", "JSONSchemaAllOf"},
+		{reflect.TypeFor[soNotHold](), "soNot", "JSONSchemaNot"},
+		{reflect.TypeFor[soIfHold](), "soIf", "JSONSchemaIf"},
+	} {
+		want := "reflector: " + c.root.Name() + ".v: option ,string writes reflector_test." + c.typ +
+			" as a JSON string, which reflector_test." + c.typ + "." + c.method + fix
+		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != want {
+			t.Errorf("%v: err = %v, want %s", c.root, err, want)
+		}
+	}
+}
+
 // TestStringOptionEnum pins the string option's node: a JSON string whose
 // values are the JSON text encoding/json quotes.
 func TestStringOptionEnum(t *testing.T) {
@@ -68,10 +133,10 @@ func TestStringOptionEnum(t *testing.T) {
 			`"b":{"type":"string","const":"true"},` +
 			`"s":{"type":"string","enum":["\"a\""]},` +
 			`"p":{"type":["string","null"],"default":"1.5"}},"required":["n","b","s","p"]}}`},
-		// soOnlyArm's arms describe its definition, not the string; an enum tag
-		// still does.
-		{reflect.TypeFor[soOnlyArmHold](), `{"soOnlyArmHold":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
-		{reflect.TypeFor[soOnlyArmTag](), `{"soOnlyArmTag":{"type":"object","properties":{"v":{"type":"string","enum":["1"]}},"required":["v"]}}`},
+		// A Title or Description annotates a value of any JSON type, so it is
+		// carried; a tag still wins.
+		{reflect.TypeFor[soAnnotatedHold](), `{"soAnnotatedHold":{"type":"object","properties":{"v":{"type":"string","description":"d","title":"t"},` +
+			`"w":{"type":"string","description":"d","title":"w"}},"required":["v","w"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
