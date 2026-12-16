@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,12 @@ var (
 	nodeKeys = []string{"minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties",
 		"readOnly", "writeOnly", "deprecated"}
 )
+
+// elementHint matches the reflector's element hint (reflector/typekeys.go and
+// reflector/tags.go), always the last clause of its message, which names an
+// items. or additionalProperties. key that neither huma nor this check reads
+// on a parameter. The anchor keeps a quoted tag value with the same words out.
+var elementHint = regexp.MustCompile(`; put (?:it|the values) on the elements with \S+$`)
 
 // CheckParams returns what Register panics with, as an error, for the first
 // parameter field of in whose tags the reflector refuses, or nil. Call it
@@ -140,9 +147,7 @@ func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name st
 		if pe := (*reflector.PathError)(nil); errors.As(err, &pe) && pe.Path == hold.String()+".v" {
 			msg = pe.Err.Error()
 		}
-		// The reflector's element hint names an items. or additionalProperties.
-		// key, which neither huma nor this check reads on a parameter.
-		if strings.Contains(msg, "; put it on the elements with ") || strings.Contains(msg, "; put the values on the elements with ") {
+		if elementHint.MatchString(msg) {
 			msg += "; on a parameter, drop the tag"
 		}
 		return &paramError{msg: fmt.Sprintf("adapters/huma: parameter %s (field %s of %v): %s", name, f.Name, owner, msg), err: err}
