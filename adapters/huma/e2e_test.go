@@ -21,7 +21,7 @@ type E2EBody struct {
 	Name string `json:"name"`
 	Aux  E2EAux `json:"aux"`
 	// A pointer WITHOUT omitempty is the nullable-reference case: the canonical
-	// IR is anyOf[$ref, {"type":"null"}].
+	// IR is anyOf[$ref, {"type":"null","enum":[null]}].
 	Maybe *E2EAux `json:"maybe"`
 }
 
@@ -123,7 +123,7 @@ func TestBridgeDrivesHumaEndToEnd(t *testing.T) {
 	}
 }
 
-// The nullable-reference idiom anyOf[$ref, {"type":"null"}] must ENFORCE both
+// The nullable-reference idiom anyOf[$ref, {"type":"null","enum":[null]}] must ENFORCE both
 // arms. huma's validator has no "null" type case, so without the enum-of-null
 // the null arm would match ANY value and every nullable reference in the
 // document would be unvalidated.

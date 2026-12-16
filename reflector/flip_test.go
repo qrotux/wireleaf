@@ -159,15 +159,15 @@ var flipErrors = map[string]string{
 // flipKept are the tag-matrix cases whose tag the written node takes, an
 // annotation included, or that no node reads.
 var flipKept = map[string]string{
-	"Flip_bytes_const_Blob":           `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob","const":"[1,2]"},{"type":"null"}]}},"required":["v"]}}`,
+	"Flip_bytes_const_Blob":           `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob","const":"[1,2]"},{"type":"null","enum":[null]}]}},"required":["v"]}}`,
 	"Flip_bytes_const_MyBytes":        `{"Flip_bytes_const_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"const":"[1,2]","contentEncoding":"base64"}},"required":["v"]}}`,
-	"Flip_bytes_default_Blob":         `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_default_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"default":"[1,2]"}},"required":["v"]}}`,
+	"Flip_bytes_default_Blob":         `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_default_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}],"default":"[1,2]"}},"required":["v"]}}`,
 	"Flip_bytes_default_MyBytes":      `{"Flip_bytes_default_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","default":"[1,2]"}},"required":["v"]}}`,
-	"Flip_bytes_example_Blob":         `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_example_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"examples":["[1,2]"]}},"required":["v"]}}`,
+	"Flip_bytes_example_Blob":         `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_example_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}],"examples":["[1,2]"]}},"required":["v"]}}`,
 	"Flip_bytes_example_MyBytes":      `{"Flip_bytes_example_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","examples":["[1,2]"]}},"required":["v"]}}`,
-	"Flip_bytes_none_Blob":            `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}`,
+	"Flip_bytes_none_Blob":            `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}]}},"required":["v"]}}`,
 	"Flip_bytes_none_MyBytes":         `{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64"}},"required":["v"]}}`,
-	"Flip_bytes_title_Blob":           `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"title":"T"}},"required":["v"]}}`,
+	"Flip_bytes_title_Blob":           `{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}],"title":"T"}},"required":["v"]}}`,
 	"Flip_bytes_title_MyBytes":        `{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","title":"T"}},"required":["v"]}}`,
 	"Flip_mapvalue_aConst_MixedMap":   `{"Flip_mapvalue_aConst_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string","const":"{\"N\":1}"}}},"required":["v"]}}`,
 	"Flip_mapvalue_aDefault_MixedMap": `{"Flip_mapvalue_aDefault_MixedMap":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"string","default":"{\"N\":1}"}}},"required":["v"]}}`,
@@ -389,7 +389,7 @@ func (efPanicColor) Enum() []any                  { panic("no colors") }
 func TestEnumFlip(t *testing.T) {
 	const colorDef = `"efColor":{"type":"string","enum":["red","green"]}`
 	const colorRef = `{"$ref":"#/components/schemas/efColor"}`
-	const colorNull = `{"anyOf":[{"$ref":"#/components/schemas/efColor"},{"type":"null"}]}`
+	const colorNull = `{"anyOf":[{"$ref":"#/components/schemas/efColor"},{"type":"null","enum":[null]}]}`
 	holder := func(name, def string) string {
 		return `"` + name + `":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/` + def + `"}},"required":["v"]}`
 	}
@@ -412,7 +412,7 @@ func TestEnumFlip(t *testing.T) {
 		{"uint, plain and behind two pointers", roots(reflect.TypeFor[efUColorDeep]()),
 			`{"efUColor":{"type":"string","enum":["red","green"]},` +
 				`"efUColorDeep":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/efUColor"},` +
-				`"d":{"anyOf":[{"$ref":"#/components/schemas/efUColor"},{"type":"null"}]}},"required":["v","d"]}}`, false},
+				`"d":{"anyOf":[{"$ref":"#/components/schemas/efUColor"},{"type":"null","enum":[null]}]}},"required":["v","d"]}}`, false},
 		{"string kind, integer values", roots(reflect.TypeFor[efCodeHolder]()),
 			`{"efCode":{"type":"integer","enum":[1,2]},` + holder("efCodeHolder", "efCode") + `}`, false},
 		{"fractional values", roots(reflect.TypeFor[efRatioHolder]()),

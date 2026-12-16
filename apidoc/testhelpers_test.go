@@ -25,10 +25,10 @@ func ref(name string) map[string]any {
 	return map[string]any{"$ref": RefPrefix + name}
 }
 
-// anyOfNull wraps a fragment as anyOf[frag, {"type":"null"}].
+// anyOfNull wraps a fragment as anyOf[frag, {"type":"null","enum":[null]}].
 func anyOfNull(frag map[string]any) map[string]any {
 	return map[string]any{
-		"anyOf": []any{frag, map[string]any{"type": "null"}},
+		"anyOf": []any{frag, map[string]any{"type": "null", "enum": []any{nil}}},
 	}
 }
 

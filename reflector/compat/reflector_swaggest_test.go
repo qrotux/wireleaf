@@ -158,7 +158,7 @@ func TestDeclaredElementNullIsCanonical(t *testing.T) {
 		{"ptrDecl", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"ptrExp", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"prop", `{"type":"string"}`, true},
-		{"codes", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemCode"},{"type":"null"}]}}`, true},
+		{"codes", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemCode"},{"type":"null","enum":[null]}]}}`, true},
 	})
 	for name, want := range map[string]string{
 		"elemCode":      `{"type":"string","enum":["a","b"]}`,

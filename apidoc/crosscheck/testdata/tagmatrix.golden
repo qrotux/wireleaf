@@ -145,7 +145,7 @@ T144_title_MInt_	{"T144_title_MInt_":{"type":"object","properties":{"v":{"type":
 T145_title_MInt_additionalProperties	{"T145_title_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","title":"T"}}},"required":["v"]}}
 T146_title_PStr_	{"T146_title_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"title":"T"}},"required":["v"]}}
 T147_title_NStr_	{"T147_title_NStr_":{"type":"object","properties":{"v":{"type":"string","title":"T"}},"required":["v"]}}
-T148_title_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T148_title_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}],"title":"T"}},"required":["v"]}}
+T148_title_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T148_title_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}],"title":"T"}},"required":["v"]}}
 T149_title_NList_items	error
 T150_title_Tm_	{"T150_title_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time","title":"T"}},"required":["v"]}}
 T151_description_Str_	{"T151_description_Str_":{"type":"object","properties":{"v":{"type":"string","description":"D"}},"required":["v"]}}
@@ -160,7 +160,7 @@ T159_description_MInt_	{"T159_description_MInt_":{"type":"object","properties":{
 T160_description_MInt_additionalProperties	{"T160_description_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","description":"D"}}},"required":["v"]}}
 T161_description_PStr_	{"T161_description_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"description":"D"}},"required":["v"]}}
 T162_description_NStr_	{"T162_description_NStr_":{"type":"object","properties":{"v":{"type":"string","description":"D"}},"required":["v"]}}
-T163_description_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T163_description_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}],"description":"D"}},"required":["v"]}}
+T163_description_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T163_description_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}],"description":"D"}},"required":["v"]}}
 T164_description_NList_items	error
 T165_description_Tm_	{"T165_description_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time","description":"D"}},"required":["v"]}}
 T166_doc_Str_	{"T166_doc_Str_":{"type":"object","properties":{"v":{"type":"string","description":"D"}},"required":["v"]}}
@@ -175,7 +175,7 @@ T174_doc_MInt_	{"T174_doc_MInt_":{"type":"object","properties":{"v":{"type":["ob
 T175_doc_MInt_additionalProperties	{"T175_doc_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","description":"D"}}},"required":["v"]}}
 T176_doc_PStr_	{"T176_doc_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"description":"D"}},"required":["v"]}}
 T177_doc_NStr_	{"T177_doc_NStr_":{"type":"object","properties":{"v":{"type":"string","description":"D"}},"required":["v"]}}
-T178_doc_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T178_doc_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}],"description":"D"}},"required":["v"]}}
+T178_doc_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T178_doc_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}],"description":"D"}},"required":["v"]}}
 T179_doc_NList_items	error
 T180_doc_Tm_	{"T180_doc_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time","description":"D"}},"required":["v"]}}
 T181_enum_Str_	{"T181_enum_Str_":{"type":"object","properties":{"v":{"type":"string","enum":["a","b"]}},"required":["v"]}}
@@ -265,7 +265,7 @@ T264_readOnly_MInt_	{"T264_readOnly_MInt_":{"type":"object","properties":{"v":{"
 T265_readOnly_MInt_additionalProperties	{"T265_readOnly_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","readOnly":true}}},"required":["v"]}}
 T266_readOnly_PStr_	{"T266_readOnly_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"readOnly":true}},"required":["v"]}}
 T267_readOnly_NStr_	{"T267_readOnly_NStr_":{"type":"object","properties":{"v":{"type":"string","readOnly":true}},"required":["v"]}}
-T268_readOnly_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T268_readOnly_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}],"readOnly":true}},"required":["v"]}}
+T268_readOnly_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T268_readOnly_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}],"readOnly":true}},"required":["v"]}}
 T269_readOnly_NList_items	error
 T270_readOnly_Tm_	{"T270_readOnly_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time","readOnly":true}},"required":["v"]}}
 T271_writeOnly_Str_	{"T271_writeOnly_Str_":{"type":"object","properties":{"v":{"type":"string","writeOnly":true}},"required":["v"]}}
@@ -280,7 +280,7 @@ T279_writeOnly_MInt_	{"T279_writeOnly_MInt_":{"type":"object","properties":{"v":
 T280_writeOnly_MInt_additionalProperties	{"T280_writeOnly_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","writeOnly":true}}},"required":["v"]}}
 T281_writeOnly_PStr_	{"T281_writeOnly_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"writeOnly":true}},"required":["v"]}}
 T282_writeOnly_NStr_	{"T282_writeOnly_NStr_":{"type":"object","properties":{"v":{"type":"string","writeOnly":true}},"required":["v"]}}
-T283_writeOnly_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T283_writeOnly_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}],"writeOnly":true}},"required":["v"]}}
+T283_writeOnly_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T283_writeOnly_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}],"writeOnly":true}},"required":["v"]}}
 T284_writeOnly_NList_items	error
 T285_writeOnly_Tm_	{"T285_writeOnly_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time","writeOnly":true}},"required":["v"]}}
 T286_deprecated_Str_	{"T286_deprecated_Str_":{"type":"object","properties":{"v":{"type":"string","deprecated":true}},"required":["v"]}}
@@ -295,7 +295,7 @@ T294_deprecated_MInt_	{"T294_deprecated_MInt_":{"type":"object","properties":{"v
 T295_deprecated_MInt_additionalProperties	{"T295_deprecated_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","deprecated":true}}},"required":["v"]}}
 T296_deprecated_PStr_	{"T296_deprecated_PStr_":{"type":"object","properties":{"v":{"type":["string","null"],"deprecated":true}},"required":["v"]}}
 T297_deprecated_NStr_	{"T297_deprecated_NStr_":{"type":"object","properties":{"v":{"type":"string","deprecated":true}},"required":["v"]}}
-T298_deprecated_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T298_deprecated_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}],"deprecated":true}},"required":["v"]}}
+T298_deprecated_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T298_deprecated_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}],"deprecated":true}},"required":["v"]}}
 T299_deprecated_NList_items	error
 T300_deprecated_Tm_	{"T300_deprecated_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time","deprecated":true}},"required":["v"]}}
 T301_minItems_Str_	error
@@ -310,7 +310,7 @@ T309_minItems_MInt_	error
 T310_minItems_MInt_additionalProperties	error
 T311_minItems_PStr_	error
 T312_minItems_NStr_	error
-T313_minItems_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T313_minItems_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL","minItems":1},{"type":"null"}]}},"required":["v"]}}
+T313_minItems_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T313_minItems_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL","minItems":1},{"type":"null","enum":[null]}]}},"required":["v"]}}
 T314_minItems_NList_items	error
 T315_minItems_Tm_	error
 T316_maxItems_Str_	error
@@ -325,7 +325,7 @@ T324_maxItems_MInt_	error
 T325_maxItems_MInt_additionalProperties	error
 T326_maxItems_PStr_	error
 T327_maxItems_NStr_	error
-T328_maxItems_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T328_maxItems_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL","maxItems":9},{"type":"null"}]}},"required":["v"]}}
+T328_maxItems_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T328_maxItems_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL","maxItems":9},{"type":"null","enum":[null]}]}},"required":["v"]}}
 T329_maxItems_NList_items	error
 T330_maxItems_Tm_	error
 T331_uniqueItems_Str_	error
@@ -340,7 +340,7 @@ T339_uniqueItems_MInt_	error
 T340_uniqueItems_MInt_additionalProperties	error
 T341_uniqueItems_PStr_	error
 T342_uniqueItems_NStr_	error
-T343_uniqueItems_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T343_uniqueItems_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL","uniqueItems":true},{"type":"null"}]}},"required":["v"]}}
+T343_uniqueItems_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T343_uniqueItems_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL","uniqueItems":true},{"type":"null","enum":[null]}]}},"required":["v"]}}
 T344_uniqueItems_NList_items	error
 T345_uniqueItems_Tm_	error
 T346_minProperties_Str_	error
@@ -445,8 +445,8 @@ T444_xext_MInt_	{"T444_xext_MInt_":{"type":"object","properties":{"v":{"type":["
 T445_xext_MInt_additionalProperties	{"T445_xext_MInt_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}},"required":["v"]}}
 T446_xext_PStr_	{"T446_xext_PStr_":{"type":"object","properties":{"v":{"type":["string","null"]}},"required":["v"]}}
 T447_xext_NStr_	{"T447_xext_NStr_":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}
-T448_xext_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T448_xext_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}]}},"required":["v"]}}
-T449_xext_NList_items	{"NamedL":{"type":"array","items":{"type":"string"}},"T449_xext_NList_items":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null"}]}},"required":["v"]}}
+T448_xext_NList_	{"NamedL":{"type":"array","items":{"type":"string"}},"T448_xext_NList_":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}]}},"required":["v"]}}
+T449_xext_NList_items	{"NamedL":{"type":"array","items":{"type":"string"}},"T449_xext_NList_items":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/NamedL"},{"type":"null","enum":[null]}]}},"required":["v"]}}
 T450_xext_Tm_	{"T450_xext_Tm_":{"type":"object","properties":{"v":{"type":"string","format":"date-time"}},"required":["v"]}}
 Blank_additionalProperties_Embed	{"Blank_additionalProperties_Embed":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"v":{"type":"integer","format":"int64"}},"required":["a","v"],"additionalProperties":false}}
 Blank_additionalProperties_Plain	{"Blank_additionalProperties_Plain":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"],"additionalProperties":false}}
@@ -454,13 +454,13 @@ Blank_maxProperties_Embed	{"Blank_maxProperties_Embed":{"type":"object","maxProp
 Blank_maxProperties_Plain	{"Blank_maxProperties_Plain":{"type":"object","maxProperties":9,"properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}}
 Blank_minProperties_Embed	{"Blank_minProperties_Embed":{"type":"object","minProperties":1,"properties":{"a":{"type":"integer","format":"int64"},"v":{"type":"integer","format":"int64"}},"required":["a","v"]}}
 Blank_minProperties_Plain	{"Blank_minProperties_Plain":{"type":"object","minProperties":1,"properties":{"v":{"type":"integer","format":"int64"}},"required":["v"]}}
-Flip_bytes_const_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob","const":"[1,2]"},{"type":"null"}]}},"required":["v"]}}
+Flip_bytes_const_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_const_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob","const":"[1,2]"},{"type":"null","enum":[null]}]}},"required":["v"]}}
 Flip_bytes_const_MyBytes	{"Flip_bytes_const_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"const":"[1,2]","contentEncoding":"base64"}},"required":["v"]}}
-Flip_bytes_default_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_default_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"default":"[1,2]"}},"required":["v"]}}
+Flip_bytes_default_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_default_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}],"default":"[1,2]"}},"required":["v"]}}
 Flip_bytes_default_MyBytes	{"Flip_bytes_default_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","default":"[1,2]"}},"required":["v"]}}
 Flip_bytes_enum_Blob	error
 Flip_bytes_enum_MyBytes	error
-Flip_bytes_example_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_example_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"examples":["[1,2]"]}},"required":["v"]}}
+Flip_bytes_example_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_example_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}],"examples":["[1,2]"]}},"required":["v"]}}
 Flip_bytes_example_MyBytes	{"Flip_bytes_example_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","examples":["[1,2]"]}},"required":["v"]}}
 Flip_bytes_examples_Blob	error
 Flip_bytes_examples_MyBytes	error
@@ -470,9 +470,9 @@ Flip_bytes_maxItems_Blob	error
 Flip_bytes_maxItems_MyBytes	error
 Flip_bytes_minItems_Blob	error
 Flip_bytes_minItems_MyBytes	error
-Flip_bytes_none_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}]}},"required":["v"]}}
+Flip_bytes_none_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_none_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}]}},"required":["v"]}}
 Flip_bytes_none_MyBytes	{"Flip_bytes_none_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64"}},"required":["v"]}}
-Flip_bytes_title_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null"}],"title":"T"}},"required":["v"]}}
+Flip_bytes_title_Blob	{"Blob":{"type":"string","contentEncoding":"base64"},"Flip_bytes_title_Blob":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/Blob"},{"type":"null","enum":[null]}],"title":"T"}},"required":["v"]}}
 Flip_bytes_title_MyBytes	{"Flip_bytes_title_MyBytes":{"type":"object","properties":{"v":{"type":["string","null"],"contentEncoding":"base64","title":"T"}},"required":["v"]}}
 Flip_bytes_uniqueItems_Blob	error
 Flip_bytes_uniqueItems_MyBytes	error

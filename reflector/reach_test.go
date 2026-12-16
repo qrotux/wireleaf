@@ -745,7 +745,7 @@ func TestSchemaMethodReceivers(t *testing.T) {
 		// Inside a tagged unexported embed every reach is new, so the field's
 		// panicking method leaves its Go type, with no error.
 		{"tagged unexported embed", roots(reflect.TypeFor[rcTg]()),
-			`{"rcDep":{"type":"object","properties":{"P":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null"}]}},"required":["P"]},` +
+			`{"rcDep":{"type":"object","properties":{"P":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null","enum":[null]}]}},"required":["P"]},` +
 				`"rcInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]},` +
 				`"rcTg":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"in":{"$ref":"#/components/schemas/rcTgInner"}},"required":["a","in"]},` +
 				`"rcTgInner":{"type":"object","properties":{"d":{"$ref":"#/components/schemas/rcDep"}},"required":["d"]}}`, false},
@@ -754,13 +754,13 @@ func TestSchemaMethodReceivers(t *testing.T) {
 		{"interface in template", roots(reflect.TypeFor[rcIfaceHolder]()),
 			`{"Stringer":{},"rcIfaceArm":{"oneOf":[{"$ref":"#/components/schemas/rcIfaceTpl"}]},` +
 				`"rcIfaceHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rcIfaceArm"}},"required":["a"]},` +
-				`"rcIfaceTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null"}]},"n":{"anyOf":[{"$ref":"#/components/schemas/Stringer"},{"type":"null"}]}},"required":["v","n"]},` +
+				`"rcIfaceTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null","enum":[null]}]},"n":{"anyOf":[{"$ref":"#/components/schemas/Stringer"},{"type":"null","enum":[null]}]}},"required":["v","n"]},` +
 				`"rcInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]}}`, false},
 		// The baseline's: behind two pointers neither method runs, so each type
 		// is described by its Go type.
 		{"behind two pointers", roots(reflect.TypeFor[rcDeep]()),
-			`{"rcDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcDep"},{"type":"null"}]},"l":{"type":["string","null"]}},"required":["v","l"]},` +
-				`"rcDep":{"type":"object","properties":{"P":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null"}]}},"required":["P"]},` +
+			`{"rcDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcDep"},{"type":"null","enum":[null]}]},"l":{"type":["string","null"]}},"required":["v","l"]},` +
+				`"rcDep":{"type":"object","properties":{"P":{"anyOf":[{"$ref":"#/components/schemas/rcInner"},{"type":"null","enum":[null]}]}},"required":["P"]},` +
 				`"rcInner":{"type":"object","properties":{"X":{"type":"string"}},"required":["X"]}}`, false},
 		// The baseline's: the nested element of a recursive template is its own
 		// reference, so its panicking method never runs.
@@ -796,10 +796,10 @@ func TestNewReachRejectedResult(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"if behind two pointers", roots(reflect.TypeFor[rcIfDeep]()),
 			`{"rcIfDecl":{"type":"object","properties":{"A":{"type":"integer","format":"int64"}},"required":["A"]},` +
-				`"rcIfDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcIfDecl"},{"type":"null"}]}},"required":["v"]}}`, false},
+				`"rcIfDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcIfDecl"},{"type":"null","enum":[null]}]}},"required":["v"]}}`, false},
 		{"array enum behind two pointers", roots(reflect.TypeFor[rcEArrDeep]()),
 			`{"rcEArr":{"type":"array","items":{"type":"string"}},` +
-				`"rcEArrDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcEArr"},{"type":"null"}]}},"required":["v"]}}`, false},
+				`"rcEArrDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/rcEArr"},{"type":"null","enum":[null]}]}},"required":["v"]}}`, false},
 		{"if field", roots(reflect.TypeFor[rcIfField]()), `reflector: rcIfDecl: keyword "if" is outside the typed IR`, true},
 		{"array enum field", roots(reflect.TypeFor[rcEArrField]()),
 			"reflector: rcEArr: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", true},
@@ -818,7 +818,7 @@ func TestNewReachTagConflict(t *testing.T) {
 			`{"rcIEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"description":"x"}},"required":["v"]}}`, false},
 		{"declared reference behind two pointers", roots(reflect.TypeFor[rcRefDescDeep]()),
 			`{"RefDesc":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},` +
-				`"rcRefDescDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/RefDesc"},{"type":"null"}],"description":"x"}},"required":["v"]}}`, false},
+				`"rcRefDescDeep":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/RefDesc"},{"type":"null","enum":[null]}],"description":"x"}},"required":["v"]}}`, false},
 		{"enum behind two pointers", roots(reflect.TypeFor[rcEnumDeep]()),
 			`{"rcEnumDeep":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["x","y",null]}},"required":["v"]}}`, false},
 		{"described enum behind two pointers", roots(reflect.TypeFor[rcDescEnumDeep]()),
@@ -908,8 +908,8 @@ func TestInlineCycles(t *testing.T) {
 		// The template's value form differs from the field's zero receiver:
 		// the arm is inline, and its live pointer the zero-receiver reference.
 		{"template cycle", roots(reflect.TypeFor[corpus.TemplateCycle]()),
-			`{"TCArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["next","v"]}]},` +
-				`"TCNode":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null"}]},"v":{}},"required":["next","v"]},` +
+			`{"TCArm":{"oneOf":[{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null","enum":[null]}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["next","v"]}]},` +
+				`"TCNode":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/TCNode"},{"type":"null","enum":[null]}]},"v":{}},"required":["next","v"]},` +
 				`"TemplateCycle":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/TCArm"},"n":{"$ref":"#/components/schemas/TCNode"}},"required":["a","n"]}}`, false},
 	}, reflect.TypeFor[corpus.WrapNode]())
 }
@@ -998,9 +998,9 @@ func TestValueReachMatchesComponent(t *testing.T) {
 			`"qExArg2":{"oneOf":[{"$ref":"#/components/schemas/exExpr"},{"type":"string"}]},` +
 			`"qExHolder2":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qExArg2"}},"required":["a"]}}`, false},
 		// Mutual templates agree, each cut inside the other.
-		{"mutual templates", roots(reflect.TypeFor[qmHolder]()), `{"qmA":{"type":"object","properties":{"v":{"type":["integer","null"],"format":"int64"},"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null"}]}},` +
+		{"mutual templates", roots(reflect.TypeFor[qmHolder]()), `{"qmA":{"type":"object","properties":{"v":{"type":["integer","null"],"format":"int64"},"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null","enum":[null]}]}},` +
 			`"required":["v","b"]},"qmArm":{"oneOf":[{"$ref":"#/components/schemas/qmA"},{"$ref":"#/components/schemas/qmB"}]},` +
-			`"qmB":{"type":"object","properties":{"v":{"type":["string","null"]},"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null"}]}},"required":["v","a"]},` +
+			`"qmB":{"type":"object","properties":{"v":{"type":["string","null"]},"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null","enum":[null]}]}},"required":["v","a"]},` +
 			`"qmHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qmArm"}},"required":["a"]}}`, false},
 	})
 }
@@ -1020,7 +1020,7 @@ func TestTemplatePlacementIsOrderFree(t *testing.T) {
 		{"and the holder", roots(reflect.TypeFor[qXHolder](), reflect.TypeFor[qX]()), `{"qX":{"type":"object","properties":{"y":{"$ref":"#/components/schemas/qY"}},"required":["y"]},"qXArm":{"oneOf":[{"$ref":"#/components/schemas/qX"},` +
 			`{"type":"string"}]},"qXHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qXArm"}},"required":["a"]},` +
 			`"qY":{"oneOf":[{"$ref":"#/components/schemas/qX"},{"type":"integer","format":"int64"}]}}`, false},
-		{"through a pointer", roots(reflect.TypeFor[qX2Holder](), reflect.TypeFor[qY2]()), `{"qX2":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY2"},{"type":"null"}]}},"required":["y"]},` +
+		{"through a pointer", roots(reflect.TypeFor[qX2Holder](), reflect.TypeFor[qY2]()), `{"qX2":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY2"},{"type":"null","enum":[null]}]}},"required":["y"]},` +
 			`"qX2Arm":{"oneOf":[{"$ref":"#/components/schemas/qX2"},{"type":"string"}]},` +
 			`"qX2Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qX2Arm"}},"required":["a"]},` +
 			`"qY2":{"oneOf":[{"$ref":"#/components/schemas/qX2"},{"type":"integer","format":"int64"}]}}`, false},
@@ -1031,21 +1031,21 @@ func TestTemplatePlacementIsOrderFree(t *testing.T) {
 		{"template in an interface", roots(reflect.TypeFor[qIfHolder]()), `{"qIfArm":{"oneOf":[{"$ref":"#/components/schemas/qIfOuter"},{"type":"integer","format":"int64"}]},` +
 			`"qIfHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qIfArm"}},"required":["a"]},` +
 			`"qIfInner":{"type":"object","properties":{"b":{"type":"integer","format":"int64"}},"required":["b"]},"qIfInnerArm":{"oneOf":[{"$ref":"#/components/schemas/qIfInner"},` +
-			`{"type":"boolean"}]},"qIfOuter":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/qIfInnerArm"},{"type":"null"}]}},"required":["v"]}}`, false},
+			`{"type":"boolean"}]},"qIfOuter":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/qIfInnerArm"},{"type":"null","enum":[null]}]}},"required":["v"]}}`, false},
 		// The walker's: disagreeing templates of qX3 give no component, in
 		// either order.
-		{"disagreeing templates", roots(reflect.TypeFor[qX3Holder](), reflect.TypeFor[qY3]()), `{"qX3Arm":{"oneOf":[{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY3"},{"type":"null"}]},"v":{"type":["string","null"]}},` +
+		{"disagreeing templates", roots(reflect.TypeFor[qX3Holder](), reflect.TypeFor[qY3]()), `{"qX3Arm":{"oneOf":[{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY3"},{"type":"null","enum":[null]}]},"v":{"type":["string","null"]}},` +
 			`"required":["y","v"]},{"type":"boolean"}]},"qX3Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qX3Arm"}},"required":["a"]},` +
-			`"qY3":{"oneOf":[{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY3"},{"type":"null"}]},"v":{"type":["integer","null"],"format":"int64"}},` +
+			`"qY3":{"oneOf":[{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/qY3"},{"type":"null","enum":[null]}]},"v":{"type":["integer","null"],"format":"int64"}},` +
 			`"required":["y","v"]},{"type":"integer","format":"int64"}]}}`, false},
 		// The walker's: qmA has a zero reach, whose form the templates differ
 		// from.
-		{"mutual templates and a field", roots(reflect.TypeFor[qmHolder](), reflect.TypeFor[qmField]()), `{"qmA":{"type":"object","properties":{"v":{},"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null"}]}},"required":["v","b"]},` +
+		{"mutual templates and a field", roots(reflect.TypeFor[qmHolder](), reflect.TypeFor[qmField]()), `{"qmA":{"type":"object","properties":{"v":{},"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null","enum":[null]}]}},"required":["v","b"]},` +
 			`"qmArm":{"oneOf":[{"type":"object","properties":{"v":{"type":["integer","null"],"format":"int64"},"b":{"type":["object","null"],"properties":{"v":{"type":["string","null"]},` +
-			`"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null"}]}},"required":["v","a"]}},"required":["v","b"]},` +
+			`"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null","enum":[null]}]}},"required":["v","a"]}},"required":["v","b"]},` +
 			`{"type":"object","properties":{"v":{"type":["string","null"]},"a":{"type":["object","null"],"properties":{"v":{"type":["integer","null"],"format":"int64"},` +
-			`"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null"}]}},"required":["v","b"]}},"required":["v","a"]}]},` +
-			`"qmB":{"type":"object","properties":{"v":{},"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null"}]}},"required":["v","a"]},` +
+			`"b":{"anyOf":[{"$ref":"#/components/schemas/qmB"},{"type":"null","enum":[null]}]}},"required":["v","b"]}},"required":["v","a"]}]},` +
+			`"qmB":{"type":"object","properties":{"v":{},"a":{"anyOf":[{"$ref":"#/components/schemas/qmA"},{"type":"null","enum":[null]}]}},"required":["v","a"]},` +
 			`"qmField":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qmA"}},"required":["a"]},` +
 			`"qmHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qmArm"}},"required":["a"]}}`, false},
 	})
@@ -1059,19 +1059,19 @@ func TestTemplatePlacementIsOrderFree(t *testing.T) {
 // template the component both arms reference.
 func TestDisagreeingTemplatesReachThemselves(t *testing.T) {
 	checkReaches(t, []reachCase{
-		{"pointer to itself", roots(reflect.TypeFor[qSHolder]()), `{"qS":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null"}]}},` +
+		{"pointer to itself", roots(reflect.TypeFor[qSHolder]()), `{"qS":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null","enum":[null]}]}},` +
 			`"required":["x","next"],"title":"1"},"qSArm":{"oneOf":[{"$ref":"#/components/schemas/qS"},{"type":"object","properties":{"x":{"type":"integer","format":"int64"},` +
-			`"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null"}]}},"required":["x","next"],"title":"2"}]},` +
+			`"next":{"anyOf":[{"$ref":"#/components/schemas/qS"},{"type":"null","enum":[null]}]}},"required":["x","next"],"title":"2"}]},` +
 			`"qSHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qSArm"}},"required":["a"]}}`, false},
 		{"slice of itself", roots(reflect.TypeFor[qS2Holder]()), `{"qS2":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/qS2"}}},` +
 			`"required":["x","kids"],"title":"1"},"qS2Arm":{"oneOf":[{"$ref":"#/components/schemas/qS2"},{"type":"object","properties":{"x":{"type":"integer","format":"int64"},` +
 			`"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/qS2"}}},"required":["x","kids"],"title":"2"}]},` +
 			`"qS2Holder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qS2Arm"}},"required":["a"]}}`, false},
-		{"a failing template first", roots(reflect.TypeFor[qFHolder]()), `{"qF":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null"}]}},` +
+		{"a failing template first", roots(reflect.TypeFor[qFHolder]()), `{"qF":{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null","enum":[null]}]}},` +
 			`"required":["x","next"],"title":"1"},"qFArm":{"oneOf":[{"$ref":"#/components/schemas/qF"},{"$ref":"#/components/schemas/qF"},` +
-			`{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null"}]}},` +
+			`{"type":"object","properties":{"x":{"type":"integer","format":"int64"},"next":{"anyOf":[{"$ref":"#/components/schemas/qF"},{"type":"null","enum":[null]}]}},` +
 			`"required":["x","next"],"title":"2"}]},"qFHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qFArm"}},"required":["a"]}}`, false},
-		{"a failing and a working template", roots(reflect.TypeFor[qGHolder]()), `{"qG":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/qG"},{"type":"null"}]}},"required":["next"],"title":"1"},` +
+		{"a failing and a working template", roots(reflect.TypeFor[qGHolder]()), `{"qG":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/qG"},{"type":"null","enum":[null]}]}},"required":["next"],"title":"1"},` +
 			`"qGArm":{"oneOf":[{"$ref":"#/components/schemas/qG"},{"$ref":"#/components/schemas/qG"}]},` +
 			`"qGHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/qGArm"}},"required":["a"]}}`, false},
 	})
@@ -1085,15 +1085,15 @@ func TestTemplateInsideValueDefinition(t *testing.T) {
 	checkReaches(t, []reachCase{
 		{"placed from values", roots(reflect.TypeFor[rHolder](), reflect.TypeFor[rU]()), `{"rArm":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"boolean"}]},` +
 			`"rHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rArm"}},"required":["a"]},` +
-			`"rT":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU"},{"type":"null"}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["y","v"]},` +
+			`"rT":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU"},{"type":"null","enum":[null]}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["y","v"]},` +
 			`"rU":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"integer","format":"int64"}]}}`, false},
 		{"placed from values, holder alone", roots(reflect.TypeFor[rHolder]()), `{"rArm":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"boolean"}]},` +
 			`"rHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rArm"}},"required":["a"]},` +
-			`"rT":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU"},{"type":"null"}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["y","v"]},` +
+			`"rT":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU"},{"type":"null","enum":[null]}]},"v":{"type":["integer","null"],"format":"int64"}},"required":["y","v"]},` +
 			`"rU":{"oneOf":[{"$ref":"#/components/schemas/rT"},{"type":"integer","format":"int64"}]}}`, false},
 		{"placed from the zero receiver", roots(reflect.TypeFor[rHolder2](), reflect.TypeFor[rU2]()), `{"rArm2":{"oneOf":[{"$ref":"#/components/schemas/rT2"},{"type":"boolean"}]},` +
 			`"rHolder2":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/rArm2"},"f":{"$ref":"#/components/schemas/rT2"}},"required":["a","f"]},` +
-			`"rT2":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU2"},{"type":"null"}]},"v":{}},"required":["y","v"]},` +
+			`"rT2":{"type":"object","properties":{"y":{"anyOf":[{"$ref":"#/components/schemas/rU2"},{"type":"null","enum":[null]}]},"v":{}},"required":["y","v"]},` +
 			`"rU2":{"oneOf":[{"$ref":"#/components/schemas/rT2"},{"type":"integer","format":"int64"}]}}`, false},
 	})
 }

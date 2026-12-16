@@ -655,7 +655,7 @@ func armNodes(verb string, parts []Schema) []*IRNode {
 	return out
 }
 
-// AnyOfNull composes anyOf[inner, {type:"null"}], for building nullable inline
+// AnyOfNull composes anyOf[inner, {"type":"null","enum":[null]}], for building nullable inline
 // objects and enums passed to Set. Idempotent: if inner is already an anyOf
 // carrying a null arm, it is returned unchanged.
 func AnyOfNull(inner Schema) Schema {

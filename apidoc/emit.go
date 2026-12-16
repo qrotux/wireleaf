@@ -21,7 +21,7 @@ package apidoc
 //
 // Nullable idiom: a nullable scalar is the OAS-3.1 type-array
 // ({"type":["T","null"]}) the Reflector contract guarantees; an edge value uses
-// anyOf[…, {"type":"null"}] instead, since a $ref cannot carry a sibling
+// anyOf[…, {"type":"null","enum":[null]}] instead, since a $ref cannot carry a sibling
 // type-array.
 
 import (

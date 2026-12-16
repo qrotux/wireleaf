@@ -113,7 +113,7 @@ func TestGraphlessServiceOnServeMux(t *testing.T) {
 	t.Run("nullable ref", func(t *testing.T) {
 		want := map[string]any{"anyOf": []any{
 			map[string]any{"$ref": "#/components/schemas/NoteRef"},
-			map[string]any{"type": "null"},
+			map[string]any{"type": "null", "enum": []any{nil}},
 		}}
 		if got := at(schema("NoteBody"), "properties", "parent"); !reflect.DeepEqual(got, want) {
 			t.Errorf("parent = %#v, want %#v", got, want)

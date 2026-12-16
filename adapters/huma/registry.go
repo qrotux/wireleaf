@@ -788,7 +788,7 @@ func writes(c jsonshape.Codec) bool {
 func writesItself(c jsonshape.Codec, addressable bool) bool { return writes(visible(c, addressable)) }
 
 // nullable is e admitting null; the null arm of a $ref carries "enum":[null]
-// for the reason toHuma gives.
+// for the reason convert.go gives.
 func nullable(e *humav2.Schema) *humav2.Schema {
 	switch {
 	case e.Ref != "":

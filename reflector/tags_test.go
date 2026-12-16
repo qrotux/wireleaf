@@ -229,18 +229,18 @@ func TestWalkerComponentTag(t *testing.T) {
 		want   string
 	}{
 		{compScalar{}, `{"compScalar":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/MessageState","description":"the state"},"o":{"$ref":"#/components/schemas/MessageState"}},"required":["s"]}}`},
-		{compNullable{}, `{"compNullable":{"type":"object","properties":{"p":{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null"}]},"pd":{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null"}],"description":"d"}},"required":["p","pd"]}}`},
+		{compNullable{}, `{"compNullable":{"type":"object","properties":{"p":{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null","enum":[null]}]},"pd":{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null","enum":[null]}],"description":"d"}},"required":["p","pd"]}}`},
 		{compSlice{}, `{"compSlice":{"type":"object","properties":{"l":{"type":["array","null"],"minItems":1,"items":{"$ref":"#/components/schemas/TagKind"}},"pl":{"type":["array","null"],"items":{"$ref":"#/components/schemas/TagKind"}},"a":{"type":"array","minItems":2,"maxItems":2,"items":{"$ref":"#/components/schemas/TagKind"}}},"required":["l","pl","a"]}}`},
-		{compElemNull{}, `{"compElemNull":{"type":"object","properties":{"lp":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null"}]}}},"required":["lp"]}}`},
-		{compMap{}, `{"compMap":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/V"}},"mp":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/V"},{"type":"null"}]}}},"required":["m","mp"]}}`},
-		{compRaw{}, `{"compRaw":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/DecisionInput"},"pr":{"anyOf":[{"$ref":"#/components/schemas/DecisionInput"},{"type":"null"}]}},"required":["r","pr"]}}`},
+		{compElemNull{}, `{"compElemNull":{"type":"object","properties":{"lp":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null","enum":[null]}]}}},"required":["lp"]}}`},
+		{compMap{}, `{"compMap":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/V"}},"mp":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/V"},{"type":"null","enum":[null]}]}}},"required":["m","mp"]}}`},
+		{compRaw{}, `{"compRaw":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/DecisionInput"},"pr":{"anyOf":[{"$ref":"#/components/schemas/DecisionInput"},{"type":"null","enum":[null]}]}},"required":["r","pr"]}}`},
 		{compPromoted{}, `{"compPromoted":{"type":"object","properties":{"a":{"type":"string"},"e":{"$ref":"#/components/schemas/EK"},"z":{"type":"string"}},"required":["a","e","z"]}}`},
-		{compTypeless{}, `{"compTypeless":{"type":"object","properties":{"r":{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}},"a":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}},"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}},"ma":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}},"required":["r","a","m","ma"]}}`},
+		{compTypeless{}, `{"compTypeless":{"type":"object","properties":{"r":{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}},"a":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null","enum":[null]}]}},"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}},"ma":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null","enum":[null]}]}}},"required":["r","a","m","ma"]}}`},
 		// A ref tag replaces a typeless value and keeps its annotations, in
 		// either tag order.
-		{refAnyFirst{}, `{"refAnyFirst":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["f"]}}`},
-		{refAnyLast{}, `{"refAnyLast":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["f"]}}`},
-		{compAnnotated{}, `{"compAnnotated":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/X","description":"d","title":"t","default":"z","readOnly":true,"deprecated":true},"w":{"$ref":"#/components/schemas/X","examples":["a","b"],"writeOnly":true},"l":{"type":["array","null"],"items":{"$ref":"#/components/schemas/X","description":"e"}},"lp":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"e"}},"p":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null"}],"description":"d"}},"required":["s","w","l","lp","p"]}}`},
+		{refAnyFirst{}, `{"refAnyFirst":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null","enum":[null]}],"description":"d"}},"required":["f"]}}`},
+		{refAnyLast{}, `{"refAnyLast":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null","enum":[null]}],"description":"d"}},"required":["f"]}}`},
+		{compAnnotated{}, `{"compAnnotated":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/X","description":"d","title":"t","default":"z","readOnly":true,"deprecated":true},"w":{"$ref":"#/components/schemas/X","examples":["a","b"],"writeOnly":true},"l":{"type":["array","null"],"items":{"$ref":"#/components/schemas/X","description":"e"}},"lp":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null","enum":[null]}],"description":"e"}},"p":{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null","enum":[null]}],"description":"d"}},"required":["s","w","l","lp","p"]}}`},
 	} {
 		if got := walkJSON(t, nil, reflect.TypeOf(c.holder)); got != c.want {
 			t.Errorf("%T:\n got  %s\n want %s", c.holder, got, c.want)
@@ -621,7 +621,7 @@ func TestRefTag(t *testing.T) {
 		{"integer kind", roots(reflect.TypeFor[rtInt8]()),
 			`{"rtInt8":{"type":"object","properties":{"v":` + other + `},"required":["v"]}}`, false},
 		{"byte slice", roots(reflect.TypeFor[rtBytes]()),
-			`{"rtBytes":{"type":"object","properties":{"v":{"anyOf":[` + other + `,{"type":"null"}]}},"required":["v"]}}`, false},
+			`{"rtBytes":{"type":"object","properties":{"v":{"anyOf":[` + other + `,{"type":"null","enum":[null]}]}},"required":["v"]}}`, false},
 		{"integer items", roots(reflect.TypeFor[rtInt16Items]()),
 			`{"rtInt16Items":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + other + `}},"required":["v"]}}`, false},
 		{"integer map values", roots(reflect.TypeFor[rtUint32Values]()),
@@ -639,7 +639,7 @@ func TestRefTag(t *testing.T) {
 		{"type format on items", roots(reflect.TypeFor[rtTimeItems]()),
 			`{"rtTimeItems":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + other + `}},"required":["v"]}}`, false},
 		{"base64 map value", roots(reflect.TypeFor[rtPtrBytesValues]()),
-			`{"rtPtrBytesValues":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"anyOf":[` + other + `,{"type":"null"}]}}},"required":["v"]}}`, false},
+			`{"rtPtrBytesValues":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"anyOf":[` + other + `,{"type":"null","enum":[null]}]}}},"required":["v"]}}`, false},
 		// The target is a component name, checked where the tag is read.
 		{"invalid name", roots(reflect.TypeFor[rtBadName]()),
 			`reflector: rtBadName.v: tag ref: apidoc: invalid component name "bad name": ` + wantName, true},

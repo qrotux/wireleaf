@@ -41,7 +41,7 @@ func (*hkPtr) MarshalJSON() ([]byte, error) { return []byte(`"ptr"`), nil }
 // describes what it writes, so the marshaler check does not report it.
 func TestExposerBehindPointers(t *testing.T) {
 	ref := func(name string) string {
-		return `{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}`
+		return `{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null","enum":[null]}]}`
 	}
 	want := `{"hkExposed":{"type":"object","properties":{` +
 		`"vs":{"type":["array","null"],"items":` + ref("hkVal") + `},` +
@@ -138,7 +138,7 @@ type (
 // value, a named one through its own component.
 func TestInterfaceKindNeverReceiver(t *testing.T) {
 	want := `{"hkDescIface":{},"hkEnumIface":{},"hkIfaces":{"type":"object","properties":{` +
-		`"r":{"anyOf":[{"$ref":"#/components/schemas/hkRawIface"},{"type":"null"}]},"e":{"anyOf":[{"$ref":"#/components/schemas/hkEnumIface"},{"type":"null"}]},"d":{"anyOf":[{"$ref":"#/components/schemas/hkDescIface"},{"type":"null"}]},` +
+		`"r":{"anyOf":[{"$ref":"#/components/schemas/hkRawIface"},{"type":"null","enum":[null]}]},"e":{"anyOf":[{"$ref":"#/components/schemas/hkEnumIface"},{"type":"null","enum":[null]}]},"d":{"anyOf":[{"$ref":"#/components/schemas/hkDescIface"},{"type":"null","enum":[null]}]},` +
 		`"ur":{},"ue":{},"ud":{}},"required":["r","e","d","ur","ue","ud"]},"hkRawIface":{}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[hkIfaces]()); got != want {
 		t.Errorf("hkIfaces:\n got  %s\n want %s", got, want)

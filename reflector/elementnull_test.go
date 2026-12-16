@@ -105,19 +105,19 @@ func TestElementNullability(t *testing.T) {
 		{"sliceBytes", `{"type":["array","null"],"items":{"type":["string","null"],"contentEncoding":"base64"}}`, true},
 		{"arrSlice", `{"type":"array","minItems":1,"maxItems":1,"items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
 		{"any", `{"type":["array","null"],"items":{}}`, true},
-		{"stringer", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Stringer"},{"type":"null"}]}}`, true},
+		{"stringer", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Stringer"},{"type":"null","enum":[null]}]}}`, true},
 		{"anyTagged", `{"type":["array","null"],"items":{"description":"d"}}`, true},
 		{"codecVal", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/elemNilCodecVal"}}`, true},
 		{"codecPtr", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/elemNilCodecPtr"}}`, true},
 		{"raw", `{"type":["array","null"],"items":{}}`, true},
-		{"decl", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemNilDecl"},{"type":"null"}]}}`, true},
+		{"decl", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemNilDecl"},{"type":"null","enum":[null]}]}}`, true},
 		{"subStruct", `{"type":["array","null"],"items":{"type":"array","items":{"type":"string"}}}`, true},
 		{"subSlice", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"subNull", `{"type":["object","null"],"additionalProperties":{"type":["string","null"]}}`, true},
 		{"subPlain", `{"type":["array","null"],"items":{"type":["string","null"]}}`, true},
 		{"mapCodecVal", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/elemNilCodecVal"}}`, true},
-		{"mapCodecPtr", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}`, true},
-		{"mapArrPtr", `{"type":["object","null"],"additionalProperties":{"type":"array","minItems":1,"maxItems":1,"items":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null"}]}}}`, true},
+		{"mapCodecPtr", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null","enum":[null]}]}}`, true},
+		{"mapArrPtr", `{"type":["object","null"],"additionalProperties":{"type":"array","minItems":1,"maxItems":1,"items":{"anyOf":[{"$ref":"#/components/schemas/elemNilCodecPtr"},{"type":"null","enum":[null]}]}}}`, true},
 	})
 	wantComponent(t, out, "elemNilDecl", `{"type":"array","items":{"type":"array","items":{"type":"string"}}}`)
 

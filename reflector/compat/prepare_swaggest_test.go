@@ -48,9 +48,9 @@ func (pbPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
 // and its nil-able elements' alike.
 func TestPreparerSeesUnnulledSchema(t *testing.T) {
 	want := `{"pbLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"pbPrep":{"type":"object","properties":{` +
-		`"l":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}],"description":"ref=true type=null"},` +
+		`"l":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null","enum":[null]}],"description":"ref=true type=null"},` +
 		`"s":{"type":["string","null"],"description":"ref=false type=\"string\""},` +
-		`"ls":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null"}]},"description":"ref=false type=\"array\" items ref=true type=null"},` +
+		`"ls":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/pbLeaf"},{"type":"null","enum":[null]}]},"description":"ref=false type=\"array\" items ref=true type=null"},` +
 		`"ss":{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":"string"}},"description":"ref=false type=\"array\" items ref=false type=\"array\""}},` +
 		`"required":["l","s","ls","ss"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[pbPrep]()); got != want {
@@ -76,7 +76,7 @@ func (pbB) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 func TestPreparerDeclaredNullIsOrderIndependent(t *testing.T) {
-	want := `{"pbA":{"type":"object","properties":{"b":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/pbB"},{"type":"null"}]}}},"required":["b"]},` +
+	want := `{"pbA":{"type":"object","properties":{"b":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/pbB"},{"type":"null","enum":[null]}]}}},"required":["b"]},` +
 		`"pbB":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"$ref":"#/components/schemas/pbA"}},"x":{"type":"integer","format":"int64"}},"required":["a","x"]}}`
 	a, b := reflect.TypeFor[pbA](), reflect.TypeFor[pbB]()
 	for _, roots := range [][]reflect.Type{{a, b}, {b, a}} {

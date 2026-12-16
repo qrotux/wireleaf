@@ -301,7 +301,7 @@ func TestNonAddressableComponentElements(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, out, "adTSHolder", []compPropWant{
-		{"m", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"a":{"type":"array","minItems":1,"maxItems":1,"items":{"anyOf":[{"$ref":"#/components/schemas/TS"},{"type":"null"}]}}},"required":["a"]}}`, true},
+		{"m", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"a":{"type":"array","minItems":1,"maxItems":1,"items":{"anyOf":[{"$ref":"#/components/schemas/TS"},{"type":"null","enum":[null]}]}}},"required":["a"]}}`, true},
 		{"f", `{"$ref":"#/components/schemas/adTSIn"}`, true},
 	})
 	checkCompProps(t, out, "adTSIn", []compPropWant{
@@ -355,8 +355,8 @@ func TestHeldValueForms(t *testing.T) {
 	limitStack(t)
 	got := walkJSON(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adPU](): true}}, reflect.TypeFor[adIfHolder]())
 	want := `{"adIfArm":{"oneOf":[` +
-		`{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adPU"},{"type":"null"}]}},"required":["v"]},` +
-		`{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adInPU"},{"type":"null"}]}},"required":["v"]},` +
+		`{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adPU"},{"type":"null","enum":[null]}]}},"required":["v"]},` +
+		`{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adInPU"},{"type":"null","enum":[null]}]}},"required":["v"]},` +
 		`{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adPU"}}},"required":["v"]}]},` +
 		`"adIfHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adIfArm"}},"required":["a"]},` +
 		`"adInPU":{"type":"object","properties":{"P":{"$ref":"#/components/schemas/adPU"}},"required":["P"]},` +

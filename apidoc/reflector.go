@@ -5,7 +5,7 @@ import "reflect"
 // Reflector renders Go struct types into normalized typed IR nodes. Contract
 // every implementation must honor:
 //   - nullable scalar fields emit as type-arrays ({"type":["T","null"]});
-//   - a non-omitempty pointer-to-struct field emits anyOf[$ref, {"type":"null"}];
+//   - a non-omitempty pointer-to-struct field emits anyOf[$ref, {"type":"null","enum":[null]}];
 //   - a slice, map or []byte field under VerdictNull widens to ["array","null"],
 //     ["object","null"] or ["string","null"], and an omitempty struct field is
 //     required;

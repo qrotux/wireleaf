@@ -40,7 +40,7 @@ func TestGraphOmittedDoublePointerOptionalAndNullable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"object","properties":{"id":{"type":"string"},"due":{"type":["integer","null"],"format":"int64"},"author":{"anyOf":[{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"]},{"type":"null"}]},"tags":{"type":["array","null"],"items":{"type":"string"}}},"required":["id"]}`
+	want := `{"type":"object","properties":{"id":{"type":"string"},"due":{"type":["integer","null"],"format":"int64"},"author":{"anyOf":[{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"]},{"type":"null","enum":[null]}]},"tags":{"type":["array","null"],"items":{"type":"string"}}},"required":["id"]}`
 	if string(b2) != want {
 		t.Fatalf("Note:\n got  %s\n want %s", b2, want)
 	}

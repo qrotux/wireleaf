@@ -152,7 +152,7 @@ func TestAnyOfNullBuilderScalarEnum(t *testing.T) {
 	got := AnyOfNull(inner).Map()
 	want := map[string]any{"anyOf": []any{
 		map[string]any{"type": "string", "enum": []any{"a", "b"}},
-		map[string]any{"type": "null"},
+		map[string]any{"type": "null", "enum": []any{nil}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("scalar-enum: got %v", got)
@@ -163,7 +163,7 @@ func TestAnyOfNullBuilderBareRef(t *testing.T) {
 	got := AnyOfNull(RefTo("User")).Map()
 	want := map[string]any{"anyOf": []any{
 		map[string]any{"$ref": RefPrefix + "User"},
-		map[string]any{"type": "null"},
+		map[string]any{"type": "null", "enum": []any{nil}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("bare-ref: got %v", got)
@@ -187,7 +187,7 @@ func TestAnyOfNullDeltaInlineObject(t *testing.T) {
 			"type":       "object",
 			"properties": map[string]any{"level": map[string]any{"type": "integer"}},
 		},
-		map[string]any{"type": "null"},
+		map[string]any{"type": "null", "enum": []any{nil}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("inline-object delta: got %v", got)
@@ -332,7 +332,7 @@ func TestSetSplicesSchemaValue(t *testing.T) {
 	if got := s2.Map()["properties"].(map[string]any)["extra"]; !reflect.DeepEqual(got, map[string]any{
 		"anyOf": []any{
 			map[string]any{"$ref": RefPrefix + "Badge"},
-			map[string]any{"type": "null"},
+			map[string]any{"type": "null", "enum": []any{nil}},
 		},
 	}) {
 		t.Fatalf("extra = %v", got)
@@ -411,7 +411,7 @@ func TestDSLNullableOpaqueProperty(t *testing.T) {
 	once := base().Nullable("cond").Map()["properties"].(map[string]any)["cond"]
 	want := map[string]any{"anyOf": []any{
 		map[string]any{"if": map[string]any{"const": float64(1)}},
-		map[string]any{"type": "null"},
+		map[string]any{"type": "null", "enum": []any{nil}},
 	}}
 	if !reflect.DeepEqual(once, want) {
 		t.Fatalf("nullable opaque = %v, want %v", once, want)

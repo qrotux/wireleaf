@@ -116,7 +116,7 @@ addressable), for `AppendText` under the v1 implementation, and for a
 
 A nullable reference with annotations (`title`, `description`, `default`,
 `examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them
-on the wrapper: `{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`.
+on the wrapper: `{"anyOf":[{"$ref":…},{"type":"null","enum":[null]}],"description":"…"}`.
 Validating siblings (`format`, `pattern`, …) stay on the `$ref` arm; a bare
 reference is unchanged. An arm with a validating sibling is not a bare
 reference, so `EmitComponents` keeps the helper type a component, as it does for
@@ -144,7 +144,7 @@ Constructors:
 | `RefTo(component string) Schema` | bare `$ref` to a named component. |
 | `StringEnum[S ~string](values ...S) Schema` | non-null string enum, `{"type":"string","enum":[…]}`, in declaration order; members are stored as plain `string`, so the component equals the same enum reflected from an `enum` tag, but not one reflected from a type whose `Enum()` returns typed values (`RegisterReflected` then fails with "re-registered with a different schema"). No value or a duplicate value panics. Null belongs to the property that references the component. |
 | `AllOf(parts ...Schema) Schema`, `OneOf(...)`, `AnyOf(...)` | combinator over the parts' nodes, composed **by reference**; an empty part panics. |
-| `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null"}]`; idempotent when inner is already an anyOf with a null arm. |
+| `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null","enum":[null]}]`; idempotent when inner is already an anyOf with a null arm. |
 | `RawFragment(m map[string]any) Schema` | hand-built fragment → typed IR, **forgiving** mode; panics on an unconvertible fragment. Properties are ordered by **sorted key** (a Go map has no order). |
 | `OpaqueFragment(raw json.RawMessage) (Schema, error)` | wraps bytes verbatim as one opaque node; returns an error (its callers are pipelines, not declarations). |
 
@@ -178,7 +178,7 @@ not argument order:
 | Method | Contract |
 | --- | --- |
 | `Nullable(keys ...string)` | folds `"null"` in using the canonical idiom per shape (below); an annotated `$ref` keeps its annotations on the `anyOf` wrapper. Idempotent. An opaque property is wrapped via `AnyOfNull` instead of transformed. |
-| `AnyOfNull(keys ...string)` | rewrites each property to `anyOf[<current>, {"type":"null"}]` regardless of shape. |
+| `AnyOfNull(keys ...string)` | rewrites each property to `anyOf[<current>, {"type":"null","enum":[null]}]` regardless of shape. |
 | `NullableEnum(key string, values ...string)` | replaces the property with a nullable string enum — `"null"` joins the type list **and** a `null` member joins the enum (without it the enum makes the null type unreachable). |
 | `Enum(key string, values ...string)` | replaces the property with a non-null string enum. |
 | `Ref(key, component string)` | replaces the property with a bare `$ref`. |
@@ -225,11 +225,11 @@ The one seam through which struct reflection reaches the doc layer; the
 external `reflector` module is the canonical implementation. Contract every
 implementation must honor: nullable scalar fields emit as type-arrays
 (`{"type":["T","null"]}`); a non-omitempty pointer-to-struct field, and an
-omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null"}]`; a slice, map
+omitempty `**Struct` field, emits `anyOf[$ref, {"type":"null","enum":[null]}]`; a slice, map
 or `[]byte` field under `VerdictNull` widens to `["array","null"]`,
 `["object","null"]` or `["string","null"]`; an interface field under either
 nullable verdict admits null on a typed schema (a `component` tag's
-`anyOf[$ref, {"type":"null"}]`, a live template value's type array) and keeps
+`anyOf[$ref, {"type":"null","enum":[null]}]`, a live template value's type array) and keeps
 an opaque `{}` as it is; an `omitempty` struct field (`time.Time`
 included) is required; a field promoted through an embedded pointer is not
 required; auxiliary
@@ -240,7 +240,7 @@ array or map in the `Nullable` form when it is a pointer, an interface, or a
 slice or map that `DefaultNullability` makes `VerdictNull` as a field, or
 that has codec methods on its pointer only at a map value or an array element
 reached from one by value, which are not addressable (`[]*string` items `{"type":["string","null"]}`, `[]*Leaf` items
-`anyOf[$ref, {"type":"null"}]`, `[][]string` items `{"type":["array","null"],…}`);
+`anyOf[$ref, {"type":"null","enum":[null]}]`, `[][]string` items `{"type":["array","null"],…}`);
 `reflectortest` does not check this. Returning IR rather than maps is what
 preserves property order and opaque bytes end to end. `apidoc.Nullable` exists
 so an implementation need not reimplement the widening rules, and

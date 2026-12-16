@@ -251,7 +251,7 @@ func wantComponent(t *testing.T, out map[string]*apidoc.IRNode, name, want strin
 const (
 	dnCodeDef  = `{"type":"string","enum":["a","b"]}`
 	dnCodeRef  = `{"$ref":"#/components/schemas/dnCode"}`
-	dnCodeNull = `{"anyOf":[{"$ref":"#/components/schemas/dnCode"},{"type":"null"}]}`
+	dnCodeNull = `{"anyOf":[{"$ref":"#/components/schemas/dnCode"},{"type":"null","enum":[null]}]}`
 )
 
 func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
@@ -273,7 +273,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 	checkCompProps(t, out, "dnCodeMap", []compPropWant{{"v", `{"type":["object","null"],"additionalProperties":` + dnCodeNull + `}`, true}})
 	wantComponent(t, out, "dnArm", `{"oneOf":[`+dnCodeNull+`,{"type":"integer","format":"int64"}]}`)
 	wantComponent(t, out, "dnNot", `{"type":"object","not":`+dnCodeNull+`}`)
-	wantComponent(t, out, "dnArmNull", `{"oneOf":[`+dnCodeRef+`,{"type":"null"}]}`)
+	wantComponent(t, out, "dnArmNull", `{"oneOf":[`+dnCodeRef+`,{"type":"null","enum":[null]}]}`)
 
 	for _, order := range [][]reflect.Type{
 		{reflect.TypeFor[dnCodePE]()}, {reflect.TypeFor[dnCodeEP]()},
@@ -299,7 +299,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 		wantComponent(t, out, c.name, c.def)
 		item := `{"$ref":"#/components/schemas/` + c.name + `"}`
 		if c.itemNull {
-			item = `{"anyOf":[` + item + `,{"type":"null"}]}`
+			item = `{"anyOf":[` + item + `,{"type":"null","enum":[null]}]}`
 		}
 		checkCompProps(t, out, c.elem.Name(), []compPropWant{{"v", `{"type":["array","null"],"items":` + item + `}`, true}})
 	}
@@ -316,7 +316,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, renamed, "dnCodeElem", []compPropWant{
-		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
+		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null","enum":[null]}]}}`, true},
 	})
 
 	// Separate calls, as the huma bridge makes them, must agree on a definition.
@@ -339,7 +339,7 @@ func TestDeclaredNullDefinitionIgnoresReachOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkCompProps(t, out, "dnSharedElem", []compPropWant{
-			{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/dnShared"},{"type":"null"}]}}`, true},
+			{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/dnShared"},{"type":"null","enum":[null]}]}}`, true},
 		})
 	}
 }
@@ -473,7 +473,7 @@ func TestDeclaredNullStructPreparer(t *testing.T) {
 	wantComponent(t, out, "dnPrepObj", `{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}`)
 	checkCompProps(t, out, "dnPrepObjProp", []compPropWant{{"v", `{"$ref":"#/components/schemas/dnPrepObj"}`, true}})
 	checkCompProps(t, out, "dnPrepObjElem", []compPropWant{
-		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/dnPrepObj"},{"type":"null"}]}}`, true},
+		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/dnPrepObj"},{"type":"null","enum":[null]}]}}`, true},
 	})
 }
 

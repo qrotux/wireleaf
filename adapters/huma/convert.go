@@ -132,19 +132,11 @@ func convertNode(n *apidoc.IRNode) (*humav2.Schema, error) {
 		s.Enum = append([]any(nil), n.Enum...)
 	}
 
-	// The bare null type has to be ENFORCED, not just declared. huma's validator
-	// switches on Schema.Type and has no "null" case, so a {"type":"null"} arm
-	// would accept every value — and since the canonical nullable-reference idiom
-	// is anyOf[$ref, {"type":"null"}], that one hole would make every nullable
-	// reference in the document unvalidated (an object missing its required
-	// properties would pass through the null arm).
-	//
-	// An enum of exactly [null] closes it: huma's enum check is a plain
+	// huma's validator has no "null" type case, so a bare {"type":"null"} arm
+	// accepts every value and would let an object missing its required
+	// properties through anyOf[$ref, null]. An enum of exactly [null] is a
 	// membership test that runs for every type, so only a real null matches.
-	// The served document therefore carries "enum":[null] on such arms. In JSON
-	// Schema 2020-12 {"type":"null"} and {"type":"null","enum":[null]} are
-	// semantically identical, so the document stays correct — it is just more
-	// explicit than the IR.
+	// apidoc.IRNode.MarshalJSON applies the same rule to the IR.
 	if len(n.Types) == 1 && n.Types[0] == "null" && len(s.Enum) == 0 {
 		s.Enum = []any{nil}
 	}

@@ -465,7 +465,7 @@ func TestNamedErrors(t *testing.T) {
 		{reflect.TypeFor[neFixed](), `{"neFixed":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		// The constraint moves onto the shared definition's own reach, or off the
 		// element.
-		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/neTags","minItems":1},{"type":"null"}]}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
+		{reflect.TypeFor[neItemsNamedFixed](), `{"neItemsNamedFixed":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/neTags","minItems":1},{"type":"null","enum":[null]}]}},"required":["v"]},"neTags":{"type":"array","items":{"type":"string"}}}`},
 		{reflect.TypeFor[neItemsLeafFixed](), `{"neItemsLeafFixed":{"type":"object","properties":{"v":{"type":["array","null"],"minItems":1,"items":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]},"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`},
 		{reflect.TypeFor[neValuesLeafFixed](), `{"neLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]},"neValuesLeafFixed":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/neLeaf"}}},"required":["v"]}}`},
 		// Without the string option the constraint stays; without the
@@ -664,7 +664,7 @@ func TestEmbedOption(t *testing.T) {
 			`{"embCompMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"$ref":"#/components/schemas/EmbVal"}}}`, false},
 		{reflect.TypeFor[embCompPtrMapHolder](), "M",
 			`{"embCompPtrMapHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],` +
-				`"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/EmbVal"},{"type":"null"}],"description":"a value"}}}`, false},
+				`"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/EmbVal"},{"type":"null","enum":[null]}],"description":"a value"}}}`, false},
 		{reflect.TypeFor[embRawHolder](), "R",
 			`{"embRawHolder":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{}}}`, false},
 		{reflect.TypeFor[embRawPtrHolder](), "R",
@@ -735,7 +735,7 @@ func TestEmbedOption(t *testing.T) {
 		`"L":{"type":["array","null"],"items":{"type":"integer","format":"int64"}},` +
 		`"MI":{"type":["object","null"],"additionalProperties":{"type":"string"}},` +
 		`"MK":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}},` +
-		`"P":{"anyOf":[{"$ref":"#/components/schemas/embIn"},{"type":"null"}]},` +
+		`"P":{"anyOf":[{"$ref":"#/components/schemas/embIn"},{"type":"null","enum":[null]}]},` +
 		`"A":{}},"required":["in","-","L","MI","MK","P","A"]},` +
 		`"embIn":{"type":"object","properties":{"y":{"type":"integer","format":"int64"},"z":{"type":"string"}},"required":["y","z"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[embIgnored]()); got != want {
@@ -774,10 +774,10 @@ func TestRecursiveDefinitions(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[wRecA](), `{"wRecA":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/wRecB"},{"type":"null"}]}},"required":["b"]},"wRecB":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"$ref":"#/components/schemas/wRecA"}}},"required":["a"]}}`},
+		{reflect.TypeFor[wRecA](), `{"wRecA":{"type":"object","properties":{"b":{"anyOf":[{"$ref":"#/components/schemas/wRecB"},{"type":"null","enum":[null]}]}},"required":["b"]},"wRecB":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"$ref":"#/components/schemas/wRecA"}}},"required":["a"]}}`},
 		{reflect.TypeFor[wRecMap](), `{"wRecMap":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/wRecMap"}}},"required":["kids"]}}`},
-		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null"}]}},"wRecListHold":{"type":"object","properties":{"l":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null"}]}},"required":["l"]}}`},
-		{reflect.TypeFor[corpus.Node](), `{"Node":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null"}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}`},
+		{reflect.TypeFor[wRecListHold](), `{"wRecList":{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null","enum":[null]}]}},"wRecListHold":{"type":"object","properties":{"l":{"anyOf":[{"$ref":"#/components/schemas/wRecList"},{"type":"null","enum":[null]}]}},"required":["l"]}}`},
+		{reflect.TypeFor[corpus.Node](), `{"Node":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Node"},{"type":"null","enum":[null]}]}},"next":{"$ref":"#/components/schemas/Node"}},"required":["kids"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
@@ -874,7 +874,7 @@ type (
 
 func TestByteSlicesAreContentEncodedBase64(t *testing.T) {
 	got := walkJSON(t, nil, reflect.TypeFor[wBytesHold]())
-	want := `{"wBlob":{"type":"string","contentEncoding":"base64"},"wBytesHold":{"type":"object","properties":{"raw":{"type":["string","null"],"contentEncoding":"base64"},"blob":{"anyOf":[{"$ref":"#/components/schemas/wBlob"},{"type":"null"}]}},"required":["raw","blob"]}}`
+	want := `{"wBlob":{"type":"string","contentEncoding":"base64"},"wBytesHold":{"type":"object","properties":{"raw":{"type":["string","null"],"contentEncoding":"base64"},"blob":{"anyOf":[{"$ref":"#/components/schemas/wBlob"},{"type":"null","enum":[null]}]}},"required":["raw","blob"]}}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

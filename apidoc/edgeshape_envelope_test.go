@@ -169,7 +169,7 @@ func TestSchemaForWrapsInlinedEdge(t *testing.T) {
 	if !ok || len(arms) != 2 {
 		t.Fatalf("data fragment = %v, want anyOf[inlined, null]", data)
 	}
-	if want := map[string]any{"type": "null"}; !reflect.DeepEqual(arms[1], want) {
+	if want := map[string]any{"type": "null", "enum": []any{nil}}; !reflect.DeepEqual(arms[1], want) {
 		t.Fatalf("second arm = %v, want %v", arms[1], want)
 	}
 	inner, ok := arms[0].(map[string]any)

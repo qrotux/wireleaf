@@ -143,7 +143,7 @@ func TestEmbeddedCodecStructIsOpaque(t *testing.T) {
 	}
 	checkCompProps(t, out, "codHolder", []compPropWant{
 		{"e", `{"$ref":"#/components/schemas/codEAL"}`, true},
-		{"p", `{"anyOf":[{"$ref":"#/components/schemas/codEAL"},{"type":"null"}]}`, true},
+		{"p", `{"anyOf":[{"$ref":"#/components/schemas/codEAL"},{"type":"null","enum":[null]}]}`, true},
 		{"anon", `{}`, true},
 	})
 

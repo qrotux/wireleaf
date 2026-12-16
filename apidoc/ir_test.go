@@ -521,7 +521,7 @@ func TestNullableRefKeepsAnnotations(t *testing.T) {
 
 	t.Run("annotation moves to the wrapper, validation stays on the arm", func(t *testing.T) {
 		got := marshal(t, irNullable(&IRNode{Kind: KindRef, Ref: "User", Description: "owner", Pattern: "^u"}))
-		want := `{"anyOf":[{"$ref":"#/components/schemas/User","pattern":"^u"},{"type":"null"}],"description":"owner"}`
+		want := `{"anyOf":[{"$ref":"#/components/schemas/User","pattern":"^u"},{"type":"null","enum":[null]}],"description":"owner"}`
 		if got != want {
 			t.Fatalf("got  %s\nwant %s", got, want)
 		}
@@ -529,7 +529,7 @@ func TestNullableRefKeepsAnnotations(t *testing.T) {
 
 	t.Run("bare ref is unchanged", func(t *testing.T) {
 		n := irNullable(newRef("User"))
-		want := `{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null"}]}`
+		want := `{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null","enum":[null]}]}`
 		if got := marshal(t, n); got != want {
 			t.Fatalf("got  %s\nwant %s", got, want)
 		}
@@ -549,7 +549,7 @@ func TestNullableRefKeepsAnnotations(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := `{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null"}],"description":"owner"}`
+		want := `{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null","enum":[null]}],"description":"owner"}`
 		if string(b) != want {
 			t.Fatalf("got  %s\nwant %s", b, want)
 		}
@@ -598,7 +598,7 @@ func TestNullableRefValidationSiblingStaysOnArm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"anyOf":[{"$ref":"#/components/schemas/User","format":"uuid"},{"type":"null"}]}`
+	want := `{"anyOf":[{"$ref":"#/components/schemas/User","format":"uuid"},{"type":"null","enum":[null]}]}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}

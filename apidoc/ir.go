@@ -463,8 +463,8 @@ func collectRefs(v any) []string {
 // ---------------------------------------------------------------------------
 
 // irNullableRef is the canonical encoding of an optional-or-null component
-// reference: anyOf[ $ref, {"type":"null"} ]. A Ref node never carries a null
-// type of its own.
+// reference: anyOf[ $ref, {"type":"null"} ], serialized with "enum":[null]. A Ref node
+// never carries a null type of its own.
 func irNullableRef(name string) *IRNode {
 	return newAnyOf(newRef(name), newScalar("null"))
 }

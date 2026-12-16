@@ -794,7 +794,7 @@ func TestOmittedDoublePointerIsOptionalAndNullable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"type":"object","properties":{"p":{"type":["integer","null"],"format":"int64"},"s":{"anyOf":[{"$ref":"#/components/schemas/pAux"},{"type":"null"}]}}}`
+	want := `{"type":"object","properties":{"p":{"type":["integer","null"],"format":"int64"},"s":{"anyOf":[{"$ref":"#/components/schemas/pAux"},{"type":"null","enum":[null]}]}}}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
@@ -953,7 +953,7 @@ func TestNullableStructRefKeepsDoc(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"anyOf":[{"$ref":"#/components/schemas/DocInner"},{"type":"null"}],"description":"the p"}`
+	want := `{"anyOf":[{"$ref":"#/components/schemas/DocInner"},{"type":"null","enum":[null]}],"description":"the p"}`
 	if string(b) != want {
 		t.Fatalf("got  %s\nwant %s", b, want)
 	}
@@ -1106,8 +1106,8 @@ func TestPointerElementNullability(t *testing.T) {
 		{"anon", `{"type":["array","null"],"items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"]}}`, true},
 		{"ptrSlice", `{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":"string"}}}`, true},
 		{"ptrMap", `{"type":["array","null"],"items":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64"}}}`, true},
-		{"leaf", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
-		{"leafMap", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"leaf", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null","enum":[null]}]}}`, true},
+		{"leafMap", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null","enum":[null]}]}}`, true},
 		{"any", `{"type":["array","null"],"items":{}}`, true},
 		{"raw", `{"type":["array","null"],"items":{}}`, true},
 		{"plain", `{"type":["array","null"],"items":{"type":"string"}}`, true},
@@ -1118,8 +1118,8 @@ func TestPointerElementNullability(t *testing.T) {
 
 func TestPointerElementRecursiveType(t *testing.T) {
 	checkCompProps(t, reflectComp(t, elemNode{}), "elemNode", []compPropWant{
-		{"kids", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
-		{"byId", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null"}]}}`, true},
+		{"kids", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null","enum":[null]}]}}`, true},
+		{"byId", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemNode"},{"type":"null","enum":[null]}]}}`, true},
 	})
 }
 
@@ -1144,9 +1144,9 @@ func componentJSON(t *testing.T, out map[string]*apidoc.IRNode, name string) str
 func TestPointerElementNamedContainer(t *testing.T) {
 	out := reflectComp(t, elemNamedHolder{})
 	checkCompProps(t, out, "elemNamedHolder", []compPropWant{
-		{"v", `{"anyOf":[{"$ref":"#/components/schemas/elemLeafMap"},{"type":"null"}]}`, true},
+		{"v", `{"anyOf":[{"$ref":"#/components/schemas/elemLeafMap"},{"type":"null","enum":[null]}]}`, true},
 	})
-	want := `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`
+	want := `{"type":"object","additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null","enum":[null]}]}}`
 	if got := componentJSON(t, out, "elemLeafMap"); got != want {
 		t.Errorf("elemLeafMap:\n got  %s\n want %s", got, want)
 	}
@@ -1185,9 +1185,9 @@ func TestPointerElementKeepsDefinitionClean(t *testing.T) {
 		}
 	}
 	checkCompProps(t, out, "elemViaPtr", []compPropWant{
-		{"s", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null"}]}}`, true},
-		{"t", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null"}]}}`, true},
-		{"d", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemDict"},{"type":"null"}]}}`, true},
+		{"s", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null","enum":[null]}]}}`, true},
+		{"t", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null","enum":[null]}]}}`, true},
+		{"d", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemDict"},{"type":"null","enum":[null]}]}}`, true},
 	})
 
 	r := &reflector.Reflector{}
@@ -1206,8 +1206,8 @@ func TestPointerElementKeepsDefinitionClean(t *testing.T) {
 
 	props := reflectComp(t, elemPtrProps{})
 	checkCompProps(t, props, "elemPtrProps", []compPropWant{
-		{"p", `{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null"}]}`, true},
-		{"t", `{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null"}]}`, true},
+		{"p", `{"anyOf":[{"$ref":"#/components/schemas/elemStatus"},{"type":"null","enum":[null]}]}`, true},
+		{"t", `{"anyOf":[{"$ref":"#/components/schemas/elemTags"},{"type":"null","enum":[null]}]}`, true},
 	})
 	for _, name := range []string{"elemStatus", "elemTags"} {
 		if got := componentJSON(t, props, name); got != clean[name] {
@@ -1262,7 +1262,7 @@ func TestPointerElementWithReflectorOptions(t *testing.T) {
 	}
 	checkCompProps(t, closed, "elemOptions", []compPropWant{
 		{"anon", `{"type":["array","null"],"items":{"type":["object","null"],"properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":false}}`, true},
-		{"leafMap", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null"}]}}`, true},
+		{"leafMap", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/elemLeaf"},{"type":"null","enum":[null]}]}}`, true},
 	})
 
 	_, err = (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[elemStrict]()}, nil)
@@ -1276,6 +1276,6 @@ func TestPointerElementWithReflectorOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkCompProps(t, renamed, "elemStrict", []compPropWant{
-		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null"}]}}`, true},
+		{"v", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Renamed"},{"type":"null","enum":[null]}]}}`, true},
 	})
 }

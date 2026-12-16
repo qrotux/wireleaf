@@ -353,7 +353,7 @@ position is nullable and a
 fixed-length array is nullable only through a pointer (`*[2]int8`), whatever `huma.DefaultArrayNullable` says, and an
 element admits `null` by the reflector's element rule (a pointer, an interface,
 or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
-`anyOf[$ref, {"type":"null"}]`), so a top-level body and its elements read
+`anyOf[$ref, {"type":"null","enum":[null]}]`), so a top-level body and its elements read
 as a struct field of the same type does in the reflector (a
 `SchemaProvider` type keeps huma's answer, and the rule reaches parameter
 schemas huma builds through the registry too, whose top-level null
@@ -937,9 +937,9 @@ is not the wireleaf bridge, or when W was never registered — a missing
 `["T","null"]` is an **error** (huma models one type plus a nullable flag);
 `contentMediaType` rides through `Extensions`; `KindOpaque` fragments become a
 zero schema with `Extensions` — served byte-identically but not validated by
-huma. A bare `{"type":"null"}` gets `"enum":[null]` appended so huma's
-validator, which has no null case, actually enforces it (semantically identical
-in 2020-12). Property order is lost (huma sorts a map on marshal).
+huma. A null-only node gets `"enum":[null]` so huma's validator, which has no null
+case, actually enforces it (semantically identical in 2020-12; apidoc output
+carries the same form). Property order is lost (huma sorts a map on marshal).
 
 ## BuildInto (build.go)
 

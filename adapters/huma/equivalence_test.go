@@ -502,7 +502,7 @@ func equivalenceRows() []eqRow {
 			reject:   []string{`"x"`, `1`},
 		},
 		{
-			// anyOf[$ref, {"type":"null"}] is the canonical nullable-reference
+			// anyOf[$ref, {"type":"null","enum":[null]}] is the canonical nullable-reference
 			// idiom the reflector emits. huma's validator has no "null" type
 			// case, so a bare null arm would accept EVERY value and leave the
 			// whole reference unvalidated at runtime while the document still
@@ -512,7 +512,7 @@ func equivalenceRows() []eqRow {
 			keyword: "Nullable/ref",
 			fragment: frag(map[string]any{"anyOf": []any{
 				map[string]any{"$ref": apidoc.RefPrefix + "Target"},
-				map[string]any{"type": "null"},
+				map[string]any{"type": "null", "enum": []any{nil}},
 			}}),
 			aux: map[string]map[string]any{
 				"Target": {

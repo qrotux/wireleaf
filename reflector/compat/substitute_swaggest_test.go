@@ -261,7 +261,7 @@ func TestSubstituteNullPreparer(t *testing.T) {
 		`"p":{"type":["string","null"]},"o":{"type":["string","null"]},` +
 		`"l":{"type":["array","null"],"items":{"type":["string","null"]}},` +
 		`"m":{"type":["object","null"],"additionalProperties":{"type":["string","null"]}},` +
-		`"r":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/subSwAs"},{"type":"null"}]}}},` +
+		`"r":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/subSwAs"},{"type":"null","enum":[null]}]}}},` +
 		`"required":["p","o","l","m","r"]},` +
 		`"subSwAs":{"type":"object","properties":{"s":{"type":"string"}},"required":["s"]}}`
 	if walked := walkJSON(t, r, reflect.TypeFor[subNullWalked]()); walked != want {

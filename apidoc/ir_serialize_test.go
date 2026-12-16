@@ -41,7 +41,7 @@ func TestIRSerializeBasics(t *testing.T) {
 		{
 			"canonical nullable ref",
 			irNullableRef("User"),
-			`{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null"}]}`,
+			`{"anyOf":[{"$ref":"#/components/schemas/User"},{"type":"null","enum":[null]}]}`,
 		},
 		{
 			"plain ref",
@@ -277,5 +277,30 @@ func TestIRSerializeRoundTrip(t *testing.T) {
 	}
 	if (*IRNode)(nil).mapAny() != nil {
 		t.Fatal("nil mapAny should be nil")
+	}
+}
+
+func TestNullOnlyNodeCarriesEnum(t *testing.T) {
+	described := newScalar("null")
+	described.Description = "d"
+	withEnum := newScalar("null")
+	withEnum.Enum = []any{nil}
+
+	cases := []struct {
+		name string
+		node *IRNode
+		want string
+	}{
+		{"bare", newScalar("null"), `{"type":"null","enum":[null]}`},
+		{"nullable ref arm", newAnyOf(newRef("X"), newScalar("null")),
+			`{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null","enum":[null]}]}`},
+		{"description", described, `{"type":"null","enum":[null],"description":"d"}`},
+		{"enum written once", withEnum, `{"type":"null","enum":[null]}`},
+		{"nullable typed stays", newScalar("string", "null"), `{"type":["string","null"]}`},
+	}
+	for _, c := range cases {
+		if got := irJSON(t, c.node); got != c.want {
+			t.Errorf("%s:\n got %s\nwant %s", c.name, got, c.want)
+		}
 	}
 }

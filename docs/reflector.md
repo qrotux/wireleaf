@@ -142,7 +142,7 @@ from a tag: a `required` or `nullable` tag is an error (see "Errors").
 omits nothing, so such a field takes the row for no omit option. An interface
 field's `{}` admits null already and stays as it is; a typed schema admits it
 in the canonical forms below (`` X any `json:"x" component:"Payload"` `` is
-`anyOf[$ref Payload, {"type":"null"}]`, and a live template value `"x"` is
+`anyOf[$ref Payload, {"type":"null","enum":[null]}]`, and a live template value `"x"` is
 `{"type":["string","null"]}`). The exact
 rules and the codec check's edges are in
 [`docs/apidoc.md`](apidoc.md#nullability-of-wire-fields).
@@ -165,8 +165,8 @@ Preparer's result gets the same lift.
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
 `{"type":["T","null"]}`; a nullable component reference becomes
-`anyOf[$ref, {"type":"null"}]`, and a `doc` tag on a `*Struct` field lands on
-the wrapper (`{"anyOf":[{"$ref":…},{"type":"null"}],"description":"…"}`). The keyword `nullable` is never emitted.
+`anyOf[$ref, {"type":"null","enum":[null]}]`, and a `doc` tag on a `*Struct` field lands on
+the wrapper (`{"anyOf":[{"$ref":…},{"type":"null","enum":[null]}],"description":"…"}`). The keyword `nullable` is never emitted.
 
 **Precedence gotcha:** at the *property* level the policy overrides an
 Exposer's own declared null — the declared null type is stripped and re-derived
@@ -179,7 +179,7 @@ one: its Go type is a pointer, an interface, or a slice or map (`[]byte`
 included) without a codec method of its own, the same test that makes a field
 `VerdictNull` under `apidoc.DefaultNullability`. `[]*string` items are
 `{"type":["string","null"]}`, `[]*Leaf` items are
-`{"anyOf":[{"$ref":…},{"type":"null"}]}`, `[][]string` items are
+`{"anyOf":[{"$ref":…},{"type":"null","enum":[null]}]}`, `[][]string` items are
 `{"type":["array","null"],…}` and `map[string][]byte` values are
 `{"type":["string","null"],"contentEncoding":"base64"}`. An `any` element is `{}`,
 which admits null already, unless a live value describes it; a named
@@ -196,13 +196,13 @@ nullability at every depth, while the field policy still decides a declared
 struct's own properties; the declaring type met as an element follows the
 element rule itself, so `[]Decl` items admit null when `Decl` is a slice. A
 `component`-tagged element that admits null becomes
-`anyOf[$ref, {"type":"null"}]`. An
+`anyOf[$ref, {"type":"null","enum":[null]}]`. An
 element's own declared null stands, written null-last. When a type whose own
 schema (Exposer, RawExposer or Preparer) declares null next to another type in
 `type` becomes a component definition — a non-trivial schema, such as one with
 an enum — the definition carries no null, in every reach order. An item, a map
 value, a combinator arm or a `not` that references it becomes
-`anyOf[$ref, {"type":"null"}]`, while a property follows the policy: return
+`anyOf[$ref, {"type":"null","enum":[null]}]`, while a property follows the policy: return
 `apidoc.VerdictNull` from a custom policy to carry the declared null on a
 field, which also makes it required (`apidoc.VerdictOptionalNull` carries it
 without). A trivial declarer is inlined and keeps
@@ -584,9 +584,9 @@ property itself. `json.RawMessage` and `[]byte` reflect without
 | Field | Property |
 | --- | --- |
 | `S string` `` `json:"s" component:"MessageState" doc:"the state"` `` | `{"$ref":"#/components/schemas/MessageState","description":"the state"}` |
-| `P *string` `` `json:"p" component:"MessageState"` `` | `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null"}]}` |
+| `P *string` `` `json:"p" component:"MessageState"` `` | `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null","enum":[null]}]}` |
 | `L []string` `` `json:"l" component:"TagKind" minItems:"1"` `` | `{"type":"array","minItems":1,"items":{"$ref":"#/components/schemas/TagKind"}}` |
-| `LP []*string` `` `json:"lp" component:"TagKind"` `` | `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null"}]}}` |
+| `LP []*string` `` `json:"lp" component:"TagKind"` `` | `{"type":"array","items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null","enum":[null]}]}}` |
 | `M map[string]string` `` `json:"m" component:"V"` `` | `{"type":"object","additionalProperties":{"$ref":"#/components/schemas/V"}}` |
 
 **What survives** is the target's metadata: `title`, `description` (`doc`
@@ -596,7 +596,7 @@ onto the `$ref` (`items.description`, `items.doc`, `items.default`, `items.examp
 its annotations on the `anyOf` wrapper (see "Nullability"). No verdict reaches
 an element or a map value: one that admits null by the element rule (a
 pointer `[]*string`, or a nil-able `[][]string`; see "Nullability"), or one
-whose schema declares null, becomes `anyOf[$ref, {"type":"null"}]`, annotations
+whose schema declares null, becomes `anyOf[$ref, {"type":"null","enum":[null]}]`, annotations
 on the wrapper.
 
 **Errors.** The first three are checked on a tagged field, in this order; the

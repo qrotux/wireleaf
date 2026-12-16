@@ -146,8 +146,12 @@ func (n *IRNode) MarshalJSON() ([]byte, error) {
 		w.set("type", n.Types)
 	}
 
+	// A null-only node carries enum [null]: huma's validator has no "null" type
+	// case, so a bare {"type":"null"} arm would accept every value.
 	if len(n.Enum) > 0 {
 		w.set("enum", n.Enum)
+	} else if len(n.Types) == 1 && n.Types[0] == "null" {
+		w.set("enum", []any{nil})
 	}
 	if n.Const != nil {
 		w.set("const", n.Const)

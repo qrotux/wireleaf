@@ -94,8 +94,8 @@ func TestInlineSelfReachIsComponent(t *testing.T) {
 			`{"inlMap":{"type":"object","properties":{"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/inlMap"}}},"required":["kids"]},` +
 				holderJSON("inlMapHolder", "inlMap") + `}`},
 		{"pointer", []reflect.Type{reflect.TypeFor[inlPtrHolder](), reflect.TypeFor[inlPtr]()},
-			`{"inlPtr":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/inlPtr"},{"type":"null"}]}},"required":["next"]},` +
-				`"inlPtrHolder":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/inlPtr"},{"type":"null"}]}},"required":["v"]}}`},
+			`{"inlPtr":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/inlPtr"},{"type":"null","enum":[null]}]}},"required":["next"]},` +
+				`"inlPtrHolder":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/inlPtr"},{"type":"null","enum":[null]}]}},"required":["v"]}}`},
 		{"arm", []reflect.Type{reflect.TypeFor[inlArmHolder](), reflect.TypeFor[inlArm]()},
 			`{"inlArm":{"oneOf":[{"$ref":"#/components/schemas/inlArm"},{"type":"array","items":{"$ref":"#/components/schemas/inlArm"}}]},` +
 				holderJSON("inlArmHolder", "inlArm") + `}`},
@@ -179,14 +179,14 @@ func TestInlineCycleIsComponents(t *testing.T) {
 		{"mutual", []reflect.Type{reflect.TypeFor[inlAH](), reflect.TypeFor[inlBH]()},
 			`{"inlA":{"type":"object","properties":{"bs":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlB"}},"c":{"type":"object","properties":{"n":{"type":"integer","format":"int64"}},"required":["n"]}},"required":["bs","c"]},` +
 				holderJSON("inlAH", "inlA") + `,` +
-				`"inlB":{"type":"object","properties":{"a":{"anyOf":[{"$ref":"#/components/schemas/inlA"},{"type":"null"}]}},"required":["a"]},` +
+				`"inlB":{"type":"object","properties":{"a":{"anyOf":[{"$ref":"#/components/schemas/inlA"},{"type":"null","enum":[null]}]}},"required":["a"]},` +
 				holderJSON("inlBH", "inlB") + `}`},
 		{"three", []reflect.Type{reflect.TypeFor[inlXH](), reflect.TypeFor[inlYH](), reflect.TypeFor[inlZH]()},
 			`{"inlX":{"type":"object","properties":{"y":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlY"}}},"required":["y"]},` +
 				holderJSON("inlXH", "inlX") + `,` +
 				`"inlY":{"type":"object","properties":{"z":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/inlZ"}}},"required":["z"]},` +
 				holderJSON("inlYH", "inlY") + `,` +
-				`"inlZ":{"type":"object","properties":{"x":{"anyOf":[{"$ref":"#/components/schemas/inlX"},{"type":"null"}]},"y":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlY"}}},"required":["x","y"]},` +
+				`"inlZ":{"type":"object","properties":{"x":{"anyOf":[{"$ref":"#/components/schemas/inlX"},{"type":"null","enum":[null]}]},"y":{"type":["array","null"],"items":{"$ref":"#/components/schemas/inlY"}}},"required":["x","y"]},` +
 				holderJSON("inlZH", "inlZ") + `}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {

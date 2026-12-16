@@ -177,9 +177,9 @@ func TestPreparerReachArguments(t *testing.T) {
 				`"rpTitledPtr":{"type":"object","properties":{"p":{"type":["object","null"],"properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"title":"*compat.rpTitled"}},"required":["p"]},` +
 				`"rpTitledVal":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpTitled"}},"required":["v"]}}`, false},
 		{"parent", roots(reflect.TypeFor[rpParentHolder]()),
-			`{"rpParent":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rpParent"}},"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null"}]}},"required":["kids","next"]},` +
+			`{"rpParent":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rpParent"}},"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null","enum":[null]}]}},"required":["kids","next"]},` +
 				`"rpParentHolder":{"type":"object","properties":{"p":{"type":"object","properties":{"kids":{"type":["array","null"],"items":{"$ref":"#/components/schemas/rpParent"}},` +
-				`"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null"}]}},"required":["kids","next"],"description":"{\"type\":\"object\"}"}},"required":["p"]}}`, false},
+				`"next":{"anyOf":[{"$ref":"#/components/schemas/rpParent"},{"type":"null","enum":[null]}]}},"required":["kids","next"],"description":"{\"type\":\"object\"}"}},"required":["p"]}}`, false},
 	})
 }
 
@@ -239,9 +239,9 @@ func TestPreparerFailingOnDefinitionArguments(t *testing.T) {
 			`{` + pp + `,"rpNeedsParentHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["v"]}}`, false},
 		{"value then pointer", roots(reflect.TypeFor[rpNeedsParentValPtr]()),
 			`{` + pp + `,"rpNeedsParentValPtr":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpNeedsParent"},` +
-				`"p":{"anyOf":[{"$ref":"#/components/schemas/rpNeedsParent"},{"type":"null"}]}},"required":["v","p"]}}`, false},
+				`"p":{"anyOf":[{"$ref":"#/components/schemas/rpNeedsParent"},{"type":"null","enum":[null]}]}},"required":["v","p"]}}`, false},
 		{"pointer then value", roots(reflect.TypeFor[rpNeedsParentPtrVal]()),
-			`{` + pp + `,"rpNeedsParentPtrVal":{"type":"object","properties":{"p":{"anyOf":[{"$ref":"#/components/schemas/rpNeedsParent"},{"type":"null"}]},` +
+			`{` + pp + `,"rpNeedsParentPtrVal":{"type":"object","properties":{"p":{"anyOf":[{"$ref":"#/components/schemas/rpNeedsParent"},{"type":"null","enum":[null]}]},` +
 				`"v":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["p","v"]}}`, false},
 		{"two holders", roots(reflect.TypeFor[rpNeedsParentHolder](), reflect.TypeFor[rpNeedsParentOther]()),
 			`{` + pp + `,"rpNeedsParentHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/rpNeedsParent"}},"required":["v"]},` +

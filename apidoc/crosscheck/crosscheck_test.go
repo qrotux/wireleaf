@@ -22,7 +22,7 @@ func bookComponents() map[string]apidoc.Schema {
 			"note": map[string]any{"type": []any{"string", "null"}},
 			"author": map[string]any{"anyOf": []any{
 				map[string]any{"$ref": apidoc.RefPrefix + "Author"},
-				map[string]any{"type": "null"},
+				map[string]any{"type": "null", "enum": []any{nil}},
 			}},
 		},
 	})

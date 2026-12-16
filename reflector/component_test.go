@@ -113,8 +113,8 @@ func TestComponentTagScalar(t *testing.T) {
 
 func TestComponentTagNullable(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compNullable{}), "compNullable", []compPropWant{
-		{"p", `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null"}]}`, true},
-		{"pd", `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null"}],"description":"d"}`, true},
+		{"p", `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null","enum":[null]}]}`, true},
+		{"pd", `{"anyOf":[{"$ref":"#/components/schemas/MessageState"},{"type":"null","enum":[null]}],"description":"d"}`, true},
 	})
 }
 
@@ -137,21 +137,21 @@ func TestComponentTagSliceElement(t *testing.T) {
 
 func TestComponentTagElementNullability(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compElemNull{}), "compElemNull", []compPropWant{
-		{"lp", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null"}]}}`, true},
+		{"lp", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/TagKind"},{"type":"null","enum":[null]}]}}`, true},
 	})
 }
 
 func TestComponentTagMapValue(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compMap{}), "compMap", []compPropWant{
 		{"m", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/V"}}`, true},
-		{"mp", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/V"},{"type":"null"}]}}`, true},
+		{"mp", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/V"},{"type":"null","enum":[null]}]}}`, true},
 	})
 }
 
 func TestComponentTagRawMessage(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compRaw{}), "compRaw", []compPropWant{
 		{"r", `{"$ref":"#/components/schemas/DecisionInput"}`, true},
-		{"pr", `{"anyOf":[{"$ref":"#/components/schemas/DecisionInput"},{"type":"null"}]}`, true},
+		{"pr", `{"anyOf":[{"$ref":"#/components/schemas/DecisionInput"},{"type":"null","enum":[null]}]}`, true},
 	})
 }
 
@@ -170,14 +170,14 @@ func TestComponentTagPromotedField(t *testing.T) {
 func TestComponentTagTypelessElements(t *testing.T) {
 	checkCompProps(t, reflectComp(t, compTypeless{}), "compTypeless", []compPropWant{
 		{"r", `{"type":["array","null"],"items":{"$ref":"#/components/schemas/Raw"}}`, true},
-		{"a", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}`, true},
-		{"ma", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null"}]}}`, true},
+		{"a", `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null","enum":[null]}]}}`, true},
+		{"ma", `{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/Raw"},{"type":"null","enum":[null]}]}}`, true},
 		{"m", `{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/Raw"}}`, true},
 	})
 }
 
 func TestComponentTagInterfaceField(t *testing.T) {
-	const null = `{"anyOf":[{"$ref":"#/components/schemas/Payload"},{"type":"null"}]}`
+	const null = `{"anyOf":[{"$ref":"#/components/schemas/Payload"},{"type":"null","enum":[null]}]}`
 	checkCompProps(t, reflectComp(t, compIface{}), "compIface", []compPropWant{
 		{"x", null, true},
 		{"xe", null, false},

@@ -9,7 +9,7 @@
 //   - a field's nullability is decided by the apidoc.NullabilityPolicy and an
 //     element's by its Go type: a nullable scalar widens to
 //     {"type":["T","null"]}, a nullable component reference becomes
-//     anyOf[$ref,{"type":"null"}], and the keyword "nullable" is never emitted;
+//     anyOf[$ref,{"type":"null","enum":[null]}], and the keyword "nullable" is never emitted;
 //   - required is the policy's verdict too (absence of an omit option), not a
 //     `required` tag;
 //   - property ORDER is the order encoding/json writes the fields in;

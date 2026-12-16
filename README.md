@@ -145,7 +145,7 @@ fmt.Println(string(pretty))
 ```
 
 ```json
-{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"author":{"anyOf":[{"$ref":"#/components/schemas/Author"},{"type":"null"}]}},"required":["id","title"]}
+{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"author":{"anyOf":[{"$ref":"#/components/schemas/Author"},{"type":"null","enum":[null]}]}},"required":["id","title"]}
 ```
 
 `apidoc.IncludePaths(res, include.DefaultLimits)` enumerates every include path
@@ -927,12 +927,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   a component of its own (a named struct, a named slice or map, `[]Inner`) is a
   reflection error under the tag; such a type is named through `overrides` or a
   `Components` binding instead.
-- **Null arms are documented as `{"type":"null","enum":[null]}`.** In
-  huma-served schemas the null arm of a nullable reference carries the
-  redundant-looking `"enum":[null]`. It is an equivalent form — the set of
+- **Null arms are documented as `{"type":"null","enum":[null]}`**, in apidoc and
+  huma output alike. It is an equivalent form of `{"type":"null"}` — the set of
   admitted values is unchanged — and it is there because huma's validator has no
   `"null"` type case: without the enum the arm would match *any* value and every
-  nullable reference in the document would go unenforced at runtime.
+  nullable reference in the document would go unenforced at runtime. A schema a
+  type declares itself is written as declared.
 
 Parallel edge loading preserves output bytes and error precedence when
 handlers do not depend on side effects from sibling edges. Before enabling

@@ -573,7 +573,7 @@ func (subRecK) MarshalJSON() ([]byte, error) { return []byte(`{"next":null,"n":0
 
 func TestSubstituteRecursionThroughAs(t *testing.T) {
 	subs := map[reflect.Type]reflector.Substitute{reflect.TypeFor[subRecK](): {As: reflect.TypeFor[subRecAs]()}}
-	want := `{"subRecAs":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/subRecAs"},{"type":"null"}]},"n":{"type":"integer","format":"int64"}},"required":["next","n"]},` +
+	want := `{"subRecAs":{"type":"object","properties":{"next":{"anyOf":[{"$ref":"#/components/schemas/subRecAs"},{"type":"null","enum":[null]}]},"n":{"type":"integer","format":"int64"}},"required":["next","n"]},` +
 		`"subRecHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/subRecAs"}},"required":["v"]}}`
 	if got := walkJSON(t, &reflector.Reflector{Substitutes: subs}, reflect.TypeFor[subRecHolder]()); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -833,7 +833,7 @@ func TestSubstituteNullElements(t *testing.T) {
 		`"s":{"type":["array","null"],"items":{"type":["string","null"]}},` +
 		`"sp":{"type":["array","null"],"items":{"type":["string","null"]}},` +
 		`"m":{"type":["object","null"],"additionalProperties":{"type":["string","null"]}},` +
-		`"r":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/subAs"},{"type":"null"}]}}},` +
+		`"r":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/subAs"},{"type":"null","enum":[null]}]}}},` +
 		`"required":["s","sp","m","r"]}}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
