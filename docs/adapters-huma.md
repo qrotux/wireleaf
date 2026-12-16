@@ -501,6 +501,11 @@ Contracts and gotchas:
   codec holder, though, such a type that defines the same schema alone makes
   the answer ambiguous, so the component is served opaque; behind a type that
   declares its schema it is never considered.
+- **A reached owner whose Preparer needs its parent is not found.** When
+  reached types share a name, the owner search reflects each as a root, where
+  a Preparer that reads `Parent` fails; that owner counts as not defining the
+  name, so the component gets no owner and is served opaque, or is owned by a
+  same-named type that defines it alone.
 - **A reached struct named like a bound component panics.** When the set binds a
   name to one type and a body reaches any other struct that the reflector defines
   as a component under that name (its `reflector.ComponentName`, the

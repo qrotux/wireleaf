@@ -1005,9 +1005,10 @@ func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, ov
 	return owner
 }
 
-// definesAlone reports whether reflecting cand on its own defines n as ir.
-// A candidate the reflector reached reflects alone too, so an error marks one
-// it never reached, which defines nothing.
+// definesAlone reports whether reflecting cand on its own defines n as ir; a
+// solo error counts as not defining it. That also holds for a reached owner
+// whose Preparer works at a field but fails as a root on a nil Parent, so its
+// component gets no owner, or a same-named type that defines it alone.
 func (b *Registry) definesAlone(cand reflect.Type, n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
 	got, err := b.r.ReflectComponents([]reflect.Type{cand}, overrides)
 	if err != nil {
