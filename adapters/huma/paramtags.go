@@ -140,6 +140,11 @@ func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name st
 		if pe := (*reflector.PathError)(nil); errors.As(err, &pe) && pe.Path == hold.String()+".v" {
 			msg = pe.Err.Error()
 		}
+		// The reflector's element hint names an items. or additionalProperties.
+		// key, which neither huma nor this check reads on a parameter.
+		if strings.Contains(msg, "; put it on the elements with ") || strings.Contains(msg, "; put the values on the elements with ") {
+			msg += "; on a parameter, drop the tag"
+		}
 		return &paramError{msg: fmt.Sprintf("adapters/huma: parameter %s (field %s of %v): %s", name, f.Name, owner, msg), err: err}
 	}
 	return nil

@@ -732,13 +732,15 @@ loudly:
   `in` that is not a struct, `nil` included, returns
   `adapters/huma: CheckParams: input <in> is not a struct`, as huma requires
   a struct input.
-- Both keep the reflector's element hint, as in `tag minimum does not apply
-  to an object, …; put it on the elements with additionalProperties.minimum`
-  for a `map[string]int` parameter. Element keyword tags (`items.*`,
-  `additionalProperties.*`) are not applied to parameters: huma does not
-  read them and the bridge does not forward them. huma puts an array
-  parameter's plain scalar tags on its items, which the check reads as
-  `items.` tags. For a parameter the fix is to drop the tag.
+- Both keep the reflector's element hint and add `; on a parameter, drop
+  the tag` after it, as in `tag minimum does not apply to an object, …; put
+  it on the elements with additionalProperties.minimum; on a parameter, drop
+  the tag` for a `map[string]int` parameter (and `…; put the values on the
+  elements with additionalProperties.enum; on a parameter, drop the tag` for
+  its `enum`). Element keyword tags (`items.*`, `additionalProperties.*`) are
+  not applied to parameters: huma does not read them and the bridge does not
+  forward them. huma puts an array parameter's plain scalar tags on its
+  items, which the check reads as `items.` tags.
 
 `New` does the emission itself: `apidoc.EmitComponents(&reflector.Reflector{},
 g.Roots())` collects the reachable set from the roots and its fragments are

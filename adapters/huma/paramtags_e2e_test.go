@@ -368,6 +368,13 @@ type ParamTagsMapInput struct {
 	F map[string]int `query:"f,deepObject" minimum:"1"`
 }
 
+// ParamTagsMapEnumInput is a named input struct whose object parameter
+// carries enum values that fit its elements, which the reflector refuses
+// with an element hint.
+type ParamTagsMapEnumInput struct {
+	F map[string]int `query:"f,deepObject" enum:"1"`
+}
+
 // registerIn registers a no-op GET operation with input I through Register.
 func registerIn[I any](a *API) {
 	Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
@@ -396,7 +403,10 @@ func TestParamTagsLocation(t *testing.T) {
 			`adapters/huma: parameter limit (field Limit of huma.ParamTagsParseInput): failed to parse int value abc in tag maxLength: strconv.ParseInt: parsing "abc": invalid syntax`},
 		{"element hint", reflect.TypeFor[ParamTagsMapInput](), registerIn[ParamTagsMapInput], nil,
 			"adapters/huma: parameter f (field F of huma.ParamTagsMapInput): tag minimum does not apply to an object, the JSON type the field is written as; " +
-				"put it on the elements with additionalProperties.minimum"},
+				"put it on the elements with additionalProperties.minimum; on a parameter, drop the tag"},
+		{"element enum hint", reflect.TypeFor[ParamTagsMapEnumInput](), registerIn[ParamTagsMapEnumInput], nil,
+			`adapters/huma: parameter f (field F of huma.ParamTagsMapEnumInput): tag enum value "1" is not an object, the JSON type the field is written as; ` +
+				"put the values on the elements with additionalProperties.enum; on a parameter, drop the tag"},
 		{"marshaler check", reflect.TypeFor[ParamTagsCodecInput](), registerIn[ParamTagsCodecInput], bindCodec,
 			"adapters/huma: parameter c (field C of huma.ParamTagsCodecInput): reflector: unacknowledged marshalers: " +
 				"1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; " +
