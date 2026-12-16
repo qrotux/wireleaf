@@ -58,11 +58,12 @@ func selfHeldRegistrations[B any]() map[string]func(*testing.T) {
 	}
 }
 
-// A body that holds itself through containers or pointers alone, directly or
-// as a struct field encoding/json writes, is refused at registration with the
-// fix, on both entry points and both sides, instead of recursing without end:
-// huma's own walk of a request's input type would overflow the stack on it,
-// and so would its inline schema of a response body.
+// A body that holds itself through containers or pointers alone is refused at
+// registration with the fix, on both entry points and both sides, instead of
+// recursing without end: huma's own walk of a request's input type would
+// overflow the stack on it, and so would its inline schema of a response body.
+// A struct field holding one is refused everywhere but the response body of
+// Register (see TestSelfHeldClearedPerSide).
 func TestSelfHeldBodyPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
@@ -82,6 +83,9 @@ func TestSelfHeldBodyPanics(t *testing.T) {
 			"adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"},
 	} {
 		for entry, register := range c.regs {
+			if name == "struct field" && entry == "Register response" {
+				continue
+			}
 			t.Run(name+"/"+entry, func(t *testing.T) { assertPanicsWith(t, c.want+selfHeldFix(entry), func() { register(t) }) })
 		}
 	}
@@ -123,8 +127,8 @@ func TestSelfHeldThroughStructRegisters(t *testing.T) {
 
 // An exported field encoding/json skips (json:"-") is refused in a request
 // body, which huma's walk of a request's input type reads whatever its tag,
-// and is not followed in a response body registered through Register, which
-// is described from the fields encoding/json writes. humav2.Register does not
+// and is not followed in a response body registered through Register, where
+// the reflector describes struct fields. humav2.Register does not
 // tell the bridge which body huma asks for, so there both bodies get the
 // request rule.
 func TestSelfHeldSkippedFieldPanics(t *testing.T) {
@@ -142,20 +146,31 @@ func TestSelfHeldSkippedFieldPanics(t *testing.T) {
 	}
 }
 
-// The self-holding check clears a type per side: a type registered as a
-// response body is still refused as the request body of a later operation,
-// and the response serves the bytes encoding/json writes.
+// The self-holding check clears a type per side. A struct whose field holds
+// itself, written or skipped by encoding/json, registers as a response body
+// through Register, since the reflector describes it with a self-referring
+// component and huma walks no output type, serves bytes its schema accepts,
+// and is still refused as the request body of a later operation.
 func TestSelfHeldClearedPerSide(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
 	a, h := ptrCodecAPI(t, false)
 	registerGet(a, "/h", SelfHidden{L: SelfL{nil}, N: 1})
+	registerGet(a, "/w", SelfW{L: SelfL{SelfL{}, nil}})
 	assertPanicsWith(t, "adapters/huma: field L of huma.SelfHidden, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix("Register request"),
 		func() {
 			Register(a, humav2.Operation{OperationID: "put-h", Method: http.MethodPut, Path: "/h"},
 				func(context.Context, *struct{ Body SelfHidden }) (*struct{}, error) { return &struct{}{}, nil })
 		})
+	assertPanicsWith(t, "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix("Register request"),
+		func() {
+			Register(a, humav2.Operation{OperationID: "put-w", Method: http.MethodPut, Path: "/w"},
+				func(context.Context, *struct{ Body SelfW }) (*struct{}, error) { return &struct{}{}, nil })
+		})
 	if schema, wire := servedWire(t, h, "/h"); schema != `{"$ref":"#/components/schemas/SelfHidden"}` || wire != `{"n":1}` {
 		t.Errorf("SelfHidden response body = %s writing %s, want its component writing {\"n\":1}", schema, wire)
+	}
+	if schema, wire := servedWire(t, h, "/w"); schema != `{"$ref":"#/components/schemas/SelfW"}` || wire != `{"l":[[],null]}` {
+		t.Errorf("SelfW response body = %s writing %s, want its component writing {\"l\":[[],null]}", schema, wire)
 	}
 }

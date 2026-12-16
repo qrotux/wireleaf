@@ -108,8 +108,8 @@ type Registry struct {
 	// UNGUARDED: registration-time only.
 	inlining map[reflect.Type]bool
 	// notSelfHeld holds the types assertNotSelfHeld has cleared on each side,
-	// with every struct each reaches: a type whose self-holding field
-	// encoding/json skips is cleared for a response only. UNGUARDED:
+	// with every struct each reaches on the request side: a struct whose field
+	// holds itself is cleared for a response only. UNGUARDED:
 	// registration-time only.
 	notSelfHeld map[heldSide]bool
 	// reqBody and respBody are the Body types of the operation Register is
@@ -180,10 +180,10 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //
 // The request body of an operation Register registers is met where
 // encoding/json reads it, addressable at every depth (see pos); anywhere else
-// a top-level body is met as huma writes a response body. Only the response
-// body of such an operation is checked for holding itself by the fields
-// encoding/json writes; anywhere else every exported field counts, as in
-// huma's walk of a request's input type. huma stores an
+// a top-level body is met as huma writes a response body. The response body
+// of such an operation is checked for holding itself only along its container
+// chain; anywhere else every exported field counts, as in huma's walk of a
+// request's input type. huma stores an
 // operation's request and response schemas apart, so one type as both bodies
 // is served in both forms.
 //
@@ -538,9 +538,9 @@ func selfHeld(t reflect.Type) (reflect.Type, bool) {
 // selfHeld finds. For a request, or a body whose side is unknown, every
 // exported field counts: huma's walk of a request's input type reads them
 // all, json:"-" or embedded too, and follows such a chain without end. For a
-// response only the fields encoding/json writes count, since the body is
-// described from them, and huma describes a container inline with nothing to
-// end the chain.
+// response no field counts: huma walks no output type and the inline path
+// stops at a struct, which the reflector describes with a component that can
+// refer to itself, so only the container chain from t can recurse.
 func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 	if b.notSelfHeld[heldSide{t, response}] {
 		return
@@ -567,16 +567,10 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
 			cur = cur.Elem()
 		}
-		if cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[heldSide{cur, response}] {
+		if response || cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[heldSide{cur, response}] {
 			return
 		}
 		seen[cur] = true
-		if response {
-			for _, f := range jsonshape.Fields(cur) {
-				walk(f.Type, fmt.Sprintf("field %s of %v", cur.FieldByIndex(f.Index).Name, cur))
-			}
-			return
-		}
 		for i := range cur.NumField() {
 			if f := cur.Field(i); f.IsExported() {
 				walk(f.Type, fmt.Sprintf("field %s of %v", f.Name, cur))

@@ -915,8 +915,9 @@ Known, deliberate limits — read these before porting an existing huma service.
   recursive part in a named struct type (`type T struct{ Items []T }`) or use
   a named struct as the recursive element. A request body counts every
   exported field, as huma's walk does, `json:"-"` included; the response body
-  of an operation `wfhuma.Register` registers counts only the fields
-  `encoding/json` writes (see `docs/adapters-huma.md`).
+  of an operation `wfhuma.Register` registers counts only its container chain
+  up to the first struct, whose fields the reflector describes with a
+  component that can refer to itself (see `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON

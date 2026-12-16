@@ -545,12 +545,15 @@ Contracts and gotchas:
   huma's own walk of a request's input type, which looks for resolvers,
   follows a container's element without remembering where it has been, so it
   never ends on one, and it reads every exported field, so in a request body
-  a field tagged `json:"-"` is followed too. The response body of an
-  operation `wfhuma.Register` registers is described from the fields
-  `encoding/json` writes, and huma describes a container inline with no
-  `$ref` to end it, so there only those fields are followed: a
-  ``struct{ L L `json:"-"`; N int }`` registers as that response body and is
-  refused as a request body, and the panic gives the reason of its side.
+  a field tagged `json:"-"` is followed too. For the response body of an
+  operation `wfhuma.Register` registers only the container chain counts: the
+  body type and the pointers, slices, arrays and maps below it, up to the
+  first struct or interface. huma describes that chain inline with no `$ref`
+  to end it, but walks no output type, and the reflector describes a struct
+  with a component that can refer to itself, so struct fields are left to it:
+  `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }`` register as
+  that response body and are refused as a request body, while a response
+  `Body L` is still refused, and the panic gives the reason of its side.
   `humav2.Register` does not tell the bridge which body huma asks for, so
   through it both bodies get the request rule.
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
