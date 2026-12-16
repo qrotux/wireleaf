@@ -66,9 +66,10 @@ func where(t, pt reflect.Type, has func(reflect.Type) bool) Method {
 	return NoMethod
 }
 
-// hasJSONTextMethod matches name(*jsontext.X) error by the parameter's package
-// path. An interface type's method has no receiver parameter, a concrete
-// type's does.
+// hasJSONTextMethod matches name(*jsontext.Encoder) error for MarshalJSONTo and
+// name(*jsontext.Decoder) error for UnmarshalJSONFrom by the parameter's
+// package path and type name. An interface type's method has no receiver
+// parameter, a concrete type's does.
 func hasJSONTextMethod(t reflect.Type, name string) bool {
 	m, ok := t.MethodByName(name)
 	if !ok {
@@ -82,7 +83,11 @@ func hasJSONTextMethod(t reflect.Type, name string) bool {
 		return false
 	}
 	in := ft.In(param)
-	return in.Kind() == reflect.Pointer && in.Elem().PkgPath() == jsontextPkg
+	want := "Encoder"
+	if name == "UnmarshalJSONFrom" {
+		want = "Decoder"
+	}
+	return in.Kind() == reflect.Pointer && in.Elem().PkgPath() == jsontextPkg && in.Elem().Name() == want
 }
 
 // v2Probe has only AppendText, which encoding/json calls only when it is

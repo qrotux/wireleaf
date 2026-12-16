@@ -44,3 +44,18 @@ func TestNullabilityPointerToJSONToMatchesEncodingJSON(t *testing.T) {
 		t.Fatalf("got %s want %s", got, want)
 	}
 }
+
+// wrongJSONTo has MarshalJSONTo with a *jsontext.Decoder, which encoding/json
+// does not call.
+type wrongJSONTo []int
+
+func (wrongJSONTo) MarshalJSONTo(*jsontext.Decoder) error { return nil }
+
+func TestHasJSONToChecksTheParameterType(t *testing.T) {
+	if hasJSONTo(reflect.TypeFor[wrongJSONTo]()) {
+		t.Error("hasJSONTo accepts MarshalJSONTo(*jsontext.Decoder)")
+	}
+	if !hasJSONTo(reflect.TypeFor[nullJSONToTextSlice]()) {
+		t.Error("hasJSONTo rejects MarshalJSONTo(*jsontext.Encoder)")
+	}
+}

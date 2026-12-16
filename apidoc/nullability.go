@@ -117,8 +117,8 @@ var hasV2 = sync.OnceValue(func() bool {
 
 // hasJSONTo reports whether encoding/json calls a MarshalJSONTo method of t:
 // only the v2 build does, and only for MarshalJSONTo(*jsontext.Encoder) error.
-// The parameter is matched by package path because encoding/json/jsontext builds
-// only under goexperiment.jsonv2.
+// The parameter is matched by package path and type name because
+// encoding/json/jsontext builds only under goexperiment.jsonv2.
 func hasJSONTo(t reflect.Type) bool {
 	if !hasV2() {
 		return false
@@ -132,7 +132,7 @@ func hasJSONTo(t reflect.Type) bool {
 		return false
 	}
 	in := ft.In(1)
-	return in.Kind() == reflect.Pointer && in.Elem().PkgPath() == "encoding/json/jsontext"
+	return in.Kind() == reflect.Pointer && in.Elem().PkgPath() == "encoding/json/jsontext" && in.Elem().Name() == "Encoder"
 }
 
 // writesOwnNil reports whether a codec method may decide how a nil value is
