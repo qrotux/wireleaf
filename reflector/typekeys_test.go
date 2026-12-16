@@ -856,6 +856,12 @@ type (
 	kvItemsNullEnum struct {
 		V []int `json:"v" items.enum:"null"`
 	}
+	kvStringNullEnum struct {
+		V string `json:"v" enum:"null"`
+	}
+	kvItemsStringNullEnum struct {
+		V []string `json:"v" items.enum:"null"`
+	}
 	kvNaNMaximum struct {
 		V float64 `json:"v" maximum:"NaN"`
 	}
@@ -882,10 +888,12 @@ type (
 
 // TestKeywordValues pins the refused keyword values: a negative count and a
 // multipleOf not above zero, which JSON Schema forbids; a non-finite number,
-// which JSON cannot write; an enum with no value, which admits none; and a
-// value text with surrounding whitespace that only the JSON fallback reads.
+// which JSON cannot write; an enum with no value, which admits none, or a bare
+// null, which a string node reads as a comma list; and a value text with
+// surrounding whitespace that only the JSON fallback reads.
 func TestKeywordValues(t *testing.T) {
 	const negative = " is negative; a count takes a non-negative integer"
+	const bareNull = " is a bare null, not a list; write the values as a JSON array or a comma list"
 	prop := func(holder, node string) string {
 		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
 	}
@@ -907,9 +915,9 @@ func TestKeywordValues(t *testing.T) {
 		{"empty items.enum", roots(reflect.TypeFor[kvItemsEmptyEnum]()),
 			"reflector: kvItemsEmptyEnum.v: tag items.enum lists no values", true},
 		{"null enum", roots(reflect.TypeFor[kvNullEnum]()),
-			"reflector: kvNullEnum.v: tag enum lists no values", true},
+			"reflector: kvNullEnum.v: tag enum value null" + bareNull, true},
 		{"null items.enum", roots(reflect.TypeFor[kvItemsNullEnum]()),
-			"reflector: kvItemsNullEnum.v: tag items.enum lists no values", true},
+			"reflector: kvItemsNullEnum.v: tag items.enum value null" + bareNull, true},
 		{"NaN maximum", roots(reflect.TypeFor[kvNaNMaximum]()),
 			"reflector: kvNaNMaximum.v: tag maximum value NaN is not a finite number", true},
 		{"-Inf minimum", roots(reflect.TypeFor[kvInfMinimum]()),
@@ -933,6 +941,11 @@ func TestKeywordValues(t *testing.T) {
 
 		// A string reads the text as written; a count of zero and inner
 		// whitespace in a JSON value are valid.
+		// A string node reads null as a one-value comma list.
+		{"null enum on a string", roots(reflect.TypeFor[kvStringNullEnum]()),
+			prop("kvStringNullEnum", `{"type":"string","enum":["null"]}`), false},
+		{"null items.enum on strings", roots(reflect.TypeFor[kvItemsStringNullEnum]()),
+			prop("kvItemsStringNullEnum", `{"type":["array","null"],"items":{"type":"string","enum":["null"]}}`), false},
 		{"padded string default", roots(reflect.TypeFor[kvStringDefault]()),
 			prop("kvStringDefault", `{"type":"string","default":" 5"}`), false},
 		{"zero counts", roots(reflect.TypeFor[kvZeroCounts]()),

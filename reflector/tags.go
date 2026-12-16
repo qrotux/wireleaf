@@ -363,13 +363,22 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 		return nil, fmt.Errorf("reflector: %s: tag %s value %q has surrounding spaces; write the list without them", path, key, raw)
 	}
 	var out []any
-	if err := json.Unmarshal([]byte(raw), &out); err == nil {
-		// An empty enum, or "null", which decodes to a nil slice, admits no
-		// value; JSON Schema expects at least one.
+	array := json.Unmarshal([]byte(raw), &out) == nil
+	// A JSON null decodes to a nil slice: a string node reads the text as a
+	// one-value comma list, and another typed node is told it lists nothing.
+	if checked := checkedTypes(types); array && out == nil && checked != nil {
+		if !slices.Contains(checked, "string") {
+			return nil, fmt.Errorf("reflector: %s: tag %s value null is a bare null, not a list; write the values as a JSON array or a comma list", path, key)
+		}
+		array = false
+	}
+	if array {
+		// An empty enum, or a null on a node with no type, admits no value;
+		// JSON Schema expects at least one.
 		if len(out) == 0 {
 			return nil, fmt.Errorf("reflector: %s: tag %s lists no values", path, key)
 		}
-		if err = checkList(raw, out, types, t, key, path, nullable); err != nil {
+		if err := checkList(raw, out, types, t, key, path, nullable); err != nil {
 			return nil, err
 		}
 		return out, distinct(out, key, path)
