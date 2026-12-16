@@ -45,7 +45,7 @@ var strictCasingOnce sync.Once
 
 // enableStrictCasing turns huma's case-INSENSITIVE property matching off.
 //
-// huma ships ValidateStrictCasing = false (validate.go:40-45) so a legacy client
+// huma ships ValidateStrictCasing = false (huma.ValidateStrictCasing) so a legacy client
 // may send {"Foo":…} where the server declared "foo". JSON Schema has no such
 // rule: a property name is matched byte-for-byte, and the emitted document says
 // exactly that. Left at huma's default, the runtime and the document DISAGREE IN

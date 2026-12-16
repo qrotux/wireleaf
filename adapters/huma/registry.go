@@ -171,17 +171,17 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 // A reflection or registration failure PANICS: this runs at startup wiring
 // time, where a half-built document is worse than a loud stop.
 func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Schema {
-	// huma builds a parameter's schema with an empty hint (huma.go:274) and
-	// names every body and element it asks for, except a default tag it sets
-	// by kind (huma.go:332), autopatch's struct body, the data of an sse event
-	// registered under the empty name (sse/sse.go:121), which gets the
+	// huma's findParams builds a parameter's schema with an empty hint and
+	// names every body and element it asks for, except a default tag
+	// findDefaults sets by kind, autopatch's struct body, the data of an sse
+	// event registered under the empty name by sse.Register, which gets the
 	// parameter rule though encoding/json writes it, and a multipart form field
-	// (formdata.go:221), which gets the body rule. Breaks if huma names
-	// parameters: a codec parameter would get the body rule and huma, which
-	// parses it by kind, would reject it or the wiring panic.
+	// multiPartFormFileSchema describes, which gets the body rule. Breaks if
+	// huma names parameters: a codec parameter would get the body rule and
+	// huma, which parses it by kind, would reject it or the wiring panic.
 	if hint == "" && t == cookieType {
 		// huma parses an http.Cookie parameter from the cookie's string value
-		// (huma.go:206) but describes the struct.
+		// (parseParamLocation) but describes the struct.
 		t = stringType
 	}
 	p := pos{param: hint == ""}
@@ -974,7 +974,7 @@ func (b *Registry) names() []string {
 // The reason is huma's SchemaLinkTransformer (installed by DefaultConfig). For
 // every response body whose schema has "type":"object" it builds a wrapper Go
 // struct out of deref(registry.TypeFromRef(ref)) and reads its fields
-// (transforms.go:110) — with no nil check, and outside its own recover(). A
+// (OnAddOperation) — with no nil check, and outside its own recover(). A
 // component with no wire type can NEVER satisfy TypeFromRef, so serving it typed
 // in response position is a guaranteed panic at huma.Register. Serving it opaque
 // leaves Type == "", which makes the transformer bail one line earlier and skip

@@ -288,10 +288,10 @@ func equivalenceRows() []eqRow {
 		// Only formats BOTH sides assert are rowed. crosscheck runs with
 		// AssertFormat on (draft 2020-12 would otherwise treat "format" as an
 		// annotation); huma asserts the subset in its own switch
-		// (validate.go:205-320 validateFormat). "date-time", "uuid" and "email"
+		// (validateFormat). "date-time", "uuid" and "email"
 		// are in the intersection. huma additionally checks formats the
 		// 2020-12 vocabulary does NOT define — "date-time-http" (RFC1123,
-		// validate.go:218) has no JSON Schema counterpart at all — so those are
+		// validateFormat) has no JSON Schema counterpart at all — so those are
 		// deliberately absent from this table: they cannot be equivalent.
 		{
 			keyword:  "Format/date-time",
@@ -317,7 +317,7 @@ func equivalenceRows() []eqRow {
 
 		// --- content ---------------------------------------------------------
 		// crosscheck runs with AssertContent on; huma checks base64 with
-		// rxBase64 (validate.go:588-592).
+		// rxBase64 (Validate).
 		{
 			keyword:  "ContentEncoding/base64",
 			fragment: frag(map[string]any{"type": "string", "contentEncoding": "base64"}),
@@ -393,7 +393,7 @@ func equivalenceRows() []eqRow {
 		// JSON Schema matches property names byte-for-byte. huma would case-fold
 		// them at its default setting, which diverges in BOTH directions; these
 		// rows pin the agreement that NewConfig's ValidateStrictCasing = true
-		// buys (config.go, huma validate.go:40-45).
+		// buys (config.go, huma ValidateStrictCasing).
 		{
 			keyword: "Casing/undeclared property is extra",
 			fragment: frag(map[string]any{
@@ -650,13 +650,13 @@ func TestEquivalenceExemptionUnboundComponent(t *testing.T) {
 // copies the keyword faithfully; the two validators simply implement the same
 // keyword differently.
 //
-//   - "uuid": huma's validateUUID (validate.go:1102-1132) accepts the
+//   - "uuid": huma's validateUUID accepts the
 //     unhyphenated 32-character form, the "{...}" bracketed form and the
 //     "urn:uuid:" prefixed form alongside the canonical one. RFC 4122's
 //     canonical spelling is what the 2020-12 format assertion checks, so only
 //     that form is equivalent — and it is what wireleaf's reflector emits.
 //   - "contentEncoding":"base64": huma checks the SHAPE with a regex
-//     (rxBase64, validate.go:51 — `^[a-zA-Z0-9+/_-]*=*$`) rather than
+//     (rxBase64 — `^[a-zA-Z0-9+/_-]*=*$`) rather than
 //     decoding, so a string with impossible padding passes.
 //
 // Every instance below is one both sides WOULD have to agree on if the
@@ -745,7 +745,7 @@ func TestEquivalenceExemptionContentMediaType(t *testing.T) {
 // TestEquivalenceExemptionUndeclaredDependentRequired pins the one case where
 // "dependentRequired" is document-only. JSON Schema applies it to any property
 // PRESENT in the instance; huma checks it inside its loop over the schema's
-// DECLARED properties (validate.go:826-832 — the check hangs off
+// DECLARED properties (handleMapString — the check hangs off
 // s.propertyNames), so a dependency keyed on a property the schema does not
 // declare is never reached. Safe direction again, and a tripwire: an equivalence
 // row (DependentRequired) already covers the declared case, which is what the
@@ -783,7 +783,7 @@ func TestEquivalenceExemptionUndeclaredDependentRequired(t *testing.T) {
 // TestEquivalenceReadWriteOnly is a HUMA-SIDE-ONLY row, and the last exemption.
 // In draft 2020-12 "readOnly"/"writeOnly" are pure ANNOTATIONS: the document
 // side is mode-blind, so "required" always binds and the two flags never do.
-// huma instead makes them MODE-AWARE (validate.go:786-816) — a readOnly
+// huma instead makes them MODE-AWARE (handleMapString) — a readOnly
 // property is not required when writing to the server, and a writeOnly property
 // must be absent or zero when reading from the server. There is therefore no
 // equivalence to assert on these two fields; the table below pins BOTH verdicts
