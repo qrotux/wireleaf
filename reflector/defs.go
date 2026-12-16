@@ -53,7 +53,8 @@ type definition struct {
 	// takes it reports.
 	err error
 	// mapBuilding: mapNode is being built. mapKids are the census keys of the
-	// value reaches inside it, which every reach of the form hands on.
+	// value reaches inside it, kept when it is built inside a census value
+	// reach, which every reach of the form hands on alike.
 	mapBuilding bool
 	mapKids     []string
 	// apart is the definition built apart from the one in progress, which a

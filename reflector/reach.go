@@ -1213,7 +1213,9 @@ func (w *walker) mapComponent(t reflect.Type, path string, at reach, d *definiti
 		w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{t: 1}
 		kids := w.kids
 		var inner []string
-		w.kids = &inner
+		if kids != nil {
+			w.kids = &inner
+		}
 		d.mapBuilding = true
 		own, err := w.build(t, path, nil, at)
 		d.mapBuilding = false
