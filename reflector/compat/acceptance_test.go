@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/swaggest/jsonschema-go"
@@ -343,6 +345,147 @@ func TestInlineCycles(t *testing.T) {
 				"reflector: icFmtHolder.m.additionalProperties: compat.icFmt has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*icFmt", true},
 		}, reflect.TypeFor[icFmt]())
 	})
+}
+
+type (
+	acFmtMap struct {
+		M map[string]FmtNode `json:"m"`
+	}
+	acFmtPtr struct {
+		P *FmtNode `json:"p"`
+	}
+	acFmtField struct {
+		F FmtNode `json:"f"`
+	}
+	acFmtSlice struct {
+		S []FmtNode `json:"s"`
+	}
+	acFmtMapPtr struct {
+		M map[string]*FmtNode `json:"m"`
+	}
+	acFmtPtrMap struct {
+		P *FmtNode           `json:"p"`
+		M map[string]FmtNode `json:"m"`
+	}
+	acFmtSliceMap struct {
+		S []FmtNode          `json:"s"`
+		M map[string]FmtNode `json:"m"`
+	}
+	acFmtArm struct{}
+	acFmtTpl struct {
+		A acFmtArm           `json:"a"`
+		M map[string]FmtNode `json:"m"`
+	}
+	acFmtStructMap struct {
+		M map[string]struct {
+			A FmtNode `json:"a"`
+		} `json:"m"`
+		P *FmtNode `json:"p"`
+	}
+	acFmtArrMap struct {
+		M map[string][1]FmtNode `json:"m"`
+		P *FmtNode              `json:"p"`
+	}
+)
+
+func (acFmtArm) JSONSchemaOneOf() []any { return []any{FmtNode{}} }
+
+// TestFmtNodeWire pins FmtNode against what encoding/json writes: a string
+// wherever it is addressable, its recursive object inside map values. Met in
+// one of the two forms it has a document the wire validates against; met in
+// both, the map values nested in the object would refer to the string
+// component, so the walk refuses the shape.
+func TestFmtNodeWire(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
+	ref := `{"$ref":"#/components/schemas/FmtNode"}`
+	nullRef := `{"anyOf":[` + ref + `,{"type":"null"}]}`
+	asObject := `"FmtNode":{"type":"object","format":"node","properties":{"kids":{"type":["object","null"],"additionalProperties":` + ref + `}},"required":["kids"]}`
+	asString := `"FmtNode":{"type":"string","format":"node"}`
+	holder := func(name, prop, schema string) string {
+		return `"` + name + `":{"type":"object","properties":{"` + prop + `":` + schema + `},"required":["` + prop + `"]}`
+	}
+	nested := func(path string) string {
+		return strings.Replace(fmtNested, "FmtHolder.m.additionalProperties", path, 1)
+	}
+	kids := map[string]FmtNode{"a": {Kids: map[string]FmtNode{"b": {}}}}
+	const kidsWire = `{"a":{"kids":{"b":{"kids":null}}}}`
+
+	// The roots are marshalled through a pointer, as the reflector assumes.
+	docs := []struct {
+		root reflect.Type
+		want string
+		v    any
+		wire string
+	}{
+		{reflect.TypeFor[acFmtMap](), `{` + asObject + `,` + holder("acFmtMap", "m", `{"type":["object","null"],"additionalProperties":`+ref+`}`) + `}`,
+			&acFmtMap{M: kids}, `{"m":` + kidsWire + `}`},
+		{reflect.TypeFor[acFmtPtr](), `{` + asString + `,` + holder("acFmtPtr", "p", nullRef) + `}`,
+			&acFmtPtr{P: &FmtNode{Kids: kids}}, `{"p":"node"}`},
+		{reflect.TypeFor[acFmtField](), `{` + asString + `,` + holder("acFmtField", "f", ref) + `}`,
+			&acFmtField{F: FmtNode{Kids: kids}}, `{"f":"node"}`},
+		{reflect.TypeFor[acFmtSlice](), `{` + asString + `,` + holder("acFmtSlice", "s", `{"type":["array","null"],"items":`+ref+`}`) + `}`,
+			&acFmtSlice{S: []FmtNode{{Kids: kids}}}, `{"s":["node"]}`},
+		{reflect.TypeFor[acFmtMapPtr](), `{` + asString + `,` + holder("acFmtMapPtr", "m", `{"type":["object","null"],"additionalProperties":`+nullRef+`}`) + `}`,
+			&acFmtMapPtr{M: map[string]*FmtNode{"a": {Kids: kids}, "z": nil}}, `{"m":{"a":"node","z":null}}`},
+	}
+	var cases []acCase
+	for _, d := range docs {
+		cases = append(cases, acCase{d.root.Name(), types(d.root), d.want, false})
+	}
+	ptr, mapped := reflect.TypeFor[acFmtPtr](), reflect.TypeFor[acFmtMap]()
+	checkAcceptance(t, r, append(cases,
+		acCase{"field beside map values", types(reflect.TypeFor[FmtHolder]()), fmtNested, true},
+		acCase{"pointer beside map values", types(reflect.TypeFor[acFmtPtrMap]()), nested("acFmtPtrMap.m.additionalProperties"), true},
+		acCase{"slice beside map values", types(reflect.TypeFor[acFmtSliceMap]()), nested("acFmtSliceMap.m.additionalProperties"), true},
+		acCase{"template beside map values", types(reflect.TypeFor[acFmtTpl]()), nested("acFmtTpl.m.additionalProperties"), true},
+		acCase{"struct field in map values", types(reflect.TypeFor[acFmtStructMap]()), nested("acFmtStructMap.m.additionalProperties.a"), true},
+		acCase{"array in map values", types(reflect.TypeFor[acFmtArrMap]()), nested("acFmtArrMap.m.additionalProperties.items"), true},
+		acCase{"pointer and map values at two roots", types(ptr, mapped), nested("acFmtMap.m.additionalProperties"), true},
+	))
+	for _, d := range docs {
+		doc, err := json.Marshal(d.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(doc) != d.wire {
+			t.Errorf("%s wire:\n got  %s\n want %s", d.root.Name(), doc, d.wire)
+		}
+		if err := validateDoc(r, d.root, doc); err != nil {
+			t.Errorf("%s %s: %v", d.root.Name(), doc, err)
+		}
+	}
+	// The string component refuses the object a map value writes, so it cannot
+	// stand for both forms.
+	if validateDoc(r, ptr, []byte(`{"p":{"kids":null}}`)) == nil {
+		t.Error("acFmtPtr admits FmtNode's object form")
+	}
+
+	// Each refused shape writes FmtNode as a string at its addressable reach
+	// and as an object inside map values, nested ones included; the arm's
+	// template value is addressable as a root is.
+	for _, c := range []struct {
+		v    any
+		want string
+	}{
+		{&FmtHolder{F: FmtNode{Kids: kids}, M: kids}, `{"f":"node","m":` + kidsWire + `}`},
+		{&acFmtPtrMap{P: &FmtNode{Kids: kids}, M: kids}, `{"p":"node","m":` + kidsWire + `}`},
+		{&acFmtSliceMap{S: []FmtNode{{Kids: kids}}, M: kids}, `{"s":["node"],"m":` + kidsWire + `}`},
+		{&FmtNode{Kids: kids}, `"node"`},
+		{&acFmtTpl{M: kids}, `{"a":{},"m":` + kidsWire + `}`},
+		{&acFmtStructMap{M: map[string]struct {
+			A FmtNode `json:"a"`
+		}{"x": {A: FmtNode{Kids: kids}}}, P: &FmtNode{}}, `{"m":{"x":{"a":{"kids":` + kidsWire + `}}},"p":"node"}`},
+		{&acFmtArrMap{M: map[string][1]FmtNode{"x": {{Kids: kids}}}, P: &FmtNode{}}, `{"m":{"x":[{"kids":` + kidsWire + `}]},"p":"node"}`},
+	} {
+		b, err := json.Marshal(c.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != c.want {
+			t.Errorf("%T wire:\n got  %s\n want %s", c.v, b, c.want)
+		}
+	}
 }
 
 type acNamedStruct struct {

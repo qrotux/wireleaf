@@ -1354,6 +1354,13 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   implementation and on the legacy one (Go 1.26, `GOEXPERIMENT=nojsonv2`)
   alike. The huma bridge answers them with a 422 (see
   [adapters-huma.md → Config](adapters-huma.md#config-configgo)).
+- **One component for a string and a recursive object.** A type written as a
+  string at its addressable reaches and as an object that holds itself inside
+  map values (`type Node struct{ Kids map[string]Node }` with a pointer
+  `MarshalText`) has one component, the string, when it is met in both forms.
+  The walk refuses that shape on purpose (see "Errors") rather than describe
+  the nested map values with a form no component holds; holding the type as
+  `map[K]*Node` gives a document.
 
 ## Conformance
 
