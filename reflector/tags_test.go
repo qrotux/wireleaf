@@ -79,6 +79,25 @@ func TestStringOptionEnum(t *testing.T) {
 	}
 }
 
+type (
+	soNoValues     int
+	soNoValuesHold struct {
+		V soNoValues `json:"v,string"`
+	}
+)
+
+func (soNoValues) Enum() []any { return []any{} }
+
+// TestStringOptionRefusesEnumWithoutValues pins that an Enum returning no
+// values is refused at a ,string reach, the only one, as its definition
+// refuses it, not read as no enum.
+func TestStringOptionRefusesEnumWithoutValues(t *testing.T) {
+	const want = `reflector: soNoValuesHold.v: reflector_test.soNoValues.Enum returns no values, so it admits none; return the values it admits, or drop the method`
+	if _, err := reflectWith(t, nil, reflect.TypeFor[soNoValuesHold]()); err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+}
+
 // TestStringOptionRefusesEnumBesideArms pins that a type's Enum beside its
 // arms is refused at a ,string reach, the only one, as its definition refuses
 // it, an enum tag on the field included.

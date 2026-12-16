@@ -1257,11 +1257,8 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if fail != nil {
 		return nil, fail
 	}
-	// An empty list as an enum admits no value, so it is not read as no enum.
-	for _, m := range []string{"Enum", "NamedEnum"} {
-		if len(vals) == 0 && (m == "Enum" && enumer(t) || m == "NamedEnum" && namedEnumer(t)) && !w.skipped(t, m) {
-			return nil, failed(m, pathErrorf(path, "%v.%s returns no values, so it admits none; return the values it admits, or drop the method", methodOwner(t, m), m))
-		}
+	if fail := w.noValues(t, vals, path); fail != nil {
+		return nil, fail
 	}
 	// An enum beside arms is refused below and a Preparer settles the final
 	// schema, so the walked node judges the values only without either.
@@ -1334,6 +1331,17 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 }
 
 // enumMethod is the method t's enum comes from.
+// noValues refuses t's Enum or NamedEnum that returns no values: as an enum
+// the empty list admits no value, so it is not read as no enum.
+func (w *walker) noValues(t reflect.Type, vals []any, path string) *methodFailure {
+	for _, m := range []string{"Enum", "NamedEnum"} {
+		if len(vals) == 0 && (m == "Enum" && enumer(t) || m == "NamedEnum" && namedEnumer(t)) && !w.skipped(t, m) {
+			return &methodFailure{t: t, method: m, err: pathErrorf(path, "%v.%s returns no values, so it admits none; return the values it admits, or drop the method", methodOwner(t, m), m)}
+		}
+	}
+	return nil
+}
+
 // enumBesideArms refuses t's Enum or NamedEnum values beside the arms its
 // method armed returns, which a combinator cannot carry, at every reach of t.
 func enumBesideArms(t reflect.Type, armed string, vals []any, path string) *methodFailure {

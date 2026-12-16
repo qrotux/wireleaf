@@ -62,6 +62,7 @@ func TestDeclaredKeyRefused(t *testing.T) {
 		{reflect.TypeFor[drDecl](), `{"enum":["a"],"type":"string","anyOf":[{"type":"string"}]}`, msg("enum", "anyOf") + typedArm},
 		{reflect.TypeFor[drDecl](), `{"enum":["a"],"type":"string","required":["a"]}`, msg("required", "an enum") + arm},
 		{reflect.TypeFor[drDecl](), `{"type":"string","required":["a"]}`, msg("required", "a scalar") + arm},
+		{reflect.TypeFor[drHold[dkTypelessInlineStruct]](), `{"type":"string","required":["a"]}`, msg("required", "a scalar") + arm},
 		{reflect.TypeFor[drDecl](), `{"type":"string","items":{"type":"string"}}`, msg("items", "a scalar") + arm},
 		{reflect.TypeFor[drDecl](), `{"type":"array","items":{"type":"string"},"required":["a"]}`, msg("required", "an array") + arm},
 		{reflect.TypeFor[drHold[dkMap]](), `{"type":"object","additionalProperties":{"type":"string"},"required":["a"]}`, msg("required", "an object") + arm},
@@ -112,6 +113,39 @@ func TestTypelessDeclarationEmptyListRefused(t *testing.T) {
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
 		if want = "reflector: drDecl: " + want + tail; err == nil || err.Error() != want {
 			t.Errorf("%s: err = %v, want %s", schema, err, want)
+		}
+	}
+}
+
+type (
+	dkInlineRequired     string
+	dkInlineRequiredHold struct {
+		E dkInlineRequired `json:"e"`
+	}
+)
+
+func (dkInlineRequired) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"string","required":["a"]}`), nil
+}
+func (dkInlineRequired) InlineJSONSchema() {}
+
+// TestInlineDeclarationRefused pins that a declaration an inline type's node
+// refuses at a plain field reach fails the call, as its definition's would,
+// rather than the type being described without its methods.
+func TestInlineDeclarationRefused(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	for _, c := range []struct {
+		schema string
+		root   reflect.Type
+		want   string
+	}{
+		{"", reflect.TypeFor[dkInlineRequiredHold](), `reflector: dkInlineRequiredHold.e: keyword "required" is not representable on a scalar; drop it, or list it in an allOf arm of its own`},
+		{`{"additionalProperties":{"type":"string"}}`, reflect.TypeFor[dkEnumObject](), `reflector: dkEnumObject.h: field A (property "a") produced no schema`},
+	} {
+		drSchema = c.schema
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)
 		}
 	}
 }
@@ -526,7 +560,6 @@ func TestTypelessDeclarationEnumTag(t *testing.T) {
 		want   string
 	}{
 		{props, reflect.TypeFor[dkEnumObject](), `{"type":"object","enum":[{"a":"x"}]}`},
-		{ap, reflect.TypeFor[dkEnumObject](), `{"type":"object","enum":[{"a":"x"}]}`},
 		{props, reflect.TypeFor[dkEnumObjectPtr](), `{"type":["object","null"],"enum":[{"a":"x"},null]}`},
 		{ap, reflect.TypeFor[dkEnumMap](), `{"type":"object","enum":[{"a":"x"}]}`},
 		{props, reflect.TypeFor[dkEnumMap](), `{"type":"object","enum":[{"a":"x"}]}`},

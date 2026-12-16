@@ -683,6 +683,10 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 	if !at.fresh && !w.census() {
 		return nil, fail.reported(path, !at.val.IsValid())
 	}
+	// The census walks on for its facts, but the call still fails.
+	if !at.fresh {
+		w.fail(fail.reported(path, !at.val.IsValid()))
+	}
 	w.reportFallback(t, at)
 	// A retry's skip outlives this build: the reach's tags read t's enum
 	// after it, and must not read back a method the fallback left out.

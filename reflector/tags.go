@@ -952,7 +952,7 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 // its type's own enum read by the node of its kind, then quoted as
 // encoding/json writes them. The type is not walked: the string form is not
 // its definition, so a type whose arms or Preparer may replace its enum gives
-// none, and an enum its definition refuses beside arms is refused here.
+// none (see stringEnum).
 func (w *walker) stringOption(f reflect.StructField, path string, nullable bool) (*apidoc.IRNode, conversion, error) {
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
@@ -1002,25 +1002,9 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		}
 		return n, c, nil
 	}
-	var vals []any
-	if !valuesReplaced(t) {
-		var fail *methodFailure
-		if vals, _, fail = w.typeEnum(t, reflect.Value{}); fail != nil {
-			return nil, none, fail.reported(path, true)
-		}
-	} else if enumer(t) || namedEnumer(t) {
-		// The string form is not t's definition, which may be met nowhere else,
-		// so the values its definition refuses beside arms are refused here.
-		armed, fail := w.armedMethod(t, reflect.Value{})
-		if fail == nil {
-			var enum []any
-			if enum, _, fail = w.typeEnum(t, reflect.Value{}); fail == nil {
-				fail = enumBesideArms(t, armed, enum, path)
-			}
-		}
-		if fail != nil {
-			return nil, none, fail.reported(path, true)
-		}
+	vals, fail := w.stringEnum(t, path)
+	if fail != nil {
+		return nil, none, fail.reported(path, true)
 	}
 	if raw := f.Tag.Get("enum"); raw != "" {
 		if vals, err = enumValues(raw, nil, kind.Types, t, "enum", path, nullable); err != nil {
@@ -1031,6 +1015,29 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		c.enum = append(c.enum, quoted(v))
 	}
 	return n, c, nil
+}
+
+// stringEnum is t's own enum at a ,string reach. The string form is not t's
+// definition, which may be met nowhere else, so the values are refused here as
+// the definition refuses them, and left out where it does not settle them.
+func (w *walker) stringEnum(t reflect.Type, path string) ([]any, *methodFailure) {
+	if !enumer(t) && !namedEnumer(t) {
+		return nil, nil
+	}
+	armed, fail := w.armedMethod(t, reflect.Value{})
+	if fail != nil {
+		return nil, fail
+	}
+	vals, _, fail := w.typeEnum(t, reflect.Value{})
+	if fail == nil {
+		if fail = w.noValues(t, vals, path); fail == nil {
+			fail = enumBesideArms(t, armed, vals, path)
+		}
+	}
+	if fail != nil || valuesReplaced(t) {
+		return nil, fail
+	}
+	return vals, nil
 }
 
 // quoted is the JSON text of v, the string a ,string field writes for it. A

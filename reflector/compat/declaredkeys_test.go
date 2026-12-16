@@ -711,3 +711,54 @@ func TestExposerEmptyEnumIsLost(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+type (
+	dkExposerRequired       string
+	dkExposerRequiredInline string
+	dkExposerHold           struct {
+		R dkExposerRequired       `json:"r"`
+		E dkExposerRequiredInline `json:"e"`
+	}
+	dkExposerInlineHold struct {
+		E dkExposerRequiredInline `json:"e"`
+	}
+	dkPreparedNested struct {
+		A string `json:"a"`
+	}
+)
+
+func requiredString() jsonschema.Schema {
+	var s jsonschema.Schema
+	s.AddType(jsonschema.String)
+	s.WithRequired("a")
+	return s
+}
+
+func (dkExposerRequired) JSONSchema() (jsonschema.Schema, error)       { return requiredString(), nil }
+func (dkExposerRequiredInline) JSONSchema() (jsonschema.Schema, error) { return requiredString(), nil }
+func (dkExposerRequiredInline) InlineJSONSchema()                      {}
+func (dkPreparedNested) PrepareJSONSchema(s *jsonschema.Schema) error {
+	a := s.Properties["a"].TypeObject
+	a.WithRequired("x")
+	s.Properties["a"] = a.ToSchemaOrBool()
+	return nil
+}
+
+// TestSwaggestDeclarationRefused pins one refusal on each path a swaggest-typed
+// declaration takes into the output: an Exposer's schema, as a component and
+// inline, and a keyword a Preparer writes below its result's top level.
+func TestSwaggestDeclarationRefused(t *testing.T) {
+	const scalar = `keyword "required" is not representable on a scalar; drop it, or list it in an allOf arm of its own`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[dkExposerHold](), `reflector: dkExposerRequired: ` + scalar},
+		{reflect.TypeFor[dkExposerInlineHold](), `reflector: dkExposerInlineHold.e: ` + scalar},
+		{reflect.TypeFor[dkPreparedNested](), `reflector: dkPreparedNested.a: ` + scalar},
+	} {
+		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
+			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)
+		}
+	}
+}
