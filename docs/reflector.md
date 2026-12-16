@@ -957,6 +957,14 @@ value the Preparer sets that differs from the kind's (`maximum: 100` on an
 An array `[N]T` likewise hands over its `minItems`/`maxItems`, which are
 removed when the result no longer admits `array`.
 
+A `$ref` a declaration or a Preparer's result writes names a component:
+`#/definitions/<Name>`, or in a Preparer's result also
+`#/components/schemas/<Name>`; any other form is refused (see "Rejected
+constructs"). One to a component the call does not produce is kept and
+resolved at assembly by `Components.Verify`
+(`apidoc: 1 unresolved $ref(s): <Owner> -> <Name>`), since the target may be
+declared outside the reflector (`Components.Add`, `Components.ExternalRefs`).
+
 Each reach hands the Preparer its own `ReflectType` (`*T` at a pointer reach)
 and `Parent`, the enclosing schema; every other field of the argument comes
 from decoding the schema's JSON. `T`'s component comes from `ReflectType` `T`
@@ -1010,6 +1018,15 @@ Also rejected, with the same philosophy:
   `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since beside a `$ref`
   the `null` would still have to satisfy the target. Annotations and
   constraint keywords beside a `$ref` (`description`, `maxLength`) are kept;
+- a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
+  a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
+  `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, a bare `X`, an absolute URI, another
+  document, `#/definitions/a/b`), as a schema or inside a typeless fragment or
+  an `x-` extension value; values of `default`, `const`, `examples` and `enum`
+  on a typed schema are data and are not read. The error is
+  `<pkg.Type> declares $ref "<ref>", which names no component; write "#/definitions/<Name>" with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`,
+  naming the type whose method declared it, and in a Preparer's result
+  `, or "#/components/schemas/<Name>" in a Preparer's result,` after the first form;
 - more than one of `anyOf`/`oneOf`/`allOf` on one schema, and boolean arms;
 - properties on a schema with no struct type to order them by.
 
@@ -1085,7 +1102,8 @@ A **typeless** schema (`interface{}`, `json.RawMessage`) models "anything",
 and the IR has no kind for that — this is the one deliberate escape hatch. The
 whole fragment folds into a single Opaque node: a bare one is `{}`; one
 carrying keywords folds them *into* the bytes (IR invariants forbid
-annotations on an Opaque node). Nothing is dropped and nothing is refused.
+annotations on an Opaque node). Nothing is dropped, and nothing is refused but
+a `$ref` that names no component (see "Rejected constructs").
 Two normalizations guarantee determinism: every `$ref` inside the fragment is
 rewritten from swaggest's `#/definitions/` location into component
 coordinates (so it resolves and is seen by the dangling-ref check), and the

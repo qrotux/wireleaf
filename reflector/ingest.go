@@ -42,6 +42,9 @@ type ingestion struct {
 	// hidden: the value described is not addressable, nor what it holds by
 	// value.
 	hidden bool
+	// owner: the type whose method returned the schema, which a refused $ref
+	// names.
+	owner reflect.Type
 }
 
 // ingest reads a schema's JSON into IR under the typed-ingress rules: a
@@ -67,7 +70,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		switch {
 		case decodedKeys[k] || !in.raw && (k == "writeOnly" || k == "deprecated"):
 		case strings.HasPrefix(k, "x-"):
-			ext[k] = refsInDocument(m[k], in)
+			v, err := refsInDocument(m[k], path, in)
+			if err != nil {
+				return nil, err
+			}
+			ext[k] = v
 		default:
 			return nil, pathErrorf(path, "keyword %q is outside the typed IR", k)
 		}
@@ -105,7 +112,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable: %q; drop it, or list the $ref and %q as allOf arms%s", k, k, hint)
 		}
 		ref, _ := m["$ref"].(string)
-		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: refName(ref, in)}
+		name, ok := refName(ref, in)
+		if !ok {
+			return nil, refErr(ref, path, in)
+		}
+		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: name}
 
 	case declaresArms(m):
 		if n, err = w.ingestArms(m, path, in); err != nil {
@@ -173,7 +184,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		// A typeless schema is any value; its keywords fold into the Opaque
 		// bytes, written as swaggest writes them: keys sorted, zero lower bounds
 		// and empty lists left out.
-		raw, err := json.Marshal(refsInDocument(typelessKeys(m), in))
+		v, err := refsInDocument(typelessKeys(m), path, in)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(v)
 		if err != nil {
 			return nil, pathErrorf(path, "%w", err)
 		}
@@ -624,19 +639,44 @@ func typelessKeys(m map[string]any) map[string]any {
 	return out
 }
 
-// refName is the component name a $ref names. A declaration writes swaggest's
-// definitions prefix; a Preparer may also write the document's.
-func refName(ref string, in ingestion) string {
-	if in.prepared {
-		ref = strings.TrimPrefix(ref, apidoc.RefPrefix)
+// refName is the component name a $ref names, and false when it names none.
+// A declaration writes swaggest's definitions prefix; a Preparer may also
+// write the document's. apidoc resolves component names only, so any other
+// form, a name outside the component alphabet included, can never resolve.
+func refName(ref string, in ingestion) (string, bool) {
+	name, ok := strings.CutPrefix(ref, defPrefix)
+	if !ok && in.prepared {
+		name, ok = strings.CutPrefix(ref, apidoc.RefPrefix)
 	}
-	return strings.TrimPrefix(ref, defPrefix)
+	return name, ok && apidoc.ValidateComponentName(name) == nil
+}
+
+// refErr refuses a declared $ref that names no component.
+func refErr(ref, path string, in ingestion) error {
+	form := `"` + defPrefix + `<Name>"`
+	if in.prepared {
+		form += `, or "` + apidoc.RefPrefix + `<Name>" in a Preparer's result,`
+	}
+	return pathErrorf(path, "%v declares $ref %q, which names no component; write %s with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs",
+		in.owner, ref, form)
 }
 
 // refsInDocument moves every "$ref" of a decoded JSON value into the
-// document's form.
-func refsInDocument(v any, in ingestion) any {
-	return refsIn(v, func(ref string) string { return apidoc.RefPrefix + refName(ref, in) })
+// document's form, refusing the first, in sorted order, that names no
+// component.
+func refsInDocument(v any, path string, in ingestion) (any, error) {
+	var bad []string
+	out := refsIn(v, func(ref string) string {
+		name, ok := refName(ref, in)
+		if !ok {
+			bad = append(bad, ref)
+		}
+		return apidoc.RefPrefix + name
+	})
+	if len(bad) > 0 {
+		return nil, refErr(slices.Min(bad), path, in)
+	}
+	return out, nil
 }
 
 // refsIn rewrites every "$ref" string of a decoded JSON value.

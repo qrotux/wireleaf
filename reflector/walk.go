@@ -1126,7 +1126,7 @@ func (w *walker) declared(t reflect.Type, path string, recv reflect.Value) (*api
 	if fail != nil {
 		return nil, fail
 	}
-	n, err := w.ingest(raw, t, path, ingestion{raw: fromBytes})
+	n, err := w.ingest(raw, t, path, ingestion{raw: fromBytes, owner: methodOwner(t, declaredMethod(t))})
 	if err != nil {
 		return nil, &methodFailure{t: t, method: declaredMethod(t), err: err}
 	}
@@ -1334,7 +1334,7 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	if fail != nil {
 		return nil, fail
 	}
-	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable})
+	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable, owner: methodOwner(t, "PrepareJSONSchema")})
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}

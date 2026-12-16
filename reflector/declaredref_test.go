@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -81,5 +82,70 @@ func TestStructuralKeywordBesideDeclaredRef(t *testing.T) {
 		if b, _ := json.Marshal(out); string(b) != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, b, c.want)
 		}
+	}
+}
+
+// drSchema is what drDecl declares, so one type serves every row.
+var drSchema string
+
+type drDecl struct{}
+
+func (drDecl) JSONSchemaBytes() ([]byte, error) { return []byte(drSchema), nil }
+
+// TestDeclaredRefNamingNoComponentIsRefused pins that a declared $ref other
+// than "#/definitions/<Name>" with a valid component name is refused with the
+// declaring type named, as a typed node, inside an opaque fragment and in an
+// x- extension value, whether the declarer is a root or held in a field.
+func TestDeclaredRefNamingNoComponentIsRefused(t *testing.T) {
+	const tail = `, which names no component; write "#/definitions/<Name>" with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`
+	t.Cleanup(func() { drSchema = "" })
+	for _, ref := range []string{
+		"#/$defs/X",
+		"#/foo/X",
+		"X",
+		"https://x/y.json#/X",
+		"other.json#/definitions/X",
+		"#/definitions/a/b",
+		"#/definitions/",
+		"#/components/schemas/X",
+	} {
+		q, _ := json.Marshal(ref)
+		for _, schema := range []string{
+			`{"$ref":` + string(q) + `}`,
+			`{"not":{"$ref":` + string(q) + `}}`,
+			`{"type":"object","x-links":{"$ref":` + string(q) + `}}`,
+		} {
+			drSchema = schema
+			want := `reflector_test.drDecl declares $ref ` + string(q) + tail
+			for _, root := range []reflect.Type{reflect.TypeFor[drDecl](), reflect.TypeFor[drHold[drDecl]]()} {
+				_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
+				if err == nil || !strings.HasSuffix(err.Error(), want) {
+					t.Errorf("%v %s: err = %v, want it to end with %q", root, schema, err, want)
+				}
+			}
+		}
+	}
+}
+
+// TestDanglingDeclaredRefResolvesAtAssembly pins that a well-formed declared
+// $ref to a component the call does not produce passes the reflector and is
+// reported by Components.Verify, since its target may be declared elsewhere.
+func TestDanglingDeclaredRefResolvesAtAssembly(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	drSchema = `{"$ref":"#/definitions/Nowhere"}`
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drHold[drDecl]]()}, nil)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	const holder = "DrHoldDrDecl"
+	if got, want := componentJSON(t, out, holder), `{"type":"object","properties":{"f":{"$ref":"#/components/schemas/Nowhere"}},"required":["f"]}`; got != want {
+		t.Errorf("%s:\n got  %s\n want %s", holder, got, want)
+	}
+	c := apidoc.NewComponents()
+	if err := c.RegisterReflected(holder, out[holder], nil); err != nil {
+		t.Fatalf("RegisterReflected: %v", err)
+	}
+	if err := c.Verify(); err == nil || !strings.Contains(err.Error(), holder+" -> Nowhere") {
+		t.Errorf("Verify must report the dangling ref, got: %v", err)
 	}
 }

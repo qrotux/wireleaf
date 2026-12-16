@@ -459,3 +459,43 @@ func TestPreparerTwoPointerElementEnum(t *testing.T) {
 		t.Errorf("ptEnumMax:\n got  %s\n want %s", got, want)
 	}
 }
+
+type (
+	prLeaf struct {
+		A int `json:"a"`
+	}
+	// prDocRef's Preparer points a property and an extension at prLeaf in the
+	// document's form, which only a Preparer's result may write.
+	prDocRef struct {
+		L prLeaf `json:"l"`
+	}
+	prDefsRef struct {
+		V int `json:"v"`
+	}
+)
+
+func (prDocRef) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.Properties["l"] = (&jsonschema.Schema{}).WithRef("#/components/schemas/prLeaf").ToSchemaOrBool()
+	s.WithExtraPropertiesItem("x-links", map[string]any{"$ref": "#/components/schemas/prLeaf"})
+	return nil
+}
+
+func (prDefsRef) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithExtraPropertiesItem("x-links", map[string]any{"$ref": "#/$defs/prLeaf"})
+	return nil
+}
+
+// TestPreparerRefForms pins that a Preparer's result may reference a
+// component in the document's form as well as swaggest's, and that any other
+// form is refused with both forms named.
+func TestPreparerRefForms(t *testing.T) {
+	want := `{"prDocRef":{"type":"object","properties":{"l":{"$ref":"#/components/schemas/prLeaf"}},"required":["l"],"x-links":{"$ref":"#/components/schemas/prLeaf"}},` +
+		`"prLeaf":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[prDocRef]()); got != want {
+		t.Errorf("prDocRef:\n got  %s\n want %s", got, want)
+	}
+	const refused = `compat.prDefsRef declares $ref "#/$defs/prLeaf", which names no component; write "#/definitions/<Name>", or "#/components/schemas/<Name>" in a Preparer's result, with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`
+	if _, err := reflectWith(t, &reflector.Reflector{}, reflect.TypeFor[prDefsRef]()); err == nil || !strings.HasSuffix(err.Error(), refused) {
+		t.Errorf("prDefsRef: err = %v, want it to end with %q", err, refused)
+	}
+}
