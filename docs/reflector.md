@@ -1020,9 +1020,9 @@ combinator arm or `not` template) yields at most one label:
 2. `pointer-receiver codec: written as its fields when marshalled through a value`:
    a field or root reached by value, or an array element through one, whose
    `MarshalJSON` or `MarshalText` has a pointer receiver (a `big.Int` field, a
-   struct root with a pointer `MarshalText`), outside a map value and a value
-   an interface holds. The schema assumes `json.Marshal` gets a pointer;
-   through a value `encoding/json` writes the fields instead.
+   struct root with a pointer `MarshalText`), outside a map value. The schema
+   assumes `json.Marshal` gets a pointer; through a value `encoding/json`
+   writes the fields instead.
 3. `pointer-receiver codec in a map value: written as its fields, read by its method`:
    a map value, or a value reached from one by value (a struct field, a field
    promoted through a value embed, an array element), whose write methods have
