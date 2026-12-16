@@ -666,6 +666,16 @@ type (
 	evIntExample struct {
 		V []int `json:"v" items.example:"null"`
 	}
+	evPtrDefault struct {
+		V []*int `json:"v" items.default:"null"`
+	}
+	evSubKey     int
+	evSubExample struct {
+		V []evSubKey `json:"v" items.example:"null"`
+	}
+	evMixedChain struct {
+		V []map[string]int `json:"v" items.additionalProperties.default:"1"`
+	}
 	evValueDoc struct {
 		V map[string]string `json:"v" additionalProperties.doc:"d"`
 	}
@@ -727,6 +737,10 @@ func TestElementValueTags(t *testing.T) {
 			prop("evPtrExample", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","examples":[null]}}`), false},
 		{"null example on a plain element", roots(reflect.TypeFor[evIntExample]()),
 			"reflector: evIntExample.v: tag items.example value null is not an integer, the JSON type the field is written as", true},
+		{"null default on a nullable element", roots(reflect.TypeFor[evPtrDefault]()),
+			"reflector: evPtrDefault.v: tag items.default value null is not supported: a null default or const cannot be written; drop the tag", true},
+		{"values default under items", roots(reflect.TypeFor[evMixedChain]()),
+			prop("evMixedChain", `{"type":["array","null"],"items":{"type":["object","null"],"additionalProperties":{"type":"integer","format":"int64","default":1}}}`), false},
 		{"value doc", roots(reflect.TypeFor[evValueDoc]()),
 			prop("evValueDoc", `{"type":["object","null"],"additionalProperties":{"type":"string","description":"d"}}`), false},
 		{"items doc against description", roots(reflect.TypeFor[evDocConflict]()),
@@ -759,4 +773,13 @@ func TestElementValueTags(t *testing.T) {
 			`{"evEmbedDefault":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64","default":1}}}`, false})
 	}
 	checkReaches(t, cases)
+
+	// A Null substitute makes the element admit null, so its example is written.
+	sub := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[evSubKey](): {As: reflect.TypeFor[int](), Null: true},
+	}}
+	want := prop("evSubExample", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","examples":[null]}}`)
+	if got := walkJSON(t, sub, reflect.TypeFor[evSubExample]()); got != want {
+		t.Errorf("evSubExample under a Null substitute:\n got  %s\n want %s", got, want)
+	}
 }

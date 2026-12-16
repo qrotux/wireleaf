@@ -942,6 +942,10 @@ type (
 	epStringArray struct {
 		V string `json:"v" enum:" [\"a\"]"`
 	}
+	// U+00A0 is not JSON whitespace, so the text is no JSON array.
+	epStringNBSP struct {
+		V string `json:"v" enum:"\u00a0[\"a\"]"`
+	}
 	epInner struct {
 		V int `json:"v" enum:"[1, 2]"`
 	}
@@ -964,6 +968,8 @@ func TestEnumSurroundingSpaces(t *testing.T) {
 			`reflector: epStringArray.v: tag enum value " [\"a\"]"` + spaces, true},
 		{"comma list on a string", roots(reflect.TypeFor[epStringList]()),
 			`{"epStringList":{"type":"object","properties":{"v":{"type":"string","enum":["a","b "]}},"required":["v"]}}`, false},
+		{"no-break space on a string", roots(reflect.TypeFor[epStringNBSP]()),
+			"{\"epStringNBSP\":{\"type\":\"object\",\"properties\":{\"v\":{\"type\":\"string\",\"enum\":[\"\u00a0[\\\"a\\\"]\"]}},\"required\":[\"v\"]}}", false},
 		{"inner space", roots(reflect.TypeFor[epInner]()),
 			`{"epInner":{"type":"object","properties":{"v":{"type":"integer","enum":[1,2],"format":"int64"}},"required":["v"]}}`, false},
 	})

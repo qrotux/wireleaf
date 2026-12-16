@@ -356,9 +356,10 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 // written as that type. Two values JSON writes alike are refused. n is nil
 // where no element can take the values.
 func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, key, path string, nullable bool) ([]any, error) {
-	// json.Unmarshal skips the whitespace around a JSON array, which a comma
-	// list keeps in its first or last value.
-	if trimmed := strings.TrimSpace(raw); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
+	// json.Unmarshal skips JSON's whitespace (space, tab, CR, LF) around an
+	// array, which a comma list keeps in its first or last value; any other
+	// space leaves the text no JSON array.
+	if trimmed := strings.Trim(raw, " \t\r\n"); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
 		return nil, fmt.Errorf("reflector: %s: tag %s value %q has surrounding spaces; write the list without them", path, key, raw)
 	}
 	var out []any
@@ -690,10 +691,10 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 // elementTags applies a field's prefixed tags to the element node n of type
 // et, as swaggest does for an element that is not a reference, in a field's
 // order with doc after the examples, and et's own enum, also where no field's
-// tags reach.
-// nullable is whether the element admits null, which a value tag may then
-// hold.
-func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value, nullable bool) (*apidoc.IRNode, error) {
+// tags reach. step names the element on the trail in the dialect's parse
+// errors. nullable is whether the element admits null, which a value tag may
+// then hold.
+func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path, step string, val reflect.Value, nullable bool) (*apidoc.IRNode, error) {
 	if s != nil {
 		if err := w.checkElements(n, et, s.tag, s.prefix, s.path); err != nil {
 			return nil, err
@@ -714,12 +715,6 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	if s != nil {
 		tag, pre, site = s.tag, s.prefix, s.path
 		t := apidoc.DerefType(et)
-		// The dialect's parse errors name the element by the trail step
-		// element() gives it.
-		step := "{}"
-		if strings.HasSuffix(pre, "items.") {
-			step = "[]"
-		}
 		set := map[string]any{}
 		for _, k := range []string{"default", "const"} {
 			v, ok, err := w.inlineValue(n, n.Types, t, tag, pre+k, step, site, nullable)
@@ -747,13 +742,8 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		if n, err = w.examples(n, n.Types, t, tag, pre, step, site, nullable, nil); err != nil {
 			return nil, err
 		}
-		if doc, ok := tag.Lookup(pre + "doc"); ok {
-			if d := description(n); d != "" && d != doc {
-				return nil, w.dialectErr(fmt.Errorf("reflector: %s: %sdoc and %sdescription tags disagree (%q vs %q)", site, pre, pre, doc, d))
-			}
-			if n, err = setKeywords(n, map[string]any{"description": doc}); err != nil {
-				return nil, err
-			}
+		if n, err = w.docTag(n, tag, pre, site); err != nil {
+			return nil, err
 		}
 	}
 	if c.enum, c.names, err = w.reachEnum(n, et, tag, pre, val, n.Types, site, nullable); err != nil {

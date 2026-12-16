@@ -706,7 +706,7 @@ func (w *walker) property(f jsonshape.Field, sf reflect.StructField, path string
 			return nil, fmt.Errorf("reflector: Substitutes[%s]: %s: the ,string option is decided by the key's own type; drop the option", substituteName(k), path)
 		}
 		if n, c, err = w.stringOption(sf, path, nullable); err == nil {
-			n, err = w.docTag(n, f)
+			n, err = w.docTag(n, f.Tag, "", w.trailPath(f.Name))
 		}
 	} else {
 		var leave func()
@@ -765,7 +765,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		}
 		n, c, err := w.fieldTags(n, sf, path, val, nullable)
 		if err == nil {
-			n, err = w.docTag(n, f)
+			n, err = w.docTag(n, f.Tag, "", w.trailPath(f.Name))
 		}
 		if _, tagged := f.Tag.Lookup("component"); err == nil && !tagged {
 			// The conversion's refusal is the tags' too. A `component`-tagged
@@ -793,15 +793,15 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 	return n, c, err
 }
 
-// docTag sets the field's doc tag as n's description, which must not
-// contradict one n already has.
-func (w *walker) docTag(n *apidoc.IRNode, f jsonshape.Field) (*apidoc.IRNode, error) {
-	doc, ok := f.Tag.Lookup("doc")
+// docTag sets the doc tag under prefix as n's description, which must not
+// contradict one n already has; path names the disagreement.
+func (w *walker) docTag(n *apidoc.IRNode, tag reflect.StructTag, prefix, path string) (*apidoc.IRNode, error) {
+	doc, ok := tag.Lookup(prefix + "doc")
 	if !ok {
 		return n, nil
 	}
 	if d := description(n); d != "" && d != doc {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: doc and description tags disagree (%q vs %q)", w.trailPath(f.Name), doc, d))
+		return nil, w.dialectErr(fmt.Errorf("reflector: %s: %sdoc and %sdescription tags disagree (%q vs %q)", path, prefix, prefix, doc, d))
 	}
 	return setKeywords(n, map[string]any{"description": doc})
 }
@@ -890,7 +890,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		if err != nil {
 			return nil, none, err
 		}
-		n, err = w.elementTags(n, et, site, path, at.val, null || sub.Null)
+		n, err = w.elementTags(n, et, site, path, step, at.val, null || sub.Null)
 		return n, none, err
 	}
 	n, _, err := attempt()
