@@ -25,6 +25,9 @@ type (
 	SelfTree struct {
 		Kids []SelfTree `json:"kids"`
 	}
+	SelfPW struct {
+		P SelfP `json:"p"`
+	}
 	SelfHidden struct {
 		L SelfL `json:"-"`
 		N int   `json:"n"`
@@ -172,5 +175,22 @@ func TestSelfHeldClearedPerSide(t *testing.T) {
 	}
 	if schema, wire := servedWire(t, h, "/w"); schema != `{"$ref":"#/components/schemas/SelfW"}` || wire != `{"l":[[],null]}` {
 		t.Errorf("SelfW response body = %s writing %s, want its component writing {\"l\":[[],null]}", schema, wire)
+	}
+}
+
+// A struct field whose type points to itself through pointers alone is
+// refused on both sides, naming the field: the reflector, which describes a
+// response body's struct fields, cannot dereference such a type.
+func TestSelfHeldPointerFieldPanics(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	const what = "adapters/huma: field P of huma.SelfPW, of type huma.SelfP, holds itself: its elements reach huma.SelfP"
+	for entry, register := range selfHeldRegistrations[SelfPW]() {
+		want := what + selfHeldFix(entry)
+		if entry == "Register response" {
+			want = what + " again through pointers, slices, arrays or maps with no struct between, which the reflector cannot describe; " +
+				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+		}
+		t.Run(entry, func(t *testing.T) { assertPanicsWith(t, want, func() { register(t) }) })
 	}
 }

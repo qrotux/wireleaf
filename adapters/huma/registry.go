@@ -47,6 +47,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -180,12 +181,11 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //
 // The request body of an operation Register registers is met where
 // encoding/json reads it, addressable at every depth (see pos); anywhere else
-// a top-level body is met as huma writes a response body. The response body
-// of such an operation is checked for holding itself only along its container
-// chain; anywhere else every exported field counts, as in huma's walk of a
-// request's input type. huma stores an
+// a top-level body is met as huma writes a response body. huma stores an
 // operation's request and response schemas apart, so one type as both bodies
-// is served in both forms.
+// is served in both forms. The response body of such an operation is checked
+// for holding itself by the response rule of assertNotSelfHeld; anywhere else
+// every exported field counts, as in huma's walk of a request's input type.
 //
 // A reflection or registration failure PANICS: this runs at startup wiring
 // time, where a half-built document is worse than a loud stop.
@@ -534,13 +534,38 @@ func selfHeld(t reflect.Type) (reflect.Type, bool) {
 	return nil, false
 }
 
+// pointerCycle returns the first type t's element chain meets a second time
+// when every type on the cycle is a pointer (type P *P).
+func pointerCycle(t reflect.Type) (reflect.Type, bool) {
+	var chain []reflect.Type
+	for t != nil {
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		default:
+			return nil, false
+		}
+		if i := slices.Index(chain, t); i >= 0 {
+			for _, c := range chain[i:] {
+				if c.Kind() != reflect.Pointer {
+					return nil, false
+				}
+			}
+			return t, true
+		}
+		chain = append(chain, t)
+		t = t.Elem()
+	}
+	return nil, false
+}
+
 // assertNotSelfHeld panics on t, or a field of a struct t reaches, that
 // selfHeld finds. For a request, or a body whose side is unknown, every
 // exported field counts: huma's walk of a request's input type reads them
 // all, json:"-" or embedded too, and follows such a chain without end. For a
-// response no field counts: huma walks no output type and the inline path
-// stops at a struct, which the reflector describes with a component that can
-// refer to itself, so only the container chain from t can recurse.
+// response t's container chain counts, which huma describes inline, and of a
+// field encoding/json writes only a pointer cycle (see pointerCycle): huma
+// walks no output type, and the reflector describes a struct field with a
+// component that can refer to itself, but cannot dereference *P.
 func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 	if b.notSelfHeld[heldSide{t, response}] {
 		return
@@ -552,7 +577,15 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 	seen := map[reflect.Type]bool{}
 	var walk func(cur reflect.Type, field string)
 	walk = func(cur reflect.Type, field string) {
-		if again, ok := selfHeld(cur); ok {
+		again, ok := selfHeld(cur)
+		why := reason
+		if ok && response && field != "" {
+			if again, ok = pointerCycle(cur); !ok {
+				return
+			}
+			why = "which the reflector cannot describe"
+		}
+		if ok {
 			what := cur.String()
 			if field != "" {
 				what = fmt.Sprintf("%s, of type %v,", field, cur)
@@ -562,15 +595,21 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 			}
 			panic(fmt.Sprintf("adapters/huma: %s holds itself: its elements reach %v again through pointers, slices, arrays or maps "+
 				"with no struct between, %s; "+
-				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again, reason))
+				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again, why))
 		}
 		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
 			cur = cur.Elem()
 		}
-		if response || cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[heldSide{cur, response}] {
+		if cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[heldSide{cur, response}] {
 			return
 		}
 		seen[cur] = true
+		if response {
+			for _, f := range jsonshape.Fields(cur) {
+				walk(f.Type, fmt.Sprintf("field %s of %v", cur.FieldByIndex(f.Index).Name, cur))
+			}
+			return
+		}
 		for i := range cur.NumField() {
 			if f := cur.Field(i); f.IsExported() {
 				walk(f.Type, fmt.Sprintf("field %s of %v", f.Name, cur))

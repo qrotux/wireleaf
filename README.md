@@ -907,17 +907,17 @@ Known, deliberate limits — read these before porting an existing huma service.
   `docs/adapters-huma.md`).
 - **A body that holds itself through containers alone panics.** A slice,
   array, map or pointer type whose elements reach the same type again with no
-  struct between (`type L []L`, `type S []*S`), as a body or as a field of a
-  struct a body reaches, panics at registration through `wfhuma.Register` and
-  `humav2.Register` alike. huma's own walk of a request's input type never
-  ends on such a type, nor does its inline schema of a response body, so the
-  bridge refuses it on both sides rather than documenting it; wrap the
-  recursive part in a named struct type (`type T struct{ Items []T }`) or use
-  a named struct as the recursive element. A request body counts every
-  exported field, as huma's walk does, `json:"-"` included; the response body
-  of an operation `wfhuma.Register` registers counts only its container chain
-  up to the first struct, whose fields the reflector describes with a
-  component that can refer to itself (see `docs/adapters-huma.md`).
+  struct between (`type L []L`, `type S []*S`) panics at registration; wrap
+  the recursive part in a named struct type (`type T struct{ Items []T }`) or
+  use a named struct as the recursive element. In a request body, and in any
+  body registered through `humav2.Register`, it panics as the body or as any
+  exported field of a struct the body reaches, `json:"-"` included, because
+  huma's own walk of a request's input type never ends on it. In the response
+  body of an operation `wfhuma.Register` registers it panics only along the
+  body's container chain, which huma describes inline, and as a written field
+  only for a pointer cycle (`type P *P`); other struct fields are left to the
+  reflector, which describes them with a component that refers to itself (see
+  `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON
