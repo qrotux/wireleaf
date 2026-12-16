@@ -467,6 +467,13 @@ T466_enum_SInt_array	error
 T467_enum_MInt_array	error
 T468_maximum_SPPEnum_items	{"T468_maximum_SPPEnum_items":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,2,null],"maximum":9,"format":"int64"}}},"required":["v"]}}
 T469_maximum_MPPEnum_additionalProperties	{"T469_maximum_MPPEnum_additionalProperties":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"type":["integer","null"],"enum":[1,2,null],"maximum":9,"format":"int64"}}},"required":["v"]}}
+T470_maxLength_Null_	error
+T471_minimum_Null_	error
+T472_maxLength_Null_items	error
+T473_default_Null_additionalProperties	error
+T474_minimum_SNull_items	error
+T475_maximum_MNull_additionalProperties	error
+T476_enum_Null_bare	error
 Blank_additionalProperties_Embed	{"Blank_additionalProperties_Embed":{"type":"object","properties":{"a":{"type":"integer","format":"int64"},"v":{"type":"integer","format":"int64"}},"required":["a","v"],"additionalProperties":false}}
 Blank_additionalProperties_Plain	{"Blank_additionalProperties_Plain":{"type":"object","properties":{"v":{"type":"integer","format":"int64"}},"required":["v"],"additionalProperties":false}}
 Blank_maxProperties_Embed	{"Blank_maxProperties_Embed":{"type":"object","maxProperties":9,"properties":{"a":{"type":"integer","format":"int64"},"v":{"type":"integer","format":"int64"}},"required":["a","v"]}}

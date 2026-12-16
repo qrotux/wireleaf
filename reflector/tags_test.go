@@ -878,7 +878,7 @@ func TestNullOnlyNodeValueTags(t *testing.T) {
 		{"items enum list", roots(reflect.TypeFor[ntItemsEnumList]()),
 			`reflector: ntItemsEnumList.v: tag items.enum value "5" is not null, the JSON type the field is written as`, true},
 		{"items enum bare null", roots(reflect.TypeFor[ntItemsEnumBare]()),
-			"reflector: ntItemsEnumBare.v: tag items.enum value null is a bare null, not a list; write the values as a JSON array or a comma list", true},
+			"reflector: ntItemsEnumBare.v: tag items.enum value null is a bare null, not a list; write the values as a JSON array", true},
 		// A nullable string element reads the text as a string first.
 		{"nullable string element", roots(reflect.TypeFor[ntStringDefault]()),
 			prop("ntStringDefault", `{"type":["array","null"],"items":{"type":["string","null"],"default":"null"}}`), false},
@@ -963,7 +963,7 @@ func TestNullOnlyField(t *testing.T) {
 		{"default number", roots(reflect.TypeFor[ntFieldNumber]()),
 			"reflector: ntFieldNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
 		{"constraint keyword", roots(reflect.TypeFor[ntFieldMaxLen]()),
-			`{"ntFieldMaxLen":{"type":"object","properties":{"v":{"type":"null","enum":[null],"maxLength":3}},"required":["v"]}}`, false},
+			"reflector: ntFieldMaxLen.v: tag maxLength does not apply to null, the JSON type the field is written as", true},
 		// The pointer's null is the node's own, and omitempty never omits a
 		// struct, so both stay required.
 		{"pointer", roots(reflect.TypeFor[ntFieldPtr]()),
@@ -985,6 +985,75 @@ func TestNullOnlyField(t *testing.T) {
 			`{"ntKept":{"type":"null","enum":[null],"maxLength":1},"ntKeptField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/ntKept","examples":[null]}},"required":["v"]}}`, false},
 		{"definition, default number", roots(reflect.TypeFor[ntKeptNumber]()),
 			"reflector: ntKeptNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
+	})
+}
+
+type (
+	nkMinimum struct {
+		V ntNull `json:"v" minimum:"3"`
+	}
+	nkTitle struct {
+		V ntNull `json:"v" title:"t"`
+	}
+	nkItems struct {
+		V ntNull `json:"v" items.maxLength:"3"`
+	}
+	nkValuesDefault struct {
+		V ntNull `json:"v" additionalProperties.default:"x"`
+	}
+	nkElemMinimum struct {
+		V []ntNull `json:"v" items.minimum:"1"`
+	}
+	nkElemItems struct {
+		V []ntNull `json:"v" items.items.maxLength:"1"`
+	}
+	nkValueMaximum struct {
+		V map[string]ntNull `json:"v" additionalProperties.maximum:"1"`
+	}
+	nkArrayMaxLength struct {
+		V []ntNull `json:"v" maxLength:"3"`
+	}
+	nkKeptMinimum struct {
+		V ntKept `json:"v" minimum:"1"`
+	}
+	nkKeptItems struct {
+		V ntKept `json:"v" items.default:"x"`
+	}
+	nkEnumBare struct {
+		V ntNull `json:"v" enum:"null"`
+	}
+)
+
+// TestNullOnlyNodeKeys pins that a node typed exactly null is judged by null
+// for a constraint keyword and has no element for a prefixed key, at a field,
+// an element, a map value and a reference, while an annotation stays; an
+// array of such elements gets no element hint for a keyword the element
+// refuses too.
+func TestNullOnlyNodeKeys(t *testing.T) {
+	const tail = " does not apply to null, the JSON type the field is written as"
+	checkReaches(t, []reachCase{
+		{"minimum", roots(reflect.TypeFor[nkMinimum]()),
+			"reflector: nkMinimum.v: tag minimum" + tail, true},
+		{"annotation", roots(reflect.TypeFor[nkTitle]()),
+			`{"nkTitle":{"type":"object","properties":{"v":{"type":"null","enum":[null],"title":"t"}},"required":["v"]}}`, false},
+		{"items key", roots(reflect.TypeFor[nkItems]()),
+			"reflector: nkItems.v: tag items.maxLength" + tail, true},
+		{"additionalProperties key", roots(reflect.TypeFor[nkValuesDefault]()),
+			"reflector: nkValuesDefault.v: tag additionalProperties.default" + tail, true},
+		{"element keyword", roots(reflect.TypeFor[nkElemMinimum]()),
+			"reflector: nkElemMinimum.v: tag items.minimum" + tail, true},
+		{"element items key", roots(reflect.TypeFor[nkElemItems]()),
+			"reflector: nkElemItems.v: tag items.items.maxLength" + tail, true},
+		{"map value keyword", roots(reflect.TypeFor[nkValueMaximum]()),
+			"reflector: nkValueMaximum.v: tag additionalProperties.maximum" + tail, true},
+		{"array keyword, no element hint", roots(reflect.TypeFor[nkArrayMaxLength]()),
+			"reflector: nkArrayMaxLength.v: tag maxLength does not apply to an array, the JSON type the field is written as", true},
+		{"definition keyword", roots(reflect.TypeFor[nkKeptMinimum]()),
+			"reflector: nkKeptMinimum.v: tag minimum" + tail, true},
+		{"definition items key", roots(reflect.TypeFor[nkKeptItems]()),
+			"reflector: nkKeptItems.v: tag items.default" + tail, true},
+		{"enum bare null", roots(reflect.TypeFor[nkEnumBare]()),
+			"reflector: nkEnumBare.v: tag enum value null is a bare null, not a list; write the values as a JSON array", true},
 	})
 }
 

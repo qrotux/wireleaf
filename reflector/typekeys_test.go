@@ -992,7 +992,7 @@ type (
 // surrounding whitespace that only the JSON fallback reads.
 func TestKeywordValues(t *testing.T) {
 	const negative = " is negative; a count takes a non-negative integer"
-	const bareNull = " is a bare null, not a list; write the values as a JSON array or a comma list"
+	const bareNull = " is a bare null, not a list; write the values as a JSON array"
 	prop := func(holder, node string) string {
 		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
 	}

@@ -41,8 +41,9 @@ func checkedTypes(types []string) []string {
 	return out
 }
 
-// valueTypes is the types a value tag's value is judged by: checkedTypes, but
-// null alone on a node typed exactly null, which admits no other value.
+// valueTypes is the types a tag is judged by: checkedTypes, but null alone on
+// a node typed exactly null, which admits no other value and takes no
+// constraint keyword or element key.
 func valueTypes(types []string) []string {
 	if slices.Equal(types, []string{"null"}) {
 		return types
@@ -54,7 +55,7 @@ func valueTypes(types []string) []string {
 // types, the node n's; where an element of n takes it, the error names the
 // key that reaches the element.
 func (w *walker) checkKeys(n *apidoc.IRNode, types []string, tag reflect.StructTag, prefix, path string) error {
-	types = checkedTypes(types)
+	types = valueTypes(types)
 	if types == nil {
 		return nil
 	}
@@ -489,7 +490,7 @@ func (w *walker) checkElements(n *apidoc.IRNode, t reflect.Type, tag reflect.Str
 			return nil
 		}
 	}
-	types := checkedTypes(n.Types)
+	types := valueTypes(n.Types)
 	if types == nil || n.Kind == apidoc.KindOpaque || n.Kind == apidoc.KindCombinator || n.Kind == apidoc.KindRef {
 		return nil
 	}

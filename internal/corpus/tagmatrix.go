@@ -1421,6 +1421,27 @@ type T468_maximum_SPPEnum_items struct {
 type T469_maximum_MPPEnum_additionalProperties struct {
 	V map[string]**EnumInt `json:"v" additionalProperties.maximum:"9"`
 }
+type T470_maxLength_Null_ struct {
+	V NullOnly `json:"v" maxLength:"3"`
+}
+type T471_minimum_Null_ struct {
+	V NullOnly `json:"v" minimum:"3"`
+}
+type T472_maxLength_Null_items struct {
+	V NullOnly `json:"v" items.maxLength:"3"`
+}
+type T473_default_Null_additionalProperties struct {
+	V NullOnly `json:"v" additionalProperties.default:"x"`
+}
+type T474_minimum_SNull_items struct {
+	V []NullOnly `json:"v" items.minimum:"1"`
+}
+type T475_maximum_MNull_additionalProperties struct {
+	V map[string]NullOnly `json:"v" additionalProperties.maximum:"1"`
+}
+type T476_enum_Null_bare struct {
+	V NullOnly `json:"v" enum:"null"`
+}
 
 // TagCase is one tag-matrix case: a struct whose field carries the tag under test.
 type TagCase struct {
@@ -1906,4 +1927,11 @@ var numberedTagCases = []TagCase{
 	{"T467_enum_MInt_array", reflect.TypeFor[T467_enum_MInt_array]()},
 	{"T468_maximum_SPPEnum_items", reflect.TypeFor[T468_maximum_SPPEnum_items]()},
 	{"T469_maximum_MPPEnum_additionalProperties", reflect.TypeFor[T469_maximum_MPPEnum_additionalProperties]()},
+	{"T470_maxLength_Null_", reflect.TypeFor[T470_maxLength_Null_]()},
+	{"T471_minimum_Null_", reflect.TypeFor[T471_minimum_Null_]()},
+	{"T472_maxLength_Null_items", reflect.TypeFor[T472_maxLength_Null_items]()},
+	{"T473_default_Null_additionalProperties", reflect.TypeFor[T473_default_Null_additionalProperties]()},
+	{"T474_minimum_SNull_items", reflect.TypeFor[T474_minimum_SNull_items]()},
+	{"T475_maximum_MNull_additionalProperties", reflect.TypeFor[T475_maximum_MNull_additionalProperties]()},
+	{"T476_enum_Null_bare", reflect.TypeFor[T476_enum_Null_bare]()},
 }

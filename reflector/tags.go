@@ -382,7 +382,7 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 	// a node with no type finds no values in it.
 	if checked := valueTypes(types); array && out == nil && checked != nil {
 		if !slices.Contains(checked, "string") {
-			return nil, pathErrorf(path, "tag %s value null is a bare null, not a list; write the values as a JSON array or a comma list", key)
+			return nil, pathErrorf(path, "tag %s value null is a bare null, not a list; write the values as a JSON array", key)
 		}
 		array = false
 	}
