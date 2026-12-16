@@ -527,10 +527,11 @@ addressable reach is checked in both forms.
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
   re-encoded as the JSON text of the value (`1` becomes `"1"`). The type's
   `Enum()`/`NamedEnum()` values are left out when the type has a Preparer,
-  which may replace them, or sub-schema arms, beside which its definition
-  refuses them, so the type's definition does not settle them; an `enum` tag
-  on the field still applies. A named type that
-  would otherwise be a definition is inlined there. A validation tag
+  which may replace them, so the type's definition does not settle them; an
+  `enum` tag on the field still applies. Beside sub-schema arms they are an
+  error here as at every other reach of the type, an `enum` tag on the field
+  notwithstanding (see "Errors"). A named type that would otherwise be a
+  definition is inlined there. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
   On a type with a `MarshalJSON` or `MarshalText` `encoding/json` ignores the
@@ -737,7 +738,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | an `items.ref` or `additionalProperties.ref` tag on elements of an inline type with `Enum()`/`NamedEnum()`, which the element keeps | `keyword "enum" from <pkg.Type>.Enum is not representable on the $ref of tag <items.ref>; drop the tag or the method` | drop the tag or the method |
 | a type whose blank `_` field's `ref` tag makes it a `$ref`, with `Enum()`/`NamedEnum()` or a sub-schema arms method | `keyword "<enum>" from <pkg.Type>.<Enum> is not representable on a $ref; drop the method or the ref tag`, `<enum>` being `oneOf`, `anyOf` or `allOf` for an arms method | drop the method or the `ref` tag |
 | a type whose `Enum()` or `NamedEnum()` returns no values (`[]any{}` or `nil`), which as an enum would admit none | `<pkg.Type>.<Enum> returns no values, so it admits none; return the values it admits, or drop the method` | return the values, or drop the method |
-| a type with `Enum()`/`NamedEnum()` beside a sub-schema arms method (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`), whose arms would drop the values | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`, `<oneOf>` the arms method's keyword | drop the method, or return a type with the `Enum()` and a type with the arms from `JSONSchemaAllOf` |
+| a type with `Enum()`/`NamedEnum()` beside a sub-schema arms method (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`), whose arms would drop the values, at every reach of the type, a `,string` field included | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`, `<oneOf>` the arms method's keyword | drop the method, or return a type with the `Enum()` and a type with the arms from `JSONSchemaAllOf` |
 | a Preparer that leaves the `Enum()`/`NamedEnum()` values the walker hands it beside the arms or `$ref` it writes | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own`, `<oneOf>` being `anyOf`, `oneOf`, `allOf` or `a $ref` | drop the method, or clear the enum in the Preparer or move it into an `allOf` arm with a `type` |
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
 | a declared schema or a Preparer's result with an empty `enum` (`{"type":"string","enum":[]}`), at any depth | `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it` | list the values, or drop the keyword |

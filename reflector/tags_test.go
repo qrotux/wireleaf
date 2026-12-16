@@ -31,7 +31,6 @@ type (
 func (soEnum) Enum() []any { return []any{1, 2} }
 
 type (
-	// soArm's arms replace its Enum values in its own definition.
 	soArm     int
 	soArmHold struct {
 		V soArm `json:"v,string"`
@@ -39,11 +38,20 @@ type (
 	soArmTag struct {
 		V soArm `json:"v,string" enum:"1"`
 	}
+	soOnlyArm     int
+	soOnlyArmHold struct {
+		V soOnlyArm `json:"v,string"`
+	}
+	soOnlyArmTag struct {
+		V soOnlyArm `json:"v,string" enum:"1"`
+	}
 )
 
 func (soArm) Enum() []any { return []any{1, 2} }
 
 func (soArm) JSONSchemaOneOf() []any { return []any{"", 0} }
+
+func (soOnlyArm) JSONSchemaOneOf() []any { return []any{"", 0} }
 
 // TestStringOptionEnum pins the string option's node: a JSON string whose
 // values are the JSON text encoding/json quotes.
@@ -60,13 +68,32 @@ func TestStringOptionEnum(t *testing.T) {
 			`"b":{"type":"string","const":"true"},` +
 			`"s":{"type":"string","enum":["\"a\""]},` +
 			`"p":{"type":["string","null"],"default":"1.5"}},"required":["n","b","s","p"]}}`},
-		// soArm's Enum values do not describe what the field holds; an enum tag
+		// soOnlyArm's arms describe its definition, not the string; an enum tag
 		// still does.
-		{reflect.TypeFor[soArmHold](), `{"soArmHold":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
-		{reflect.TypeFor[soArmTag](), `{"soArmTag":{"type":"object","properties":{"v":{"type":"string","enum":["1"]}},"required":["v"]}}`},
+		{reflect.TypeFor[soOnlyArmHold](), `{"soOnlyArmHold":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
+		{reflect.TypeFor[soOnlyArmTag](), `{"soOnlyArmTag":{"type":"object","properties":{"v":{"type":"string","enum":["1"]}},"required":["v"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)
+		}
+	}
+}
+
+// TestStringOptionRefusesEnumBesideArms pins that a type's Enum beside its
+// arms is refused at a ,string reach, the only one, as its definition refuses
+// it, an enum tag on the field included.
+func TestStringOptionRefusesEnumBesideArms(t *testing.T) {
+	const msg = `keyword "enum" from reflector_test.soArm.Enum is not representable on oneOf; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[soArmHold](), "reflector: soArmHold.v: " + msg},
+		{reflect.TypeFor[soArmTag](), "reflector: soArmTag.v: " + msg},
+	} {
+		_, err := reflectWith(t, nil, c.root)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)
 		}
 	}
 }

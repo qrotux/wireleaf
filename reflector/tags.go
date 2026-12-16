@@ -952,7 +952,7 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 // its type's own enum read by the node of its kind, then quoted as
 // encoding/json writes them. The type is not walked: the string form is not
 // its definition, so a type whose arms or Preparer may replace its enum gives
-// none.
+// none, and an enum its definition refuses beside arms is refused here.
 func (w *walker) stringOption(f reflect.StructField, path string, nullable bool) (*apidoc.IRNode, conversion, error) {
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
@@ -1006,6 +1006,19 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	if !valuesReplaced(t) {
 		var fail *methodFailure
 		if vals, _, fail = w.typeEnum(t, reflect.Value{}); fail != nil {
+			return nil, none, fail.reported(path, true)
+		}
+	} else if enumer(t) || namedEnumer(t) {
+		// The string form is not t's definition, which may be met nowhere else,
+		// so the values its definition refuses beside arms are refused here.
+		armed, fail := w.armedMethod(t, reflect.Value{})
+		if fail == nil {
+			var enum []any
+			if enum, _, fail = w.typeEnum(t, reflect.Value{}); fail == nil {
+				fail = enumBesideArms(t, armed, enum, path)
+			}
+		}
+		if fail != nil {
 			return nil, none, fail.reported(path, true)
 		}
 	}

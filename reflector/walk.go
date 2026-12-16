@@ -1282,14 +1282,10 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if len(armed) > 1 {
 		return nil, failed(armed[1], pathErrorf(path, "more than one of anyOf/oneOf/allOf is not representable"))
 	}
-	if len(armed) == 1 && len(vals) > 0 {
-		method, on := enumMethod(t), ""
-		for _, g := range groups {
-			if g.method == armed[0] {
-				on = g.label
-			}
+	if len(armed) == 1 {
+		if fail := enumBesideArms(t, armed[0], vals, path); fail != nil {
+			return nil, fail
 		}
-		return nil, failed(method, pathErrorf(path, "keyword %q from %v.%s is not representable on %s; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf", "enum", methodOwner(t, method), method, on))
 	}
 
 	walked := n
@@ -1338,6 +1334,35 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 }
 
 // enumMethod is the method t's enum comes from.
+// enumBesideArms refuses t's Enum or NamedEnum values beside the arms its
+// method armed returns, which a combinator cannot carry, at every reach of t.
+func enumBesideArms(t reflect.Type, armed string, vals []any, path string) *methodFailure {
+	if armed == "" || len(vals) == 0 {
+		return nil
+	}
+	on := map[string]string{"JSONSchemaOneOf": "oneOf", "JSONSchemaAnyOf": "anyOf", "JSONSchemaAllOf": "allOf"}[armed]
+	method := enumMethod(t)
+	return &methodFailure{t: t, method: method, err: pathErrorf(path, "keyword %q from %v.%s is not representable on %s; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf", "enum", methodOwner(t, method), method, on)}
+}
+
+// armedMethod is the first of t's arms methods, in hooks' order, that returns
+// arms on recv; "" when none does.
+func (w *walker) armedMethod(t reflect.Type, recv reflect.Value) (string, *methodFailure) {
+	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
+		if !armsExposer(t, m) || w.skipped(t, m) {
+			continue
+		}
+		vals, fail := w.templates(t, m, recv)
+		if fail != nil {
+			return "", fail
+		}
+		if len(vals) > 0 {
+			return m, nil
+		}
+	}
+	return "", nil
+}
+
 func enumMethod(t reflect.Type) string {
 	if enumer(t) {
 		return "Enum"
