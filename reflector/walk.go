@@ -1,6 +1,7 @@
 package reflector
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -165,6 +166,10 @@ func (w *walker) reset() {
 // as definitions, so that every fact the placing pass reads comes from a walk
 // that places them as it does.
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	// The roots are walked in one order whatever the caller's, since which
+	// reach builds a form first can decide the result.
+	types = slices.Clone(types)
+	slices.SortStableFunc(types, func(a, b reflect.Type) int { return cmp.Compare(rootKey(a), rootKey(b)) })
 	subs, err := r.substitutes()
 	if err != nil {
 		return nil, err
@@ -198,6 +203,14 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	w.promoted = promoted
 	out, err, _ = w.run(r, types)
 	return out, err
+}
+
+// rootKey orders the roots: by package path, then by the type's spelling.
+func rootKey(t reflect.Type) string {
+	if t == nil {
+		return ""
+	}
+	return apidoc.DerefType(t).PkgPath() + " " + t.String()
 }
 
 // run walks the roots once. final reports an error of the walk itself, which

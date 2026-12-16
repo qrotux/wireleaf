@@ -67,8 +67,9 @@ func ComponentName(t reflect.Type) string
   path. It renders every requested type into a named component, *plus* every
   auxiliary component reachable from it (nested structs, through slices, maps
   and pointers), deduped by name. The result depends on the set of types, never
-  on their order, except that when several roots fail, the error returned is
-  the first in that order. Only struct types (possibly behind pointers) are
+  on their order: the roots are walked in one order, by package path and then
+  by type spelling, and when several fail, the error returned is the first in
+  that order. Only struct types (possibly behind pointers) are
   accepted at the top level; anything else is an error, and so is a
   `Substitutes` key.
 - **`Reflect[T]` / `ReflectType`** are one-type conveniences that run the same

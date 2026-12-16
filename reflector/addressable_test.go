@@ -586,3 +586,16 @@ func TestMapFormSameAsDefinition(t *testing.T) {
 		}
 	}
 }
+
+// TestNestedMapFormErrorIsOrderFree pins that the walk reports the same
+// nested map value error in every root order when the roots meet several.
+func TestNestedMapFormErrorIsOrderFree(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	want := nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ")
+	for _, roots := range permutations([]reflect.Type{reflect.TypeFor[adQSHolder](), reflect.TypeFor[adQField]()}) {
+		if _, err := reflectWith(t, r, roots...); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", roots, err, want)
+		}
+	}
+}
