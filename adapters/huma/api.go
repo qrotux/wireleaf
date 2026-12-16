@@ -296,7 +296,7 @@ func dropQueryParams(op *humav2.Operation) {
 }
 
 // Register registers op with its decorators on the attached huma API, once
-// the reflector accepts the tags of every parameter field of I.
+// the reflector accepts the parameter tags of I and the response body of O.
 func Register[I, O any](a *API, op humav2.Operation, handler func(context.Context, *I) (*O, error), opts ...OpOpt) {
 	if a == nil {
 		panic("adapters/huma: Register on a nil *API")
