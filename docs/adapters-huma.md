@@ -375,24 +375,24 @@ array of `N` integers `encoding/json` writes (`[3]uint8` is
 a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
 `MarshalJSON` or `MarshalText` on either receiver, or `AppendText` or
 `MarshalJSONTo` on Go 1.27's default `encoding/json`, is the array of `E`
-`encoding/json` writes; a `[N]byte` or `[]E` with only a read method of its
-own, such as `UnmarshalJSON`, is that array too), while a scalar or a byte
-array or slice with a write method is what `encoding/json` writes, as the
-reflector describes it: `{"type":"string"}` for `MarshalText`, or `AppendText`
-on Go 1.27's default `encoding/json`, and otherwise the shape of the same type
-without the method, with the integer rule, a JSON marshaler (`MarshalJSON`, or
+`encoding/json` writes; a `[N]byte` or `[]E` with only a read method of its own,
+such as `UnmarshalJSON`, is that array too), while a scalar or a byte array or
+slice with a write method is what `encoding/json` writes, as the reflector
+describes it: `{"type":"string"}` for `MarshalText`, or `AppendText` on Go
+1.27's default `encoding/json`, and otherwise the shape of the same type without
+the method, with the integer rule, a JSON marshaler (`MarshalJSON`, or
 `MarshalJSONTo` on Go 1.27's default `encoding/json`) only once the reflector
 accepts it (an unmarshal-only codec scalar, `SchemaProvider` or
-`SchemaTransformer` type keeps huma's answer). A pointer-receiver method counts only where `encoding/json` can take
-the value's address, as in the reflector: in a slice element, behind a
-pointer, and in an array element where its array can, never in a top-level
-body or a map value, so a `type PE uint8` with `(*PE).MarshalText` is
-`{"type":"string"}` items in `[]PE` and in `[][2]PE`, but the integer rule as a
-body, a map value and the items of a body `[2]PE`; without an `UnmarshalText`
-such a type cannot be sent in a request body where it is a string, because
-`encoding/json` reads only a number into it. A parameter keeps its kind with the
-integer rule whatever its methods, since huma parses it by kind and
-`encoding/json` never reads it, and an `http.Cookie` parameter is
+`SchemaTransformer` type keeps huma's answer). A pointer-receiver method counts
+only where `encoding/json` can take the value's address, as in the reflector: in
+a slice element, behind a pointer, and in an array element where its array can,
+never in a top-level body or a map value, so a `type PE uint8` with
+`(*PE).MarshalText` is `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but
+the integer rule as a body, a map value and the items of a body `[2]PE`; without
+an `UnmarshalText` such a type cannot be sent in a request body where it is a
+string, because `encoding/json` reads only a number into it. A parameter keeps
+its kind with the integer rule whatever its methods, since huma parses it by
+kind and `encoding/json` never reads it, and an `http.Cookie` parameter is
 `{"type":"string"}`, the cookie value huma parses it from, where huma
 describes the struct; (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
@@ -522,12 +522,12 @@ Contracts and gotchas:
   `humav2.Register` directly is checked only by calling
   `BridgeOf(api.OpenAPI()).CheckParams` on its input type (see
   [Without a graph](#without-a-graph)), and its response body is not
-  checked. Still applied unchecked: the tags of
-  a parameter of such an operation without that call,
-  of a request or response `Body` field itself, of a response header field
-  and of a multipart form field, and the tags huma reads that the dialect
-  does not (`doc`, `encoding`, `nullable`, `patternDescription`,
-  `timeFormat`), with an array parameter's `default`, `example` and `const`.
+  checked. Still applied unchecked: the tags of a parameter of such an
+  operation without that call, of a request or response `Body` field itself,
+  of a response header field and of a multipart form field, and the tags huma
+  reads that the dialect does not (`doc`, `encoding`, `nullable`,
+  `patternDescription`, `timeFormat`), with an array parameter's `default`,
+  `example` and `const`.
   There `Loose int8` tagged `maximum:"1000"` is documented with
   `maximum: 1000`, and `default:"300"` on an `int8` documents `44`, the value
   huma converts it to, and answers every request that omits it with a 422.
@@ -981,12 +981,18 @@ does not, which is one more reason it is the shipped path.
 
 ## Build-time panics vs request-time behavior
 
-Panics (at wiring/startup time, except a component conversion error, below): nil `Components`/`Reflector`, reflection or
-registration failure (a component name two types claim, or one outside the OpenAPI key alphabet, included), anonymous body structs and named types whose declared schema is a `$ref`, a response struct held by value (a body, a map value, an array element) whose write method needs a pointer (through `Register`), a reached struct named like a component the set binds to another type, node wrappers reaching the
-reflector, unregistered `Node[W]`, a parameter tag the reflector refuses (through `Register`), `BridgeOf`/`operationAt` on a wrong document,
-library-component name conflicts. Errors (returned): `BuildInto`'s verify,
-clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as a
-panic at wiring time for query-parameter and declared request-body schemas).
+Panics (at wiring/startup time, except a component conversion error, below): nil
+`Components`/`Reflector`, reflection or registration failure (a component name
+two types claim, or one outside the OpenAPI key alphabet, included), anonymous
+body structs and named types whose declared schema is a `$ref`, a response
+struct held by value (a body, a map value, an array element) whose write method
+needs a pointer (through `Register`), a reached struct named like a component
+the set binds to another type, node wrappers reaching the reflector,
+unregistered `Node[W]`, a parameter tag the reflector refuses (through
+`Register`), `BridgeOf`/`operationAt` on a wrong document, library-component
+name conflicts. Errors (returned): `BuildInto`'s verify, clash, and wiring
+checks; `toHuma` on an unrepresentable type array (surfaced as a panic at wiring
+time for query-parameter and declared request-body schemas).
 For a component, `Registry.schemaFor` converts on use and caches only a
 successful conversion: a struct-bound component (served typed) whose type array
 has no huma form panics on every validated request and every document fetch, and

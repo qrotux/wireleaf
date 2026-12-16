@@ -402,8 +402,10 @@ rules; on the v2-backed implementation that includes the `embed` option, which
 promotes a struct's fields or marks a map or `json.RawMessage` written in place
 with `Embed`.
 `CodecOf(t)` returns, for each of seven codec methods, whether `T`, only `*T`,
-or neither declares it; `Writer(addressable)` names the write method (`JSONWriter`, `TextWriter` or `NoWriter`) the linked `encoding/json` calls at a position. `V2()` says whether the linked `encoding/json` is
-backed by `encoding/json/v2`. Go 1.27's default `encoding/json` is backed by it.
+or neither declares it; `Writer(addressable)` names the write method
+(`JSONWriter`, `TextWriter` or `NoWriter`) the linked `encoding/json` calls at
+a position. `V2()` says whether the linked `encoding/json` is backed by
+`encoding/json/v2`. Go 1.27's default `encoding/json` is backed by it.
 Go 1.26's default is not, and neither is any toolchain under
 `GOEXPERIMENT=nojsonv2`. See [docs/jsonshape.md](docs/jsonshape.md).
 
@@ -544,9 +546,10 @@ Four tools cover what plain reflection cannot say:
   See [`docs/apidoc.md` → Field unions](docs/apidoc.md#field-unions).
 - **The marshaler check** makes reflection fail on every reachable type whose
   schema may not match the bytes it writes or reads: a visible `MarshalJSON`
-  (or `MarshalJSONTo` on Go 1.27's default) over a schema from its Go fields, a pointer-receiver codec whose bytes depend
-  on whether it is marshalled through a pointer, and a type written as its
-  kind or fields but read only from a JSON string by its `UnmarshalText`. It
+  (or `MarshalJSONTo` on Go 1.27's default) over a schema from its Go fields,
+  a pointer-receiver codec whose bytes depend on whether it is marshalled
+  through a pointer, and a type written as its kind or fields but read only
+  from a JSON string by its `UnmarshalText`. It
   always runs, in the huma bridge's default reflector too;
   `Reflector.Marshalers` acknowledges the types whose bytes you have described
   with a delta. See

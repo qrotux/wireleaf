@@ -114,7 +114,8 @@ the field `VerdictPlain`, but `encoding/json` still writes `null` for a nil
 value whenever it does not call the method. That happens for a pointer-receiver
 method when the enclosing struct is marshalled by value (the field is not
 addressable); the document then lacks a `null` the wire carries. An `omitzero`
-slice or map type whose own `IsZero` reports false for nil is `VerdictOptional` though it is written as `null`.
+slice or map type whose own `IsZero` reports false for nil is `VerdictOptional`
+though it is written as `null`.
 
 A nullable reference with annotations (`title`, `description`, `default`,
 `examples`, `deprecated`, `readOnly`, `writeOnly`, `x-` extensions) carries them
