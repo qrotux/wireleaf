@@ -2,6 +2,7 @@ package reflector
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -116,10 +117,12 @@ func article(typ string) string {
 }
 
 // scalarEnum refuses an Enum or NamedEnum value of t that the scalar node n,
-// t's walked shape at a reach, does not admit. marshaler reports a
-// MarshalJSON visible at the reach: its values then take the node's type only
-// when they share one, so values of several JSON types are named, and an
-// object or array value is named before a scalar the kind refuses.
+// t's walked shape at a reach, does not admit, or that lies outside t's kind
+// range on an integer or float32 node, as checkValue holds a tag. marshaler
+// reports a MarshalJSON visible at the reach: its values then take the
+// node's type only when they share one, so values of several JSON types are
+// named, and an object or array value is named before a scalar the kind
+// refuses.
 func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, path string) error {
 	typ := singleType(n.Types)
 	if n.Kind != apidoc.KindScalar || typ == "" {
@@ -178,8 +181,21 @@ func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, pa
 		}
 	}
 	for _, v := range vals {
-		if b, ok := admits(typ, v); !ok {
+		b, ok := admits(typ, v)
+		if !ok {
 			return refused(b)
+		}
+		if len(b) == 0 || b[0] == 'n' {
+			continue
+		}
+		wide := typ == "integer" && outOfRange(t, string(b))
+		if typ == "number" && t.Kind() == reflect.Float32 {
+			_, err := strconv.ParseFloat(string(b), 32)
+			wide = errors.Is(err, strconv.ErrRange)
+		}
+		if wide {
+			return fmt.Errorf("reflector: %s: %v.%s value %s is out of range for %s; return values in range",
+				path, methodOwner(t, method), method, b, t.Kind())
 		}
 	}
 	return nil

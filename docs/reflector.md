@@ -445,8 +445,9 @@ error (see "Errors"): that nested map value has no component to refer to.
   an enum without a type is an error; a named slice or map whose `Enum()`
   values are of another JSON type is a reflection error; put the values on
   the elements with `items.enum` / `additionalProperties.enum`; an
-  `Enum()`/`NamedEnum()` value a scalar's node does not admit is a reflection
-  error too, unless rule 8 types the node by those values), plus `const`,
+  `Enum()`/`NamedEnum()` value a scalar's node does not admit, or one outside
+  the Go kind's range as a tag's value is judged, is a reflection error too,
+  unless rule 8 types the node by those values), plus `const`,
   `default`, `examples`, `readOnly`/`writeOnly`/`deprecated`, item/property
   counts, `uniqueItems`, `contentEncoding`/`contentMediaType`. Each tag is
   judged by the JSON type its node is written as: a constraint keyword of
@@ -454,8 +455,13 @@ error (see "Errors"): that nested map value has no component to refer to.
   another type or a text no type of the node reads (`NaN` and `Inf` among
   them), or an integer value outside the Go kind's range or a number beyond a
   `float32` or `float64` is an error (see "Flipped nodes" for the table of
-  keywords and types). An `enum` tag that is a JSON array is taken as written, its values
-  checked so; otherwise each part of its comma list, untrimmed (`enum:"1, 2"`
+  keywords and types). So is a value JSON Schema refuses: a count
+  (`minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties`,
+  `maxProperties`) below zero, a `multipleOf` at or below zero, an
+  `enum:"[]"`; and a `default`, `const` or `example` text with surrounding
+  whitespace on a node that writes no string (`default:" 5"` on an `int`),
+  which a string node keeps as written. An `enum` tag that is a JSON array is
+  taken as written, its values checked so; otherwise each part of its comma list, untrimmed (`enum:"1, 2"`
   on an `int` refuses `" 2"`), is parsed by the node's JSON type: a string as
   written, an integer by `strconv.ParseInt`/`ParseUint` in the range of the Go
   kind (any integer where the Go type has no integer kind, such as `big.Int`,
@@ -568,19 +574,23 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
 | a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`) | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
-| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; `default:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
+| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; a text with surrounding whitespace on a node that writes no string (`default:" 5"` on an `int`, `example:" true"` on a `bool`); `default:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`; an `enum` part `x` on an `int`; a comma list on an array or map, whose error ends with `; put the values on the elements with items.enum or additionalProperties.enum` | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | a `minItems` or `maxItems` tag other than `N` on a Go array `[N]T`, the field's own or under an element prefix (`maxItems:"5"` on a `[3]int` or on a field of `type Arr [3]int`, `items.minItems:"1"` on a `[][3]int`); `encoding/json` writes every element | `tag <k> <v> contradicts the fixed length <N> of <[3]int>` | drop the tag, or a tag equal to `N` |
 | a `default`, `const` or `example` that reads as JSON `null` on a typed field whose verdict admits null (`*int` with `default:"null"`) | `tag <k> value null is not supported: a null default, const or example cannot be written; drop the tag` | drop the tag |
 | on an `,embed` field (Go 1.27), a dialect keyword or `enum`, `default`, `const`, `example`, `examples` or `doc` that names no node: without a prefix (`minProperties`, `description`), under `items.`, or on a `json.RawMessage` under `additionalProperties.` | `tag <k> reaches no schema: encoding/json writes an ,embed field's members in place of the field` | a map's values take `additionalProperties.<k>`; otherwise drop the tag |
 | on a blank `_` field, `default`, `const`, `enum`, `doc` or any key under `items.` or `additionalProperties.` | `tag <k> is not read on a blank _ field, which sets the object's own keywords` | drop the tag, or put it on the field it constrains |
 | an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | an `enum` tag, at any prefix, comma list or JSON array, listing two values JSON writes alike (`enum:"1,true"` on a `*bool`, `enum:"1,01"` on an `int`, `enum:"1,1.0"` on a `float64`, `items.enum:"t,true"` on a `[]bool`) | `tag <k> lists <v> twice`, `<v>` the value as JSON text | list each value once |
+| an `enum` tag, at any prefix, that is an empty JSON array (`enum:"[]"`, `items.enum:"[]"`) | `tag <k> lists no values` | list at least one value, or drop the tag |
+| a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer` | a count of zero or more |
+| a `multipleOf` tag at any prefix at or below zero (`multipleOf:"0"`, `multipleOf:"-2"`) | `tag <k> value <v> is not positive` | a divisor above zero |
 | a `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix, on a node that writes an integer, outside the range of the Go integer kind it describes, judged on the `float64` the document writes (`maximum:"1000"` on an `int8`, `items.minimum:"-1"` on a `[]uint16`, `maximum:"9223372036854775807"` on an `int64`, `2^63` as a `float64`) | `tag <k> value <v> is out of range for <int8>`, `<v>` the tag's text | a bound in range, or none: the kind's own range is derived |
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
+| a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
 | a requested root with a pointer-receiver write method that holds itself as a map value, through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), where rule 5 hides the method | `<pkg.Type> is requested as a root, where its pointer methods write it, and holds itself as a map value, where it is written as its fields; the nested map value has no component to refer to; do not request it as a root, or use map[K]*<Type>` | do not request the type as a root, or hold it as `map[K]*T`, where its method is visible |
@@ -594,12 +604,13 @@ in the order `int8`, `int16`, `int32`, `int64`, `uint8`, `uint16`, `uint32`,
 `uint64`, `double-int`.
 `<pkg.Type>.Enum` names `NamedEnum` when it supplies the values, `<v>` is the
 value's JSON text, or the tag's text quoted (`"abc"`) when no type of the node
-reads it, and the articles are those of "Flipped nodes". The `Enum()`
+reads it, and the articles are those of "Flipped nodes". The `Enum()` type
 error applies to any node written as a scalar, a struct written as a string
-included. Beside a visible `MarshalJSON` the several-types error, which counts
-scalar values only, comes first, and an object or array value is named before
-a scalar the kind refuses.
-Neither `Enum()` error is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms
+included; the range error to a node written as an integer, or as a number
+by a `float32`, as the tag range rows do. Beside a visible `MarshalJSON` the several-types
+error, which counts scalar values only, comes first, and an object or array
+value is named before a scalar the kind refuses.
+No `Enum()` error is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms
 replace the enum or a Preparer runs: they own the final schema.
 
 `Substitutes` is checked once per `ReflectComponents` call, before the walk.
@@ -710,8 +721,8 @@ absent. A node with no type (`any`) is not judged.
 
 The article is that of the node's first type besides null. An
 `Enum()`/`NamedEnum()` value is judged by the node the type is written as
-too (see "Errors"). A Preparer's result is `T`'s own schema and is read as
-written, like a declared one; a Preparer that fails follows "Schema methods"
+and by its Go kind's range too (see "Errors"). A Preparer's result is `T`'s
+own schema and is read as written, like a declared one; a Preparer that fails follows "Schema methods"
 like any failing method.
 
 A scalar JSON marshaler is typed by its `Enum()`/`NamedEnum()` values, read on

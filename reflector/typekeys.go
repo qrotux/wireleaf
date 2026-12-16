@@ -230,6 +230,26 @@ func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[str
 	return nil
 }
 
+// keywordValues refuses a count tag under prefix below zero and a multipleOf
+// tag at or below zero: JSON Schema requires a count to be non-negative and
+// multipleOf to be above zero.
+func keywordValues(tag reflect.StructTag, kw map[string]any, prefix, path string) error {
+	for _, d := range dialectKeys {
+		name := prefix + d.key
+		switch v := kw[d.key].(type) {
+		case int:
+			if v < 0 {
+				return fmt.Errorf("reflector: %s: tag %s value %s is negative; a count takes a non-negative integer", path, name, tag.Get(name))
+			}
+		case float64:
+			if d.key == "multipleOf" && v <= 0 {
+				return fmt.Errorf("reflector: %s: tag %s value %s is not positive", path, name, tag.Get(name))
+			}
+		}
+	}
+	return nil
+}
+
 // integerFormatRanges are the integer formats of the OpenAPI Format Registry
 // in the order an error lists them, each by the integer range it names;
 // double-int's ±(2^53-1) lies within 54 signed bits and no fewer.

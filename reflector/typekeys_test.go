@@ -630,3 +630,156 @@ func TestIntegerKindTags(t *testing.T) {
 			prop("ikNumber", `{"type":"number","format":"email"}`), false},
 	})
 }
+
+type (
+	erInt8        int8
+	erInt8Holder  struct{ V erInt8 }
+	erUint8       uint8
+	erUint8Holder struct{ V erUint8 }
+	erFloat32     float32
+	erFloatHolder struct{ V erFloat32 }
+	erNamed       int8
+	erNamedHolder struct{ V erNamed }
+	// erCodec writes itself as an integer, so its Enum values keep the
+	// integer node and the kind's range.
+	erCodec        int8
+	erCodecHolder  struct{ V erCodec }
+	erInRange      int8
+	erInRangeHold  struct{ V erInRange }
+	erFloatOK      float32
+	erFloatOKHold  struct{ V erFloatOK }
+	erStringer     int8
+	erStringerHold struct{ V erStringer }
+)
+
+func (erInt8) Enum() []any    { return []any{1, 200} }
+func (erUint8) Enum() []any   { return []any{-1} }
+func (erFloat32) Enum() []any { return []any{1.5, 1e39} }
+func (erNamed) NamedEnum() ([]any, []string) {
+	return []any{1, 300}, []string{"One", "Big"}
+}
+func (erCodec) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+func (erCodec) Enum() []any                  { return []any{1, 200} }
+func (erInRange) Enum() []any                { return []any{-128, 127} }
+func (erFloatOK) Enum() []any                { return []any{1.5, 3e38} }
+func (erStringer) MarshalText() ([]byte, error) {
+	return []byte("x"), nil
+}
+func (erStringer) Enum() []any { return []any{"300"} }
+
+// TestEnumMethodRange pins that a type's own Enum or NamedEnum values are
+// held to its Go kind's range as a tag's are: an integer node of an integer
+// kind, a number node of a float32, a codec included.
+func TestEnumMethodRange(t *testing.T) {
+	const tail = "; return values in range"
+	checkReaches(t, []reachCase{
+		{"int8 value 200", roots(reflect.TypeFor[erInt8Holder]()),
+			"reflector: erInt8: reflector_test.erInt8.Enum value 200 is out of range for int8" + tail, true},
+		{"uint8 value -1", roots(reflect.TypeFor[erUint8Holder]()),
+			"reflector: erUint8: reflector_test.erUint8.Enum value -1 is out of range for uint8" + tail, true},
+		{"float32 value 1e39", roots(reflect.TypeFor[erFloatHolder]()),
+			"reflector: erFloat32: reflector_test.erFloat32.Enum value 1e+39 is out of range for float32" + tail, true},
+		{"named enum value 300", roots(reflect.TypeFor[erNamedHolder]()),
+			"reflector: erNamed: reflector_test.erNamed.NamedEnum value 300 is out of range for int8" + tail, true},
+		{"codec value 200", roots(reflect.TypeFor[erCodecHolder]()),
+			"reflector: erCodec: reflector_test.erCodec.Enum value 200 is out of range for int8" + tail, true},
+		{"int8 values in range", roots(reflect.TypeFor[erInRangeHold]()),
+			`{"erInRange":{"type":"integer","enum":[-128,127],"minimum":-128,"maximum":127,"format":"int8"},` +
+				`"erInRangeHold":{"type":"object","properties":{"V":{"$ref":"#/components/schemas/erInRange"}},"required":["V"]}}`, false},
+		{"float32 values in range", roots(reflect.TypeFor[erFloatOKHold]()),
+			`{"erFloatOK":{"type":"number","enum":[1.5,3e+38]},` +
+				`"erFloatOKHold":{"type":"object","properties":{"V":{"$ref":"#/components/schemas/erFloatOK"}},"required":["V"]}}`, false},
+		// A text marshaler writes a string, which no kind range bounds.
+		{"text marshaler on int8", roots(reflect.TypeFor[erStringerHold]()),
+			`{"erStringer":{"type":"string","enum":["300"]},` +
+				`"erStringerHold":{"type":"object","properties":{"V":{"$ref":"#/components/schemas/erStringer"}},"required":["V"]}}`, false},
+	}, reflect.TypeFor[erCodec]())
+}
+
+type (
+	kvMinLength struct {
+		V string `json:"v" minLength:"-1"`
+	}
+	kvMaxItems struct {
+		V []int `json:"v" maxItems:"-2"`
+	}
+	kvMinProperties struct {
+		V map[string]int `json:"v" minProperties:"-1"`
+	}
+	kvItemsMinLength struct {
+		V []string `json:"v" items.minLength:"-1"`
+	}
+	kvIntMultipleOf struct {
+		V int `json:"v" multipleOf:"0"`
+	}
+	kvFloatMultipleOf struct {
+		V float64 `json:"v" multipleOf:"-2"`
+	}
+	kvEmptyEnum struct {
+		V int `json:"v" enum:"[]"`
+	}
+	kvItemsEmptyEnum struct {
+		V []int `json:"v" items.enum:"[]"`
+	}
+	kvIntDefault struct {
+		V int `json:"v" default:" 5"`
+	}
+	kvIntConst struct {
+		V int `json:"v" const:"5 "`
+	}
+	kvBoolExample struct {
+		V bool `json:"v" example:" true"`
+	}
+	kvStringDefault struct {
+		V string `json:"v" default:" 5"`
+	}
+	kvZeroCounts struct {
+		V string `json:"v" minLength:"0" maxLength:"0"`
+	}
+	kvArrayDefault struct {
+		V []int `json:"v" default:"[1, 2]"`
+	}
+)
+
+// TestKeywordValues pins the keyword values JSON Schema refuses: a negative
+// count, a multipleOf not above zero, an empty enum, and a value text with
+// surrounding whitespace that only the JSON fallback would read.
+func TestKeywordValues(t *testing.T) {
+	const negative = " is negative; a count takes a non-negative integer"
+	prop := func(holder, node string) string {
+		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
+	}
+	checkReaches(t, []reachCase{
+		{"negative minLength", roots(reflect.TypeFor[kvMinLength]()),
+			"reflector: kvMinLength.v: tag minLength value -1" + negative, true},
+		{"negative maxItems", roots(reflect.TypeFor[kvMaxItems]()),
+			"reflector: kvMaxItems.v: tag maxItems value -2" + negative, true},
+		{"negative minProperties", roots(reflect.TypeFor[kvMinProperties]()),
+			"reflector: kvMinProperties.v: tag minProperties value -1" + negative, true},
+		{"negative items.minLength", roots(reflect.TypeFor[kvItemsMinLength]()),
+			"reflector: kvItemsMinLength.v: tag items.minLength value -1" + negative, true},
+		{"zero multipleOf", roots(reflect.TypeFor[kvIntMultipleOf]()),
+			"reflector: kvIntMultipleOf.v: tag multipleOf value 0 is not positive", true},
+		{"negative multipleOf", roots(reflect.TypeFor[kvFloatMultipleOf]()),
+			"reflector: kvFloatMultipleOf.v: tag multipleOf value -2 is not positive", true},
+		{"empty enum", roots(reflect.TypeFor[kvEmptyEnum]()),
+			"reflector: kvEmptyEnum.v: tag enum lists no values", true},
+		{"empty items.enum", roots(reflect.TypeFor[kvItemsEmptyEnum]()),
+			"reflector: kvItemsEmptyEnum.v: tag items.enum lists no values", true},
+		{"padded integer default", roots(reflect.TypeFor[kvIntDefault]()),
+			`reflector: kvIntDefault.v: tag default value " 5" is not an integer, the JSON type the field is written as`, true},
+		{"padded integer const", roots(reflect.TypeFor[kvIntConst]()),
+			`reflector: kvIntConst.v: tag const value "5 " is not an integer, the JSON type the field is written as`, true},
+		{"padded boolean example", roots(reflect.TypeFor[kvBoolExample]()),
+			`reflector: kvBoolExample.v: tag example value " true" is not a boolean, the JSON type the field is written as`, true},
+
+		// A string reads the text as written; a count of zero and inner
+		// whitespace in a JSON value are valid.
+		{"padded string default", roots(reflect.TypeFor[kvStringDefault]()),
+			prop("kvStringDefault", `{"type":"string","default":" 5"}`), false},
+		{"zero counts", roots(reflect.TypeFor[kvZeroCounts]()),
+			prop("kvZeroCounts", `{"type":"string","maxLength":0}`), false},
+		{"array default with inner spaces", roots(reflect.TypeFor[kvArrayDefault]()),
+			prop("kvArrayDefault", `{"type":["array","null"],"items":{"type":"integer","format":"int64"},"default":[1,2]}`), false},
+	})
+}

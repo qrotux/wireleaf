@@ -110,7 +110,7 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 // applyTags writes the dialect's scalar keywords found under prefix onto n,
 // except those settled at conversion, which it returns. The keywords are
 // judged by types, n's JSON types, and by t, the Go type whose integer kind
-// bounds them, nil where none applies.
+// bounds them or whose array length fixes the counts, nil where none applies.
 func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, prefix, path string) (*apidoc.IRNode, conversion, error) {
 	kw := map[string]any{}
 	var (
@@ -158,6 +158,16 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 		return nil, c, w.dialectErr(errors.New(strings.Join(errs, ", ")))
 	}
 	if err := w.checkKeys(types, tag, prefix, path); err != nil {
+		return nil, c, err
+	}
+	// A count on a Go array meets its fixed length before the count rules,
+	// which leaves a negative count there to the length error.
+	if t != nil {
+		if err := fixedLength(n, t, tag, prefix, path); err != nil {
+			return nil, c, err
+		}
+	}
+	if err := keywordValues(tag, kw, prefix, path); err != nil {
 		return nil, c, err
 	}
 	if err := kindBound(t, types, tag, kw, prefix, path); err != nil {
@@ -280,6 +290,11 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 	if slices.Equal(types, []string{"null"}) || raw == "" {
 		return nil, false, nil
 	}
+	// json.Unmarshal skips the surrounding whitespace the parsers above refuse,
+	// so a padded text is refused here, as an untrimmed enum part is.
+	if checked := checkedTypes(types); checked != nil && strings.TrimSpace(raw) != raw {
+		return nil, false, notOfType(path, key, strconv.Quote(raw), checked)
+	}
 	var v any
 	err := json.Unmarshal([]byte(raw), &v)
 	if err == nil && v == nil {
@@ -326,6 +341,11 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 func enumValues(raw string, types []string, t reflect.Type, key, path string) ([]any, error) {
 	var out []any
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
+		// JSON Schema requires at least one enum value; "null" decodes to a
+		// nil slice, not an empty one.
+		if out != nil && len(out) == 0 {
+			return nil, fmt.Errorf("reflector: %s: tag %s lists no values", path, key)
+		}
 		if err = checkList(raw, out, types, t, key, path); err != nil {
 			return nil, err
 		}
@@ -499,9 +519,6 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	if err != nil {
 		return nil, none, err
 	}
-	if err = fixedLength(n, f.Type, f.Tag, "", path); err != nil {
-		return nil, none, err
-	}
 	maps.Copy(c.tagged, set)
 	// A component tag refuses every key below the field with its own error.
 	if _, tagged := f.Tag.Lookup("component"); !tagged {
@@ -633,9 +650,6 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	)
 	if s != nil {
 		if n, c, err = w.applyTags(n, n.Types, apidoc.DerefType(et), s.tag, s.prefix, s.path); err != nil {
-			return nil, err
-		}
-		if err = fixedLength(n, et, s.tag, s.prefix, s.path); err != nil {
 			return nil, err
 		}
 		tag, pre, site = s.tag, s.prefix, s.path

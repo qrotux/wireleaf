@@ -800,8 +800,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   not admit is the one JSON type they share. A tag is judged by that JSON
   type: a constraint keyword of another type, or a `default`, `const`,
   `example` or `enum` value of another type, is a reflection error, and so is
-  an `Enum()` value of another type. An `enum` comma list is parsed by that
-  type, and an `enum` tag on a field written as a `$ref` is an error. See
+  an `Enum()` value of another type or outside the Go kind's range. An
+  `enum` comma list is parsed by that type, and an `enum` tag on a field written as a `$ref` is an error. See
   [`docs/reflector.md` → Flipped nodes](docs/reflector.md#flipped-nodes).
 - **Strict casing is process-global.** `NewConfig` sets
   `huma.ValidateStrictCasing = true` once, so property names are matched
