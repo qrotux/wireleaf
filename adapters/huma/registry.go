@@ -41,7 +41,6 @@ package huma
 // would have rejected them. reflector.Reflector.CloseObjects turns it on.
 
 import (
-	"bytes"
 	"encoding"
 	"encoding/json"
 	"fmt"
@@ -111,9 +110,9 @@ type Registry struct {
 	// notSelfHeld holds the types assertNotSelfHeld has cleared, with every
 	// struct each reaches. UNGUARDED: registration-time only.
 	notSelfHeld map[reflect.Type]bool
-	// reqBody and respBody are the Body types of the operation Register is
+	// reqBody is the request Body type of the operation Register is
 	// registering, nil outside it; see Schema. UNGUARDED: registration-time only.
-	reqBody, respBody reflect.Type
+	reqBody reflect.Type
 }
 
 var (
@@ -170,7 +169,9 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //
 // The request body of an operation Register registers is met where
 // encoding/json reads it, addressable at every depth (see pos); anywhere else
-// a top-level body is met as huma writes a response body.
+// a top-level body is met as huma writes a response body. huma stores an
+// operation's request and response schemas apart, so one type as both bodies
+// is served in both forms.
 //
 // A reflection or registration failure PANICS: this runs at startup wiring
 // time, where a half-built document is worse than a loud stop.
@@ -194,23 +195,8 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	if !p.param && t != nil && t == b.reqBody {
 		b.reqBody = nil
 		p.addressable, p.request = true, true
-		s := b.schema(t, allowRef, hint, true, p)
-		if t == b.respBody && !sameSchema(s, b.schema(t, allowRef, hint, true, pos{})) {
-			panic(fmt.Sprintf("adapters/huma: %v is both the request and the response body of the operation, "+
-				"and encoding/json reads the request body and writes the response body, which huma marshals from a copy, "+
-				"in different forms, so one schema cannot describe both; "+
-				"declare one of the two fields as Body *%s, or give the type matching read and write methods with value receivers", t, typeName(t)))
-		}
-		return s
 	}
 	return b.schema(t, allowRef, hint, true, p)
-}
-
-// sameSchema reports whether x and y serve the same JSON.
-func sameSchema(x, y *humav2.Schema) bool {
-	bx, errx := json.Marshal(x)
-	by, erry := json.Marshal(y)
-	return errx == nil && erry == nil && bytes.Equal(bx, by)
 }
 
 // typeName is t's name, or its spelling when t is unnamed.

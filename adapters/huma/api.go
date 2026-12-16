@@ -315,9 +315,10 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			}
 			b.checkResponseBody(reflect.TypeFor[O]())
 			// huma's Schema call cannot tell a request body from a response
-			// body, so the registry is told which is which for this operation.
-			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), bodyType(reflect.TypeFor[O]())
-			defer func() { b.reqBody, b.respBody = nil, nil }()
+			// body, so the registry is told the request body's type for this
+			// operation.
+			b.reqBody = requestBodyType(reflect.TypeFor[I](), hop)
+			defer func() { b.reqBody = nil }()
 		}
 	}
 	humav2.Register(a.huma, hop, handler)
