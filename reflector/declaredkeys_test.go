@@ -121,6 +121,7 @@ func TestDeclaredKeyKept(t *testing.T) {
 			held(`{"$ref":"#/components/schemas/X"}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"not":{},"const":[],"default":{},"x-a":[],"required":[],"examples":[]}`,
 			component(`{"const":[],"default":{},"not":{},"x-a":[]}`)},
+		{reflect.TypeFor[drHold[drDecl]](), `{"minLength":1,"not":null}`, component(`{"minLength":1}`)},
 		{reflect.TypeFor[drHold[dkMap]](), `{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}`,
 			`{"DrHoldDkMap":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/dkMap"},{"type":"null","enum":[null]}]}},"required":["f"]},` +
 				`"dkMap":{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}}`},

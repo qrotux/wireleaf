@@ -795,20 +795,19 @@ func typesOf(v any, path string) ([]string, error) {
 }
 
 // typelessKeys drops the keys swaggest's encoder leaves out: a null, a zero
-// lower bound, an empty list or map. An empty const, default, not or x- value
-// says something, so it stays, as swaggest's encoder keeps it.
+// lower bound, an empty list or map. A const, default or x- value, an empty
+// or null one included, and an empty not say something, so they stay, as
+// swaggest's encoder keeps them.
 func typelessKeys(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
-		if k == "const" || k == "default" || k == "not" || strings.HasPrefix(k, "x-") {
+		if k == "const" || k == "default" || k == "not" && v != nil || strings.HasPrefix(k, "x-") {
 			out[k] = v
 			continue
 		}
 		switch x := v.(type) {
 		case nil:
-			if k != "default" && k != "const" {
-				continue
-			}
+			continue
 		case float64:
 			if x == 0 && (k == "minLength" || k == "minItems" || k == "minProperties") {
 				continue
