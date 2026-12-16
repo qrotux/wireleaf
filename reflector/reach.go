@@ -138,6 +138,12 @@ type facts struct {
 	// of them is emitted as built.
 	zero, fresh, hidden, plain map[reflect.Type]bool
 	plainIn                    map[reflect.Type]map[reflect.Type]bool
+	// formIn holds, by the context a map-value form is built in, the
+	// contexts whose reaches took that form.
+	formIn map[reflect.Type]map[reflect.Type]bool
+	// valued: a value reach of T counts as plain does; it may take T's
+	// definition as built.
+	valued map[reflect.Type]bool
 	// mapNodes: T's component is its map-value form, so its definition as
 	// built from the zero receiver is never emitted.
 	mapNodes map[reflect.Type]bool
@@ -202,6 +208,7 @@ func newFacts() *facts {
 		forms: map[reflect.Type]map[string]formRec{}, zeroFailed: map[reflect.Type]bool{},
 		failed: map[reflect.Type]bool{}, cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
 		rejects: map[reflect.Type]*methodFailure{}, plainIn: map[reflect.Type]map[reflect.Type]bool{},
+		formIn:   map[reflect.Type]map[reflect.Type]bool{},
 		mapNodes: map[reflect.Type]bool{},
 	}
 }
@@ -237,7 +244,8 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 	// emitted only because of such reaches, does not give T a definition of
 	// another form than its map-value one. A value reach may take T's
 	// definition as built, so one met where it counts makes T's own reaches
-	// count too.
+	// count too, and a map-value form counts where a reach that counts takes
+	// it.
 	valueIn := map[reflect.Type]map[reflect.Type]bool{}
 	for _, r := range f.recs {
 		if valueIn[r.t] == nil {
@@ -245,14 +253,16 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 		}
 		valueIn[r.t][r.ctx] = true
 	}
-	plain, valued := map[reflect.Type]bool{}, map[reflect.Type]bool{}
-	counts := func(c reflect.Type) bool { return c == nil || !f.mapNodes[c] || plain[c] || valued[c] }
+	plain, valued, formed := map[reflect.Type]bool{}, map[reflect.Type]bool{}, map[reflect.Type]bool{}
+	counts := func(c reflect.Type) bool {
+		return c == nil || !f.mapNodes[c] && mapFormOf(c) == nil || plain[c] || valued[c] || formed[c]
+	}
 	for grown := true; grown; {
 		grown = false
 		for _, met := range []struct {
 			in  map[reflect.Type]map[reflect.Type]bool
 			set map[reflect.Type]bool
-		}{{f.plainIn, plain}, {valueIn, valued}} {
+		}{{f.plainIn, plain}, {valueIn, valued}, {f.formIn, formed}} {
 			for t, ctxs := range met.in {
 				for c := range ctxs {
 					if !met.set[t] && counts(c) {
@@ -262,7 +272,7 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			}
 		}
 	}
-	f.plain = plain
+	f.plain, f.valued = plain, valued
 	for _, r := range f.recs {
 		if !walked[r.ctx] {
 			continue
@@ -1012,15 +1022,15 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 
 // mapFormReach is a reach of t at k = 0 that is not addressable, inside a map
 // value, written as t's kind or fields with no write method left, whose form
-// contains t again. When t has no definition of another form in the call,
-// that form is t's definition and every such reach its $ref. Otherwise a
-// reach whose form is the definition's takes t's usual reference, any other
-// form is inline, and one that holds t again, where t's reference would stand
-// for the wrong form, is refused.
-// Either way the form is built once per reach outside it.
+// contains t again. When t has no plain or value reach in the call, that
+// form is t's definition, built once, and every such reach its $ref.
+// Otherwise the form is built at each reach outside it: one that is the
+// definition's takes t's usual reference, any other is inline, and one that
+// holds t again, where t's reference would stand for the wrong form, is
+// refused.
 func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at reach, d *definition) (*apidoc.IRNode, error) {
 	w.facts.mapForms[t] = true
-	other := !w.census() && w.prev.plain[t] && (w.roots[t] || !d.inline)
+	other := !w.census() && (w.prev.plain[t] || w.prev.valued[t]) && (w.roots[t] || !d.inline)
 	ref := func() (*apidoc.IRNode, error) {
 		w.use(t)
 		if err := w.sharedTags(t, site); err != nil {
@@ -1028,12 +1038,12 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 		}
 		return &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}, nil
 	}
-	if w.mapForming[t] > 0 || d.building && !other {
-		if other {
-			d.mapCut = true
-			return w.usualRef(t, d, at, site)
-		}
-		return ref()
+	if !other {
+		return w.mapComponent(t, path, at, d, ref)
+	}
+	if w.mapForming[t] > 0 {
+		d.mapCut = true
+		return w.usualRef(t, d, at, site)
 	}
 	w.mapForming[t]++
 	defer func() { w.mapForming[t]-- }()
@@ -1056,21 +1066,74 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 			d.mapForm, d.mapFormPath = own, path
 		}
 		return w.usualRef(t, d, at, site)
-	case other && !d.building && sameSchema(own, d.node):
+	case !d.building && sameSchema(own, d.node):
 		return w.usualRef(t, d, at, site)
-	case other && nested:
+	case nested:
 		// The nested map value took t's component, of another form.
 		return nil, nestedMapFormError(t, path)
-	case other:
-		if site == nil {
-			return own, nil
-		}
-		return w.build(t, path, site, at)
 	}
-	if d.mapNode == nil {
-		d.mapNode = own
+	if site == nil {
+		return own, nil
+	}
+	return w.build(t, path, site, at)
+}
+
+// mapComponent is a map-value reach of t whose form is t's component. The
+// form is built once per pass, at the first such reach, in a context of its
+// own as a definition is, so that a reach met inside another map-value form
+// takes its reference instead of building it again there. Inside t's own
+// definition or form the reach takes the reference at once.
+func (w *walker) mapComponent(t reflect.Type, path string, at reach, d *definition, ref func() (*apidoc.IRNode, error)) (*apidoc.IRNode, error) {
+	ctx := mapFormCtx(t)
+	class := classZero
+	if w.hidden > 0 {
+		class = classHidden
+	}
+	w.facts.edges = append(w.facts.edges, edge{ctx: w.ctx, t: ctx, class: class})
+	if w.facts.formIn[ctx] == nil {
+		w.facts.formIn[ctx] = map[reflect.Type]bool{}
+	}
+	w.facts.formIn[ctx][w.ctx] = true
+	if d.mapNode == nil && !d.mapBuilding && !d.building && w.mapForming[t] == 0 {
+		outer, untracked, bare := w.ctx, w.untracked, w.bare
+		forming, mapForming := w.forming, w.mapForming
+		w.ctx, w.untracked, w.bare = ctx, 0, false
+		w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{t: 1}
+		kids := w.kids
+		var inner []string
+		if kids != nil {
+			w.kids = &inner
+		}
+		d.mapBuilding = true
+		own, err := w.build(t, path, nil, at)
+		d.mapBuilding = false
+		w.ctx, w.untracked, w.bare = outer, untracked, bare
+		w.forming, w.mapForming = forming, mapForming
+		w.kids = kids
+		if fail := asFailure(err, t); fail != nil {
+			return nil, fail.reported(path, true)
+		}
+		if err != nil {
+			return nil, err
+		}
+		d.mapNode, d.mapKids = own, inner
+	}
+	if w.kids != nil {
+		*w.kids = append(*w.kids, d.mapKids...)
 	}
 	return ref()
+}
+
+// mapFormCtx is the context t's map-value form is built in, an unnamed type,
+// which no definition has.
+func mapFormCtx(t reflect.Type) reflect.Type { return reflect.ArrayOf(0, t) }
+
+// mapFormOf is the type whose map-value form ctx is the context of, or nil.
+func mapFormOf(ctx reflect.Type) reflect.Type {
+	if ctx == nil || ctx.Name() != "" || ctx.Kind() != reflect.Array || ctx.Len() != 0 {
+		return nil
+	}
+	return ctx.Elem()
 }
 
 // nestedMapFormError refuses a map value of t whose form, written where t is

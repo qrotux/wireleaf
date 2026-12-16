@@ -46,6 +46,10 @@ type definition struct {
 	// mapCut: a map value inside the map-value form being built took t's
 	// reference because t has a definition of another form.
 	mapCut bool
+	// mapBuilding: mapNode is being built. mapKids are the census keys of the
+	// value reaches inside it, which every reach of the form hands on.
+	mapBuilding bool
+	mapKids     []string
 	// mapForm is t's map-value form met inside the definition being built,
 	// at mapFormPath, where it took the definition's reference.
 	mapForm     *apidoc.IRNode
@@ -309,6 +313,9 @@ func (w *walker) live() map[reflect.Type]bool {
 		live[t] = true
 		for u := range w.uses[t] {
 			mark(u)
+		}
+		if d := w.defs[t]; d != nil && d.mapNode != nil {
+			mark(mapFormCtx(t))
 		}
 	}
 	for u := range w.uses[nil] {
