@@ -617,6 +617,30 @@ func TestReflectNameOutsideAlphabet(t *testing.T) {
 	}
 }
 
+// Üdata holds the placeholder's $ref string as data, not at a schema position.
+type Üdata struct {
+	R string `json:"r" example:"#/components/schemas/reflector.inline"`
+}
+
+// TestReflectNameOutsideAlphabetReadsRefsAtSchemaPositions pins that a
+// self-reference is found only at a schema position: the same string as
+// example data is no reference.
+func TestReflectNameOutsideAlphabetReadsRefsAtSchemaPositions(t *testing.T) {
+	var got []byte
+	var err error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("panic: %v", r)
+			}
+		}()
+		got, err = json.Marshal(reflector.Reflect[Üdata]().IR())
+	}()
+	if want := `{"type":"object","properties":{"r":{"type":"string","examples":["#/components/schemas/reflector.inline"]}},"required":["r"]}`; err != nil || string(got) != want {
+		t.Errorf("Reflect[Üdata]:\n got  %s (%v)\n want %s", got, err, want)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // BYTES parity
 // ---------------------------------------------------------------------------

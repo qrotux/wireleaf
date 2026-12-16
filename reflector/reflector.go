@@ -25,7 +25,6 @@
 package reflector
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -33,6 +32,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // defPrefix is the definitions prefix of a swaggest declaration's $ref. It
@@ -213,8 +213,14 @@ func reflectOne(orig reflect.Type) apidoc.Schema {
 		if err != nil {
 			panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, err))
 		}
-		if bytes.Contains(raw, []byte(`"`+apidoc.RefPrefix+name+`"`)) {
-			panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, nameRefusal(t, apidoc.ValidateComponentName(ComponentName(t)))))
+		var comps map[string]any
+		if err := json.Unmarshal(raw, &comps); err != nil {
+			panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, err))
+		}
+		for _, c := range comps {
+			if slices.Contains(schemaref.Refs(c), apidoc.RefPrefix+name) {
+				panic(fmt.Sprintf("reflector: Reflect[%s]: %v", t, nameRefusal(t, apidoc.ValidateComponentName(ComponentName(t)))))
+			}
 		}
 	}
 	top, ok := out[name]
