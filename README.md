@@ -905,6 +905,15 @@ Known, deliberate limits — read these before porting an existing huma service.
   unchecked. huma applies tags unchecked elsewhere on its own path: a `Body`
   field's own tags, a response header and a multipart form field (see
   `docs/adapters-huma.md`).
+- **A body that holds itself through containers alone panics.** A slice,
+  array, map or pointer type whose elements reach the same type again with no
+  struct between (`type L []L`, `type S []*S`), as a body or as a field of a
+  struct a body reaches, panics at registration through `wfhuma.Register` and
+  `humav2.Register` alike. huma's own walk of a request's input type never
+  ends on such a type, so the bridge refuses it on both sides rather than
+  documenting it; wrap the recursive part in a named struct type
+  (`type T struct{ Items []T }`) or use a named struct as the recursive
+  element.
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON

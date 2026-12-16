@@ -231,6 +231,9 @@ type pos struct{ addressable, param, request bool }
 
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
+	if t != nil {
+		assertNotSelfHeld(t)
+	}
 	orig := t
 	t = apidoc.DerefType(t)
 	if t == nil {
@@ -485,11 +488,13 @@ func (b *Registry) assertNoNodeWrappers(root reflect.Type) {
 // nodeWrapperIn unwraps pointers, slices, arrays and maps down to the value
 // type and reports whether it is a registered node wrapper.
 func (b *Registry) nodeWrapperIn(t reflect.Type) (reflect.Type, bool) {
+	seen := map[reflect.Type]bool{}
 	for {
 		t = apidoc.DerefType(t)
-		if t == nil {
+		if t == nil || seen[t] {
 			return nil, false
 		}
+		seen[t] = true
 		if _, ok := b.c.NodeComponent(t); ok {
 			return t, true
 		}
@@ -500,6 +505,54 @@ func (b *Registry) nodeWrapperIn(t reflect.Type) (reflect.Type, bool) {
 			return nil, false
 		}
 	}
+}
+
+// selfHeld returns the first type t's element chain, through pointers,
+// slices, arrays and maps alone, meets a second time (type L []L).
+func selfHeld(t reflect.Type) (reflect.Type, bool) {
+	seen := map[reflect.Type]bool{}
+	for t != nil {
+		switch t.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+		default:
+			return nil, false
+		}
+		if seen[t] {
+			return t, true
+		}
+		seen[t] = true
+		t = t.Elem()
+	}
+	return nil, false
+}
+
+// assertNotSelfHeld panics on t, or an exported field of a struct t reaches,
+// that selfHeld finds. huma's walk of a request's input type, which reads
+// every exported field whatever its tag, follows such a chain without end, so
+// it is refused in request and response bodies alike, bound structs included.
+func assertNotSelfHeld(t reflect.Type) {
+	seen := map[reflect.Type]bool{}
+	var walk func(cur reflect.Type, what string)
+	walk = func(cur reflect.Type, what string) {
+		if again, ok := selfHeld(cur); ok {
+			panic(fmt.Sprintf("adapters/huma: %s holds itself: its elements reach %v again through pointers, slices, arrays or maps "+
+				"with no struct between, which huma's walk of a request's input type never leaves; "+
+				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again))
+		}
+		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
+			cur = cur.Elem()
+		}
+		if cur.Kind() != reflect.Struct || seen[cur] {
+			return
+		}
+		seen[cur] = true
+		for i := range cur.NumField() {
+			if f := cur.Field(i); f.IsExported() {
+				walk(f.Type, fmt.Sprintf("field %s of %v, of type %v,", f.Name, cur, f.Type))
+			}
+		}
+	}
+	walk(t, t.String())
 }
 
 // registerDerived registers a DERIVED component (a success envelope) under the

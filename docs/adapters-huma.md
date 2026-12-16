@@ -528,6 +528,20 @@ Contracts and gotchas:
   types huma inlines panics rather than recursing: `[]K`, which the reflector
   refuses too, and a named slice or map (`type L []K`), which the reflector
   defines and accepts. Name the recursive part with a struct.
+- **A body that holds itself through containers alone panics.** A slice,
+  array, map or pointer type whose elements reach the same type again with no
+  struct between (`type L []L`, `type M map[string]M`, `type S []*S`,
+  `type P *P`), as a request or response body or anywhere inside one, or as an
+  exported field of a struct a body reaches (`type W struct{ L L }`), a
+  struct the set binds included, panics at registration
+  through `Register` and `humav2.Register` alike, naming the type (and the
+  field) and the fix: wrap the recursive part in a named struct type
+  (`type T struct{ Items []T }`) or use a named struct as the recursive
+  element, which the reflector serves as a component that refers to itself.
+  The reflector could describe such a type, but huma's own walk of a request's
+  input type, which looks for resolvers, follows a container's element without
+  remembering where it has been, so it never ends on one; the bridge refuses
+  the type on both sides so a body is accepted or refused whatever its side.
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
   its elements) from huma, both with `minItems` and `maxItems` `N`, a
@@ -1039,7 +1053,8 @@ body structs and named types whose declared schema is a `$ref`, a response
 struct held by value (a body, a map value, an array element) whose write method
 needs a pointer (through `Register`), a reached struct named like a component
 the set binds to another type, node wrappers reaching the reflector,
-unregistered `Node[W]`, a parameter tag the reflector refuses (through
+unregistered `Node[W]`, a body or struct field that holds itself through
+slices, arrays, maps or pointers alone, a parameter tag the reflector refuses (through
 `Register`), `BridgeOf`/`operationAt` on a wrong document, library-component
 name conflicts. Errors (returned): `BuildInto`'s verify, clash, and wiring
 checks; `toHuma` on an unrepresentable type array (surfaced as a panic at wiring
