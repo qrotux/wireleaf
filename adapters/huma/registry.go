@@ -983,8 +983,9 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 
 // ownerOf returns the reached type the reflector defined under n, or nil when
 // not exactly one reached type defines it. Solo reflection is safe because a
-// definition does not depend on the referencing field, and a type the reflector
-// inlines at its reaches defines alone only its own trivial schema.
+// definition does not depend on the referencing field, unless a Preparer reads
+// Parent (see definesAlone), and a type the reflector inlines at its reaches
+// defines alone only its own trivial schema.
 func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, overrides map[reflect.Type]string) reflect.Type {
 	switch len(cands) {
 	case 0:
