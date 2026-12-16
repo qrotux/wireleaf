@@ -258,10 +258,14 @@ func toRef(n *apidoc.IRNode, ref string, tagged map[string]any, path string) (*a
 
 // typeHint is the JSON types a default, const or example tag is read by: a
 // reference's are its definition's, as swaggest keeps them on the property
-// while it reads the tag.
+// while it reads the tag, or, for one the census writes for a value reach,
+// those of the form it stands for.
 func (w *walker) typeHint(n *apidoc.IRNode, t reflect.Type) []string {
 	if n.Kind != apidoc.KindRef {
 		return n.Types
+	}
+	if types, ok := w.formTypes[n]; ok {
+		return types
 	}
 	t = apidoc.DerefType(t)
 	d := w.defs[t]

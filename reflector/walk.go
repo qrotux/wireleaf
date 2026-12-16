@@ -103,6 +103,9 @@ type walker struct {
 	// refused is the first key refusal the census met, raised once no further
 	// census promotes a type that cuts it.
 	refused error
+	// formTypes holds the JSON types of the form each reference the census
+	// writes for a value reach stands for, which its field's tags are judged by.
+	formTypes map[*apidoc.IRNode][]string
 }
 
 // inlineReach is an InlineJSONSchema type being built inline, with the size of
@@ -168,6 +171,7 @@ func (w *walker) reset() {
 	w.mapRec = map[reflect.Type]bool{}
 	w.diffs = map[reflect.Type]bool{}
 	w.cycles = map[reflect.Type]bool{}
+	w.formTypes = map[*apidoc.IRNode][]string{}
 }
 
 // sortRoots is turned off only by tests, to see an order dependence the sort
@@ -431,10 +435,10 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	w.note(t, at)
 	d, err := w.define(t)
 	if err != nil {
-		// A map value whose form holds t again takes that form as t's component
-		// when no reach takes the definition, which then fails no reach.
+		// A map value whose form holds t again takes that form when no reach
+		// takes the zero receiver's definition, whose failure then fails none.
 		if !at.addressable && k == 0 && jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter &&
-			w.formDiffers(t, false) && w.mapRecursive(t) && !w.definitionTaken(t, w.defs[t]) {
+			w.formDiffers(t, false) && w.mapRecursive(t) && w.zeroUnused(t, w.defs[t]) {
 			return w.mapFormReach(t, path, site, at, w.defs[t], met)
 		}
 		// A reach whose own form may differ is built on its own, so that the

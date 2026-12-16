@@ -1060,6 +1060,7 @@ func (w *walker) censusReach(t reflect.Type, path string, at reach, ref *apidoc.
 		return own, nil
 	}
 	w.use(t)
+	w.formTypes[ref] = own.Types
 	return ref, nil
 }
 
@@ -1099,9 +1100,21 @@ func (w *walker) failedValue(t reflect.Type, path string, site *tagSite, at reac
 }
 
 // definitionTaken reports that a reach of t outside map values takes t's
-// definition, so that t's map-value form is not its component.
+// definition, so that t's map-value form is not its component; it is always
+// false in the census, which places nothing.
 func (w *walker) definitionTaken(t reflect.Type, d *definition) bool {
 	return !w.census() && (w.prev.plain[t] || w.prev.valued[t]) && (w.roots[t] || !d.inline)
+}
+
+// zeroUnused reports that no reach of t takes the definition its zero
+// receiver builds: t's component is its map-value form or comes from its
+// value reaches. The census, which places nothing, walks on as if so.
+func (w *walker) zeroUnused(t reflect.Type, d *definition) bool {
+	if w.census() || !w.definitionTaken(t, d) {
+		return true
+	}
+	kind, _, _ := w.prev.placement(t)
+	return kind != fromZero
 }
 
 // mapFormReach is a reach of t at k = 0 that is not addressable, inside a map

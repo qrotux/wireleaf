@@ -270,10 +270,11 @@ func TestNonAddressableCycles(t *testing.T) {
 		{"other form through another component", roots(reflect.TypeFor[adOAH](), reflect.TypeFor[adOA3H]()), `{` + adOA + `,` + adOA3HJ + `,` + adOAHJ + `}`, false},
 		{"other form through another component, field root", roots(reflect.TypeFor[adOAH]()), `{` + adOA + `,` + adOAHJ + `}`, false},
 		{"other form through another component, map root", roots(reflect.TypeFor[adOA3H]()), `{"adOA1":` + adOA1Map + `,"adOA3":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adOA1"}}},"required":["m"]},` + adOA3HJ + `}`, false},
-		// The template holds adCB where it is addressable, so adCB's component is
-		// that form, and its map-value form holds itself through adCA's.
+		// The template holds adCB where it is addressable, so adCA inside it is
+		// too and adCA's component is that form, while its map-value form holds
+		// itself through adCB's.
 		{"cycle through a named struct held by pointer in a template", roots(reflect.TypeFor[adCVHold]()),
-			nestedMapFormWant("adCA.m.additionalProperties", "reflector_test.adCB", "adCB"), true},
+			nestedMapFormWant("adCVHold.m.additionalProperties", "reflector_test.adCA", "adCA"), true},
 	}, reflect.TypeFor[adP]())
 }
 
@@ -1718,4 +1719,178 @@ func TestTagsJudgedByTheEmittedRecursiveForm(t *testing.T) {
 		err.Error() != "reflector: adTagStrNodeHolder.m.additionalProperties.c: tag minLength does not apply to an array, the JSON type the field is written as" {
 		t.Errorf("%v, want the minLength error on the array c", err)
 	}
+}
+
+type (
+	// adTagArm's template holds adTagNode by value in an interface, where it
+	// is not addressable, as in a map value; adTagArmP's holds a pointer to it.
+	adTagArm struct {
+		V any `json:"v"`
+	}
+	adTagArmP struct {
+		V any `json:"v"`
+	}
+	adTagTpl struct {
+		V any `json:"v"`
+	}
+	adTagValHold struct {
+		A adTagArm `json:"a"`
+	}
+	adTagPtrHold struct {
+		A adTagArmP `json:"a"`
+	}
+	adTagPtrField struct {
+		P *adTagNode `json:"p"`
+	}
+)
+
+func (adTagArm) JSONSchemaOneOf() []any  { return []any{adTagTpl{V: adTagNode{}}} }
+func (adTagArmP) JSONSchemaOneOf() []any { return []any{adTagTpl{V: &adTagNode{}}} }
+
+// TestTagsOfRecursiveFormBesideOtherReaches pins, in every root order, the
+// tags of adTagNode beside its map values: a template value holding it by
+// value writes the same array c, so the document keeps minItems there, while
+// a pointer, in a template or at a field, takes the definition, where c is a
+// string, and the tag is refused.
+func TestTagsOfRecursiveFormBesideOtherReaches(t *testing.T) {
+	limitStack(t)
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adHNS](): true}}
+	v := adTagValHold{A: adTagArm{V: adTagNode{C: adHNS{1}, Kids: map[string]adTagNode{"k": {C: adHNS{2}}}}}}
+	wire, err := json.Marshal(&v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"a":{"v":{"c":[1],"kids":{"k":{"c":[2],"kids":null}}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	if wire, _ := json.Marshal(&adTagPtrField{P: &adTagNode{C: adHNS{1}}}); string(wire) != `{"p":{"c":"h","kids":null}}` {
+		t.Fatalf("pointer wire: %s", wire)
+	}
+	holder := reflect.TypeFor[adTagNodeHolder]()
+	doc := `{"adTagArm":{"oneOf":[{"$ref":"#/components/schemas/adTagTpl"}]},` +
+		`"adTagNode":{"type":"object","properties":{"c":{"type":["array","null"],"minItems":1,"items":{"type":"integer","format":"int64"}},` +
+		`"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adTagNode"}}},"required":["c","kids"]},` +
+		`"adTagNodeHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adTagNode"}}},"required":["m"]},` +
+		`"adTagTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adTagNode"},{"type":"null","enum":[null]}]}},"required":["v"]},` +
+		`"adTagValHold":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adTagArm"}},"required":["a"]}}`
+	notString := " does not apply to a string, the JSON type the field is written as"
+	minItems := "reflector: adTagNode.c: tag minItems" + notString
+	for _, c := range []struct {
+		other     reflect.Type
+		want, err string
+	}{
+		{reflect.TypeFor[adTagValHold](), doc, ""},
+		{reflect.TypeFor[adTagPtrHold](), "", "reflector: adTagArmP.oneOf[0].v.c: tag minItems" + notString},
+		{reflect.TypeFor[adTagPtrField](), "", minItems},
+	} {
+		check := func(t *testing.T, roots []reflect.Type) {
+			t.Helper()
+			out, err := reflectWith(t, acks, roots...)
+			got, gotErr := "", ""
+			if err != nil {
+				gotErr = err.Error()
+			} else {
+				got = jsonOf(t, out)
+			}
+			if got != c.want || gotErr != c.err {
+				t.Errorf("%v:\n got  %s%s\n want %s%s", roots, got, gotErr, c.want, c.err)
+			}
+		}
+		for _, roots := range permutations([]reflect.Type{holder, c.other}) {
+			check(t, roots)
+		}
+		t.Run(c.other.Name()+" in caller order", func(t *testing.T) {
+			reflector.DisableRootSort(t)
+			for _, roots := range permutations([]reflect.Type{holder, c.other}) {
+				check(t, roots)
+			}
+		})
+	}
+}
+
+type (
+	// adEnE writes text through a pointer only, so it is the string "e"
+	// where it is addressable and the integer of its kind elsewhere; its
+	// integer Enum values fit only the latter.
+	adEnE    int
+	adEnNode struct {
+		E    adEnE               `json:"e"`
+		Kids map[string]adEnNode `json:"kids"`
+	}
+	adEnHolder struct {
+		M map[string]adEnNode `json:"m"`
+	}
+	adHNSField struct {
+		F adHNS `json:"f"`
+	}
+	adTagInArm struct {
+		V any `json:"v"`
+	}
+	adTagInHold struct {
+		A adTagInArm `json:"a"`
+	}
+)
+
+func (*adEnE) MarshalText() ([]byte, error) { return []byte("e"), nil }
+func (adEnE) Enum() []any                   { return []any{1, 2} }
+func (adTagInArm) JSONSchemaOneOf() []any   { return []any{adTagTpl{V: adTagIn{}}} }
+
+// TestUntakenDefinitionFailure pins that a definition no reach takes fails
+// no reach: adEnNode, met only inside map values, has its map-value form as
+// its component, where adEnE is an integer its Enum fits, though its
+// definition, where adEnE is a string, refuses the Enum values.
+func TestUntakenDefinitionFailure(t *testing.T) {
+	limitStack(t)
+	v := adEnHolder{M: map[string]adEnNode{"a": {E: 1, Kids: map[string]adEnNode{"b": {E: 2}}}}}
+	wire, err := json.Marshal(&v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"m":{"a":{"e":1,"kids":{"b":{"e":2,"kids":null}}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adEnE](): true}}
+	want := `{"adEnHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adEnNode"}}},"required":["m"]},` +
+		`"adEnNode":{"type":"object","properties":{"e":{"type":"integer","enum":[1,2],"format":"int64"},` +
+		`"kids":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adEnNode"}}},"required":["e","kids"]}}`
+	if got := walkJSON(t, acks, reflect.TypeFor[adEnHolder]()); got != want {
+		t.Errorf("got  %s\n want %s", got, want)
+	}
+}
+
+// TestTemplateValueTagsJudgedByItsForm pins that a template value's field is
+// judged by the form written there in every root order: adTagIn, held by
+// value in an interface, writes the array c that minItems fits, also when a
+// field reach of adHNS, the string MarshalText writes, is walked first.
+func TestTemplateValueTagsJudgedByItsForm(t *testing.T) {
+	limitStack(t)
+	wire, err := json.Marshal(adTagTpl{V: adTagIn{C: adHNS{1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"v":{"c":[1]}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adHNS](): true}}
+	roots := []reflect.Type{reflect.TypeFor[adHNSField](), reflect.TypeFor[adTagInHold]()}
+	want := `{"adHNSField":{"type":"object","properties":{"f":{"type":"string"}},"required":["f"]},` +
+		`"adTagIn":{"type":"object","properties":{"c":{"type":["array","null"],"minItems":1,"items":{"type":"integer","format":"int64"}}},"required":["c"]},` +
+		`"adTagInArm":{"oneOf":[{"$ref":"#/components/schemas/adTagTpl"}]},` +
+		`"adTagInHold":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adTagInArm"}},"required":["a"]},` +
+		`"adTagTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adTagIn"},{"type":"null","enum":[null]}]}},"required":["v"]}}`
+	check := func(t *testing.T, roots []reflect.Type) {
+		t.Helper()
+		if got := walkJSON(t, acks, roots...); got != want {
+			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
+		}
+	}
+	for _, rs := range permutations(roots) {
+		check(t, rs)
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, rs := range permutations(roots) {
+			check(t, rs)
+		}
+	})
 }
