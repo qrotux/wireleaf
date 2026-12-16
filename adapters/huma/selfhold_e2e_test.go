@@ -511,7 +511,7 @@ func TestRegisterNonStructOutputSelfHeld(t *testing.T) {
 // request rule where huma asks for that type's schema, with a reason naming the
 // output type, also when huma asks for no response body first; one huma never
 // asks about, hidden or written through String, registers.
-// The test runs in a child process, where a hang inside huma fails it.
+// The test runs in a child process, which fails on a stack overflow or a timeout.
 func TestRegisterHeaderSelfHeld(t *testing.T) {
 	if !inChild(t, 60*time.Second) {
 		return

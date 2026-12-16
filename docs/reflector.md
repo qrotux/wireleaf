@@ -34,8 +34,8 @@ type Reflector struct {
 
     // Marshalers acknowledges types the marshaler check reports, whatever the
     // report's label; keys are normalized through apidoc.DerefType, and a
-    // pointer cycle such as type P *P, which no walk reaches, is skipped. Without
-    // an acknowledgement, ReflectComponents fails on every reachable type
+    // pointer cycle such as type P *P, which the walk refuses wherever it meets one,
+    // is skipped. Without an acknowledgement, ReflectComponents fails on every reachable type
     // whose schema may not match the bytes its codec methods write or read.
     Marshalers map[reflect.Type]bool
 

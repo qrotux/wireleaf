@@ -695,8 +695,8 @@ func pointerCycleErr(path string, t reflect.Type) error {
 	return pathErrorf(path, "%v reaches itself through pointers and unnamed slices, arrays or maps only, so no component cuts its recursion; hold the recursive part in a named struct type, such as type T struct{ Items []T }, or make a named slice or map the recursive element", t)
 }
 
-// derefLoops returns pointerCycle's type for a pointer t, which a caller's
-// input may hold and nothing may dereference: on type P *P that never ends.
+// derefLoops reports whether dereferencing the pointer t never ends (type P *P),
+// with the first named type on its cycle.
 func derefLoops(t reflect.Type) (reflect.Type, bool) {
 	if t == nil || t.Kind() != reflect.Pointer {
 		return nil, false

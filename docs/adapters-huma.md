@@ -615,8 +615,9 @@ Contracts and gotchas:
   the schema of each header it documents (the element type for a slice field,
   `string` for a field it writes through `String`, nothing for a
   `hidden:"true"` field), which the bridge answers by the request rule, so a
-  self-holding field of that struct panics there; under `wfhuma.Register`, which tells the bridge that huma asks for the
-  headers after the response body, the panic says the type is asked for as a
+  self-holding field of that struct panics there; under `wfhuma.Register`,
+  which tells the bridge that huma asks for the headers after the response
+  body, the panic says the type is asked for as a
   response header's schema and names the output type. huma asks for a field of
   `T` in a `MultipartFormFiles[T]` raw body the same way, under its form name,
   before it searches `T` for parameters, so the request rule refuses a
@@ -630,10 +631,10 @@ Contracts and gotchas:
   (`struct{ X L }`, embedded too), or a `T` that holds itself
   (`MultipartFormFiles[L]`), without end: `wfhuma.Register` refuses it first,
   naming the field or `RawBody`, and `humav2.Register` directly hangs. In the
-  response body of an operation `wfhuma.Register` registers, a named slice, array or map
-  on such a cycle is described by the component the reflector defines for it
-  when a struct field holds it, whose `$ref` ends the recursion huma's inline
-  schema never would, with the null a nil value writes: `Body L` is `L`'s
+  response body of an operation `wfhuma.Register` registers, a named slice,
+  array or map on such a cycle is described by the component the reflector
+  defines for it when a struct field holds it, whose `$ref` ends the recursion
+  huma's inline schema never would, with the null a nil value writes: `Body L` is `L`'s
   `$ref` or null, with `L` an array of `L`
   or null, and `[]L`, `map[string]L`, `*L` and `type S []*S` reach a component
   the same way. That component has no Go type, so `TypeFromRef` answers none for
@@ -666,7 +667,8 @@ Contracts and gotchas:
   and the reflector describes any other self-holding field with a component that
   refers to itself, so `type W struct{ L L }` and
   ``struct{ L L `json:"-"`; N int }`` register as that response body and are
-  refused as a request body. The panic gives the reason of its side.
+  refused as a request body. The panic gives the reason of its side, or under
+  `wfhuma.Register` of the ask (a response header, a multipart form field).
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
   its elements) from huma, both with `minItems` and `maxItems` `N`, a
