@@ -643,8 +643,16 @@ Contracts and gotchas:
   named struct type holding it; the reflector describes `*T` once `Marshalers`
   acknowledges `T`. Or give the method a value receiver; a value-receiver
   `MarshalJSON` still needs that acknowledgement. The check reads `T`'s own
-  methods only, so a by-value field of `T` with a pointer write method is
-  still described in its addressable form. The check stops at a map, a slice
+  methods only, so a by-value field of `T` with a pointer write method
+  (`T{F PT}`) is still described in its addressable form while
+  `encoding/json` writes it from its fields; hold the field through a pointer
+  (`F *PT`) or declare `Body *T`. The bridge cannot ask the reflector which
+  fields these are: the reflector describes a type with a JSON write method
+  acknowledged in `Marshalers` by its Go shape at every reach, leaving the
+  method's bytes to a `Set` delta or a substitute's `As` that every reach
+  shares, and it gives a text write method's field form only inside a named
+  type holding `T` as a map value, which the bridge cannot declare at run
+  time. The check stops at a map, a slice
   or an array with its own write method that `encoding/json` calls there
   (`type Tags map[string]T` with a value `MarshalJSON`), which writes its
   elements itself. A request body is decoded into an addressable field and is

@@ -945,8 +945,11 @@ Known, deliberate limits — read these before porting an existing huma service.
   elements are addressable, so `Body []T` is not refused while
   `Body []map[string]T` is, and it stops at a map, a slice or an array with its
   own write method that `encoding/json` calls there. It reads `T`'s own methods
-  only, so a by-value field of `T` with a pointer write method is still
-  described in its addressable form; a request body, which huma decodes into an
+  only, so a by-value field of `T` with a pointer write method (`T{F PT}`) is
+  still described in its addressable form while `encoding/json` writes its
+  fields; hold the field as `F *PT` or declare `Body *T`. The reflector cannot
+  tell the bridge which fields these are (it describes an acknowledged JSON
+  writer by one schema at every reach); a request body, which huma decodes into an
   addressable field, is not checked, and `humav2.Register` directly does not
   check.
 - **An unnamed map body documents its values by their component.** A body of
