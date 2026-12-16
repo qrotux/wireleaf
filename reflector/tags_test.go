@@ -97,7 +97,7 @@ type (
 		M map[string]int `json:",embed" additionalProperties.nullable:"true"`
 	}
 	tdBadExamples struct {
-		V int `json:"v" examples:"1"`
+		V int `json:"v" examples:"[1"`
 	}
 	tdBadItems struct {
 		V []int `json:"v" items.minimum:"x"`
@@ -135,7 +135,7 @@ type (
 // with no type names the path from it.
 func TestTagDialectErrors(t *testing.T) {
 	var junk []any
-	examplesErr := json.Unmarshal([]byte("1"), &junk)
+	examplesErr := json.Unmarshal([]byte("[1"), &junk)
 	var v any
 	defaultErr := json.Unmarshal([]byte("x"), &v)
 	for _, c := range []struct {

@@ -660,13 +660,18 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	if !ok {
 		return n, nil
 	}
-	var more []any
-	if err := json.Unmarshal([]byte(raw), &more); err != nil {
+	var parsed any
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		// An element's field is its trail step, named as inlineValue names it.
 		if prefix != "" {
 			field = w.trailPath(field)
 		}
 		return nil, w.dialectErr(fmt.Errorf("failed to parse %sexamples in field %s: %w", prefix, field, err))
+	}
+	// A null would decode to no examples and drop the tag unseen.
+	more, ok := parsed.([]any)
+	if !ok {
+		return nil, fmt.Errorf("reflector: %s: tag %sexamples value %s is not a JSON array; examples takes a JSON array of values", path, prefix, raw)
 	}
 	if err := checkList(raw, more, types, t, prefix+"examples", path, nullable); err != nil {
 		return nil, err

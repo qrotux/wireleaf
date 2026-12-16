@@ -460,7 +460,8 @@ error (see "Errors"): that nested map value has no component to refer to.
   at or below zero, which JSON Schema forbids; a `multipleOf`, `minimum`,
   `maximum`, `exclusiveMinimum` or `exclusiveMaximum` that is `NaN` or
   infinite, which JSON cannot write; an `enum:"[]"` or `enum:"null"`, which
-  admits no value where JSON Schema expects at least one; and a `default`,
+  admits no value where JSON Schema expects at least one; an `examples` tag
+  that is JSON but not an array (`examples:"5"`, `examples:"null"`); and a `default`,
   `const` or `example` text with surrounding whitespace on a node that writes
   no string (`default:" 5"` on an `int`), which a string node keeps as
   written. An `enum` tag that is a JSON array is
@@ -593,6 +594,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | an integer value outside the range of the field's or element's sized Go integer kind (`default:"300"` on an `int8`, `items.default:"300"` on a `[]int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | an `enum` tag, at any prefix, comma list or JSON array, listing two values JSON writes alike (`enum:"1,true"` on a `*bool`, `enum:"1,01"` on an `int`, `enum:"1,1.0"` or `enum:"0,-0"` on a `float64`, `items.enum:"t,true"` on a `[]bool`) | `tag <k> lists <v> twice`, `<v>` the value as JSON text, `-0` written as `0` | list each value once |
 | an `enum` tag, at any prefix, that is an empty JSON array or JSON `null` (`enum:"[]"`, `enum:"null"`, `items.enum:"[]"`) | `tag <k> lists no values` | list at least one value, or drop the tag |
+| an `examples` tag, at any prefix, whose text is JSON but not an array (`examples:"null"`, `examples:"5"`, `items.examples:"{}"`); a text that is not JSON keeps the dialect's parse error (`failed to parse examples in field <Field>: …`) | `tag <k> value <v> is not a JSON array; examples takes a JSON array of values`, `<v>` the tag's text | a JSON array (`examples:"[5]"`) |
 | a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer`, `<v>` the tag's text | a count of zero or more |
 | a `multipleOf` tag at any prefix at or below zero (`multipleOf:"0"`, `multipleOf:"-2"`) | `tag <k> value <v> is not positive`, `<v>` the tag's text | a divisor above zero |
 | a `multipleOf`, `minimum`, `maximum`, `exclusiveMinimum` or `exclusiveMaximum` tag at any prefix that parses to `NaN` or an infinity (`maximum:"NaN"`, `items.multipleOf:"Inf"`), on a node that takes the keyword; on an `int8` this error comes before the range error | `tag <k> value <v> is not a finite number`, `<v>` the tag's text | a finite number, or no tag |

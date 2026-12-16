@@ -893,3 +893,35 @@ func TestKeywordValues(t *testing.T) {
 			prop("kvArrayDefault", `{"type":["array","null"],"items":{"type":"integer","format":"int64"},"default":[1,2]}`), false},
 	})
 }
+
+type (
+	eaNull struct {
+		V int `json:"v" examples:"null"`
+	}
+	eaNumber struct {
+		V int `json:"v" examples:"5"`
+	}
+	eaItemsObject struct {
+		V []int `json:"v" items.examples:"{}"`
+	}
+	eaString struct {
+		V string `json:"v" examples:"\"a\""`
+	}
+)
+
+// TestExamplesArray pins that an examples tag, at any prefix, is a JSON
+// array: valid JSON of another shape, null included, is refused rather than
+// dropped or read as a list.
+func TestExamplesArray(t *testing.T) {
+	const notArray = " is not a JSON array; examples takes a JSON array of values"
+	checkReaches(t, []reachCase{
+		{"null", roots(reflect.TypeFor[eaNull]()),
+			"reflector: eaNull.v: tag examples value null" + notArray, true},
+		{"number", roots(reflect.TypeFor[eaNumber]()),
+			"reflector: eaNumber.v: tag examples value 5" + notArray, true},
+		{"object on items", roots(reflect.TypeFor[eaItemsObject]()),
+			"reflector: eaItemsObject.v: tag items.examples value {}" + notArray, true},
+		{"string on a string", roots(reflect.TypeFor[eaString]()),
+			`reflector: eaString.v: tag examples value "a"` + notArray, true},
+	})
+}
