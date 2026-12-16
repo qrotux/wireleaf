@@ -1232,6 +1232,11 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   or one a Preparer writes) is wrapped as nullable only when the same call also
   reaches the named type, so the holder can reflect differently in two calls,
   which the huma bridge refuses as a re-registration.
+- **A null `default` or `const` cannot be written.** The IR reads a nil
+  `Default` or `Const` as absent, so `default:"null"` and `const:"null"` are
+  refused even where null is admitted (`*int`, an element that admits null, a
+  node with no type); an `example:"null"` there is written as
+  `"examples":[null]` (see "Errors").
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch. So does a cycle made only of
   sub-schema exposer templates, such as a `JSONSchemaOneOf` returning a value
