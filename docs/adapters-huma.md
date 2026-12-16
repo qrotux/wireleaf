@@ -634,11 +634,13 @@ Contracts and gotchas:
   array held by value), where `encoding/json` writes its elements while the
   reflector's component describes the method's bytes, with the fix to hold it
   through a pointer there (`Body *L`, `map[K]*L`) or give the method a value
-  receiver; one whose schema huma builds inline from a `SchemaTransformer`; and
-  one whose component name, or that of a type on its cycle, the set binds to
-  another type or gives another schema, with the fix to rename the type. huma
-  walks no output type and the reflector describes any other self-holding field
-  with a component that refers to itself, so `type W struct{ L L }` and
+  receiver; one whose schema huma builds inline from a `SchemaTransformer`; one
+  whose component name, or that of a type on its cycle, the set binds to another
+  type or gives another schema, with the fix to rename the type; and one a
+  `SchemaProvider` asks for with an empty name hint, which gets the parameter
+  rule, whose inline schema has no `$ref` to end it. huma walks no output type
+  and the reflector describes any other self-holding field with a component that
+  refers to itself, so `type W struct{ L L }` and
   ``struct{ L L `json:"-"`; N int }`` register as that response body and are
   refused as a request body. The panic gives the reason of its side.
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
@@ -1169,12 +1171,12 @@ itself through slices, arrays, maps or pointers alone (an input or output field
 through `Register` with the bridge registry; in a response body through
 `Register` only where the reflector does not describe it: a pointer cycle, a
 pointer-receiver write method met by value, a `SchemaTransformer`, a component
-name the set binds to another type or gives another schema), a parameter tag the
-reflector refuses (through `Register`), `BridgeOf`/`operationAt` on a wrong
-document, library-component name conflicts. Errors (returned): `BuildInto`'s
-verify, clash, and wiring checks; `toHuma` on an unrepresentable type array
-(surfaced as a panic at wiring time for query-parameter and declared
-request-body schemas).
+name the set binds to another type or gives another schema, a `SchemaProvider`'s
+empty-hint ask), a parameter tag the reflector refuses (through `Register`),
+`BridgeOf`/`operationAt` on a wrong document, library-component name conflicts.
+Errors (returned): `BuildInto`'s verify, clash, and wiring checks; `toHuma` on
+an unrepresentable type array (surfaced as a panic at wiring time for
+query-parameter and declared request-body schemas).
 For a component, `Registry.schemaFor` converts on use and caches only a
 successful conversion: a struct-bound component (served typed) whose type array
 has no huma form panics on every validated request and every document fetch, and

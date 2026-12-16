@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"testing"
+	"time"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -56,6 +57,21 @@ type (
 		L SelfL
 	}
 )
+
+// SelfHintL and SelfHintSP ask for a self-holding type with an empty name
+// hint, huma's generic SchemaProvider pattern, which gets the parameter rule.
+type (
+	SelfHintL  struct{}
+	SelfHintSP struct{}
+)
+
+func (SelfHintL) Schema(r humav2.Registry) *humav2.Schema {
+	return &humav2.Schema{Type: humav2.TypeObject, Properties: map[string]*humav2.Schema{"l": r.Schema(reflect.TypeFor[SelfL](), true, "")}}
+}
+
+func (SelfHintSP) Schema(r humav2.Registry) *humav2.Schema {
+	return &humav2.Schema{Type: humav2.TypeObject, Properties: map[string]*humav2.Schema{"s": r.Schema(reflect.TypeFor[SelfSP](), true, "")}}
+}
 
 type SelfResolved struct {
 	L SelfL
@@ -525,6 +541,23 @@ func TestRegisterHeaderSelfHeld(t *testing.T) {
 			register(a)
 		})
 	}
+}
+
+// A self-holding container asked for with an empty name hint inside a
+// response body gets the parameter rule, which has no $ref to end it, so it
+// is refused with the fix; one on a SchemaProvider cycle keeps huma's answer.
+// The test runs in a child process, where unbounded recursion fails it.
+func TestSelfHeldEmptyHintInResponseBody(t *testing.T) {
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
+	a, _ := selfHeldAPI(t)
+	assertPanicsExactly(t, "adapters/huma: huma.SelfL holds itself: its elements reach huma.SelfL again through pointers, slices, arrays or maps "+
+		"with no struct between, which the bridge describes by the parameter rule for a Schema call with an empty name hint, with no $ref to end it; "+
+		"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element",
+		func() { registerGet(a, "/p", []SelfHintL{{}}) })
+	registerGet(a, "/sp", []SelfHintSP{{}})
 }
 
 // selfHeldAPI is an attached API whose reflector acknowledges acks.

@@ -299,7 +299,14 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 	if ir, ok := b.envelopeIR(t, hint); ok {
 		return b.answer(b.registerDerived(t, hint, ir), allowRef)
 	}
-	if b.response && !p.param {
+	if b.response && p.param {
+		// An empty hint inside a response body (a SchemaProvider asking for a
+		// type) gets the parameter rule, whose inline schema ignores write
+		// methods and has no $ref to end a cycle.
+		if again, ok := selfHeld(t); ok && again == t && !providerOnCycle(t) {
+			panic(selfHeldPanic(t.String(), t, "which the bridge describes by the parameter rule for a Schema call with an empty name hint, with no $ref to end it"))
+		}
+	} else if b.response {
 		if s, ok := b.heldContainer(orig, t, allowRef, p); ok {
 			return s
 		}
@@ -669,13 +676,8 @@ func (b *Registry) heldContainer(orig, t reflect.Type, allowRef bool, p pos) (*h
 	}
 	// The reflector ignores a SchemaProvider, so one anywhere on the cycle
 	// leaves t to the inline path, which stops at the provider.
-	for c := t; ; {
-		if c.Kind() != reflect.Pointer && (c.Implements(schemaProviderType) || reflect.PointerTo(c).Implements(schemaProviderType)) {
-			return nil, false
-		}
-		if c = c.Elem(); c == t {
-			break
-		}
+	if providerOnCycle(t) {
+		return nil, false
 	}
 	pt := reflect.PointerTo(t)
 	if t.Implements(schemaTransformerType) || pt.Implements(schemaTransformerType) {
@@ -699,6 +701,20 @@ func (b *Registry) heldContainer(orig, t reflect.Type, allowRef bool, p pos) (*h
 		return nullable(s), true
 	}
 	return wireNull(orig, s, p), true
+}
+
+// providerOnCycle reports whether a non-pointer type on the element cycle
+// of t, which selfHeld returns as its own, is a SchemaProvider, where huma's
+// inline schema stops.
+func providerOnCycle(t reflect.Type) bool {
+	for c := t; ; {
+		if c.Kind() != reflect.Pointer && (c.Implements(schemaProviderType) || reflect.PointerTo(c).Implements(schemaProviderType)) {
+			return true
+		}
+		if c = c.Elem(); c == t {
+			return false
+		}
+	}
 }
 
 // reflectHeld registers the components the reflector defines for a struct
