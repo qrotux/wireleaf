@@ -111,3 +111,99 @@ func TestNullTypeBesideRefIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// naNull declares null alone with a keyword that keeps it a definition, and
+// naCode a string enum that admits null.
+type (
+	naNull  struct{}
+	naCode  string
+	naOneOf struct{}
+	naNV    struct {
+		N naNull  `json:"n"`
+		V naOneOf `json:"v"`
+	}
+	naVN struct {
+		V naOneOf `json:"v"`
+		N naNull  `json:"n"`
+	}
+	naV struct {
+		V naOneOf `json:"v"`
+	}
+	naN struct {
+		N naNull `json:"n"`
+	}
+)
+
+func (naNull) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"null","maxLength":3}`), nil }
+func (naCode) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":["string","null"],"enum":["a","b"]}`), nil
+}
+func (naOneOf) JSONSchemaOneOf() []any { return []any{naNull{}, naCode("")} }
+
+// TestExposerNullArmEveryOrder pins that a JSONSchemaOneOf $ref arm to a
+// null-only definition is the null arm in every root and field order, whether
+// or not anything outside the arms reaches the definition, so the other arm's
+// reference to a definition that admits null stays unwrapped.
+func TestExposerNullArmEveryOrder(t *testing.T) {
+	limitStack(t)
+	reflector.DisableRootSort(t)
+	const (
+		ref    = `{"$ref":"#/components/schemas/`
+		code   = `"naCode":{"type":"string","enum":["a","b"]},`
+		shared = `"naNull":{"type":"null","enum":[null],"maxLength":3},` +
+			`"naOneOf":{"oneOf":[` + ref + `naNull"},` + ref + `naCode"}]}`
+		nv = `{"type":"object","properties":{"n":` + ref + `naNull"},"v":` + ref + `naOneOf"}},"required":["n","v"]}`
+		vn = `{"type":"object","properties":{"v":` + ref + `naOneOf"},"n":` + ref + `naNull"}},"required":["v","n"]}`
+		v  = `{"type":"object","properties":{"v":` + ref + `naOneOf"}},"required":["v"]}`
+		n  = `{"type":"object","properties":{"n":` + ref + `naNull"}},"required":["n"]}`
+	)
+	for _, c := range []struct {
+		roots []reflect.Type
+		want  string
+	}{
+		{roots(reflect.TypeFor[naNV]()), `{` + code + `"naNV":` + nv + `,` + shared + `}`},
+		{roots(reflect.TypeFor[naVN]()), `{` + code + shared + `,"naVN":` + vn + `}`},
+		{roots(reflect.TypeFor[naV]()), `{` + code + shared + `,"naV":` + v + `}`},
+		{roots(reflect.TypeFor[naV](), reflect.TypeFor[naN]()), `{` + code + `"naN":` + n + `,` + shared + `,"naV":` + v + `}`},
+		{roots(reflect.TypeFor[naNV](), reflect.TypeFor[naVN](), reflect.TypeFor[naV]()),
+			`{` + code + `"naNV":` + nv + `,` + shared + `,"naV":` + v + `,"naVN":` + vn + `}`},
+	} {
+		for _, rs := range permutations(c.roots) {
+			out, err := reflectWith(t, &reflector.Reflector{}, rs...)
+			if err != nil {
+				t.Fatalf("%v: %v", rs, err)
+			}
+			if got := jsonOf(t, out); got != c.want {
+				t.Errorf("%v:\n got  %s\n want %s", rs, got, c.want)
+			}
+		}
+	}
+}
+
+type (
+	naArmInt struct{}
+	naNot    struct{}
+	naTpl    struct {
+		A naArmInt `json:"a"`
+		N naNot    `json:"n"`
+	}
+)
+
+func (naArmInt) JSONSchemaOneOf() []any { return []any{naCode(""), 1} }
+func (naNot) JSONSchemaNot() any        { return naCode("") }
+
+// TestTemplateOnlyRefAdmitsNull pins that an arm or a not whose template is
+// the only reach of a definition that admits null wraps its reference: the
+// placing pass, not the census, builds that definition.
+func TestTemplateOnlyRefAdmitsNull(t *testing.T) {
+	const (
+		ref  = `{"$ref":"#/components/schemas/`
+		code = `{"anyOf":[` + ref + `naCode"},{"type":"null","enum":[null]}]}`
+		want = `{"naArmInt":{"oneOf":[` + code + `,{"type":"integer","format":"int64"}]},` +
+			`"naCode":{"type":"string","enum":["a","b"]},"naNot":{"type":"object","not":` + code + `},` +
+			`"naTpl":{"type":"object","properties":{"a":` + ref + `naArmInt"},"n":` + ref + `naNot"}},"required":["a","n"]}}`
+	)
+	if got := walkJSON(t, &reflector.Reflector{}, reflect.TypeFor[naTpl]()); got != want {
+		t.Errorf("\n got  %s\n want %s", got, want)
+	}
+}

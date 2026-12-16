@@ -6,7 +6,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/swaggest/jsonschema-go"
@@ -537,13 +536,46 @@ type dnArmHold[T any] struct {
 	V T         `json:"v"`
 }
 
-// dnArmLate reaches dnNullDef after the Preparer's combinator, so its $ref
-// arm to it does not count as the null arm (docs/reflector.md).
-type dnArmLate struct {
-	C dnCode           `json:"c"`
-	V dnPrepArmNullDef `json:"v"`
-	N dnNullDef        `json:"n"`
-}
+// dnArmLate, dnArmFirst and dnArmLatePlaced reach dnNullDef after the
+// Preparer's combinator, and dnArmFirst dnCode too; dnArmLatePlaced's template
+// arm makes the call take a placing pass.
+type (
+	dnArmLate struct {
+		C dnCode           `json:"c"`
+		V dnPrepArmNullDef `json:"v"`
+		N dnNullDef        `json:"n"`
+	}
+	dnArmFirst struct {
+		V dnPrepArmNullDef `json:"v"`
+		C dnCode           `json:"c"`
+		N dnNullDef        `json:"n"`
+	}
+	dnArmLatePlaced struct {
+		C dnCode           `json:"c"`
+		V dnPrepArmNullDef `json:"v"`
+		A *dnArm           `json:"a,omitempty"`
+		N dnNullDef        `json:"n"`
+	}
+)
+
+// The roots sort by name, so dnOrdAPrep is walked before dnOrdBNull and
+// dnOrdANull before dnOrdBPrep.
+type (
+	dnOrdAPrep struct {
+		C dnCode           `json:"c"`
+		V dnPrepArmNullDef `json:"v"`
+	}
+	dnOrdBNull struct {
+		N dnNullDef `json:"n"`
+	}
+	dnOrdANull struct {
+		N dnNullDef `json:"n"`
+	}
+	dnOrdBPrep struct {
+		C dnCode           `json:"c"`
+		V dnPrepArmNullDef `json:"v"`
+	}
+)
 
 type dnArmExposer struct{}
 
@@ -565,8 +597,7 @@ type (
 
 // TestNullArmOneOfValid pins that a oneOf with a null arm, inline in either
 // spelling or a reference to a null-only definition, leaves its other
-// reference unwrapped, so null matches exactly one arm. A Preparer's $ref arm
-// counts only when its definition is reached before the combinator.
+// reference unwrapped, so null matches exactly one arm, in every reach order.
 func TestNullArmOneOfValid(t *testing.T) {
 	const (
 		null    = `{"type":"null","enum":[null]}`
@@ -604,44 +635,152 @@ func TestNullArmOneOfValid(t *testing.T) {
 	}
 
 	t.Run("definition reached late", func(t *testing.T) {
-		root := reflect.TypeFor[dnArmLate]()
-		out, err := reflectWith(t, nil, root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantComponent(t, out, "dnPrepArmNullDef", `{"oneOf":[`+dnCodeNull+`,`+nullDef+`]}`)
-		err = validateDoc(&reflector.Reflector{}, root, []byte(`{"c":"a","n":null,"v":null}`))
-		if err == nil || !strings.Contains(err.Error(), "'oneOf' failed") {
-			t.Errorf("null at v: got %v, want a oneOf failure", err)
+		for _, root := range []reflect.Type{reflect.TypeFor[dnArmLate](), reflect.TypeFor[dnArmFirst](), reflect.TypeFor[dnArmLatePlaced]()} {
+			t.Run(root.Name(), func(t *testing.T) {
+				out, err := reflectWith(t, nil, root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantComponent(t, out, "dnPrepArmNullDef", `{"oneOf":[`+dnCodeRef+`,`+nullDef+`]}`)
+				r := &reflector.Reflector{}
+				for _, doc := range []string{`{"c":"a","n":null,"v":null}`, `{"c":"a","n":null,"v":"a"}`} {
+					if err := validateDoc(r, root, []byte(doc)); err != nil {
+						t.Errorf("%s: %v", doc, err)
+					}
+				}
+				if err := validateDoc(r, root, []byte(`{"c":"a","n":null,"v":"z"}`)); err == nil {
+					t.Errorf(`"z" validates at v`)
+				}
+			})
 		}
 	})
-	// An exposer's $ref arm to a null-only definition counts only when the
-	// definition is also reached outside that exposer's arms, in either order.
+	t.Run("root order", func(t *testing.T) {
+		prep := `{"$ref":"#/components/schemas/dnPrepArmNullDef"}`
+		shared := `"dnCode":` + dnCodeDef + `,"dnNullDef":{"type":"null","enum":[null],"maxLength":1},`
+		holders := `{"type":"object","properties":{"c":` + dnCodeRef + `,"v":` + prep + `},"required":["c","v"]}`
+		nulls := `{"type":"object","properties":{"n":` + nullDef + `},"required":["n"]}`
+		arms := `"dnPrepArmNullDef":{"oneOf":[` + dnCodeRef + `,` + nullDef + `]}`
+		for _, c := range []struct {
+			roots []reflect.Type
+			want  string
+		}{
+			{
+				[]reflect.Type{reflect.TypeFor[dnOrdAPrep](), reflect.TypeFor[dnOrdBNull]()},
+				`{` + shared + `"dnOrdAPrep":` + holders + `,"dnOrdBNull":` + nulls + `,` + arms + `}`,
+			},
+			{
+				[]reflect.Type{reflect.TypeFor[dnOrdANull](), reflect.TypeFor[dnOrdBPrep]()},
+				`{` + shared + `"dnOrdANull":` + nulls + `,"dnOrdBPrep":` + holders + `,` + arms + `}`,
+			},
+		} {
+			if got := walkJSON(t, nil, c.roots...); got != c.want {
+				t.Errorf("%v:\n got  %s\n want %s", c.roots, got, c.want)
+			}
+		}
+	})
+	// An exposer's $ref arm to a null-only definition counts whether or not
+	// anything outside its arms reaches the definition.
 	t.Run("exposer arm", func(t *testing.T) {
 		for _, c := range []struct {
-			root    reflect.Type
-			want    string
-			doc     string
-			failure bool
+			root reflect.Type
+			doc  string
 		}{
-			{reflect.TypeFor[dnExpHold](), `{"oneOf":[` + nullDef + `,` + dnCodeRef + `]}`, `{"n":null,"v":null}`, false},
-			{reflect.TypeFor[dnExpLate](), `{"oneOf":[` + nullDef + `,` + dnCodeRef + `]}`, `{"n":null,"v":null}`, false},
-			{reflect.TypeFor[dnExpOnly](), `{"oneOf":[` + nullDef + `,` + dnCodeNull + `]}`, `{"v":null}`, true},
+			{reflect.TypeFor[dnExpHold](), `{"n":null,"v":null}`},
+			{reflect.TypeFor[dnExpLate](), `{"n":null,"v":null}`},
+			{reflect.TypeFor[dnExpOnly](), `{"v":null}`},
 		} {
 			t.Run(c.root.Name(), func(t *testing.T) {
 				out, err := reflectWith(t, nil, c.root)
 				if err != nil {
 					t.Fatal(err)
 				}
-				wantComponent(t, out, "dnArmExposer", c.want)
-				err = validateDoc(&reflector.Reflector{}, c.root, []byte(c.doc))
-				switch {
-				case c.failure && (err == nil || !strings.Contains(err.Error(), "'oneOf' failed")):
-					t.Errorf("null at v: got %v, want a oneOf failure", err)
-				case !c.failure && err != nil:
+				wantComponent(t, out, "dnArmExposer", `{"oneOf":[`+nullDef+`,`+dnCodeRef+`]}`)
+				if err := validateDoc(&reflector.Reflector{}, c.root, []byte(c.doc)); err != nil {
 					t.Errorf("null at v: %v", err)
 				}
 			})
 		}
 	})
+}
+
+type dnPrepArmInt string
+
+func (dnPrepArmInt) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"type":"integer"}]}`), s)
+}
+
+// The roots sort by name, so dnIntAPrep is walked before dnIntBCode and
+// dnIntACode before dnIntBPrep.
+type (
+	dnIntCV struct {
+		C dnCode       `json:"c"`
+		V dnPrepArmInt `json:"v"`
+	}
+	dnIntVC struct {
+		V dnPrepArmInt `json:"v"`
+		C dnCode       `json:"c"`
+	}
+	dnIntOnly struct {
+		V dnPrepArmInt `json:"v"`
+	}
+	dnIntAPrep struct {
+		V dnPrepArmInt `json:"v"`
+	}
+	dnIntBCode struct {
+		C dnCode `json:"c"`
+	}
+	dnIntACode struct {
+		C dnCode `json:"c"`
+	}
+	dnIntBPrep struct {
+		V dnPrepArmInt `json:"v"`
+	}
+)
+
+// TestPreparerRefArmAdmitsNull pins that a Preparer's $ref arm to a definition
+// that admits null is widened whenever the call reaches the named type,
+// before or after the Preparer, and left alone when the call never does.
+func TestPreparerRefArmAdmitsNull(t *testing.T) {
+	const (
+		prep    = `{"$ref":"#/components/schemas/dnPrepArmInt"}`
+		widened = `"dnPrepArmInt":{"oneOf":[` + dnCodeNull + `,{"type":"integer"}]}`
+		both    = `{"type":"object","properties":{"c":` + dnCodeRef + `,"v":` + prep + `},"required":["c","v"]}`
+		vc      = `{"type":"object","properties":{"v":` + prep + `,"c":` + dnCodeRef + `},"required":["v","c"]}`
+		onlyV   = `{"type":"object","properties":{"v":` + prep + `},"required":["v"]}`
+		onlyC   = `{"type":"object","properties":{"c":` + dnCodeRef + `},"required":["c"]}`
+	)
+	for _, c := range []struct {
+		roots []reflect.Type
+		want  string
+	}{
+		{[]reflect.Type{reflect.TypeFor[dnIntCV]()}, `{"dnCode":` + dnCodeDef + `,"dnIntCV":` + both + `,` + widened + `}`},
+		{[]reflect.Type{reflect.TypeFor[dnIntVC]()}, `{"dnCode":` + dnCodeDef + `,"dnIntVC":` + vc + `,` + widened + `}`},
+		{
+			[]reflect.Type{reflect.TypeFor[dnIntAPrep](), reflect.TypeFor[dnIntBCode]()},
+			`{"dnCode":` + dnCodeDef + `,"dnIntAPrep":` + onlyV + `,"dnIntBCode":` + onlyC + `,` + widened + `}`,
+		},
+		{
+			[]reflect.Type{reflect.TypeFor[dnIntACode](), reflect.TypeFor[dnIntBPrep]()},
+			`{"dnCode":` + dnCodeDef + `,"dnIntACode":` + onlyC + `,"dnIntBPrep":` + onlyV + `,` + widened + `}`,
+		},
+		{
+			[]reflect.Type{reflect.TypeFor[dnIntOnly]()},
+			`{"dnIntOnly":` + onlyV + `,"dnPrepArmInt":{"oneOf":[` + dnCodeRef + `,{"type":"integer"}]}}`,
+		},
+	} {
+		if got := walkJSON(t, nil, c.roots...); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.roots, got, c.want)
+		}
+	}
+	r := &reflector.Reflector{}
+	for _, root := range []reflect.Type{reflect.TypeFor[dnIntCV](), reflect.TypeFor[dnIntVC]()} {
+		for _, doc := range []string{`{"c":"a","v":null}`, `{"c":"a","v":"a"}`, `{"c":"a","v":1}`} {
+			if err := validateDoc(r, root, []byte(doc)); err != nil {
+				t.Errorf("%v %s: %v", root, doc, err)
+			}
+		}
+		if err := validateDoc(r, root, []byte(`{"c":"a","v":"z"}`)); err == nil {
+			t.Errorf(`%v: "z" validates at v`, root)
+		}
+	}
 }

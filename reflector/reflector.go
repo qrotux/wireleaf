@@ -138,12 +138,57 @@ func (w *walker) isNullArm(n *apidoc.IRNode) bool {
 	if n.Kind != apidoc.KindRef {
 		return nullOnly(n)
 	}
+	return w.namedNull(n.Ref, true)
+}
+
+// nullAsk is an answer a by-name judgement gave: whether the definition named
+// name is null-only (only) or admits null.
+type nullAsk struct {
+	name         string
+	only, answer bool
+}
+
+// namedNull judges the definition a $ref names, null-only or admitting null,
+// against the finished run when there is one, and records the answer.
+func (w *walker) namedNull(name string, only bool) bool {
+	src := w
+	if w.finished != nil {
+		src = w.finished
+	}
+	v := src.nullFact(name, only)
+	w.asked[nullAsk{name, only, v}] = true
+	return v
+}
+
+func (w *walker) nullFact(name string, only bool) bool {
 	for t, d := range w.defs {
-		if w.name(t) == n.Ref && d.fail == nil && d.own != nil && nullOnly(d.own) {
+		if w.name(t) == name && (only && nullOnlyDef(d) || !only && w.admitsNull(t)) {
 			return true
 		}
 	}
 	return false
+}
+
+// answersHeld reports that every by-name judgement of the run answered as its
+// finished definitions do.
+func (w *walker) answersHeld() bool {
+	for a := range w.asked {
+		if w.nullFact(a.name, a.only) != a.answer {
+			return false
+		}
+	}
+	return true
+}
+
+// nullOnlyDef reports a definition whose schema admits null alone. A type
+// placed from its value reaches has no own form; the form placed is its
+// component.
+func nullOnlyDef(d *definition) bool {
+	n := d.own
+	if n == nil {
+		n = d.node
+	}
+	return d.fail == nil && n != nil && nullOnly(n)
 }
 
 func nullOnly(n *apidoc.IRNode) bool {

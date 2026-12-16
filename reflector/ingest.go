@@ -697,15 +697,10 @@ func (w *walker) typelessArm(n *apidoc.IRNode) bool {
 
 // refNullByName is refNull for a reference read back by its component name.
 func (w *walker) refNullByName(n *apidoc.IRNode) *apidoc.IRNode {
-	if n.Kind != apidoc.KindRef {
+	if n.Kind != apidoc.KindRef || !w.namedNull(n.Ref, false) {
 		return n
 	}
-	for t := range w.defs {
-		if w.name(t) == n.Ref && w.admitsNull(t) {
-			return apidoc.Nullable(n)
-		}
-	}
-	return n
+	return apidoc.Nullable(n)
 }
 
 // ingestAnnotations copies the validation and annotation keywords onto n.

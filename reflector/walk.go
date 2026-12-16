@@ -107,6 +107,11 @@ type walker struct {
 	// formTypes holds the JSON types of the form each reference the census
 	// writes for a value reach stands for, which its field's tags are judged by.
 	formTypes map[*apidoc.IRNode][]string
+	// finished is an earlier run of this pass, whose definitions every by-name
+	// judgement of a $ref reads; without it the judgement reads the
+	// definitions built so far. asked holds each answer given.
+	finished *walker
+	asked    map[nullAsk]bool
 }
 
 // inlineReach is an InlineJSONSchema type being built inline, with the size of
@@ -173,6 +178,7 @@ func (w *walker) reset() {
 	w.diffs = map[reflect.Type]bool{}
 	w.cycles = map[reflect.Type]bool{}
 	w.formTypes = map[*apidoc.IRNode][]string{}
+	w.asked = map[nullAsk]bool{}
 }
 
 // sortRoots is turned off only by tests, to see an order dependence the sort
@@ -202,14 +208,15 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	calls := map[callKey]callResult{}
 	promoted := map[reflect.Type]bool{}
 	for {
-		census := r.newWalker(overrides, calls, nil, subs)
-		census.promoted = promoted
-		out, err, final := census.run(r, types)
+		newCensus := func() *walker {
+			census := r.newWalker(overrides, calls, nil, subs)
+			census.promoted = promoted
+			return census
+		}
+		census, out, err, final := r.pass(types, newCensus)
 		for len(census.cycles) > 0 {
 			maps.Copy(promoted, census.cycles)
-			census = r.newWalker(overrides, calls, nil, subs)
-			census.promoted = promoted
-			out, err, final = census.run(r, types)
+			census, out, err, final = r.pass(types, newCensus)
 		}
 		if census.refused != nil {
 			return nil, census.refused
@@ -226,9 +233,11 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		if !census.facts.placed() {
 			return out, err
 		}
-		w := r.newWalker(overrides, calls, census.facts, subs)
-		w.promoted = promoted
-		out, err, _ = w.run(r, types)
+		w, out, err, _ := r.pass(types, func() *walker {
+			w := r.newWalker(overrides, calls, census.facts, subs)
+			w.promoted = promoted
+			return w
+		})
 		// Inline types that alone close a nested map value's cycle become
 		// definitions, as on a cycle of inline types, and the call is walked
 		// again.
@@ -242,6 +251,24 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 			return out, err
 		}
 	}
+}
+
+// pass runs a walk newPass makes and, when a by-name judgement of a $ref
+// answered otherwise than the finished definitions do, a new one that reads
+// them. An answer only decides whether a reference inside a form is wrapped,
+// while a definition's null facts come from its own top-level type, so the
+// second run agrees, short of a Preparer that rewrites its type from the arms
+// it is handed, and is the last.
+func (r *Reflector) pass(types []reflect.Type, newPass func() *walker) (w *walker, out map[string]*apidoc.IRNode, err error, final bool) {
+	w = newPass()
+	out, err, final = w.run(r, types)
+	if !final && !w.answersHeld() {
+		done := w
+		w = newPass()
+		w.finished = done
+		out, err, final = w.run(r, types)
+	}
+	return w, out, err, final
 }
 
 // rootKey orders the roots: by package path, then by the type's spelling,
