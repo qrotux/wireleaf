@@ -2,6 +2,7 @@ package huma
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"strings"
@@ -238,6 +239,53 @@ func TestCodecContainerUnacknowledged(t *testing.T) {
 	registerGet(a, "/l", CodecListPJ{})
 	registerGet(a, "/a", CodecArrPJ{})
 	registerGet(a, "/m", map[string]CodecMapPJ{})
+}
+
+// JSON writers of their Go shape whose elements encoding/json reads
+// otherwise than it writes them (CodecIntU, CodecPE), and one whose element
+// writes JSON of its own (CodecStatus).
+type (
+	CodecListJU []CodecIntU
+	CodecMapJPE map[string]CodecPE
+	CodecListJS []CodecStatus
+)
+
+func (l CodecListJU) MarshalJSON() ([]byte, error) { return json.Marshal([]CodecIntU(l)) }
+func (m CodecMapJPE) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]CodecPE(m)) }
+func (l CodecListJS) MarshalJSON() ([]byte, error) { return json.Marshal([]CodecStatus(l)) }
+
+// An acknowledged JSON writer container on the response side of Register is
+// not refused for an element encoding/json reads otherwise than it writes,
+// which the bridge does not check there: its elements are described as the
+// same elements are without the writer, the wire validates, and the caller's
+// Marshalers stay as they are. An element with an unacknowledged JSON writer
+// is still refused.
+func TestCodecContainerElementsByWrites(t *testing.T) {
+	acks := map[reflect.Type]bool{reflect.TypeFor[CodecListJU](): true, reflect.TypeFor[CodecMapJPE](): true, reflect.TypeFor[CodecListJS](): true}
+	r := &reflector.Reflector{Marshalers: acks}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(r)))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	registerGet(a, "/ju", CodecListJU{1, 2})
+	registerGet(a, "/u", []CodecIntU{1, 2})
+	registerGet(a, "/jpe", CodecMapJPE{"k": 3})
+	registerGet(a, "/pe", map[string]CodecPE{"k": 3})
+	assertPanicsWith(t, "adapters/huma: describing huma.CodecListJS: reflector: unacknowledged marshalers: 1 type(s)", func() {
+		registerGet(a, "/js", CodecListJS{1})
+	})
+	for path, want := range map[string]string{
+		"/ju":  `{"items":` + int64Rule + `,"type":"array"}`,
+		"/u":   `{"items":` + int64Rule + `,"type":["array","null"]}`,
+		"/jpe": `{"additionalProperties":` + uint8Rule + `,"type":"object"}`,
+		"/pe":  `{"additionalProperties":` + uint8Rule + `,"type":["object","null"]}`,
+	} {
+		if schema, _ := servedWire(t, h, path); schema != want {
+			t.Errorf("GET %s: response schema %s, want %s", path, schema, want)
+		}
+	}
+	if len(acks) != 3 {
+		t.Errorf("the caller's Marshalers = %v, want the three acknowledgements alone", acks)
+	}
 }
 
 // Types read through a pointer-receiver UnmarshalText with no write method,

@@ -387,25 +387,30 @@ a JSON marshaler (`MarshalJSON`, or `MarshalJSONTo` on Go 1.27's default
 `encoding/json`) only once the reflector accepts it (an unmarshal-only codec,
 `SchemaProvider` or `SchemaTransformer` type keeps huma's answer, except an
 unmarshal-only codec in the bodies of an operation `wfhuma.Register` registers,
-below). A slice, array or map its own visible write method writes admits `null`
-only behind a pointer, since `encoding/json` calls the method on a nil one,
-whatever `huma.DefaultArrayNullable` says (`type Tags []string` with a value
-`MarshalText` is `{"type":"string"}`, `*Tags` `{"type":["string","null"]}`). A
-pointer-receiver method counts only where `encoding/json` can take the value's
-address, as in the reflector: in a slice element, behind a pointer, and in an
-array element where its array can, never in a top-level response body or a map
-value, so a `type PE uint8` with `(*PE).MarshalText` is `{"type":"string"}`
-items in `[]PE` and in `[][2]PE`, but the integer rule as a response body, a map
-value and the items of a response body `[2]PE`; without an `UnmarshalText` such
-a type cannot be sent in a request body where it is a string, because
-`encoding/json` reads only a number into it. The request body of an operation
-`wfhuma.Register` registers is addressable at every depth: huma decodes it into
-an addressable field, and `encoding/json` decodes a map value into an
-addressable temporary. huma's `Registry.Schema` call does not say which body it
-asks for, so `Register` tells the bridge `I`'s and `O`'s `Body` types for the
-duration of the registration. There a scalar or byte type is what
-`encoding/json` reads, whatever its write methods: the plain string for a type
-with `UnmarshalText` and no JSON read method (`UnmarshalJSON`, or
+below). In the response body of such an operation, which is not read, the
+reflector's reports on the elements of a JSON marshaler container for being read
+otherwise than written are not applied: with a `*reflector.Reflector` the bridge
+acknowledges those element types in a copy of it for that check, never one with
+a JSON write method, nor a pointer text writer where the reflector assumes it
+addressable (a `[N]T` element). A slice, array or map its own visible write
+method writes admits `null` only behind a pointer, since `encoding/json` calls
+the method on a nil one, whatever `huma.DefaultArrayNullable` says
+(`type Tags []string` with a value `MarshalText` is `{"type":"string"}`, `*Tags`
+`{"type":["string","null"]}`). A pointer-receiver method counts only where
+`encoding/json` can take the value's address, as in the reflector: in a slice
+element, behind a pointer, and in an array element where its array can, never in
+a top-level response body or a map value, so a `type PE uint8` with
+`(*PE).MarshalText` is `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but
+the integer rule as a response body, a map value and the items of a response
+body `[2]PE`; without an `UnmarshalText` such a type cannot be sent in a request
+body where it is a string, because `encoding/json` reads only a number into it.
+The request body of an operation `wfhuma.Register` registers is addressable at
+every depth: huma decodes it into an addressable field, and `encoding/json`
+decodes a map value into an addressable temporary. huma's `Registry.Schema` call
+does not say which body it asks for, so `Register` tells the bridge `I`'s and
+`O`'s `Body` types for the duration of the registration. There a scalar or byte
+type is what `encoding/json` reads, whatever its write methods: the plain string
+for a type with `UnmarshalText` and no JSON read method (`UnmarshalJSON`, or
 `UnmarshalJSONFrom` where `encoding/json` is backed by `encoding/json/v2`), its
 kind for a type with no read method, and the rule above for a type with a JSON
 read method, which `encoding/json` calls ahead of `UnmarshalText`, so such a
@@ -622,16 +627,19 @@ Contracts and gotchas:
   `encoding/json` calls at its position writes whole, is not walked into and
   keeps that answer. A JSON write method needs the acknowledgement in
   `Reflector.Marshalers` the reflector asks for, as it does inline. One with
-  `UnmarshalText` and no write method needs none: `encoding/json` writes its Go
-  shape and a response is not read, so with a `*reflector.Reflector` the bridge
-  acknowledges such types on the cycle in a copy of it for this one call,
-  leaving the caller's `Marshalers` as they are; another `apidoc.Reflector` gets
-  no such acknowledgement. It still panics there where nothing describes it: a
-  cycle no named slice, array or map closes (`type P *P`, `type Q *[]Q`), which
-  the reflector cannot dereference, as the body, along its container chain or as
-  a field `encoding/json` writes (`struct{ P P }`); a container whose write
-  method needs a pointer, met by value (the body, a map value, an element of an
-  array held by value), where `encoding/json` writes its elements while the
+  `UnmarshalText` and no write method needs none, and neither does a member that
+  writes text through a pointer and is met only where `encoding/json` cannot
+  call it (`type A map[string]B; type B map[string]A`, `(*B).MarshalText` and
+  `(*B).UnmarshalText`): `encoding/json` writes their Go shape and a response is
+  not read, so with a `*reflector.Reflector` the bridge acknowledges such types
+  on the cycle in a copy of it for this one call, leaving the caller's
+  `Marshalers` as they are; another `apidoc.Reflector` gets no such
+  acknowledgement. It still panics there where nothing describes it: a cycle no
+  named slice, array or map closes (`type P *P`, `type Q *[]Q`), which the
+  reflector cannot dereference, as the body, along its container chain or as a
+  field `encoding/json` writes (`struct{ P P }`); a container whose write method
+  needs a pointer, met by value (the body, a map value, an element of an array
+  held by value), where `encoding/json` writes its elements while the
   reflector's component describes the method's bytes, with the fix to hold it
   through a pointer there (`Body *L`, `map[K]*L`) or give the method a value
   receiver; one whose schema huma builds inline from a `SchemaTransformer`; one

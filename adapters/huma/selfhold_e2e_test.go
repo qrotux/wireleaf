@@ -50,6 +50,8 @@ type (
 	SelfSPB     []SelfSPA
 	SelfPA      []SelfPB
 	SelfPB      []SelfPA
+	SelfMA3     map[string]SelfMB3
+	SelfMB3     map[string]SelfMA3
 	SelfWEmb    struct {
 		X SelfW
 	}
@@ -106,6 +108,9 @@ func (SelfST) TransformSchema(_ humav2.Registry, s *humav2.Schema) *humav2.Schem
 func (SelfSPB) Schema(humav2.Registry) *humav2.Schema { return &humav2.Schema{Type: humav2.TypeArray} }
 
 func (*SelfStr) String() string { return "s" }
+
+func (*SelfMB3) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (*SelfMB3) UnmarshalText([]byte) error   { return nil }
 
 // selfHeldFix is the end of the panic for a registration through entry: only
 // the bridge's Register tells the bridge which body huma asks for, so only
@@ -670,6 +675,24 @@ func TestSelfHeldTextUnmarshalerResponseBody(t *testing.T) {
 	checkServed(t, h, "/utext-nil", `{"anyOf":[{"$ref":"#/components/schemas/SelfUText"},{"enum":[null],"type":"null"}]}`, `null`)
 	if len(acks) != 0 || len(r.Marshalers) != 0 {
 		t.Errorf("the caller's Marshalers = %v, want it left empty", r.Marshalers)
+	}
+}
+
+// A self-holding map cycle whose member writes text through a pointer, which
+// encoding/json never calls on a map value, registers with no acknowledgement:
+// the member is written as the map it is, as the reflector describes it, and
+// only read through UnmarshalText, which a response is not.
+func TestSelfHeldPointerTextMemberResponseBody(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	acks := map[reflect.Type]bool{}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(&reflector.Reflector{Marshalers: acks})))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	registerGet(a, "/ma", SelfMA3{"a": {"b": {}}})
+	checkServed(t, h, "/ma", `{"anyOf":[{"$ref":"#/components/schemas/SelfMA3"},{"enum":[null],"type":"null"}]}`, `{"a":{"b":{}}}`)
+	if len(acks) != 0 {
+		t.Errorf("the caller's Marshalers = %v, want it left empty", acks)
 	}
 }
 

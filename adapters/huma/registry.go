@@ -703,6 +703,45 @@ func (b *Registry) heldContainer(orig, t reflect.Type, allowRef bool, p pos) (*h
 	return wireNull(orig, s, p), true
 }
 
+// responseReflector is the reflector for a response holder struct{ V v }:
+// when it is a *reflector.Reflector, a copy that also acknowledges the types
+// on v's element chain the reflector reports only for being read otherwise
+// than written, since a response is not read. Such a type has no JSON write
+// method, so no report of what it writes is hidden, and an acknowledgement
+// changes no description. A pointer text writer is acknowledged only where no
+// reach assumes it addressable (v itself, an array's element by way of it),
+// where the reflector reports what it writes. The caller's Marshalers stay as
+// they are.
+func (b *Registry) responseReflector(v reflect.Type) apidoc.Reflector {
+	rr, ok := b.r.(*reflector.Reflector)
+	if !ok || rr == nil {
+		return b.r
+	}
+	cp := *rr
+	cp.Marshalers = maps.Clone(rr.Marshalers)
+	if cp.Marshalers == nil {
+		cp.Marshalers = map[reflect.Type]bool{}
+	}
+	seen := map[reflect.Type]bool{}
+	for c, assumed := v, true; !seen[c]; {
+		seen[c] = true
+		if cc := jsonshape.CodecOf(c); c.Kind() != reflect.Pointer && (jsonReader(cc) || cc.UnmarshalText != jsonshape.NoMethod) {
+			if w := cc.Writer(true); w == jsonshape.NoWriter || w == jsonshape.TextWriter && cc.Writer(false) == jsonshape.NoWriter && !assumed {
+				cp.Marshalers[c] = true
+			}
+		}
+		switch c.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Map:
+			assumed = false
+		case reflect.Array:
+		default:
+			return &cp
+		}
+		c = c.Elem()
+	}
+	return &cp
+}
+
 // providerOnCycle reports whether a non-pointer type on the element cycle
 // of t, which selfHeld returns as its own, is a SchemaProvider, where huma's
 // inline schema stops.
@@ -729,24 +768,7 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 	for c := t; !cycle[c]; c = c.Elem() {
 		cycle[c] = true
 	}
-	r := b.r
-	if rr, ok := b.r.(*reflector.Reflector); ok && rr != nil {
-		// encoding/json writes the Go shape of a type with UnmarshalText and
-		// no write method, which the reflector describes once acknowledged; it
-		// refuses it for the read mismatch only, and a response is not read.
-		// The copy keeps the caller's acknowledgements as they are.
-		cp := *rr
-		cp.Marshalers = maps.Clone(rr.Marshalers)
-		for c := range cycle {
-			if cc := jsonshape.CodecOf(c); c.Kind() != reflect.Pointer && cc == readMethods(cc) && cc.UnmarshalText != jsonshape.NoMethod {
-				if cp.Marshalers == nil {
-					cp.Marshalers = map[reflect.Type]bool{}
-				}
-				cp.Marshalers[c] = true
-			}
-		}
-		r = &cp
-	}
+	r := b.responseReflector(t)
 	comps, err := r.ReflectComponents([]reflect.Type{hold}, overrides)
 	if err != nil {
 		panic(fmt.Sprintf("adapters/huma: describing %v: %v", t, err))
@@ -963,7 +985,11 @@ func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 		hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: orig, Tag: `json:"v"`}})
 		overrides := b.c.TypeNames()
 		overrides[hold] = "wireleaf-hold"
-		if _, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
+		r := b.r
+		if b.response {
+			r = b.responseReflector(orig)
+		}
+		if _, err := r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
 			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 		}
 	}
