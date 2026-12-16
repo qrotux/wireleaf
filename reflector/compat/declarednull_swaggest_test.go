@@ -545,6 +545,24 @@ type dnArmLate struct {
 	N dnNullDef        `json:"n"`
 }
 
+type dnArmExposer struct{}
+
+func (dnArmExposer) JSONSchemaOneOf() []any { return []any{dnNullDef{}, dnCode("")} }
+
+type (
+	dnExpHold struct {
+		N dnNullDef    `json:"n"`
+		V dnArmExposer `json:"v"`
+	}
+	dnExpLate struct {
+		V dnArmExposer `json:"v"`
+		N dnNullDef    `json:"n"`
+	}
+	dnExpOnly struct {
+		V dnArmExposer `json:"v"`
+	}
+)
+
 // TestNullArmOneOfValid pins that a oneOf with a null arm, inline in either
 // spelling or a reference to a null-only definition, leaves its other
 // reference unwrapped, so null matches exactly one arm. A Preparer's $ref arm
@@ -595,6 +613,35 @@ func TestNullArmOneOfValid(t *testing.T) {
 		err = validateDoc(&reflector.Reflector{}, root, []byte(`{"c":"a","n":null,"v":null}`))
 		if err == nil || !strings.Contains(err.Error(), "'oneOf' failed") {
 			t.Errorf("null at v: got %v, want a oneOf failure", err)
+		}
+	})
+	// An exposer's $ref arm to a null-only definition counts only when the
+	// definition is also reached outside that exposer's arms, in either order.
+	t.Run("exposer arm", func(t *testing.T) {
+		for _, c := range []struct {
+			root    reflect.Type
+			want    string
+			doc     string
+			failure bool
+		}{
+			{reflect.TypeFor[dnExpHold](), `{"oneOf":[` + nullDef + `,` + dnCodeRef + `]}`, `{"n":null,"v":null}`, false},
+			{reflect.TypeFor[dnExpLate](), `{"oneOf":[` + nullDef + `,` + dnCodeRef + `]}`, `{"n":null,"v":null}`, false},
+			{reflect.TypeFor[dnExpOnly](), `{"oneOf":[` + nullDef + `,` + dnCodeNull + `]}`, `{"v":null}`, true},
+		} {
+			t.Run(c.root.Name(), func(t *testing.T) {
+				out, err := reflectWith(t, nil, c.root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantComponent(t, out, "dnArmExposer", c.want)
+				err = validateDoc(&reflector.Reflector{}, c.root, []byte(c.doc))
+				switch {
+				case c.failure && (err == nil || !strings.Contains(err.Error(), "'oneOf' failed")):
+					t.Errorf("null at v: got %v, want a oneOf failure", err)
+				case !c.failure && err != nil:
+					t.Errorf("null at v: %v", err)
+				}
+			})
 		}
 	})
 }

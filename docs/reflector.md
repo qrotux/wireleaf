@@ -221,9 +221,12 @@ declared schema, which belongs to that declaration (spell
 a combinator that already has a null arm, which would then match null twice:
 an inline `{"type":"null"}` arm in either spelling, or a `$ref` arm to a
 null-only definition. A `$ref` arm that a Preparer writes counts only when its
-definition is reached before the combinator; otherwise another `$ref` arm to a
-definition that admits null is still widened and null matches both, so the
-result depends on reach order (field order, and the other roots). A type reached only as a root, and any
+definition is reached before the combinator, and one that a `JSONSchemaOneOf`,
+`JSONSchemaAnyOf` or `JSONSchemaAllOf` exposer returns counts only when the
+definition is also reached outside that exposer's arms, in either order;
+otherwise another `$ref` arm to a definition that admits null is still widened
+and null matches both, so the result depends on reach order (field order, and
+the other roots). A type reached only as a root, and any
 reference to the component from outside the reflector, see the definition
 without null. The declaration is read on a zero value, so a schema method that
 cannot run on one (it panics or fails there) gets no reference-level null. A
