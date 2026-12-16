@@ -604,6 +604,11 @@ Contracts and gotchas:
   parameter search and its resolver search without asking the registry
   about it, so an operation registered through `humav2.Register` directly
   cannot be protected there: it hangs inside huma.
+  The same holds for an output field other than `Body` and `Status`
+  (`struct{ X L; Body int }`, embedded, `json:"-"` or `hidden:"true"`
+  included), which huma's search for response headers follows without end:
+  `wfhuma.Register` refuses it naming the field, and `humav2.Register`
+  directly stays unprotected.
   In the response body of an operation `wfhuma.Register` registers, a named
   slice, array or map on such a cycle is described by the component the
   reflector defines for it when a struct field holds it, whose `$ref` ends the

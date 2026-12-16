@@ -53,6 +53,11 @@ type SelfResolved struct {
 
 func (*SelfResolved) Resolve(humav2.Context) []error { return nil }
 
+type (
+	SelfWs []SelfW
+	selfWs []SelfW
+)
+
 func (SelfText) MarshalText() ([]byte, error)     { return []byte("t"), nil }
 func (*SelfPtrText) MarshalText() ([]byte, error) { return []byte("t"), nil }
 func (*SelfPtrMap) MarshalText() ([]byte, error)  { return []byte("t"), nil }
@@ -331,6 +336,96 @@ func TestRegisterInputSelfHeld(t *testing.T) {
 			H    string `header:"h"`
 			Body SelfTree
 		}](put),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			register(a)
+		})
+	}
+}
+
+// registerOutput registers a GET with output O through the bridge's Register.
+func registerOutput[O any](a *API) {
+	Register(a, humav2.Operation{OperationID: "get", Method: http.MethodGet, Path: "/b"},
+		func(context.Context, *struct{}) (*O, error) { return new(O), nil })
+}
+
+// Register refuses an output field huma's header search follows without end,
+// which without the check hangs inside huma, and registers the fields that
+// search skips, a struct-ended recursion and a self-holding Body.
+func TestRegisterOutputSelfHeld(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	const (
+		reach = " holds itself: its elements reach huma."
+		fix   = " again through pointers, slices, arrays or maps with no struct between, " +
+			"which huma's search of a response's fields for headers never leaves; " +
+			"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+	)
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"field": {registerOutput[struct {
+			X    SelfL
+			Body int
+		}], "field X of struct { X huma.SelfL; Body int }, of type huma.SelfL," + reach + "SelfL"},
+		"element": {registerOutput[struct {
+			X    []SelfL
+			Body int
+		}], "huma.SelfL, reached from field X of struct { X []huma.SelfL; Body int }, of type []huma.SelfL," + reach + "SelfL"},
+		"embedded": {registerOutput[struct {
+			SelfW
+			Body int
+		}], "field L of huma.SelfW, of type huma.SelfL," + reach + "SelfL"},
+		"embedded container": {registerOutput[struct {
+			SelfL
+			Body int
+		}], "field SelfL of struct { huma.SelfL; Body int }, of type huma.SelfL," + reach + "SelfL"},
+		"embedded container of structs": {registerOutput[struct {
+			SelfWs
+			Body int
+		}], "field L of huma.SelfW, of type huma.SelfL," + reach + "SelfL"},
+		"skipped field": {registerOutput[struct {
+			X    SelfL `json:"-"`
+			Body int
+		}], `field X of struct { X huma.SelfL "json:\"-\""; Body int }, of type huma.SelfL,` + reach + "SelfL"},
+		"hidden field": {registerOutput[struct {
+			X    SelfL `hidden:"true"`
+			Body int
+		}], `field X of struct { X huma.SelfL "hidden:\"true\""; Body int }, of type huma.SelfL,` + reach + "SelfL"},
+		"pointer": {registerOutput[struct {
+			X    SelfP
+			Body int
+		}], "field X of struct { X huma.SelfP; Body int }, of type huma.SelfP," + reach + "SelfP"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			assertPanicsWith(t, "adapters/huma: "+c.want+fix, func() { c.register(a) })
+		})
+	}
+	for name, register := range map[string]func(*API){
+		"unexported": registerOutput[struct {
+			x    SelfL
+			Body int
+		}],
+		"interface": registerOutput[struct {
+			X    any
+			Body int
+		}],
+		"unexported embedded": registerOutput[struct {
+			selfWs
+			Body int
+		}],
+		"tree": registerOutput[struct {
+			X    SelfTree
+			Kids []SelfTree
+			Body int
+		}],
+		"self-holding body": registerOutput[struct {
+			H    string `header:"h"`
+			Body SelfL
+		}],
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := paramTagAPI(t)

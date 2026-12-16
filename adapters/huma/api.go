@@ -315,6 +315,7 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			// describes, so a self-holding field elsewhere hangs it before
 			// Schema could refuse it.
 			b.assertNotSelfHeld(reflect.TypeFor[I](), false)
+			checkHeaders(reflect.TypeFor[O]())
 			if err := b.checkParams(reflect.TypeFor[I]()); err != nil {
 				panic(err.Error())
 			}
@@ -423,6 +424,39 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 		"%s, which the reflector describes once Reflector.Marshalers acknowledges %s, "+
 		"or give the method a value receiver (a value-receiver MarshalJSON still needs that acknowledgement)",
 		t, f.Type, fix, name))
+}
+
+// checkHeaders panics on a field of out that huma's search for response
+// headers never leaves: findHeaders reads every exported field but Status and
+// Body, the fields of a struct an embedded field reaches through containers
+// included, and its baseType loops on a field whose elements reach a type
+// again with no struct between. It does not enter a named field's struct.
+func checkHeaders(out reflect.Type) {
+	seen := map[reflect.Type]bool{}
+	var walk func(reflect.Type)
+	walk = func(t reflect.Type) {
+		for k := t.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = t.Kind() {
+			t = t.Elem()
+		}
+		if t.Kind() != reflect.Struct || seen[t] {
+			return
+		}
+		seen[t] = true
+		for i := range t.NumField() {
+			f := t.Field(i)
+			if !f.IsExported() || f.Name == "Status" || f.Name == "Body" {
+				continue
+			}
+			if again, ok := selfHeld(f.Type); ok {
+				panic(selfHeldPanic(selfHeldWhat(f.Type, again, fmt.Sprintf("field %s of %v", f.Name, t)), again,
+					"which huma's search of a response's fields for headers never leaves"))
+			}
+			if f.Anonymous {
+				walk(f.Type)
+			}
+		}
+	}
+	walk(out)
 }
 
 // checkBound walks t and panics on a Node[W] wrapper no Bind registered:

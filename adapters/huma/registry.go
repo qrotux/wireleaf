@@ -600,14 +600,7 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 			}
 		}
 		if ok {
-			what := cur.String()
-			if field != "" {
-				what = fmt.Sprintf("%s, of type %v,", field, cur)
-			}
-			if again != cur {
-				what = fmt.Sprintf("%v, reached from %s", again, strings.TrimSuffix(what, ",")+",")
-			}
-			panic(selfHeldPanic(what, again, why))
+			panic(selfHeldPanic(selfHeldWhat(cur, again, field), again, why))
 		}
 		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
 			cur = cur.Elem()
@@ -633,6 +626,19 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
 	for s := range seen {
 		b.notSelfHeld[heldSide{s, response}] = true
 	}
+}
+
+// selfHeldWhat names cur, held by field when field is set, whose elements
+// reach again a second time.
+func selfHeldWhat(cur, again reflect.Type, field string) string {
+	what := cur.String()
+	if field != "" {
+		what = fmt.Sprintf("%s, of type %v,", field, cur)
+	}
+	if again != cur {
+		what = fmt.Sprintf("%v, reached from %s", again, strings.TrimSuffix(what, ",")+",")
+	}
+	return what
 }
 
 // selfHeldPanic is the refusal of what, whose elements reach again a second

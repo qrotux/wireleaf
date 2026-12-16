@@ -931,7 +931,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   to the whole input type before calling huma, so a field that is neither
   the body nor a parameter (`struct{ X L; Body int }`) panics too, naming the
   field; through `humav2.Register` directly huma hangs on such a field before
-  it asks the bridge anything, so that path cannot be protected. In the
+  it asks the bridge anything, so that path cannot be protected. A
+  self-holding output field other than `Body` and `Status`, which huma's
+  search for response headers never leaves, is refused, and left
+  unprotected through `humav2.Register`, the same way. In the
   response body of an operation `wfhuma.Register` registers, a named slice, array or map on such a cycle is
   described by the component the reflector defines for it, whose `$ref` ends
   the recursion, and struct fields are left to the reflector, which describes
