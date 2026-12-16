@@ -1002,29 +1002,45 @@ func TestTemplateValueBesideMapValues(t *testing.T) {
 			})
 		})
 	}
-	// Both values are written with p as adP's fields, the form adCA's
-	// component gives p.
+	// Each template value and each holder with a populated map is written
+	// with p as adP's fields, the form the type's component gives p.
+	for _, c := range []struct {
+		holder      reflect.Type
+		name, typ   string
+		tpl, hold   any
+		value       any
+		wTpl, wHold string
+	}{
+		{val, "adCVValHold", "adCA",
+			adCVTpl{V: adCB{A: adCA{M: map[string]adCB{"k": {}}}}}, adCVValHold{M: map[string]adCA{"k": {M: map[string]adCB{"j": {}}}}}, adCA{},
+			`{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}`, `{"m":{"k":{"p":{"X":0},"m":{"j":{"a":{"p":{"X":0},"m":null}}}}},"arm":{}}`},
+		{reflect.TypeFor[adCVAHold](), "adCVAHold", "adCA",
+			adCVTpl{V: adCA{}}, adCVAHold{M: map[string]adCB{"k": {A: adCA{M: map[string]adCB{"j": {}}}}}}, adCA{},
+			`{"v":{"p":{"X":0},"m":null}}`, `{"m":{"k":{"a":{"p":{"X":0},"m":{"j":{"a":{"p":{"X":0},"m":null}}}}}},"arm":{}}`},
+		{reflect.TypeFor[adQVHold](), "adQVHold", "adQ",
+			adCVTpl{V: adQ{M: map[string]adQ{"k": {}}}}, adQVHold{M: map[string]adQ{"k": {M: map[string]adQ{"j": {}}}}}, adQ{M: map[string]adQ{"k": {}}},
+			`{"v":{"p":{"X":0},"m":{"k":{"p":{"X":0},"m":null}}}}`, `{"m":{"k":{"p":{"X":0},"m":{"j":{"p":{"X":0},"m":null}}}},"arm":{}}`},
+	} {
+		out, err := reflectWith(t, r, c.holder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonOf(t, c.tpl); got != c.wTpl {
+			t.Errorf("%s template wire:\n got  %s\n want %s", c.name, got, c.wTpl)
+		}
+		if got := jsonOf(t, c.hold); got != c.wHold {
+			t.Errorf("%s wire:\n got  %s\n want %s", c.name, got, c.wHold)
+		}
+		checkWireAgrees(t, out[c.typ], c.value)
+		checkWireAgrees(t, out[c.name], c.hold)
+		if got := jsonOf(t, out[c.typ].Props[0].Schema); got != adObjX {
+			t.Errorf("%s %s.p:\n got  %s\n want %s", c.name, c.typ, got, adObjX)
+		}
+	}
+	// adCB's component admits the template value of adCVValHold.
 	out, err := reflectWith(t, r, val)
 	if err != nil {
 		t.Fatal(err)
 	}
-	inTpl := adCVTpl{V: adCB{A: adCA{M: map[string]adCB{"k": {}}}}}
-	inMap := adCVValHold{M: map[string]adCA{"k": {M: map[string]adCB{"j": {}}}}}
-	for _, c := range []struct {
-		v    any
-		want string
-	}{
-		{inTpl, `{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}`},
-		{inMap, `{"m":{"k":{"p":{"X":0},"m":{"j":{"a":{"p":{"X":0},"m":null}}}}},"arm":{}}`},
-	} {
-		if got := jsonOf(t, c.v); got != c.want {
-			t.Errorf("wire:\n got  %s\n want %s", got, c.want)
-		}
-	}
-	checkWireAgrees(t, out["adCB"], inTpl.V)
-	checkWireAgrees(t, out["adCA"], inMap.M["k"])
-	checkWireAgrees(t, out["adCVValHold"], inMap)
-	if got := jsonOf(t, out["adCA"].Props[0].Schema); got != adObjX {
-		t.Errorf("adCA.p:\n got  %s\n want %s", got, adObjX)
-	}
+	checkWireAgrees(t, out["adCB"], adCB{A: adCA{M: map[string]adCB{"k": {}}}})
 }
