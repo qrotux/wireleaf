@@ -696,7 +696,9 @@ blank `_` field's prefixed keys are refused whatever the object holds: it
 sets the object's own keywords only, so `default`, `const`, `enum`, `doc` and
 any key under `items.` or `additionalProperties.` are an error there, while
 `description`, `title`, the other scalar keywords, `additionalProperties`,
-`example` and `examples` apply to the object.
+`example` and `examples` are judged by the object: a `minimum` there is a
+"does not apply to an object" error, an `example:"null"` a value of another
+type.
 
 A `default`, `const`, `example`, `examples` or `enum` value is read by the
 node's JSON type and must be of it; on an integer node of a sized Go integer
@@ -726,8 +728,20 @@ otherwise.
   <an integer>, the JSON type the field is written as`, `<v>` the value's
   JSON text, or the tag's text quoted when no type of the node reads it;
 - an integer value outside the kind's range, a bound tag outside it on the
-  `float64` the document writes, or a number beyond a `float32`:
-  `reflector: <path>: tag <k> value <v> is out of range for <int8>`;
+  `float64` the document writes, or a number beyond a `float32` or a
+  `float64` (`default:"1e400"`): `reflector: <path>: tag <k> value <v> is
+  out of range for <int8>`;
+- a null `default` or `const` where null is admitted or on a node with no
+  type: `reflector: <path>: tag <k> value null is not supported: a null
+  default or const cannot be written; drop the tag`;
+- an `enum` listing two values JSON writes alike, `0` and `-0` included:
+  `reflector: <path>: tag <k> lists <v> twice`; an `enum` that is `[]` or
+  `null`: `reflector: <path>: tag <k> lists no values`;
+- a count below zero: `reflector: <path>: tag <k> value <v> is negative; a
+  count takes a non-negative integer`; a `multipleOf` at or below zero:
+  `reflector: <path>: tag <k> value <v> is not positive`; a number keyword
+  that is `NaN` or infinite: `reflector: <path>: tag <k> value <v> is not a
+  finite number`, `<v>` the tag's text in each;
 - on a node written as an integer only, a `format` tag that names no integer
   format within the kind's range: `reflector: <path>: tag <k> value "<v>" is
   not an integer format within the range of <int8>; use <int8>`.
@@ -1182,16 +1196,15 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   besides the name: a target that is not a valid component name is refused
   at the field (`reflector: <path>: tag ref: apidoc: invalid component name
   "bad name": …`, wrapping `apidoc.ErrInvalidComponentName`, see "Errors").
-  There is no conflict check beyond an
-  `enum` tag beside it, no guard against a value that already reflects to a
-  component. As under `component`,
-  the `$ref` keeps only the field's annotations, plus the keywords the field's
-  tags set: what the replaced type derives (an integer kind's format and
-  bounds, a byte slice's base64 `contentEncoding`, `time.Time`'s `date-time`)
-  goes. `ref:"X"` on an `int8` is a bare `$ref`; `maximum:"5"` or
-  `format:"int8"` beside it stays. The supported way to
-  point a field at a named component is `component`; combining both on one
-  field is an error. A `$ref` the reflector does not produce itself (this tag,
+  There is no conflict check beyond an `enum` tag beside it, no guard
+  against a value that already reflects to a component. Like `component`,
+  the `$ref` keeps the field's annotations; unlike it, it also keeps the
+  keywords the field's tags set. What the replaced type derives (an integer
+  kind's format and bounds, a byte slice's base64 `contentEncoding`,
+  `time.Time`'s `date-time`) goes: `ref:"X"` on an `int8` is a bare `$ref`,
+  while `maximum:"5"` or `format:"int8"` beside it stays. The supported way
+  to point a field at a named component is `component`; combining both on
+  one field is an error. A `$ref` the reflector does not produce itself (this tag,
   or one a Preparer writes) is wrapped as nullable only when the same call also
   reaches the named type, so the holder can reflect differently in two calls,
   which the huma bridge refuses as a re-registration.
