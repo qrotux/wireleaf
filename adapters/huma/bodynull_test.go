@@ -619,3 +619,44 @@ func TestNamedBodyHoldsMapValueForm(t *testing.T) {
 		t.Errorf("PUT /m %s = %d: %s", b, r.Code, r.Body.String())
 	}
 }
+
+// BodyPtrTextArr writes its text only through a pointer receiver.
+type BodyPtrTextArr [2]int
+
+func (*BodyPtrTextArr) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+// TestTopLevelBodyPointerMethod pins that huma writes a response body from a
+// copy of the output field (huma.go Register: vo.Field(outBodyIndex).Interface()),
+// which encoding/json cannot take the address of: a write method with a
+// pointer receiver is not called, so the body is its kind with the null its
+// value writes. Behind a pointer the method writes it.
+func TestTopLevelBodyPointerMethod(t *testing.T) {
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyNullPtrCodec](): true}
+	api := func() humatest.TestAPI {
+		_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
+		return api
+	}
+	ints := `{"items":{"format":"int64","type":"integer"},"type":["array","null"]}`
+	arr := `{"items":{"format":"int64","type":"integer"},"maxItems":2,"minItems":2,"type":"array"}`
+	for _, c := range []struct {
+		name         string
+		get          func(humatest.TestAPI) (string, string)
+		schema, wire string
+	}{
+		{"BodyNullPtrCodec", func(a humatest.TestAPI) (string, string) { return getWire(t, a, "/s", BodyNullPtrCodec{1}) }, ints, `[1]`},
+		{"nil BodyNullPtrCodec", func(a humatest.TestAPI) (string, string) { return getWire(t, a, "/n", BodyNullPtrCodec(nil)) }, ints, `null`},
+		{"BodyPtrTextArr", func(a humatest.TestAPI) (string, string) { return getWire(t, a, "/a", BodyPtrTextArr{1, 2}) }, arr, `[1,2]`},
+		{"CodecPB", func(a humatest.TestAPI) (string, string) { return getWire(t, a, "/b", CodecPB{1, 2}) },
+			`{"contentEncoding":"base64","type":["string","null"]}`, `"AQI="`},
+		{"nil CodecPB", func(a humatest.TestAPI) (string, string) { return getWire(t, a, "/bn", CodecPB(nil)) },
+			`{"contentEncoding":"base64","type":["string","null"]}`, `null`},
+		{"CodecPE", func(a humatest.TestAPI) (string, string) { return getWire(t, a, "/e", CodecPE(3)) }, uint8Rule, `3`},
+		{"*CodecPE", func(a humatest.TestAPI) (string, string) { v := CodecPE(3); return getWire(t, a, "/pe", &v) },
+			`{"type":["string","null"]}`, `"eee"`},
+	} {
+		schema, wire := c.get(api())
+		if schema != c.schema || wire != c.wire {
+			t.Errorf("%s body = %s writing %s, want %s writing %s", c.name, schema, wire, c.schema, c.wire)
+		}
+	}
+}

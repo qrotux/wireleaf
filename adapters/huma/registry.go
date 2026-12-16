@@ -180,9 +180,11 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 
 // pos is where huma's own path meets a type. addressable is whether
 // encoding/json can call a pointer-receiver method there: never for a
-// top-level body or a map value, always for a slice element or a value behind
-// a pointer, as its array for an array element. A parameter is parsed by huma
-// from its kind, and encoding/json never reads it.
+// top-level body, which huma marshals from a copy of the output field
+// (huma.go:1284, vo.Field(outBodyIndex).Interface()), or a map value, always
+// for a slice element or a value behind a pointer, as its array for an array
+// element. A parameter is parsed by huma from its kind, and encoding/json
+// never reads it.
 type pos struct{ addressable, param bool }
 
 // schema is Schema at p, with step 2 skipped unless substitute is set.
