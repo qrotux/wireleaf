@@ -612,7 +612,7 @@ func (w *walker) mapRecursive(t reflect.Type) bool {
 	seen := map[state]bool{}
 	var walk func(u reflect.Type, addressable bool) bool
 	walk = func(u reflect.Type, addressable bool) bool {
-		if cyclePointer(u) {
+		if _, ok := derefLoops(u); ok {
 			// Nothing else is reachable from it, and the walk refuses it.
 			return false
 		}

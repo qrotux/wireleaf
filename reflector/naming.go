@@ -17,7 +17,7 @@ import (
 // instantiation (Page[pkg.Leaf] is PageLeaf), or "" for an unnamed type or a
 // pointer cycle such as type P *P.
 func ComponentName(t reflect.Type) string {
-	if cyclePointer(t) {
+	if _, ok := derefLoops(t); ok {
 		return ""
 	}
 	t = apidoc.DerefType(t)

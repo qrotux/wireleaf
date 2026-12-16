@@ -161,8 +161,8 @@ func liftNull(v apidoc.Verdict) apidoc.Verdict {
 
 // substituteIn is the substitute of t given the normalized consumer entries.
 func substituteIn(subs map[reflect.Type]Substitute, t reflect.Type) (Substitute, bool) {
-	if cyclePointer(t) {
-		s, ok := subs[t]
+	if c, ok := derefLoops(t); ok {
+		s, ok := subs[c]
 		return s, ok
 	}
 	t = apidoc.DerefType(t)
@@ -193,9 +193,16 @@ func normalizeSubstitutes(m map[reflect.Type]Substitute) (out map[reflect.Type]S
 	out = make(map[reflect.Type]Substitute, len(m))
 	depth := make(map[reflect.Type]int, len(m))
 	for k, s := range m {
-		// A cycle key stays as given, for the validation to refuse.
-		t, n := k, 0
-		if !cyclePointer(k) {
+		// A cycle key, which DerefType cannot normalize, is keyed by its
+		// cycle's first named type, at the depth of the steps to it, for the
+		// validation to refuse.
+		var t reflect.Type
+		n := 0
+		if c, ok := derefLoops(k); ok {
+			for t = k; t != c; t = t.Elem() {
+				n++
+			}
+		} else {
 			t = apidoc.DerefType(k)
 			if k != nil {
 				n = pointers(k)
@@ -238,12 +245,12 @@ func (r *Reflector) substitutes() (map[reflect.Type]Substitute, error) {
 // substituteFault is why the entry of k is refused, "" when it is not.
 func substituteFault(subs map[reflect.Type]Substitute, k reflect.Type, dup bool) string {
 	as := subs[k].As
+	_, loops := derefLoops(k)
 	switch {
 	case dup:
 		return "given twice through pointers with different entries"
-	case cyclePointer(k):
-		c, _ := pointerCycle(k)
-		return fmt.Sprintf("the key reaches %s, which reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type", substituteName(c))
+	case loops:
+		return "the key reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type"
 	case k == nil || k.Name() == "" || k.Kind() == reflect.Interface:
 		return "the key must be a named, non-interface type"
 	case as == nil:

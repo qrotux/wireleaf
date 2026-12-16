@@ -103,8 +103,7 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 	var refused error
 	first := ""
 	for _, t := range types {
-		if err := rootCycle(t); err != nil {
-			c, _ := pointerCycle(t)
+		if c, err := rootCycle(t); err != nil {
 			if key := c.PkgPath() + " " + t.String(); refused == nil || key < first {
 				refused, first = err, key
 			}
@@ -186,7 +185,7 @@ func Reflect[T any]() apidoc.Schema {
 func ReflectType(t reflect.Type) apidoc.Schema { return reflectOne(t) }
 
 func reflectOne(orig reflect.Type) apidoc.Schema {
-	if err := rootCycle(orig); err != nil {
+	if _, err := rootCycle(orig); err != nil {
 		panic(fmt.Sprintf("reflector: Reflect[%v]: %v", orig, err))
 	}
 	t := apidoc.DerefType(orig)

@@ -222,17 +222,15 @@ func TestPointerCycleIgnoredField(t *testing.T) {
 func TestPointerCycleSubstitutes(t *testing.T) {
 	limitStack(t)
 	const pkg = "github.com/qrotux/wireleaf/reflector_test."
-	reaches := func(name string) string {
-		return "the key reaches " + name + ", which reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type"
-	}
+	const loops = "the key reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type"
 	cases := []struct {
 		name    string
 		key, as reflect.Type
 		want    string
 	}{
-		{"PKey", reflect.TypeFor[pcP](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcP]: " + reaches(pkg+"pcP")},
-		{"PtrPKey", reflect.TypeFor[*pcP](), reflect.TypeFor[string](), "reflector: Substitutes[*reflector_test.pcP]: " + reaches(pkg+"pcP")},
-		{"QKey", reflect.TypeFor[pcQ](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcQ]: " + reaches(pkg+"pcQ")},
+		{"PKey", reflect.TypeFor[pcP](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcP]: " + loops},
+		{"PtrPKey", reflect.TypeFor[*pcP](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcP]: " + loops},
+		{"QKey", reflect.TypeFor[pcQ](), reflect.TypeFor[string](), "reflector: Substitutes[" + pkg + "pcQ]: " + loops},
 		{"PAs", reflect.TypeFor[pcKey](), reflect.TypeFor[pcP](), "reflector: Substitutes[" + pkg + "pcKey]: As " + pkg + "pcP is a pointer; describe a null with Null"},
 	}
 	for _, c := range cases {
@@ -244,14 +242,26 @@ func TestPointerCycleSubstitutes(t *testing.T) {
 			}
 		})
 	}
+	// P and *P name one key, as T and *T do.
+	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[pcP]():  {As: reflect.TypeFor[string]()},
+		reflect.TypeFor[*pcP](): {As: reflect.TypeFor[int]()},
+	}}
+	_, err := r.ReflectComponents([]reflect.Type{reflect.TypeFor[pcIgnored]()}, nil)
+	if want := "reflector: Substitutes[" + pkg + "pcP]: given twice through pointers with different entries"; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
 	entry := reflector.Substitute{As: reflect.TypeFor[string]()}
-	for _, key := range []reflect.Type{reflect.TypeFor[pcP](), reflect.TypeFor[*pcP]()} {
+	keys := []reflect.Type{reflect.TypeFor[pcP](), reflect.TypeFor[*pcP]()}
+	for _, key := range keys {
 		if s, ok := (&reflector.Reflector{}).SubstituteOf(key); ok {
 			t.Errorf("SubstituteOf(%v) with no entry = %+v, true", key, s)
 		}
 		r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{key: entry}}
-		if s, ok := r.SubstituteOf(key); !ok || s != entry {
-			t.Errorf("SubstituteOf(%v) = %+v, %t, want its entry", key, s, ok)
+		for _, asked := range keys {
+			if s, ok := r.SubstituteOf(asked); !ok || s != entry {
+				t.Errorf("SubstituteOf(%v) under the key %v = %+v, %t, want its entry", asked, key, s, ok)
+			}
 		}
 	}
 }

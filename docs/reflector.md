@@ -100,7 +100,8 @@ func ComponentName(t reflect.Type) string
   pointers: its `Substitutes` entry, else its row of the built-in table unless
   `t` declares its own schema (see "Substitutes"). It does not validate
   `Substitutes`, and a nil receiver has the built-in table only; a pointer
-  cycle (`type P *P`) is looked up as given, not dereferenced. The huma bridge
+  cycle (`type P *P`) is looked up by the first named type on its cycle, not
+  dereferenced. The huma bridge
   calls it to follow the reflector's substitutes.
 
 The zero value `&reflector.Reflector{}` is ready to use and stateless between
@@ -745,8 +746,9 @@ replace the enum or a Preparer runs: they own the final schema.
 
 `Substitutes` is checked once per `ReflectComponents` call, before the walk.
 Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
-after its pointers, named as in "Marshaler check"; when several entries are
-refused, the error names the first by that name. The last three rows, a key
+after its pointers, or for a pointer cycle the first named type on the cycle
+(`P` for a `P` or `*P` key, `type P *P`), named as in "Marshaler check"; when
+several entries are refused, the error names the first by that name. The last three rows, a key
 requested as a root, a `,string` option and an inline `As` holding its key,
 are not part of that check: the walk raises them where it meets them. The
 `,string` option's error is `reflector: <path>: Substitutes[<K>]: …`, a
@@ -754,7 +756,7 @@ are not part of that check: the walk raises them where it meets them. The
 
 | Input | Error | Fix |
 | --- | --- | --- |
-| a key that is a pointer cycle (`type P *P`, `*P`, `type Q *[]Q`), which `apidoc.DerefType` cannot normalize; `<C>` is the first named type on the cycle, named as `<K>` is | `the key reaches <C>, which reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type` | key a named, non-pointer type |
+| a key that is a pointer cycle (`type P *P`, `*P`, `type Q *[]Q`), which `apidoc.DerefType` cannot normalize; `P` and `*P` name one key, as `T` and `*T` do | `the key reaches itself through pointers and unnamed slices, arrays or maps only, so no named type is left to describe; key a named, non-pointer type` | key a named, non-pointer type |
 | a key that is unnamed (`[]string`) or an interface | `the key must be a named, non-interface type` | key a named, non-interface type |
 | a nil `As` | `As is nil` | set `As` |
 | `As` equal to the key | `As is the key itself` | drop the entry |
