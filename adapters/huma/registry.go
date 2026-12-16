@@ -193,9 +193,9 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 		s := b.schema(t, allowRef, hint, true, p)
 		if t == b.respBody && !sameSchema(s, b.schema(t, allowRef, hint, true, pos{})) {
 			panic(fmt.Sprintf("adapters/huma: %v is both the request and the response body of the operation, "+
-				"and encoding/json reads the request body through pointer-receiver methods but writes the response body, "+
-				"which huma marshals from a copy, without them, so one schema cannot describe both; "+
-				"declare one of the two fields as Body *%s, or give the methods value receivers", t, typeName(t)))
+				"and encoding/json reads the request body and writes the response body, which huma marshals from a copy, "+
+				"in different forms, so one schema cannot describe both; "+
+				"declare one of the two fields as Body *%s, or give the type matching read and write methods with value receivers", t, typeName(t)))
 		}
 		return s
 	}

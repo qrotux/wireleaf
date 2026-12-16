@@ -863,7 +863,7 @@ func TestSharedBodyPointerMethodPanics(t *testing.T) {
 				return &struct{ Body CodecPE }{Body: in.Body}, nil
 			})
 	})
-	assertPanicsWith(t, "declare one of the two fields as Body *CodecPE, or give the methods value receivers", func() {
+	assertPanicsWith(t, "declare one of the two fields as Body *CodecPE, or give the type matching read and write methods with value receivers", func() {
 		Register(a, humav2.Operation{OperationID: "post-b2", Method: http.MethodPost, Path: "/b2"},
 			func(_ context.Context, in *struct{ Body CodecPE }) (*struct{ Body CodecPE }, error) {
 				return &struct{ Body CodecPE }{Body: in.Body}, nil
@@ -879,6 +879,40 @@ func TestSharedBodyPointerMethodPanics(t *testing.T) {
 		func(context.Context, *struct{ Body CodecPE }) (*struct{}, error) { return nil, nil })
 	if s := servedRequest(t, h, "/d", `3`); s != uint8Rule {
 		t.Errorf("CodecPE request body through humav2.Register = %s, want %s", s, uint8Rule)
+	}
+}
+
+// ZLevel writes text through a value receiver and has no read method, so
+// encoding/json reads it as an integer and writes it as a string.
+type ZLevel int
+
+func (l ZLevel) MarshalText() ([]byte, error) { return []byte(strings.Repeat("z", int(l))), nil }
+
+// TestSharedBodyWithoutPointerMethodsPanics pins that the shared-body panic
+// does not blame pointer receivers when the type has none, and that a pointer
+// request body beside a value response body registers and serves.
+func TestSharedBodyWithoutPointerMethodsPanics(t *testing.T) {
+	a, h := ptrCodecAPI(t, false)
+	for _, want := range []string{
+		"adapters/huma: huma.ZLevel is both the request and the response body",
+		"encoding/json reads the request body and writes the response body, which huma marshals from a copy, in different forms",
+		"declare one of the two fields as Body *ZLevel, or give the type matching read and write methods with value receivers",
+	} {
+		assertPanicsWith(t, want, func() {
+			Register(a, humav2.Operation{OperationID: "post-z", Method: http.MethodPost, Path: "/z"},
+				func(_ context.Context, in *struct{ Body ZLevel }) (*struct{ Body ZLevel }, error) {
+					return &struct{ Body ZLevel }{Body: in.Body}, nil
+				})
+		})
+	}
+	var got *ZLevel
+	Register(a, humav2.Operation{OperationID: "post-zp", Method: http.MethodPost, Path: "/zp"},
+		func(_ context.Context, in *struct{ Body *ZLevel }) (*struct{ Body ZLevel }, error) {
+			got = in.Body
+			return &struct{ Body ZLevel }{Body: *in.Body}, nil
+		})
+	if r := h.Post("/zp", strings.NewReader(`2`)); !isSuccess(r.Code) || got == nil || *got != 2 || r.Body.String() != `"zz"` {
+		t.Errorf(`POST /zp 2 = %d writing %s, want 2xx writing "zz"`, r.Code, r.Body.String())
 	}
 }
 

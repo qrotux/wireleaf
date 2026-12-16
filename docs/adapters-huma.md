@@ -409,9 +409,12 @@ struct reached inside a request body is its shared component, described as
 the reflector describes it, so a map field inside it keeps the reflector's map
 value rule. When one type is both the request and the response body of an
 operation and the two forms differ, `Register` panics with
-`adapters/huma: <T> is both the request and the response body of the operation, …`;
-declare one of the two fields as `Body *T`, or give the methods value
-receivers. A request body registered through `humav2.Register` directly is met
+`adapters/huma: <T> is both the request and the response body of the operation, …`,
+because `encoding/json` reads the request body and writes the response body
+(which huma marshals from a copy) in different forms, so one schema cannot
+describe both, as for a `ZLevel int` with a value `MarshalText` and no read
+method; declare one of the two fields as `Body *T`, or give the type matching
+read and write methods with value receivers. A request body registered through `humav2.Register` directly is met
 as a response body is (see the parameter tag bullet below). A parameter keeps
 its kind with the integer rule whatever its methods, since huma parses it by
 kind and `encoding/json` never reads it, and an `http.Cookie` parameter is
