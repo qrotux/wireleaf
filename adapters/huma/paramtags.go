@@ -22,10 +22,10 @@ var (
 		"readOnly", "writeOnly", "deprecated"}
 )
 
-// CheckParams reports the first parameter field of the input struct in whose
-// tags the reflector refuses, as Register checks them. Call it before
-// humav2.Register, which applies the tags unchecked; it reads the component
-// set as it stands at the call.
+// CheckParams returns what Register panics with, as an error, for the first
+// parameter field of in whose tags the reflector refuses, or nil. Call it
+// before humav2.Register, which applies the tags unchecked; it reads the
+// component set as it stands at the call.
 func (b *Registry) CheckParams(in reflect.Type) error {
 	if b == nil {
 		return errors.New("adapters/huma: CheckParams on a nil *Registry")
@@ -36,9 +36,8 @@ func (b *Registry) CheckParams(in reflect.Type) error {
 	return b.checkParams(in)
 }
 
-// checkParams returns the reflector's error for the first parameter field of
-// the input struct in, found as huma's findParams finds them, whose tags it
-// refuses, as huma would apply them unchecked to the parameter schema.
+// checkParams walks the parameter fields of in as huma's findParams finds
+// them and returns the first refusal from checkParam.
 func (b *Registry) checkParams(in reflect.Type) error {
 	seen := map[reflect.Type]bool{}
 	var walk func(reflect.Type) error

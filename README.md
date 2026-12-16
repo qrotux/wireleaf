@@ -342,7 +342,7 @@ wfhuma.Register(a, humav2.Operation{
 
 `wfhuma.WithConfig(wfhuma.WithReflector(r))` hands one reflector, for example with a custom `NullabilityPolicy`, to the graph emission and to every body schema. `wfhuma.WithConfig(wfhuma.WithErrorType(reflect.TypeFor[AppError]()))` names the application's error type `Error`, and `Errors(...)` documents whatever `huma.NewError` returns (huma's `ErrorModel` as `application/problem+json` on stock huma).
 
-A service without a graph can use the doc layer alone: `NewConfig` with `WithReflector` and `WithErrorType`, `Op` and huma's own `Register`. huma applies parameter tags unchecked there; `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` before the register call, or in a test loop over the input types, returns the reflector's refusal as an error. The setup order and a code sketch are in [docs/adapters-huma.md](docs/adapters-huma.md#without-a-graph).
+A service without a graph can use the doc layer alone: `NewConfig` with `WithReflector` and `WithErrorType`, `Op` and huma's own `Register`. huma applies parameter tags unchecked there; `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` before the register call, or in a test loop over the input types, returns the reflector's refusal as an error; the loop checks against the final component set, where a parameter type a later operation binds is checked as its `$ref`. The setup order and a code sketch are in [docs/adapters-huma.md](docs/adapters-huma.md#without-a-graph).
 
 `listBooksInput` embeds `wfhuma.ListQuery`; `book.Inputs()` documents the list
 parameters from the node's declaration and `book.List` enforces the same one,

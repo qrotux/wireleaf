@@ -162,7 +162,9 @@ runs the check `Register` runs on a graph service and returns the reflector's
 refusal as an error, so `Loose int8` tagged `query:"x" maximum:"1000"` is
 caught before huma documents `maximum: 1000`. It reads the component set as
 it stands, so call it after the bindings, before the register call or in a
-test that loops over the input types:
+test that loops over the input types; the loop checks against the final
+component set, where a parameter type a later operation binds is checked as
+its `$ref`:
 
 ```go
 if err := wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[GetNoteInput]()); err != nil {
@@ -638,7 +640,8 @@ loudly:
 - `Registry.CheckParams(in)` runs the same check on the input type `in`
   (pointers dereferenced) and returns the first refusal as an error with
   `Register`'s panic text instead of panicking; the error unwraps to the
-  reflector's own, so `errors.As` finds its `*reflector.PathError`. A nil
+  reflector's own, so `errors.As` finds a `*reflector.PathError` when the
+  reflector returned one. A nil
   `*Registry` returns `adapters/huma: CheckParams on a nil *Registry`, and an
   `in` that is not a struct, `nil` included, returns
   `adapters/huma: CheckParams: input <in> is not a struct`, as huma requires
