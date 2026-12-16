@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 	"github.com/qrotux/wireleaf/jsonshape"
 )
 
@@ -70,11 +71,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		switch {
 		case decodedKeys[k] || !in.raw && (k == "writeOnly" || k == "deprecated"):
 		case strings.HasPrefix(k, "x-"):
-			v, err := w.refsInDocument(m[k], path, in)
-			if err != nil {
-				return nil, err
-			}
-			ext[k] = v
+			ext[k] = m[k]
 		default:
 			return nil, pathErrorf(path, "keyword %q is outside the typed IR", k)
 		}
@@ -679,12 +676,12 @@ func refErr(ref, path string, in ingestion) error {
 		in.owner, ref, form)
 }
 
-// refsInDocument moves every "$ref" of a decoded JSON value into the
-// document's form, refusing the first, in sorted order, that names no
-// component.
+// refsInDocument moves every "$ref" at a schema position of a decoded JSON
+// schema into the document's form, refusing the first, in sorted order, that
+// names no component.
 func (w *walker) refsInDocument(v any, path string, in ingestion) (any, error) {
 	var bad []string
-	out := refsIn(v, func(ref string) string {
+	out := schemaref.Rewrite(v, func(ref string) string {
 		name, ok := w.refName(ref, in)
 		if !ok {
 			bad = append(bad, ref)
@@ -695,27 +692,4 @@ func (w *walker) refsInDocument(v any, path string, in ingestion) (any, error) {
 		return nil, refErr(slices.Min(bad), path, in)
 	}
 	return out, nil
-}
-
-// refsIn rewrites every "$ref" string of a decoded JSON value.
-func refsIn(v any, rewrite func(string) string) any {
-	switch t := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(t))
-		for k, sub := range t {
-			if s, ok := sub.(string); ok && k == "$ref" {
-				out[k] = rewrite(s)
-				continue
-			}
-			out[k] = refsIn(sub, rewrite)
-		}
-		return out
-	case []any:
-		out := make([]any, len(t))
-		for i, sub := range t {
-			out[i] = refsIn(sub, rewrite)
-		}
-		return out
-	}
-	return v
 }

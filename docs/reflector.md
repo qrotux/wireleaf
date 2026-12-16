@@ -583,9 +583,9 @@ addressable reach is checked in both forms.
   `{"type":["integer","null"],"enum":[1,2,null],"format":"int64"}`, and
   `Level`, written as a string, gives `["1","2"]`. An `enum` tag on a field or
   element written as a `$ref`, by its type or by a `ref` tag, is an error: the
-  definition's own values stand. `x-…` keys go into IR Extensions (any `$ref`
-  inside an extension value is rewritten into document coordinates so the
-  dangling-ref check sees it); a non-`x-` unmatched key is an error.
+  definition's own values stand. `x-…` keys go into IR Extensions as
+  declared: an extension value is data, so a `$ref` inside it is neither
+  rewritten nor checked; a non-`x-` unmatched key is an error.
   `doc:"…"` is accepted as an alias of `description:"…"` (huma's dialect), so
   wire types, bodies and input structs share one tag; both present with
   different text is a reflection error, at any prefix (`items.doc` beside
@@ -952,8 +952,9 @@ map-value cycle of a type with another form, where no component would cut it
 types, so that the nested map value has a component to refer to.
 
 A declaration is read from its JSON bytes, so the user's value is never edited.
-A Preparer receives `T`'s own schema, with no `required` list and references as
-`#/definitions/<component name>`; its result is read back by `T`'s fields, so a
+A Preparer receives `T`'s own schema, with no `required` list and references at
+schema positions as `#/definitions/<component name>` (a `$ref` inside data such
+as an `x-` value is handed over as declared); its result is read back by `T`'s fields, so a
 property it adds that matches no field is dropped and `required` stays the
 policy's. On an integer kind that input already holds the kind's `format` and,
 for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
@@ -963,7 +964,8 @@ value the Preparer sets that differs from the kind's (`maximum: 100` on an
 An array `[N]T` likewise hands over its `minItems`/`maxItems`, which are
 removed when the result no longer admits `array`.
 
-A `$ref` a declaration or a Preparer's result writes names a component:
+A `$ref` a declaration or a Preparer's result writes at a schema position
+names a component:
 `#/definitions/<Name>`, or in a Preparer's result also
 `#/components/schemas/<Name>`; any other form is refused (see "Rejected
 constructs"). One to a component the call does not produce is kept and
@@ -1031,9 +1033,13 @@ Also rejected, with the same philosophy:
 - a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
   a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
   `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, a bare `X`, an absolute URI, another
-  document, `#/definitions/a/b`), as a schema or inside a typeless fragment or
-  an `x-` extension value; values of `default`, `const`, `examples` and `enum`
-  on a typed schema are data and are not read. The error is
+  document, `#/definitions/a/b`), as a schema or at a schema position inside a
+  typeless fragment (the JSON Schema 2020-12 applicators such as `not` or
+  `properties`, and the draft-7 `definitions`, `dependencies`,
+  `additionalItems` and array `items`). Values of `default`, `const`,
+  `examples`, `enum`, an `x-` extension value and any unknown key are data,
+  on a typed schema and inside a typeless fragment alike: a `$ref` there is
+  kept as declared and not read. The error is
   `<pkg.Type> declares $ref "<ref>", which names no component; write "#/definitions/<Name>" with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`,
   naming the type whose method declared it, and in a Preparer's result
   `, or "#/components/schemas/<Name>" in a Preparer's result,` after the first form.
@@ -1118,10 +1124,11 @@ whole fragment folds into a single Opaque node: a bare one is `{}`; one
 carrying keywords folds them *into* the bytes (IR invariants forbid
 annotations on an Opaque node). Nothing is dropped, and nothing is refused but
 a `$ref` that names no component (see "Rejected constructs").
-Two normalizations guarantee determinism: every `$ref` inside the fragment is
-rewritten from swaggest's `#/definitions/` location into component
-coordinates (so it resolves and is seen by the dangling-ref check), and the
-bytes are re-marshalled through a map so keys come out **sorted** — the
+Two normalizations guarantee determinism: every `$ref` at a schema position
+inside the fragment is rewritten from swaggest's `#/definitions/` location into
+component coordinates (so it resolves and is seen by the dangling-ref check),
+while a `$ref` inside data (`const`, `default`, `examples`) stays as declared,
+and the bytes are re-marshalled through a map so keys come out **sorted** — the
 fragment, and therefore the component, is byte-identical between runs.
 
 An array whose items are typeless (or absent) gets the empty Opaque fragment

@@ -94,8 +94,9 @@ func (drDecl) JSONSchemaBytes() ([]byte, error) { return []byte(drSchema), nil }
 
 // TestDeclaredRefNamingNoComponentIsRefused pins that a declared $ref other
 // than "#/definitions/<Name>" with a valid component name is refused with the
-// declaring type named, as a typed node, inside an opaque fragment and in an
-// x- extension value, whether the declarer is a root or held in a field.
+// declaring type named, as a typed node and inside an opaque fragment, whether
+// the declarer is a root or held in a field, while the same object in an x-
+// extension value is data and is kept as declared.
 func TestDeclaredRefNamingNoComponentIsRefused(t *testing.T) {
 	const tail = `, which names no component; write "#/definitions/<Name>" with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`
 	t.Cleanup(func() { drSchema = "" })
@@ -113,7 +114,6 @@ func TestDeclaredRefNamingNoComponentIsRefused(t *testing.T) {
 		for _, schema := range []string{
 			`{"$ref":` + string(q) + `}`,
 			`{"not":{"$ref":` + string(q) + `}}`,
-			`{"type":"object","x-links":{"$ref":` + string(q) + `}}`,
 		} {
 			drSchema = schema
 			want := `reflector_test.drDecl declares $ref ` + string(q) + tail
@@ -123,6 +123,15 @@ func TestDeclaredRefNamingNoComponentIsRefused(t *testing.T) {
 					t.Errorf("%v %s: err = %v, want it to end with %q", root, schema, err, want)
 				}
 			}
+		}
+		drSchema = `{"type":"object","x-links":{"$ref":` + string(q) + `}}`
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
+		if err != nil {
+			t.Errorf("%s: %v", drSchema, err)
+			continue
+		}
+		if got, want := componentJSON(t, out, "drDecl"), drSchema; got != want {
+			t.Errorf("%s:\n got  %s\n want %s", drSchema, got, want)
 		}
 	}
 }
@@ -158,7 +167,7 @@ func TestDeclaredRefRefusalReportsSmallest(t *testing.T) {
 	t.Cleanup(func() { drSchema = "" })
 	for _, schema := range []string{
 		`{"not":{"anyOf":[{"$ref":"#/z/X"},{"$ref":"#/a/X"}]}}`,
-		`{"type":"object","x-links":[{"$ref":"#/z/X"},{"$ref":"#/a/X"}]}`,
+		`{"not":{"properties":{"a":{"$ref":"#/z/X"},"b":{"$ref":"#/a/X"}}}}`,
 	} {
 		drSchema = schema
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drHold[drDecl]]()}, nil)
@@ -183,5 +192,33 @@ func TestPromotedDeclarerRefusedRefNamesDeclarer(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%v: err = %v, want it to contain %q", root, err, want)
 		}
+	}
+}
+
+// TestDataRefIsNotARef pins that a "$ref" key inside data (const, default,
+// examples, an x- value) is a value, kept byte for byte and never refused,
+// while one at a schema position is still read as a reference.
+func TestDataRefIsNotARef(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	for _, schema := range []string{
+		`{"const":{"$ref":"nope"},"default":{"$ref":"#/definitions/Y"},"examples":[{"$ref":"x"}]}`,
+		`{"type":"string","x-data":{"$ref":"nope"}}`,
+	} {
+		drSchema = schema
+		out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
+		if err != nil {
+			t.Errorf("%s: %v", schema, err)
+			continue
+		}
+		if got := componentJSON(t, out, "drDecl"); got != schema {
+			t.Errorf("%s:\n got  %s\n want %s", schema, got, schema)
+		}
+	}
+
+	drSchema = `{"not":{"$ref":"nope"}}`
+	const want = `reflector_test.drDecl declares $ref "nope", which names no component`
+	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("%s: err = %v, want it to contain %q", drSchema, err, want)
 	}
 }

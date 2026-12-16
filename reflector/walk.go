@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 	"github.com/qrotux/wireleaf/jsonshape"
 )
 
@@ -1457,7 +1458,7 @@ func swaggestJSON(n *apidoc.IRNode) (any, error) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		return nil, err
 	}
-	return refsIn(m, func(ref string) string { return defPrefix + strings.TrimPrefix(ref, apidoc.RefPrefix) }), nil
+	return schemaref.Rewrite(m, func(ref string) string { return defPrefix + strings.TrimPrefix(ref, apidoc.RefPrefix) }), nil
 }
 
 // withExtension is a copy of n with the extension k set, its map copied so

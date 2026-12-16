@@ -472,6 +472,9 @@ type (
 	prDefsRef struct {
 		V int `json:"v"`
 	}
+	// prData's Preparer writes "$ref" objects only as data: a const in the
+	// document's form and an extension value in no component form at all.
+	prData struct{}
 )
 
 func (prDocRef) PrepareJSONSchema(s *jsonschema.Schema) error {
@@ -481,6 +484,13 @@ func (prDocRef) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 
 func (prDefsRef) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.Properties["v"] = (&jsonschema.Schema{}).WithRef("#/$defs/prLeaf").ToSchemaOrBool()
+	return nil
+}
+
+func (prData) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.Type = nil
+	s.WithConst(map[string]any{"$ref": "#/components/schemas/Q"})
 	s.WithExtraPropertiesItem("x-links", map[string]any{"$ref": "#/$defs/prLeaf"})
 	return nil
 }
@@ -497,6 +507,33 @@ func TestPreparerRefForms(t *testing.T) {
 	const refused = `compat.prDefsRef declares $ref "#/$defs/prLeaf", which names no component; write "#/definitions/<Name>", or "#/components/schemas/<Name>" in a Preparer's result, with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`
 	if _, err := reflectWith(t, &reflector.Reflector{}, reflect.TypeFor[prDefsRef]()); err == nil || !strings.HasSuffix(err.Error(), refused) {
 		t.Errorf("prDefsRef: err = %v, want it to end with %q", err, refused)
+	}
+}
+
+// TestPreparerDataRefIsKept pins that a "$ref" object a Preparer writes as a
+// const or an extension value is data, kept as written whatever form it
+// takes, and that the component validates the const as a value.
+func TestPreparerDataRefIsKept(t *testing.T) {
+	want := `{"prData":{"const":{"$ref":"#/components/schemas/Q"},"x-links":{"$ref":"#/$defs/prLeaf"}}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[prData]()); got != want {
+		t.Errorf("prData:\n got  %s\n want %s", got, want)
+	}
+}
+
+// dataConst declares a const whose value is an object with a "$ref" key.
+type dataConst struct{}
+
+func (dataConst) JSONSchemaBytes() ([]byte, error) { return []byte(`{"const":{"$ref":"nope"}}`), nil }
+
+// TestDataRefConstOracle pins with a JSON Schema 2020-12 validator that the
+// component reflected from a const holding {"$ref":"nope"} accepts that object
+// as an instance and refuses any other.
+func TestDataRefConstOracle(t *testing.T) {
+	if err := validateDoc(nil, reflect.TypeFor[dataConst](), []byte(`{"$ref":"nope"}`)); err != nil {
+		t.Errorf(`{"$ref":"nope"}: %v`, err)
+	}
+	if err := validateDoc(nil, reflect.TypeFor[dataConst](), []byte(`{}`)); err == nil {
+		t.Errorf(`{}: want a const mismatch`)
 	}
 }
 

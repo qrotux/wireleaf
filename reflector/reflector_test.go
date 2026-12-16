@@ -255,34 +255,27 @@ type xLinkedHolder struct {
 	Held XLinked `json:"held"`
 }
 
-func TestExtensionRefIsRewrittenAndVisible(t *testing.T) {
+// TestExtensionRefIsData pins that an x- extension value is data: a "$ref"
+// inside it is kept as declared, swaggest's form included, and Verify reads
+// no reference there.
+func TestExtensionRefIsData(t *testing.T) {
 	got, err := (&reflector.Reflector{}).ReflectComponents(
 		[]reflect.Type{reflect.TypeOf(xLinkedHolder{})}, nil)
 	if err != nil {
 		t.Fatalf("ReflectComponents: %v", err)
 	}
-	n := got["XLinked"]
-	if n == nil {
-		t.Fatalf("no XLinked component: %v", got)
-	}
-	link, _ := n.Extensions["x-links"].(map[string]any)
-	if link == nil || link["$ref"] != apidoc.RefPrefix+"Bar" {
-		t.Fatalf("x-links must carry the rewritten ref, got %v", n.Extensions)
-	}
-	// Registering the component makes the extension's ref visible to Verify.
-	raw, err := json.Marshal(n)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatalf("unmarshal: %v", err)
+	const want = `{"type":"object","x-links":{"$ref":"#/definitions/Bar"}}`
+	if b := componentJSON(t, got, "XLinked"); b != want {
+		t.Fatalf("XLinked:\n got  %s\n want %s", b, want)
 	}
 	c := apidoc.NewComponents()
-	c.Add("XLinked", apidoc.RawFragment(m))
-	err = c.Verify()
-	if err == nil || !strings.Contains(err.Error(), "XLinked -> Bar") {
-		t.Errorf("Verify must report the dangling ref inside the extension, got: %v", err)
+	for _, name := range []string{"XLinked", "xLinkedHolder"} {
+		if err := c.RegisterReflected(name, got[name], nil); err != nil {
+			t.Fatalf("RegisterReflected %s: %v", name, err)
+		}
+	}
+	if err := c.Verify(); err != nil {
+		t.Errorf("Verify must read no reference inside the extension, got: %v", err)
 	}
 }
 

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 	"github.com/qrotux/wireleaf/jsonshape"
 )
 
@@ -1373,15 +1374,14 @@ func (w *walker) formUses() {
 		if err != nil {
 			continue
 		}
-		refsIn(m, func(ref string) string {
+		for _, ref := range schemaref.Refs(m) {
 			if u, ok := byName[strings.TrimPrefix(ref, defPrefix)]; ok {
 				if w.uses[t] == nil {
 					w.uses[t] = map[reflect.Type]bool{}
 				}
 				w.uses[t][u] = true
 			}
-			return ref
-		})
+		}
 	}
 }
 
