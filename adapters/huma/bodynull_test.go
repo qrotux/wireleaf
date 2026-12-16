@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -1051,6 +1052,31 @@ func TestResponseBodyCheckWalksPointersAndSlices(t *testing.T) {
 		c.reg(a, c.path)
 		if _, wire := servedWire(t, h, c.path); wire != c.want {
 			t.Errorf("%s body writes %s, want %s", c.path, wire, c.want)
+		}
+	}
+}
+
+// BodyCycleL and BodyCycleM hold themselves as their own element.
+type (
+	BodyCycleL []BodyCycleL
+	BodyCycleM map[string]BodyCycleM
+)
+
+// TestResponseBodyCheckStopsOnACycle pins that the response-body check
+// returns on a body type that holds itself through a slice or a map.
+func TestResponseBodyCheckStopsOnACycle(t *testing.T) {
+	a, _ := ptrCodecAPI(t, false)
+	b := a.huma.OpenAPI().Components.Schemas.(*Registry)
+	for _, out := range []reflect.Type{reflect.TypeFor[struct{ Body BodyCycleL }](), reflect.TypeFor[struct{ Body BodyCycleM }]()} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			b.checkResponseBody(out)
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("checkResponseBody(%v) does not return", out)
 		}
 	}
 }

@@ -369,12 +369,14 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 		return
 	}
 	t, addressable, inMap := f.Type, false, false
+	seen := map[reflect.Type]bool{}
 	// A container with its own write method is written whole, so its elements
-	// are never reached.
+	// are never reached; one that holds itself (type L []L) holds no struct.
 	for k := t.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Map || k == reflect.Array; k = t.Kind() {
-		if k != reflect.Pointer && jsonshape.CodecOf(t).Writer(addressable) != jsonshape.NoWriter {
+		if seen[t] || k != reflect.Pointer && jsonshape.CodecOf(t).Writer(addressable) != jsonshape.NoWriter {
 			return
 		}
+		seen[t] = true
 		switch k {
 		case reflect.Pointer, reflect.Slice:
 			addressable = true
