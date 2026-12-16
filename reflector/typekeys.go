@@ -305,10 +305,11 @@ func kindFormat(t reflect.Type, types []string, tag reflect.StructTag, prefix, p
 }
 
 // checkList checks each value of vals, the JSON array raw decoded, against
-// types and t's range by its literal text, which a float64 would round. An
-// integer node takes each integer it is handed exactly, one beyond 64 bits as
-// its literal.
-func checkList(raw string, vals []any, types []string, t reflect.Type, key, path string) error {
+// types and t's range by its literal text, which a float64 would round, and
+// refuses a null on a typed node unless nullable, the field's or element's
+// verdict, admits it. An integer node takes each integer it is handed
+// exactly, one beyond 64 bits as its literal.
+func checkList(raw string, vals []any, types []string, t reflect.Type, key, path string, nullable bool) error {
 	var lits []any
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.UseNumber()
@@ -321,6 +322,9 @@ func checkList(raw string, vals []any, types []string, t reflect.Type, key, path
 			return err
 		}
 		num, ok := lit.(json.Number)
+		if checked := checkedTypes(types); lit == nil && checked != nil && !nullable {
+			return notOfType(path, key, "null", checked)
+		}
 		if !ok || !integer {
 			continue
 		}

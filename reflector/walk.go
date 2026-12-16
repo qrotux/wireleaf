@@ -890,7 +890,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		if err != nil {
 			return nil, none, err
 		}
-		n, err = w.elementTags(n, et, site, path, at.val)
+		n, err = w.elementTags(n, et, site, path, at.val, null || sub.Null)
 		return n, none, err
 	}
 	n, _, err := attempt()

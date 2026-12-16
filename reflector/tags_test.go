@@ -358,15 +358,83 @@ type (
 		_ struct{} `description:"x" additionalProperties:"false"`
 		A int      `json:"a"`
 	}
+	dtBlankExample struct {
+		_ struct{} `example:"null"`
+		A int      `json:"a"`
+	}
+	dtPtrExample struct {
+		V *int `json:"v" example:"null"`
+	}
+	dtStringOptionExample struct {
+		V *int `json:"v,string" example:"null"`
+	}
+	dtStringOptionPlainExample struct {
+		V int `json:"v,string" example:"null"`
+	}
+	dtIntExamplesNull struct {
+		V int `json:"v" examples:"[1,null]"`
+	}
+	dtPtrExamplesNull struct {
+		V *int `json:"v" examples:"[1,null]"`
+	}
+	dtIntEnumNull struct {
+		V int `json:"v" enum:"[1,null]"`
+	}
+	dtPtrEnumNull struct {
+		V *int `json:"v" enum:"[1,null]"`
+	}
+	dtItemsEnumNull struct {
+		V []int `json:"v" items.enum:"[1,null]"`
+	}
+	dtPtrItemsEnumNull struct {
+		V []*int `json:"v" items.enum:"[1,null]"`
+	}
+	dtValuesEnumNull struct {
+		V map[string]int `json:"v" additionalProperties.enum:"[1,null]"`
+	}
+	dtStringOptionEnumNull struct {
+		V int `json:"v,string" enum:"[1,null]"`
+	}
+	dtAnyDefault struct {
+		V any `json:"v" default:"null"`
+	}
+	dtAnyConst struct {
+		V any `json:"v" const:"null"`
+	}
+	dtRawDefault struct {
+		V json.RawMessage `json:"v" default:"null"`
+	}
+	dtAnyExample struct {
+		V any `json:"v" example:"null"`
+	}
+	dtRawExample struct {
+		V json.RawMessage `json:"v" example:"null"`
+	}
+	dtLiftE struct {
+		V int `json:"v" default:"null"`
+	}
+	// dtLift promotes V through an embedded pointer, which makes it optional,
+	// not null.
+	dtLift struct {
+		*dtLiftE
+	}
+	dtSubKey     int
+	dtSubDefault struct {
+		V dtSubKey `json:"v" default:"null"`
+	}
+	dtSubItems struct {
+		V []dtSubKey `json:"v" items.enum:"[1,null]"`
+	}
 )
 
 // TestDroppedTagsRefused pins the refusal of a tag the document could not
-// carry: a null default, const or example, a key on an ,embed field that
-// reaches no schema, and a key a blank _ field does not read.
+// carry: a null value where the node admits none, a null default or const,
+// a key on an ,embed field that reaches no schema, and a key a blank _ field
+// does not read. A null example where null is admitted is written.
 func TestDroppedTagsRefused(t *testing.T) {
 	const (
 		notInteger  = ": tag %s value null is not an integer, the JSON type the field is written as"
-		unsupported = ": tag %s value null is not supported: a null default, const or example cannot be written; drop the tag"
+		unsupported = ": tag %s value null is not supported: a null default or const cannot be written; drop the tag"
 		embed       = ": tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field"
 		blank       = ": tag %s is not read on a blank _ field, which sets the object's own keywords"
 	)
@@ -392,6 +460,37 @@ func TestDroppedTagsRefused(t *testing.T) {
 		refused(reflect.TypeFor[dtBlankValue](), "dtBlankValue._", blank, "additionalProperties.minimum"),
 		{"blank kept", roots(reflect.TypeFor[dtBlankKept]()),
 			`{"dtBlankKept":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"additionalProperties":false,"description":"x"}}`, false},
+		{"blank example", roots(reflect.TypeFor[dtBlankExample]()),
+			"reflector: dtBlankExample._: tag example value null is not an object, the JSON type the field is written as", true},
+
+		// A null example is written where null is admitted, as a list's null is.
+		{"null example", roots(reflect.TypeFor[dtPtrExample]()),
+			`{"dtPtrExample":{"type":"object","properties":{"v":{"type":["integer","null"],"format":"int64","examples":[null]}},"required":["v"]}}`, false},
+		{",string null example", roots(reflect.TypeFor[dtStringOptionExample]()),
+			`{"dtStringOptionExample":{"type":"object","properties":{"v":{"type":["string","null"],"examples":[null]}},"required":["v"]}}`, false},
+		refused(reflect.TypeFor[dtStringOptionPlainExample](), "dtStringOptionPlainExample.v", notInteger, "example"),
+		refused(reflect.TypeFor[dtIntExamplesNull](), "dtIntExamplesNull.v", notInteger, "examples"),
+		{"null in examples", roots(reflect.TypeFor[dtPtrExamplesNull]()),
+			`{"dtPtrExamplesNull":{"type":"object","properties":{"v":{"type":["integer","null"],"format":"int64","examples":[1,null]}},"required":["v"]}}`, false},
+		refused(reflect.TypeFor[dtIntEnumNull](), "dtIntEnumNull.v", notInteger, "enum"),
+		{"null in enum", roots(reflect.TypeFor[dtPtrEnumNull]()),
+			`{"dtPtrEnumNull":{"type":"object","properties":{"v":{"type":["integer","null"],"enum":[1,null],"format":"int64"}},"required":["v"]}}`, false},
+		refused(reflect.TypeFor[dtItemsEnumNull](), "dtItemsEnumNull.v", notInteger, "items.enum"),
+		{"null in items.enum", roots(reflect.TypeFor[dtPtrItemsEnumNull]()),
+			`{"dtPtrItemsEnumNull":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,null],"format":"int64"}}},"required":["v"]}}`, false},
+		refused(reflect.TypeFor[dtValuesEnumNull](), "dtValuesEnumNull.v", notInteger, "additionalProperties.enum"),
+		refused(reflect.TypeFor[dtStringOptionEnumNull](), "dtStringOptionEnumNull.v", notInteger, "enum"),
+
+		// A node with no type admits null, but the IR cannot write a null
+		// default or const there either.
+		refused(reflect.TypeFor[dtAnyDefault](), "dtAnyDefault.v", unsupported, "default"),
+		refused(reflect.TypeFor[dtAnyConst](), "dtAnyConst.v", unsupported, "const"),
+		refused(reflect.TypeFor[dtRawDefault](), "dtRawDefault.v", unsupported, "default"),
+		{"null example with no type", roots(reflect.TypeFor[dtAnyExample]()),
+			`{"dtAnyExample":{"type":"object","properties":{"v":{"examples":[null]}},"required":["v"]}}`, false},
+		{"null example on json.RawMessage", roots(reflect.TypeFor[dtRawExample]()),
+			`{"dtRawExample":{"type":"object","properties":{"v":{"examples":[null]}},"required":["v"]}}`, false},
+		refused(reflect.TypeFor[dtLift](), "dtLift.v", notInteger, "default"),
 	}
 	if jsonshape.V2() {
 		cases = append(cases,
@@ -412,6 +511,19 @@ func TestDroppedTagsRefused(t *testing.T) {
 	want := "reflector: dtPtrDefault.v" + fmt.Sprintf(notInteger, "default")
 	if _, err := reflectWith(t, plain, reflect.TypeFor[dtPtrDefault]()); err == nil || err.Error() != want {
 		t.Errorf("dtPtrDefault under VerdictPlain:\n got  %v\n want %s", err, want)
+	}
+
+	// A Null substitute lifts the field's verdict and makes its elements null.
+	sub := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[dtSubKey](): {As: reflect.TypeFor[int](), Null: true},
+	}}
+	want = "reflector: dtSubDefault.v" + fmt.Sprintf(unsupported, "default")
+	if _, err := reflectWith(t, sub, reflect.TypeFor[dtSubDefault]()); err == nil || err.Error() != want {
+		t.Errorf("dtSubDefault under a Null substitute:\n got  %v\n want %s", err, want)
+	}
+	want = `{"dtSubItems":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["integer","null"],"enum":[1,null],"format":"int64"}}},"required":["v"]}}`
+	if got := walkJSON(t, sub, reflect.TypeFor[dtSubItems]()); got != want {
+		t.Errorf("dtSubItems under a Null substitute:\n got  %s\n want %s", got, want)
 	}
 }
 
