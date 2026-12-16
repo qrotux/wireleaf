@@ -2045,10 +2045,9 @@ func (adSBArmV) JSONSchemaOneOf() []any { return []any{adGTpl{V: adSBS{}}} }
 
 // TestPlacementFailureInsideAnotherDefinition pins the nested map value error
 // of a type whose placement from its template value fails while another
-// type's definition is built: that definition fails with it, not as one no
-// reach takes, and the failure stays for every later reach, in both sort
-// modes. adSBS writes p as an object by value and as a string through the
-// inline arm's pointer.
+// type's definition is built: the failure stays for every later reach of the
+// type, in both sort modes. adSBS writes p as an object by value and as a
+// string through the inline arm's pointer.
 func TestPlacementFailureInsideAnotherDefinition(t *testing.T) {
 	limitStack(t)
 	wire, err := json.Marshal(adGTpl{V: adSBS{K: adSBArmIn{V: &adSBS{}}}})

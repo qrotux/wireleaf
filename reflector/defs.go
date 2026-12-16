@@ -50,10 +50,8 @@ type definition struct {
 	// one that took t's reference.
 	cutBy []inlineReach
 	// err is why the definition could not be built, which every reach that
-	// takes it reports. errPlaced: err came from another type's placement met
-	// inside, not from this definition itself.
-	err       error
-	errPlaced bool
+	// takes it reports.
+	err error
 	// placeErr is why t's placement from its value reaches failed, which every
 	// later decide reports.
 	placeErr error
@@ -257,7 +255,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	// The definition is built outside every form the reach that meets it is
 	// in, and a value reach of t inside it takes its reference.
 	ctx, untracked, bare, hidden, kids := w.ctx, w.untracked, w.bare, w.hidden, w.kids
-	forming, mapForming, apart, misCuts, placeFails := w.forming, w.mapForming, w.apart, w.misCuts[t], w.placeFails
+	forming, mapForming, apart, misCuts := w.forming, w.mapForming, w.apart, w.misCuts[t]
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
 	w.forming, w.mapForming, w.apart = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0
 	at := reach{addressable: true, typ: t}
@@ -312,7 +310,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = ctx, untracked, bare, hidden, kids
 	d.building = building
 	if err != nil {
-		d.err, d.errPlaced = err, w.placeFails != placeFails
+		d.err = err
 		return nil, err
 	}
 	d.own, d.pre = n, w.pre[t]

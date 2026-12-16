@@ -722,7 +722,6 @@ func (w *walker) decide(t reflect.Type) (*definition, error) {
 	n, err := w.formOf(t, r)
 	if err != nil {
 		d.placeErr = err
-		w.placeFails++
 		return nil, err
 	}
 	if kind == fromValues {
