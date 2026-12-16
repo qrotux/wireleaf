@@ -185,6 +185,11 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	if final {
 		return out, err
 	}
+	for t, d := range census.defs {
+		if d.mapNode != nil {
+			census.facts.mapNodes[t] = true
+		}
+	}
 	census.facts.settle(census.roots)
 	if !census.facts.placed() {
 		return out, err
@@ -224,7 +229,7 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 		}
 		w.reached[st] = true
 		w.facts.edges = append(w.facts.edges, edge{t: st})
-		w.facts.plain[st] = true
+		w.notePlain(st)
 		d, err := w.define(st)
 		if err != nil {
 			return nil, err, true
@@ -368,7 +373,8 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	// on its receiver; the census records it as a cut. One met while t's
 	// definition is being built goes on to the reference below.
 	if w.forming[t] > 0 && !d.building {
-		w.facts.plain[t], w.facts.cut[t] = true, true
+		w.notePlain(t)
+		w.facts.cut[t] = true
 		return w.usualRef(t, d, at, site)
 	}
 	if d.fail != nil && !d.building {
@@ -397,7 +403,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 			return w.ownForm(t, path, site, at)
 		}
 	}
-	w.facts.plain[t] = true
+	w.notePlain(t)
 	if !d.building && d.pre != nil && !w.canonical(t, at) {
 		// Each reach hands the Preparer its own reached type and parent; a
 		// result other than the definition's stays at its reach. A failure

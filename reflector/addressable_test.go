@@ -153,9 +153,30 @@ type (
 	adQSHolder struct {
 		M map[string]adQS `json:"m"`
 	}
+	// adCA closes its cycle through the named struct adCB, whose addressable
+	// definition, never emitted, holds adCA at a field.
+	adCA struct {
+		P adP             `json:"p"`
+		M map[string]adCB `json:"m"`
+	}
+	adCB struct {
+		A adCA `json:"a"`
+	}
+	adCR1 struct {
+		M map[string]adCA `json:"m"`
+	}
+	adCR2 struct {
+		M map[string]adCB `json:"m"`
+	}
 )
 
 func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
+
+// adCycAB is the adCA and adCB components when both are met only where they
+// are not addressable.
+const adCycAB = `"adCA":{"type":"object","properties":{"p":` + adObjX +
+	`,"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCB"}}},"required":["p","m"]},` +
+	`"adCB":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adCA"}},"required":["a"]}`
 
 // TestNonAddressableCycles pins types whose map-value form holds itself again
 // through an array or a struct field: that form is the component when the
@@ -180,6 +201,15 @@ func TestNonAddressableCycles(t *testing.T) {
 			nestedMapFormWant("adQ.m.additionalProperties", "reflector_test.adQ", "adQ"), true},
 		{"field cycle and slice element", roots(reflect.TypeFor[adQSHolder]()),
 			nestedMapFormWant("adQS.m.additionalProperties", "reflector_test.adQS", "adQS"), true},
+		{"cycle through a named struct", roots(reflect.TypeFor[adCR1]()), `{` + adCycAB +
+			`,"adCR1":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCA"}}},"required":["m"]}}`, false},
+		{"cycle through a named struct, from it", roots(reflect.TypeFor[adCR2]()), `{` + adCycAB +
+			`,"adCR2":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCB"}}},"required":["m"]}}`, false},
+		{"cycle through a named struct, both holders", roots(reflect.TypeFor[adCR1](), reflect.TypeFor[adCR2]()), `{` + adCycAB +
+			`,"adCR1":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCA"}}},"required":["m"]}` +
+			`,"adCR2":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCB"}}},"required":["m"]}}`, false},
+		{"cycle through a named struct and its root", roots(reflect.TypeFor[adCR1](), reflect.TypeFor[adCA]()),
+			nestedMapFormWant("adCA.m.additionalProperties.a", "reflector_test.adCA", "adCA"), true},
 	}, reflect.TypeFor[adP]())
 }
 

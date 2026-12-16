@@ -77,6 +77,20 @@ type (
 	adQHolder struct {
 		M map[string]adQ `json:"m"`
 	}
+	// adCA closes its cycle through the named struct adCB.
+	adCA struct {
+		P adP             `json:"p"`
+		M map[string]adCB `json:"m"`
+	}
+	adCB struct {
+		A adCA `json:"a"`
+	}
+	adCR1 struct {
+		M map[string]adCA `json:"m"`
+	}
+	adCR2 struct {
+		M map[string]adCB `json:"m"`
+	}
 )
 
 func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
@@ -91,6 +105,8 @@ func TestNonAddressableFidelity(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
 	n2 := func(k map[string][1]adN2) adN2 { return adN2{K: k} }
 	q := func(m map[string]adQ) adQ { return adQ{M: m} }
+	ca := func(m map[string]adCB) adCA { return adCA{M: m} }
+	cb := func(m map[string]adCB) adCB { return adCB{A: ca(m)} }
 	for _, c := range []corpus.Case{
 		{Name: "Direct", T: reflect.TypeFor[adDirect](),
 			Samples: []any{adDirect{}, adDirect{M: map[string]adInP{"k": {}}}},
@@ -132,6 +148,16 @@ func TestNonAddressableFidelity(t *testing.T) {
 				adQHolder{M: map[string]adQ{"a": q(map[string]adQ{"b": {}})}},
 				adQHolder{M: map[string]adQ{"a": q(map[string]adQ{"b": q(map[string]adQ{"c": {}})})}}},
 			Never: []string{`{"m":{"a":{"p":"p","m":null}}}`, `{"m":{"a":{"p":{"X":0},"m":{"b":{"p":"p","m":null}}}}}`}},
+		{Name: "NamedCycle", T: reflect.TypeFor[adCR1](),
+			Samples: []any{adCR1{},
+				adCR1{M: map[string]adCA{"a": ca(map[string]adCB{"b": cb(nil)})}},
+				adCR1{M: map[string]adCA{"a": ca(map[string]adCB{"b": cb(map[string]adCB{"c": cb(nil)})})}}},
+			Never: []string{`{"m":{"a":{"p":"p","m":null}}}`, `{"m":{"a":{"p":{"X":0},"m":{"b":{"a":{"p":"p","m":null}}}}}}`}},
+		{Name: "NamedCycleFromB", T: reflect.TypeFor[adCR2](),
+			Samples: []any{adCR2{},
+				adCR2{M: map[string]adCB{"a": cb(map[string]adCB{"b": cb(nil)})}},
+				adCR2{M: map[string]adCB{"a": cb(map[string]adCB{"b": cb(map[string]adCB{"c": cb(nil)})})}}},
+			Never: []string{`{"m":{"a":{"a":{"p":"p","m":null}}}}`, `{"m":{"a":{"a":{"p":{"X":0},"m":{"b":{"a":{"p":"p","m":null}}}}}}}`}},
 	} {
 		t.Run(c.Name, func(t *testing.T) {
 			if failure := fidelityFailure(t, c); failure != "" {

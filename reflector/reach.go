@@ -133,8 +133,14 @@ type facts struct {
 	// pointers, a reach swaggest's walk never meets (inside a tagged
 	// unexported embed, or inside a definition only such reaches lead to).
 	// plain: a reach takes T's usual reference, not the form of a map value
-	// whose write methods need a pointer.
+	// whose write methods need a pointer. plainIn holds the definitions such a
+	// reach was met in, nil outside any; settle keeps plain only where one
+	// of them is emitted as built.
 	zero, fresh, hidden, plain map[reflect.Type]bool
+	plainIn                    map[reflect.Type]map[reflect.Type]bool
+	// mapNodes: T's component is its map-value form, so its definition as
+	// built from the zero receiver is never emitted.
+	mapNodes map[reflect.Type]bool
 	// forms holds T's working value-reach forms swaggest's walk meets, by
 	// key, each the one whose full key, its inner value reaches' keys
 	// included, is least.
@@ -195,7 +201,8 @@ func newFacts() *facts {
 		zero: map[reflect.Type]bool{}, fresh: map[reflect.Type]bool{}, hidden: map[reflect.Type]bool{}, plain: map[reflect.Type]bool{},
 		forms: map[reflect.Type]map[string]formRec{}, zeroFailed: map[reflect.Type]bool{},
 		failed: map[reflect.Type]bool{}, cut: map[reflect.Type]bool{}, mapForms: map[reflect.Type]bool{},
-		rejects: map[reflect.Type]*methodFailure{},
+		rejects: map[reflect.Type]*methodFailure{}, plainIn: map[reflect.Type]map[reflect.Type]bool{},
+		mapNodes: map[reflect.Type]bool{},
 	}
 }
 
@@ -226,6 +233,21 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			f.fresh[e.t] = true
 		}
 	}
+	// A plain reach met only inside definitions that are never emitted, or
+	// emitted only because of such reaches, does not give T a definition of
+	// another form than its map-value one.
+	plain := map[reflect.Type]bool{}
+	for grown := true; grown; {
+		grown = false
+		for t, ctxs := range f.plainIn {
+			for c := range ctxs {
+				if !plain[t] && (c == nil || !f.mapNodes[c] || plain[c]) {
+					plain[t], grown = true, true
+				}
+			}
+		}
+	}
+	f.plain = plain
 	for _, r := range f.recs {
 		if !walked[r.ctx] {
 			continue
@@ -262,6 +284,15 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			f.rejects[r.t] = r.fail
 		}
 	}
+}
+
+// notePlain records a plain reach of t in the definition being built.
+func (w *walker) notePlain(t reflect.Type) {
+	w.facts.plain[t] = true
+	if w.facts.plainIn[t] == nil {
+		w.facts.plainIn[t] = map[reflect.Type]bool{}
+	}
+	w.facts.plainIn[t][w.ctx] = true
 }
 
 // placed reports a type whose placement depends on the census: every other
@@ -738,7 +769,7 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 		w.reportFallback(t, at)
 	}
 	if w.census() {
-		w.facts.plain[t] = true
+		w.notePlain(t)
 		if fail != d.fail {
 			return w.withoutMethods(t, path, site, at)
 		}
@@ -749,7 +780,7 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 		if !at.fresh {
 			return nil, fail.reported(path, true)
 		}
-		w.facts.plain[t] = true
+		w.notePlain(t)
 		d, err := w.decide(t)
 		if err != nil {
 			return nil, err
@@ -770,7 +801,7 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 		return &c, nil
 	}
 	if at.fresh || p.fresh[t] || p.hidden[t] || len(p.forms[t]) > 0 {
-		w.facts.plain[t] = true
+		w.notePlain(t)
 		return w.usualRef(t, d, at, site)
 	}
 	w.fail(w.zeroFailure(t, path, at, d, fail))
