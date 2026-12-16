@@ -918,7 +918,7 @@ func TestInlineCycles(t *testing.T) {
 // holds typ again while typ's component is another form.
 func nestedMapFormWant(path, typ, name string) string {
 	return "reflector: " + path + ": " + typ + " has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, " +
-		"and holds itself there again; its component is the form it has where it is addressable, so the nested value has no component to refer to; " +
+		"and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; " +
 		"hold it through a pointer inside map values, such as map[K]*" + name
 }
 

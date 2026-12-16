@@ -327,11 +327,16 @@ inline object as a map value, a type with a pointer `MarshalJSON` and a value
 `MarshalText` an inline string, and `struct{ P PT }` as a map value an inline
 object whose `P` is the object of `PT`'s fields. A type met only where it is
 not addressable, whose form there holds itself again inside a map value, has
-that form as its definition, and every such reach refers to it. A type that
-also has an addressable reach (a root, a field, a slice element, a pointer)
-has its addressable form as its definition; if its map-value form holds itself
-again inside a map value, that is an error (see "Errors"): the nested map
-value has no component to refer to.
+that form as its definition, built once, and every such reach refers to it. A
+type that also has a reach at a root, a field, a slice element, a pointer or a
+template value has its form there as its definition, and its map-value form is
+inline at each map value. That inline form may hold the type again only
+through a reference to another type's component (`type A struct{ P PT; M
+map[string]B }` and `type B struct{ A A }`, with `A` also a root: `B`'s
+definition is its map-value form, which holds `A`'s map-value form inline,
+and `A`'s map values refer to `B`). Holding it again inline, through its own
+fields, arrays, slices of maps or another type's inline form, is an error
+(see "Errors"): the nested map value has no component to refer to.
 
 ## What Go maps to what
 
@@ -657,7 +662,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
-| a type reached where it is addressable (a root, a field, a slice element, a pointer) whose form inside a map value, where rule 5 hides a pointer-receiver write method on it or on a value it holds by value, holds itself there again: through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), an array or a struct field held by value (`type Q struct{ P PT; M map[string]Q }`, `PT` with a pointer `MarshalText`), or a slice of maps | `<pkg.Type> has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and holds itself there again; its component is the form it has where it is addressable, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*<Type>` | hold the type as `map[K]*T`, where its method is visible, or reach it nowhere it is addressable |
+| a type reached at a root, a field, a slice element, a pointer or a template value whose form inside a map value, where rule 5 hides a pointer-receiver write method on it or on a value it holds by value, holds itself there again other than through a reference to another type's component: through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), an array or a struct field held by value (`type Q struct{ P PT; M map[string]Q }`, `PT` with a pointer `MarshalText`), a slice of maps, or another type's form inline inside it | `<pkg.Type> has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*<Type>` | hold the type as `map[K]*T`, where its method is visible, or reach it only inside map values |
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank

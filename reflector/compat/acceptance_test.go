@@ -252,7 +252,7 @@ func (acPFArm) JSONSchemaOneOf() []any { return []any{PF{P: &DepInner{X: "a"}}, 
 
 // fmtNested is FmtHolder's error: the nested map values inside m would refer
 // to FmtNode's component, the string its field f is written as.
-const fmtNested = "reflector: FmtHolder.m.additionalProperties: compat.FmtNode has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and holds itself there again; its component is the form it has where it is addressable, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*FmtNode"
+const fmtNested = "reflector: FmtHolder.m.additionalProperties: compat.FmtNode has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*FmtNode"
 
 // TestFlipClassTags pins a Preparer on a type whose node flips: its result is
 // read as written, so properties added to the string fail the read by the
@@ -340,7 +340,7 @@ func TestInlineCycles(t *testing.T) {
 			// The field defines the string form, so the map values nested in
 			// the holder's map value have no component of their own form.
 			{"another form", roots(reflect.TypeFor[icFmtHolder]()),
-				"reflector: icFmtHolder.m.additionalProperties: compat.icFmt has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and holds itself there again; its component is the form it has where it is addressable, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*icFmt", true},
+				"reflector: icFmtHolder.m.additionalProperties: compat.icFmt has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*icFmt", true},
 		}, reflect.TypeFor[icFmt]())
 	})
 }
