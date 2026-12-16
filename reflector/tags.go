@@ -74,12 +74,16 @@ func (w *walker) trailPath(name string) string {
 type conversion struct {
 	exotic string // the first keyword the IR does not model
 	ref    string
+	refKey string // the tag that wrote ref
 	// tagged are the keywords the field's tags set, the only ones besides
 	// annotations a ref keeps.
 	tagged map[string]any
 	enum   []any
 	// names are a NamedEnum's names, written beside the enum.
 	names []string
+	// enumFrom is the method that listed an element's enum, which a ref tag
+	// cannot carry.
+	enumFrom string
 }
 
 // finish applies c to n: an exotic keyword is refused first, then a ref
@@ -90,9 +94,9 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 	}
 	if c.ref != "" {
 		if len(c.enum) > 0 {
-			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable")
+			return nil, pathErrorf(path, `keyword "enum" from %s is not representable on the $ref of tag %s; drop the tag or the method`, c.enumFrom, c.refKey)
 		}
-		return toRef(n, c.ref, c.tagged, path)
+		return toRef(n, c.ref, c.refKey, c.tagged, path)
 	}
 	if len(c.enum) == 0 {
 		return n, nil
@@ -206,6 +210,7 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 		delete(kw, k)
 	}
 	c.ref, _ = kw["ref"].(string)
+	c.refKey = prefix + "ref"
 	delete(kw, "ref")
 	if err := refTagCheck(c.ref, prefix+"ref", path); err != nil {
 		return nil, c, err
@@ -231,9 +236,17 @@ func refTagCheck(ref, key, path string) error {
 
 // toRef turns n into a reference to ref, keeping its annotations, those of
 // an Opaque node read from its bytes, and the keywords tagged.
-func toRef(n *apidoc.IRNode, ref string, tagged map[string]any, path string) (*apidoc.IRNode, error) {
-	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
-		return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable")
+func toRef(n *apidoc.IRNode, ref, key string, tagged map[string]any, path string) (*apidoc.IRNode, error) {
+	for _, k := range []struct {
+		name string
+		set  bool
+	}{
+		{"properties", len(n.Props) > 0}, {"items", n.Items != nil}, {"enum", len(n.Enum) > 0},
+		{"anyOf", len(n.AnyOf) > 0}, {"oneOf", len(n.OneOf) > 0}, {"allOf", len(n.AllOf) > 0},
+	} {
+		if k.set {
+			return nil, pathErrorf(path, "keyword %q of the schema tag %s replaces is not representable on its $ref; drop the tag", k.name, key)
+		}
 	}
 	meta := n
 	if n.Kind == apidoc.KindOpaque {
@@ -799,6 +812,10 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	if len(c.enum) == 0 && s != nil && (pointers(et) > 1 || w.hidden > 0) && w.rejected(apidoc.DerefType(et), retried) {
 		c.enum, c.names = w.rejectedEnum(apidoc.DerefType(et))
 	}
+	// Beside a ref tag an enum tag is refused, so the values are et's own.
+	if t := apidoc.DerefType(et); len(c.enum) > 0 {
+		c.enumFrom = fmt.Sprintf("%v.%s", methodOwner(t, enumMethod(t)), enumMethod(t))
+	}
 	return finish(n, c, path)
 }
 
@@ -1069,7 +1086,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 				conv.exotic = c.exotic
 			}
 			if c.ref != "" {
-				conv.ref = c.ref
+				conv.ref, conv.refKey = c.ref, c.refKey
 			}
 			if conv.tagged == nil {
 				conv.tagged = map[string]any{}

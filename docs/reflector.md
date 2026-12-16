@@ -728,6 +728,9 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 | a keyword in a declared schema or a Preparer's result that the node it is read into does not carry (see "Rejected constructs"): `required` beside a `$ref`, `type` beside `anyOf`, `required` on a string, an array or a map, `items` on a string, `properties` beside a `$ref` | `keyword "<k>" is not representable on <kind>; drop it, or list it in an allOf arm of its own`, `<kind>` one of `a $ref`, `anyOf`, `oneOf`, `allOf`, `an enum`, `an object`, `an array`, `a scalar`; for `enum` the fix is `, or list it with a type in an allOf arm of its own`, for a `type` listing `"null"` beside a `$ref` it is `, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`, and `properties` gives none | drop the keyword, or move it into an `allOf` arm of its own (`{"allOf":[{"$ref":"#/definitions/X"},{"required":["a"]}]}`) |
 | a declared schema or a Preparer's result whose `enum` sits on a node typed `array` or `object` alone, null aside, or on an untyped one with `items`, `properties` or `additionalProperties`, and lists a value of another JSON type (`{"type":"array","items":{"type":"string"},"enum":["a"]}`); it is judged before the keywords the enum does not carry | `enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum` | put the enum on the elements |
+| a `ref` tag (`ref`, `items.ref`, `additionalProperties.ref`) on a node whose own schema has properties, items, an enum or arms: an inline struct, a slice (`[]string` with `ref:"X"`), an inline type with `Enum()` | `keyword "<items>" of the schema tag <ref> replaces is not representable on its $ref; drop the tag`, the first of `properties`, `items`, `enum`, `anyOf`, `oneOf`, `allOf` | drop the tag |
+| an `items.ref` or `additionalProperties.ref` tag on elements of an inline type with `Enum()`/`NamedEnum()`, which the element keeps | `keyword "enum" from <pkg.Type>.Enum is not representable on the $ref of tag <items.ref>; drop the tag or the method` | drop the tag or the method |
+| a type whose blank `_` field's `ref` tag makes it a `$ref`, with `Enum()`/`NamedEnum()` or a sub-schema arms method | `keyword "<enum>" from <pkg.Type>.<Enum> is not representable on a $ref; drop the method or the $ref`, `<enum>` being `oneOf`, `anyOf` or `allOf` for an arms method | drop the method or the `ref` tag |
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
 | a declared schema or a Preparer's result with a `const` or `default` of `null` on a typed node (`{"type":["integer","null"],"const":null}`) | `keyword "<const>" value null is not supported: a null default or const cannot be written; drop it` | drop the keyword |
 
@@ -1052,10 +1055,10 @@ Also rejected, with the same philosophy:
   for `enum`, and for a `type` listing `"null"` beside a `$ref` the nullable
   reference `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since
   beside a `$ref` the `null` would still have to satisfy the target. A null, an
-  empty list and an empty object count as absent. A declared `$ref` beside the
-  type's `Enum()`/`NamedEnum()` or sub-schema arms methods, and a `ref` tag on a
-  node with properties, items, an enum or arms, give
-  `$ref combined with a structural keyword is not representable`;
+  empty list and an empty object count as absent. A `$ref` a blank `_` field's
+  `ref` tag gives a type beside its `Enum()`/`NamedEnum()` or sub-schema arms
+  methods, and a `ref` tag on a node with properties, items, an enum or arms,
+  are refused with the keyword and its source named (see "Errors");
 - a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
   a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
   `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, a bare `X`, an absolute URI, another

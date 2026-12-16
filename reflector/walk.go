@@ -1265,11 +1265,13 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 		}
 	}
 	if n.Kind == apidoc.KindRef && (len(armed) > 0 || len(vals) > 0) {
-		method := enumMethod(t)
-		if len(armed) > 0 {
-			method = armed[0]
+		method, k := enumMethod(t), "enum"
+		for _, g := range groups {
+			if len(armed) > 0 && g.method == armed[0] {
+				method, k = g.method, g.label
+			}
 		}
-		return nil, failed(method, pathErrorf(path, "$ref combined with a structural keyword is not representable"))
+		return nil, failed(method, pathErrorf(path, "keyword %q from %v.%s is not representable on a $ref; drop the method or the $ref", k, methodOwner(t, method), method))
 	}
 	if len(armed) > 1 {
 		return nil, failed(armed[1], pathErrorf(path, "more than one of anyOf/oneOf/allOf is not representable"))
