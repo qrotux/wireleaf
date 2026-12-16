@@ -46,6 +46,16 @@ func (ByteAppendSlice) AppendText(b []byte) ([]byte, error) {
 // build.
 var byteJSONToAcks []reflect.Type
 
+// byteJSONToUnacked lists the unacknowledged JSON codec byte types that build
+// only on the v2 build.
+var byteJSONToUnacked []unackedByteCase
+
+type unackedByteCase struct {
+	name string
+	reg  func(humav2.API)
+	typ  reflect.Type
+}
+
 // byteCodecAcks acknowledges the JSON codec byte types.
 func byteCodecAcks() map[reflect.Type]bool {
 	acks := map[reflect.Type]bool{
@@ -150,15 +160,11 @@ func TestByteTextBodyReachesHandler(t *testing.T) {
 // TestUnacknowledgedByteJSONCodecPanics pins that the bridge refuses a JSON
 // codec byte type the reflector refuses, with the reflector's own error.
 func TestUnacknowledgedByteJSONCodecPanics(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		reg  func(humav2.API)
-		typ  reflect.Type
-	}{
+	for _, c := range append([]unackedByteCase{
 		{"array", func(api humav2.API) { registerBody[ByteJSONArr](api, "post-a", "/a") }, reflect.TypeFor[ByteJSONArr]()},
 		{"slice element", func(api humav2.API) { registerBody[[]ByteJSONSlice](api, "post-s", "/s") }, reflect.TypeFor[ByteJSONSlice]()},
 		{"byte-kind element", func(api humav2.API) { registerBody[[]ElemJSON](api, "post-e", "/e") }, reflect.TypeFor[ElemJSON]()},
-	} {
+	}, byteJSONToUnacked...) {
 		t.Run(c.name, func(t *testing.T) {
 			hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: c.typ, Tag: `json:"v"`}})
 			_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: "Hold"})
