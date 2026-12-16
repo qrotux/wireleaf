@@ -369,9 +369,11 @@ and no upper bound (`int8` is `{"type":"integer","format":"int8","minimum":-128,
 [reflector.md](reflector.md)), so huma validates the value against the range
 the handler's Go type holds, at the top level, as an element and as a
 parameter, where a `minimum`/`maximum`/`format` field tag still replaces the
-derived value (an unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps
-huma's answer, except in the bodies of an operation `wfhuma.Register` registers, below), and a `[N]byte`, which huma writes as a base64 string, is the
-array of `N` integers `encoding/json` writes (`[3]uint8` is
+derived value (an unmarshal-only codec, `SchemaProvider` or
+`SchemaTransformer` type keeps huma's answer, except in the bodies of an
+operation `wfhuma.Register` registers, below), and a `[N]byte`, which huma
+writes as a base64 string, is the array of `N` integers `encoding/json`
+writes (`[3]uint8` is
 `{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}}`;
 a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
 `MarshalJSON` or `MarshalText` on either receiver, or `AppendText` or
@@ -383,22 +385,22 @@ slice, or any other slice, array or map with a write method is what
 `MarshalText`, or `AppendText` on Go 1.27's default `encoding/json`, and
 otherwise the shape of the same type without the method, with the integer rule,
 a JSON marshaler (`MarshalJSON`, or `MarshalJSONTo` on Go 1.27's default
-`encoding/json`) only once the reflector accepts it (an unmarshal-only codec
-scalar, `SchemaProvider` or `SchemaTransformer` type keeps huma's answer,
-except an unmarshal-only codec in the bodies of an operation `wfhuma.Register`
-registers, below). A slice, array or
-map its own visible write method writes admits `null` only behind a pointer,
-since `encoding/json` calls the method on a nil one, whatever
-`huma.DefaultArrayNullable` says (`type Tags []string` with a value
-`MarshalText` is `{"type":"string"}`, `*Tags` `{"type":["string","null"]}`).
-A pointer-receiver method counts
-only where `encoding/json` can take the value's address, as in the reflector: in
-a slice element, behind a pointer, and in an array element where its array can,
-never in a top-level response body or a map value, so a `type PE uint8` with
-`(*PE).MarshalText` is `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but
-the integer rule as a response body, a map value and the items of a response
-body `[2]PE`; without an `UnmarshalText` such a type cannot be sent in a request
-body where it is a string, because `encoding/json` reads only a number into it.
+`encoding/json`) only once the reflector accepts it (an unmarshal-only codec,
+`SchemaProvider` or `SchemaTransformer` type keeps huma's answer, except
+an unmarshal-only codec in the bodies of an operation `wfhuma.Register`
+registers, below). A slice, array or map its own visible write method writes
+admits `null` only behind a pointer, since `encoding/json` calls the method on
+a nil one, whatever `huma.DefaultArrayNullable` says (`type Tags []string`
+with a value `MarshalText` is `{"type":"string"}`, `*Tags`
+`{"type":["string","null"]}`). A pointer-receiver method counts only where
+`encoding/json` can take the value's address, as in the reflector: in a slice
+element, behind a pointer, and in an array element where its array can, never
+in a top-level response body or a map value, so a `type PE uint8` with
+`(*PE).MarshalText` is `{"type":"string"}` items in `[]PE` and in `[][2]PE`,
+but the integer rule as a response body, a map value and the items of a
+response body `[2]PE`; without an `UnmarshalText` such a type cannot be sent in
+a request body where it is a string, because `encoding/json` reads only a
+number into it.
 The request body of an operation `wfhuma.Register` registers is addressable at
 every depth: huma decodes it into an addressable field, and `encoding/json`
 decodes a map value into an addressable temporary. huma's `Registry.Schema` call
@@ -411,24 +413,33 @@ kind for a type with no read method, and the rule above for a type with a JSON
 read method, which `encoding/json` calls ahead of `UnmarshalText`, so such a
 type with no write method is its kind, not huma's string for its
 `UnmarshalText`: a request `Body T` with `UnmarshalJSON` beside `UnmarshalText`
-is the integer rule for an `int` and accepts `3`, and a slice, array or map of
-that kind is built as an array or object. A request `Body PE` with `(*PE).UnmarshalText` is
-`{"type":"string"}` and accepts `"eee"`, as do the values of a
-`Body map[string]PE`; without the `UnmarshalText` it is the integer rule and
-accepts `3`; a response `Body PE` is the integer rule, as is the response
-`Body map[string]PE` value that `encoding/json` writes as `{"k":3}`. The
-reflector refuses such a map value unless `Marshalers` acknowledges it,
-because its one component serves both directions; the bridge does not apply
-that check, because it serves the request schema and the response schema apart,
-each as `encoding/json` reads or writes it. In the response body of such an
-operation, nested values included, a type with `UnmarshalText` and no write
-method `encoding/json` calls there is the kind `encoding/json` writes, with
-the element and null rules, not huma's string for its `UnmarshalText`: a
-`type Code int` with only `(*Code).UnmarshalText` is the integer rule and a
-`type Tags []int` with only `UnmarshalText` the array of `int`. A body
+is the integer rule for an `int` and accepts `3`, a slice, array or map of that
+kind is an array or object, and a `[N]byte` the array of `N` integers. A
+request `Body PE` with `(*PE).UnmarshalText` is `{"type":"string"}` and accepts
+`"eee"`, as do the values of a `Body map[string]PE`; without the
+`UnmarshalText` it is the integer rule and accepts `3`; a response `Body PE` is
+the integer rule, as is the response `Body map[string]PE` value that
+`encoding/json` writes as `{"k":3}`. The reflector refuses such a map value
+unless `Marshalers` acknowledges it, because its one component serves both
+directions; the bridge does not apply that check, because it serves the
+request schema and the response schema apart, each as `encoding/json` reads or
+writes it. On huma's own path in the response body of such an operation,
+elements and map values included, a type with no write method `encoding/json`
+calls there is the kind `encoding/json` writes, with the element and null
+rules, not huma's string for its `UnmarshalText`: a `type Code int` with only
+`(*Code).UnmarshalText` is the integer rule, a `type Tags []int` with only
+`UnmarshalText` the array of `int`, a `[16]byte` with only `UnmarshalText` the
+array of 16 integers and such a `[]byte` the base64 string, and an `int8` with
+only `UnmarshalJSON` the reflector's `int8` range where huma writes `int32`. A
+struct the body reaches is its component, where the reflector refuses a field
+of such a text unmarshaler unless `Marshalers` acknowledges it. A body
 registered through `humav2.Register` directly, whose side the bridge cannot
-tell, keeps huma's string, which describes what `UnmarshalText` reads, not
-what `encoding/json` writes. A struct reached inside a
+tell, keeps huma's string for a type with read methods only, which describes
+what `UnmarshalText` reads, not what `encoding/json` writes, while a type whose
+write method `encoding/json` cannot call there is its kind, as in a response:
+a request body `type Tags []int` with `(*Tags).MarshalText` and
+`(*Tags).UnmarshalText` registered that way is described as an array although
+`encoding/json` reads only a string into it. A struct reached inside a
 request body is its shared component, described as the reflector describes it,
 so a map field inside it keeps the reflector's map value rule. One type as both
 the request and the response body of an operation is served in both forms,

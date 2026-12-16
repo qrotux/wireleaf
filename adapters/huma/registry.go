@@ -22,13 +22,13 @@ package huma
 // That path is huma's, not wireleaf's, except where encoding/json writes
 // otherwise: an integer kind's format and range (see sizedInteger), a scalar,
 // byte type or container with a write method visible at its position (see
-// scalar, byteArray and inline), and null, which a nil-able slice, map or []byte admits unless a
-// visible method writes it and an array admits only through a pointer, so
-// huma's DefaultArrayNullable is INERT against the bridge for those and for a
-// substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
-// kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
-// codec type keeps huma's answer, except where kindOverText says
-// encoding/json reads or writes its kind.
+// scalar, byteArray and inline), and null, which a nil-able slice, map or
+// []byte admits unless a visible method writes it and an array admits only
+// through a pointer, so huma's DefaultArrayNullable is INERT against the
+// bridge for those and for a substitute's As, as FieldsOptionalByDefault is
+// below. A parameter keeps its kind (see kindOf); a SchemaProvider,
+// SchemaTransformer or unmarshal-only codec type keeps huma's answer, except
+// where kindOverText says encoding/json reads or writes its kind.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -688,7 +688,8 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 			}
 		}
 		text := t.Implements(textUnmarshalerType) || pt.Implements(textUnmarshalerType)
-		if c := jsonshape.CodecOf(t); !text || !p.param && (c != readMethods(c) || b.kindOverText(c, p)) {
+		c := jsonshape.CodecOf(t)
+		if !text || !p.param && (c != readMethods(c) || b.kindOverText(c, p)) {
 			return b.container(t, p)
 		}
 	}
@@ -792,9 +793,13 @@ func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 	t := apidoc.DerefType(orig)
 	w := jsonshape.CodecOf(t).Writer(p.addressable)
 	if w == jsonshape.JSONWriter {
-		// The holder's name differs from t's, the only other name it reflects.
+		// A container's holder reaches the structs its elements hold, so the
+		// set's bindings name them as in reflectAndRegisterAs, and the holder's
+		// "-" is in no name the reflector gives a Go type.
 		hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: orig, Tag: `json:"v"`}})
-		if _, err := b.r.ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: t.Name() + "Hold"}); err != nil {
+		overrides := b.c.TypeNames()
+		overrides[hold] = "wireleaf-hold"
+		if _, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
 			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 		}
 	}
@@ -908,16 +913,32 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 // element kind: a write method visible at p makes it what visibleWriter
 // says, and otherwise a [N]byte, and a []E whose element writes itself, is the
 // array of its elements, whatever read methods the type has. A parameter keeps
-// huma's answer, as does a text unmarshaler, which huma describes as a plain
-// string.
+// huma's answer, as does a text unmarshaler with read methods only, which huma
+// describes as a plain string, unless kindOverText makes it what
+// encoding/json writes.
 func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
-	if s == nil || p.param || s.Type != humav2.TypeString || s.ContentEncoding != "base64" {
+	if s == nil || p.param {
+		return s
+	}
+	text := s.Type == humav2.TypeString && s.ContentEncoding == "" &&
+		(t.Implements(textUnmarshalerType) || reflect.PointerTo(t).Implements(textUnmarshalerType))
+	if !text && (s.Type != humav2.TypeString || s.ContentEncoding != "base64") {
 		return s
 	}
 	w := b.positionWriter(orig, p)
 	if w == jsonshape.TextWriter {
 		return textSchema(s)
+	}
+	if text {
+		c := jsonshape.CodecOf(t)
+		if w == jsonshape.NoWriter && c == readMethods(c) && !b.kindOverText(c, p) {
+			return s
+		}
+		// huma's answer for the type without its UnmarshalText.
+		s = &humav2.Schema{Type: humav2.TypeString, ContentEncoding: "base64",
+			Nullable: orig.Kind() == reflect.Pointer}
+		s.PrecomputeMessages()
 	}
 	called := w != jsonshape.NoWriter
 	if t.Kind() == reflect.Slice {
