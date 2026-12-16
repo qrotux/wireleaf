@@ -86,6 +86,20 @@ func (d *definition) emitted() bool {
 	return !d.inline || d.root && d.node.Kind != apidoc.KindRef
 }
 
+// referable reports a definition a $ref to its name stands for: one being
+// built, or one emitted once live, which is known only when the walk ends. An
+// inlined definition has no component, and checkNames does not count its name,
+// which another package's type may share.
+func (d *definition) referable() bool {
+	switch {
+	case d.building || d.mapNode != nil:
+		return true
+	case d.node == nil:
+		return false
+	}
+	return !d.inline || d.root && d.node.Kind != apidoc.KindRef
+}
+
 // form is the definition's emitted schema.
 func (d *definition) form() *apidoc.IRNode {
 	if d.mapNode != nil {
@@ -420,9 +434,9 @@ func component(n *apidoc.IRNode) *apidoc.IRNode {
 
 // admitsNull reports that the form owning t's name, its component, lists null
 // next to another type: a form placed from value reaches or a map value, else
-// t's own. Until that form is built, a Preparer type's fact comes from a walk
-// of its own, so that a first run already answers a reference met while t is
-// still being built as the finished definitions do.
+// t's own. While t is being built, a Preparer type's fact comes from a walk of
+// its own schema, which spares the second run where the zero form owns the
+// name; where a value form does, answersHeld sends the answer to that run.
 func (w *walker) admitsNull(t reflect.Type) bool {
 	if d := w.defs[t]; d != nil && !d.building && d.form() != nil {
 		if n := d.form(); n != d.own {

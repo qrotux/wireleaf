@@ -867,12 +867,8 @@ func (w *walker) refName(ref string, in ingestion) (string, bool) {
 // claimed reports whether the walk gives name to a type, read from the
 // finished run and recorded. Without a finished run the name is taken as
 // claimed, since refusing it would end the walk before a later claimant is
-// met; answersHeld sends a wrong guess to a second run. A Preparer's own walk
-// is never checked, so it reads its own claims.
+// met; answersHeld sends a wrong guess to a second run.
 func (w *walker) claimed(name string) bool {
-	if w.isolated {
-		return w.claims(name)
-	}
 	v := true
 	if w.finished != nil {
 		v = w.finished.claims(name)
@@ -881,10 +877,11 @@ func (w *walker) claimed(name string) bool {
 	return v
 }
 
-// claims reports a defined type's component name or a reached type's override.
+// claims reports the component name of a definition a $ref can stand for, or
+// a reached type's override.
 func (w *walker) claims(name string) bool {
-	for t := range w.defs {
-		if w.name(t) == name {
+	for t, d := range w.defs {
+		if w.name(t) == name && d.referable() {
 			return true
 		}
 	}

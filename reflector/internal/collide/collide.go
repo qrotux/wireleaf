@@ -21,3 +21,17 @@ type Label struct {
 
 // Labels collides by name with the test package's own Labels.
 type Labels []string
+
+// Shared collides by name with a compat test type. It declares a trivial
+// schema that admits null, so it is inlined and has no component.
+type Shared struct{}
+
+// JSONSchemaBytes declares the schema.
+func (Shared) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":["string","null"]}`), nil }
+
+// NullOnly collides by name with a compat test type. It declares null alone,
+// a trivial schema, so it is inlined and has no component.
+type NullOnly struct{}
+
+// JSONSchemaBytes declares the schema.
+func (NullOnly) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"null"}`), nil }

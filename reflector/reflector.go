@@ -162,7 +162,7 @@ func (w *walker) namedNull(name string, only bool) bool {
 
 func (w *walker) nullFact(name string, only bool) bool {
 	for t, d := range w.defs {
-		if w.name(t) == name && (only && nullOnlyDef(d) || !only && w.admitsNull(t)) {
+		if w.name(t) == name && d.referable() && (only && nullOnlyDef(d) || !only && w.admitsNull(t)) {
 			return true
 		}
 	}

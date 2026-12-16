@@ -12,6 +12,7 @@ import (
 
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
+	"github.com/qrotux/wireleaf/reflector/internal/collide"
 )
 
 func dnNullString() jsonschema.Schema {
@@ -876,7 +877,7 @@ func TestNullArmPlacedForm(t *testing.T) {
 	}
 }
 
-// dnBadÜ is trivial, so it is inlined and claims its name without a
+// dnBadÜ is trivial, so it is inlined and claims no name, having no
 // component; dnBadÜE's enum makes it a component.
 type (
 	dnBadÜ  string
@@ -973,7 +974,9 @@ func TestPreparerRefToBadNameEveryOrder(t *testing.T) {
 				{reflect.TypeFor[dnBadAName](), reflect.TypeFor[dnBadBPrep]()},
 			},
 			nil,
-			`reflector: apidoc: component "dnPrepBad": $ref: invalid component name "dnBadÜ"` + pattern,
+			`reflector: dnPrepBad.oneOf[0]: compat.dnPrepBad declares $ref "#/components/schemas/dnBadÜ", which names no component; ` +
+				`write "#/definitions/<Name>", or "#/components/schemas/<Name>" in a Preparer's result, with <Name> matching ^[a-zA-Z0-9._-]+$, ` +
+				`and list a schema owned outside the document with Components.ExternalRefs`,
 		},
 		{
 			"component claimant",
@@ -1056,10 +1059,10 @@ type (
 	}
 )
 
-// TestPreparerOwnWalkRefusesUnclaimedName pins that the walk a Preparer
-// type's own null fact comes from refuses a $ref to a name nothing claims, as
-// the call does, so that fact stays false and no reference to dnIz is widened.
-func TestPreparerOwnWalkRefusesUnclaimedName(t *testing.T) {
+// TestZeroFormUnclaimedNameGivesNoNull pins that dnIz, whose zero receiver
+// lists null beside a $ref to a name nothing claims, gives its references no
+// null: only templates reach it, so its component is the template's form.
+func TestZeroFormUnclaimedNameGivesNoNull(t *testing.T) {
 	const (
 		ref = `{"$ref":"#/components/schemas/`
 		iqz = `"dnIq":{"oneOf":[` + ref + `dnIz"},{"type":"integer"}]},"dnIz":{"type":"string","minLength":2},`
@@ -1235,5 +1238,73 @@ func TestNullFromOwningForm(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Shared and NullOnly share their names with collide's inlined types, which
+// have no component, so a reference to either name stands for these.
+type (
+	Shared struct {
+		X string `json:"x"`
+	}
+	NullOnly struct {
+		X string `json:"x"`
+	}
+	dnSharedArm   struct{}
+	dnNullOnlyArm struct{}
+)
+
+func (dnSharedArm) JSONSchemaOneOf() []any   { return []any{Shared{}, 1} }
+func (dnNullOnlyArm) JSONSchemaOneOf() []any { return []any{NullOnly{}, dnCode("")} }
+
+type dnInlinedName struct {
+	A collide.Shared    `json:"a"`
+	N collide.NullOnly  `json:"n"`
+	L []Shared          `json:"l"`
+	M map[string]Shared `json:"m"`
+	O dnSharedArm       `json:"o"`
+	P dnNullOnlyArm     `json:"p"`
+}
+
+// TestRefNamesNoInlinedDefinition pins that a reference's null is judged by
+// the definition its name stands for, never by an inlined one of another
+// package that shares the name: an element, a map value and an arm to Shared
+// admit no null, and an arm to NullOnly is not the null arm.
+func TestRefNamesNoInlinedDefinition(t *testing.T) {
+	const (
+		ref    = `{"$ref":"#/components/schemas/`
+		shared = ref + `Shared"}`
+	)
+	out, err := reflectWith(t, nil, reflect.TypeFor[dnInlinedName]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{
+		"Shared":        `{"type":"object","properties":{"x":{"type":"string"}},"required":["x"]}`,
+		"NullOnly":      `{"type":"object","properties":{"x":{"type":"string"}},"required":["x"]}`,
+		"dnSharedArm":   `{"oneOf":[` + shared + `,{"type":"integer","format":"int64"}]}`,
+		"dnNullOnlyArm": `{"oneOf":[` + ref + `NullOnly"},` + dnCodeNull + `]}`,
+		"dnInlinedName": `{"type":"object","properties":{"a":{"type":"string"},"n":{"type":"null","enum":[null]},` +
+			`"l":{"type":["array","null"],"items":` + shared + `},"m":{"type":["object","null"],"additionalProperties":` + shared + `},` +
+			`"o":` + ref + `dnSharedArm"},"p":` + ref + `dnNullOnlyArm"}},"required":["a","n","l","m","o","p"]}`,
+	} {
+		wantComponent(t, out, name, want)
+	}
+	r := &reflector.Reflector{}
+	root := reflect.TypeFor[dnInlinedName]()
+	if err := validateDoc(r, root, []byte(`{"a":"s","n":null,"l":[{"x":""}],"m":{"k":{"x":""}},"o":1,"p":{"x":""}}`)); err != nil {
+		t.Errorf("valid document: %v", err)
+	}
+	for _, doc := range []string{
+		`{"a":"s","n":null,"l":[null],"m":{},"o":1,"p":"a"}`,
+		`{"a":"s","n":null,"l":[],"m":{"k":null},"o":1,"p":"a"}`,
+		`{"a":"s","n":null,"l":[],"m":{},"o":null,"p":"a"}`,
+	} {
+		if err := validateDoc(r, root, []byte(doc)); err == nil {
+			t.Errorf("%s validates, though Shared admits no null", doc)
+		}
+	}
+	if err := validateDoc(r, root, []byte(`{"a":"s","n":null,"l":[],"m":{},"o":1,"p":null}`)); err != nil {
+		t.Errorf("null at p: %v", err)
 	}
 }
