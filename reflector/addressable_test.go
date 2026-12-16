@@ -1272,3 +1272,63 @@ func TestTemplateValueBesideFieldReach(t *testing.T) {
 		check(t)
 	})
 }
+
+type (
+	// adXA's template holds adXA again by value in an interface, so a reach of
+	// adXA inside its own template form is not addressable.
+	adXA struct {
+		P adP `json:"p"`
+		X any `json:"x"`
+	}
+	adXArm struct {
+		V any `json:"v"`
+	}
+	adXHold struct {
+		A adXA   `json:"a"`
+		G adXArm `json:"g"`
+	}
+	// adXL reaches adXHold only through its own definition, which a map
+	// value of adXB builds when adXL is walked first.
+	adXL struct {
+		P adP             `json:"p"`
+		M map[string]adXB `json:"m"`
+		U adXHold         `json:"u"`
+	}
+	adXB struct {
+		A adXL `json:"a"`
+	}
+)
+
+func (adXArm) JSONSchemaOneOf() []any { return []any{adCVTpl{V: adXA{X: adXA{}}}} }
+
+// TestCutInsideLazyDefinition pins that the outcome for adXL and adXHold is
+// the same in every root order: a definition built while a map-value form is
+// in progress does not hand its own references on to that form.
+func TestCutInsideLazyDefinition(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	set := []reflect.Type{reflect.TypeFor[adXL](), reflect.TypeFor[adXHold]()}
+	var first string
+	check := func(t *testing.T) {
+		t.Helper()
+		for _, rs := range permutations(set) {
+			out, err := reflectWith(t, r, rs...)
+			got := ""
+			if err != nil {
+				got = err.Error()
+			} else {
+				got = jsonOf(t, out)
+			}
+			if first == "" {
+				first = got
+			} else if got != first {
+				t.Errorf("%v:\n got  %s\n want %s", rs, got, first)
+			}
+		}
+	}
+	check(t)
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		check(t)
+	})
+}

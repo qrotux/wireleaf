@@ -251,9 +251,9 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	// The definition is built outside every form the reach that meets it is
 	// in, and a value reach of t inside it takes its reference.
 	ctx, untracked, bare, hidden, kids := w.ctx, w.untracked, w.bare, w.hidden, w.kids
-	forming, mapForming, apart := w.forming, w.mapForming, w.apart
+	forming, mapForming, apart, misCuts := w.forming, w.mapForming, w.apart, w.misCuts
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
-	w.forming, w.mapForming, w.apart = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0
+	w.forming, w.mapForming, w.apart, w.misCuts = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0, 0
 	at := reach{addressable: true, typ: t}
 	if w.prev != nil && w.prev.rejects[t] != nil {
 		// The census met new reaches whose tags reject a method's result:
@@ -297,7 +297,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 		}
 	}
 	delete(w.skip, t)
-	w.forming, w.mapForming, w.apart = forming, mapForming, apart
+	w.forming, w.mapForming, w.apart, w.misCuts = forming, mapForming, apart, misCuts
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = ctx, untracked, bare, hidden, kids
 	d.building = building
 	if err != nil {

@@ -56,7 +56,9 @@ type walker struct {
 	prev, facts *facts
 	// misCuts counts the references taken inside a type's own form in
 	// progress that stand for a definition of another form than the reach
-	// writes: a map-value form holding one is not written inline.
+	// writes: a map-value form holding one is not written inline. A
+	// definition starts its own count, since which reach builds it first
+	// depends on the root order.
 	misCuts int
 	// forming and mapForming count, per type, its own reach form and its form
 	// as a map value without a usable write method being built: a reach of
