@@ -50,6 +50,11 @@ type definition struct {
 	// value reaches inside it, which every reach of the form hands on.
 	mapBuilding bool
 	mapKids     []string
+	// apart is the definition built apart from the one in progress, which a
+	// map-value reach inside it compares its form with; placing marks that
+	// build.
+	apart   *apidoc.IRNode
+	placing bool
 	// mapForm is t's map-value form met inside the definition being built,
 	// at mapFormPath, where it took the definition's reference.
 	mapForm     *apidoc.IRNode

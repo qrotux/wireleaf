@@ -550,3 +550,39 @@ func TestEmbeddedPointerGroupCost(t *testing.T) {
 		t.Errorf("took %v, want well under 3s", d)
 	}
 }
+
+type (
+	// adMJ writes JSON through a pointer only; its map-value form, the walk of
+	// its fields, is its definition's, since its field is a pointer.
+	adMJ struct {
+		F *[1]adMJArr `json:"f"`
+	}
+	adMJArr struct {
+		M map[string]adMJ `json:"m"`
+	}
+	adMJSlice struct {
+		V []adMJArr `json:"v"`
+	}
+	adMJField struct {
+		V adMJ `json:"v"`
+	}
+)
+
+func (*adMJ) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+// TestMapFormSameAsDefinition pins that a map-value form equal to its type's
+// definition takes the definition's reference in every root order, also
+// where the definition is still being built.
+func TestMapFormSameAsDefinition(t *testing.T) {
+	limitStack(t)
+	acks := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adMJ](): true}}
+	want := `{"adMJ":{"type":"object","properties":{"f":{"type":["array","null"],"minItems":1,"maxItems":1,"items":{"$ref":"#/components/schemas/adMJArr"}}},"required":["f"]},` +
+		`"adMJArr":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adMJ"}}},"required":["m"]},` +
+		`"adMJField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/adMJ"}},"required":["v"]},` +
+		`"adMJSlice":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adMJArr"}}},"required":["v"]}}`
+	for _, roots := range permutations([]reflect.Type{reflect.TypeFor[adMJSlice](), reflect.TypeFor[adMJField]()}) {
+		if got := walkJSON(t, acks, roots...); got != want {
+			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
+		}
+	}
+}

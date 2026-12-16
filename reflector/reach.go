@@ -1041,7 +1041,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	if !other {
 		return w.mapComponent(t, path, at, d, ref)
 	}
-	if w.mapForming[t] > 0 {
+	if w.mapForming[t] > 0 || d.placing {
 		d.mapCut = true
 		return w.usualRef(t, d, at, site)
 	}
@@ -1066,7 +1066,17 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 			d.mapForm, d.mapFormPath = own, path
 		}
 		return w.usualRef(t, d, at, site)
-	case !d.building && sameSchema(own, d.node):
+	case d.building:
+		// The definition in progress is compared as built apart, whatever
+		// reach builds it first.
+		def, err := w.apartForm(t, d)
+		if err != nil {
+			return nil, err
+		}
+		if def != nil && sameSchema(own, def) {
+			return w.usualRef(t, d, at, site)
+		}
+	case sameSchema(own, d.node):
 		return w.usualRef(t, d, at, site)
 	case nested:
 		// The nested map value took t's component, of another form.
@@ -1144,6 +1154,22 @@ func nestedMapFormError(t reflect.Type, path string) error {
 		"so the nested value has no component to refer to; "+
 		"hold it through a pointer inside map values, such as map[K]*%s",
 		path, t, t.Name())
+}
+
+// apartForm is t's definition built apart while t's definition is in
+// progress, once per pass; a map-value reach of t inside takes t's reference.
+// It is nil when t has no component.
+func (w *walker) apartForm(t reflect.Type, d *definition) (*apidoc.IRNode, error) {
+	if d.apart == nil {
+		d.placing = true
+		n, err := w.placedForm(t)
+		d.placing = false
+		if err != nil {
+			return nil, err
+		}
+		d.apart = n
+	}
+	return d.apart, nil
 }
 
 // mapFormErr refuses n, t's definition just built, when a map value of t met
