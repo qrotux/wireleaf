@@ -360,8 +360,8 @@ func (w *wrappingReflector) ReflectComponents(types []reflect.Type, overrides ma
 
 // TestParamTagsLocation pins that the panic names the parameter in place of
 // the holder path of the reflector's PathError, also under the "reflecting
-// <holder>" wrapper, which no tag the bridge forwards makes the default
-// reflector add today.
+// <holder>" wrapper, which the default reflector adds to no tag the bridge
+// forwards.
 func TestParamTagsLocation(t *testing.T) {
 	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[struct {
 		X int8 `json:"x" maximum:"1000"`
