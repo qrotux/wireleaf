@@ -3,7 +3,8 @@ package reflector
 import "fmt"
 
 // PathError is a reflection error at a location: the walk path of a field or
-// element, such as Root.m.additionalProperties or Root._, or a root type.
+// element, such as Root.m.additionalProperties or Root._, a root type, or,
+// inside a "reflecting <Root>" error, the trail from that root, such as a.b.
 type PathError struct {
 	Path string
 	Err  error

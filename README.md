@@ -784,7 +784,9 @@ it in brackets after the path.
 A reflection error of the form `reflector: <path>: …`, `<path>` a walk path
 or a root type, is a `*reflector.PathError` with that location as `Path` and
 the rest as the wrapped `Err`. `errors.As` finds one through the reflector's
-own wrappers; see [`docs/reflector.md` → Errors](docs/reflector.md#errors).
+own wrappers; inside the `reflector: reflecting <Root>: …` wrapper, `Path` is
+the trail from that root. See
+[`docs/reflector.md` → Errors](docs/reflector.md#errors).
 
 ## Boundaries
 
