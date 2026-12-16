@@ -3,6 +3,7 @@ package reflector_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -400,5 +401,139 @@ func TestMapValueLabelParity(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// adEP0 to adEP8 each embed a pointer to adEPIn, whose field adP has a
+// pointer write method, and hold every one of them as a map value. Through
+// the embedded pointer the field is addressable, so no reach of them differs
+// from its definition and each takes its reference.
+type (
+	adEPIn struct{ P adP }
+	adEP0  struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP1 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP2 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP3 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP4 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP5 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP6 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP7 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEP8 struct {
+		*adEPIn
+		M0 map[string]adEP0 `json:"m0"`
+		M1 map[string]adEP1 `json:"m1"`
+		M2 map[string]adEP2 `json:"m2"`
+		M3 map[string]adEP3 `json:"m3"`
+		M4 map[string]adEP4 `json:"m4"`
+		M5 map[string]adEP5 `json:"m5"`
+		M6 map[string]adEP6 `json:"m6"`
+		M7 map[string]adEP7 `json:"m7"`
+		M8 map[string]adEP8 `json:"m8"`
+	}
+	adEPHolder struct {
+		M map[string]adEP0 `json:"m"`
+	}
+)
+
+// TestEmbeddedPointerGroupCost pins that the walk does not build a map-value
+// form for a dense group whose differing fields are all reached through an
+// embedded pointer: that form would be rebuilt inside every other one, about
+// n! builds.
+func TestEmbeddedPointerGroupCost(t *testing.T) {
+	limitStack(t)
+	start := time.Now()
+	if _, err := reflectWith(t, nil, reflect.TypeFor[adEPHolder]()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %v, want well under 3s", d)
 	}
 }
