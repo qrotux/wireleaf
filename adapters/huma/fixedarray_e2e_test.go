@@ -155,3 +155,36 @@ func TestPointerArrayBodyAdmitsNull(t *testing.T) {
 		}
 	}
 }
+
+// CodecPair writes its own JSON.
+type CodecPair [2]int8
+
+func (CodecPair) MarshalJSON() ([]byte, error) { return []byte(`[0,0]`), nil }
+
+// TestCodecPointerArrayKeepsHumaAnswer pins that a pointer to an array type
+// with a codec method keeps huma's null: the bridge adds none to an array, the
+// one huma.DefaultArrayNullable puts on it stays, and a text byte array keeps
+// the null huma gives any pointer to a string. It sets that global, so it is
+// not parallel.
+func TestCodecPointerArrayKeepsHumaAnswer(t *testing.T) {
+	prev := humav2.DefaultArrayNullable
+	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
+	for _, arrayNullable := range []bool{true, false} {
+		humav2.DefaultArrayNullable = arrayNullable
+		_, api := humatest.New(t, NewConfig("t", "1"))
+		registerBody[*CodecPair](api, "post-p", "/p")
+		registerBody[*ByteTextArr](api, "post-t", "/t")
+		pairType := `"array"`
+		if arrayNullable {
+			pairType = `["array","null"]`
+		}
+		for _, c := range []struct{ path, want string }{
+			{"/p", `{"items":` + int8Rule + `,"maxItems":2,"minItems":2,"type":` + pairType + `}`},
+			{"/t", `{"type":["string","null"]}`},
+		} {
+			if got := schemaJSON(t, bodySchema(t, api, docOp(t, api, c.path, "post"))); got != c.want {
+				t.Errorf("DefaultArrayNullable=%v: %s body = %s, want %s", arrayNullable, c.path, got, c.want)
+			}
+		}
+	}
+}
