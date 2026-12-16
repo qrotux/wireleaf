@@ -336,15 +336,15 @@ position is nullable and a
 fixed-length array is nullable only through a pointer (`*[2]int8`), whatever `huma.DefaultArrayNullable` says, and an
 element admits `null` by the reflector's element rule (a pointer, an interface,
 or such a slice or map, a bound component's `$ref` included: `[]*Sub` items
-`anyOf[$ref, {"type":"null"}]`); the elements of an array held as a map's
-value, at every depth, are not addressable, so a slice or map with
+`anyOf[$ref, {"type":"null"}]`), so a top-level body and its elements read
+as a struct field of the same type does in the reflector (a
+`SchemaProvider` type keeps huma's answer, and the rule reaches parameter
+schemas huma builds through the registry too, whose top-level null
+`NewConfig`'s filing hook then removes, so a slice parameter reads
+`"type":"array"`). The elements of an array held
+as a map's value, at every depth, are not addressable, so a slice or map with
 pointer-receiver codec methods only admits `null` there too
-(`map[string][2]T` items), as `encoding/json` writes a nil one; so a
-top-level body and its elements read as a struct field of the same type does in
-the reflector (a `SchemaProvider` type keeps huma's answer, and the
-rule reaches parameter schemas huma builds through the registry too, whose
-top-level null `NewConfig`'s filing hook then removes, so a slice parameter
-reads `"type":"array"`), and an integer kind gets the reflector's `format` and
+(`map[string][2]T` items), as `encoding/json` writes a nil one. An integer kind gets the reflector's `format` and
 range where huma writes `int32` for `int8` … `uint32`, `int64` for `uint64`
 and no upper bound (`int8` is `{"type":"integer","format":"int8","minimum":-128,"maximum":127}`,
 `uint` and `uint64` `{"type":"integer","format":"uint64","minimum":0}`; see
