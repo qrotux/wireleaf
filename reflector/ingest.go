@@ -156,8 +156,18 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	if kind != apidoc.KindOpaque {
 		carries := consumed(kind, dt != nil && dt.Kind() == reflect.Struct)
 		for _, k := range slices.Sorted(maps.Keys(m)) {
-			if !carries(k) && (k != "enum" || len(enum) > 0) && present(m[k]) && !reflect.DeepEqual(m[k], walked[k]) {
+			if carries(k) || k == "enum" && len(enum) == 0 || !present(m[k]) {
+				continue
+			}
+			if !reflect.DeepEqual(m[k], walked[k]) {
 				return nil, unrepresentable(kind, m, k, types, path)
+			}
+			// The walked enum is the type's Enum or NamedEnum values, its own
+			// declaration rather than the walked shape, so it does not give way;
+			// the failure is that method's.
+			if k == "enum" && dt != nil && (enumer(dt) || namedEnumer(dt)) {
+				method := enumMethod(dt)
+				return nil, &methodFailure{t: dt, method: method, err: pathErrorf(path, "keyword %q from %v.%s is not representable on %s; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own", k, methodOwner(dt, method), method, kindPhrase(kind, m))}
 			}
 		}
 	}
@@ -439,21 +449,25 @@ func present(v any) bool {
 	return true
 }
 
-// unrepresentable refuses keyword k of m, which a node of kind does not
-// carry, with the fix that keeps it.
-func unrepresentable(kind apidoc.Kind, m map[string]any, k string, types []string, path string) error {
-	on := map[apidoc.Kind]string{
-		apidoc.KindRef: "a $ref", apidoc.KindEnum: "an enum", apidoc.KindObject: "an object",
-		apidoc.KindArray: "an array", apidoc.KindScalar: "a scalar",
-	}[kind]
+// kindPhrase names the node of kind that m is read into.
+func kindPhrase(kind apidoc.Kind, m map[string]any) string {
 	if kind == apidoc.KindCombinator {
 		for _, a := range []string{"anyOf", "oneOf", "allOf"} {
 			if present(m[a]) {
-				on = a
-				break
+				return a
 			}
 		}
 	}
+	return map[apidoc.Kind]string{
+		apidoc.KindRef: "a $ref", apidoc.KindEnum: "an enum", apidoc.KindObject: "an object",
+		apidoc.KindArray: "an array", apidoc.KindScalar: "a scalar",
+	}[kind]
+}
+
+// unrepresentable refuses keyword k of m, which a node of kind does not
+// carry, with the fix that keeps it.
+func unrepresentable(kind apidoc.Kind, m map[string]any, k string, types []string, path string) error {
+	on := kindPhrase(kind, m)
 	hint := ", or list it in an allOf arm of its own"
 	switch {
 	case k == "type" && kind == apidoc.KindRef && slices.Contains(types, "null"):

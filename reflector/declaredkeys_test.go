@@ -518,3 +518,36 @@ func TestTypelessDeclarationEnumTag(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkArmsEnum      string
+	dkArmsNamedEnum string
+	dkAllOfEnum     string
+)
+
+func (dkArmsEnum) Enum() []any                       { return []any{"a"} }
+func (dkArmsEnum) JSONSchemaOneOf() []any            { return []any{"", 0} }
+func (dkArmsNamedEnum) NamedEnum() ([]any, []string) { return []any{"a"}, []string{"A"} }
+func (dkArmsNamedEnum) JSONSchemaAnyOf() []any       { return []any{"", 0} }
+func (dkAllOfEnum) Enum() []any                      { return []any{"a"} }
+func (dkAllOfEnum) JSONSchemaAllOf() []any           { return []any{""} }
+
+// TestArmsMethodRefusesEnum pins that a type's own Enum or NamedEnum beside
+// its arms method, which the arms would replace, is refused with the method
+// named and a fix that keeps both.
+func TestArmsMethodRefusesEnum(t *testing.T) {
+	const fix = `; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[drHold[dkArmsEnum]](), `dkArmsEnum: keyword "enum" from reflector_test.dkArmsEnum.Enum is not representable on oneOf` + fix},
+		{reflect.TypeFor[drHold[dkArmsNamedEnum]](), `dkArmsNamedEnum: keyword "enum" from reflector_test.dkArmsNamedEnum.NamedEnum is not representable on anyOf` + fix},
+		{reflect.TypeFor[drHold[dkAllOfEnum]](), `dkAllOfEnum: keyword "enum" from reflector_test.dkAllOfEnum.Enum is not representable on allOf` + fix},
+	} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err == nil || err.Error() != "reflector: "+c.want {
+			t.Errorf("%v: err = %v, want reflector: %s", c.root, err, c.want)
+		}
+	}
+}

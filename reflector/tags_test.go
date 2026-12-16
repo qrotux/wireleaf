@@ -1270,7 +1270,8 @@ func (*thPT) MarshalText() ([]byte, error) { return []byte("p"), nil }
 
 // TestHiddenEmbedElementKeepsEnum pins that an element retried inline inside a
 // tagged unexported embed reached through a map value keeps its type's Enum or
-// NamedEnum values, as behind two pointers, unless sub-schema arms replace them.
+// NamedEnum values, as behind two pointers; a type with sub-schema arms beside
+// them is refused.
 func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 	doc := func(root, elem, def, a string) string {
 		return `{"` + elem + `":` + def + `,"` + root + `":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
@@ -1279,9 +1280,8 @@ func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 			`"e":{"$ref":"#/components/schemas/` + elem + `"}},"required":["m","e"]}}`
 	}
 	const (
-		thEDef   = `{"type":"integer","enum":[1,2],"format":"int64"}`
-		thNDef   = `{"type":"integer","enum":[1,2],"format":"int64","x-enum-names":["a","b"]}`
-		thArmDef = `{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]}`
+		thEDef = `{"type":"integer","enum":[1,2],"format":"int64"}`
+		thNDef = `{"type":"integer","enum":[1,2],"format":"int64","x-enum-names":["a","b"]}`
 	)
 	checkReaches(t, []reachCase{
 		{"slice", roots(reflect.TypeFor[thSliceRoot]()), doc("thSliceRoot", "thE", thEDef,
@@ -1292,7 +1292,7 @@ func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 			`{"type":["object","null"],"additionalProperties":{"type":"integer","enum":[1,2],"maximum":5,"format":"int64"}}`), false},
 		{"named values", roots(reflect.TypeFor[thNamedRoot]()), doc("thNamedRoot", "thN", thNDef,
 			`{"type":["array","null"],"items":{"type":"integer","enum":[1,2],"maximum":5,"format":"int64","x-enum-names":["a","b"]}}`), false},
-		{"arms replace the values", roots(reflect.TypeFor[thArmsRoot]()), doc("thArmsRoot", "thArm", thArmDef,
-			`{"type":["array","null"],"items":{"type":"integer","maximum":5,"format":"int64"}}`), false},
+		{"arms beside the values", roots(reflect.TypeFor[thArmsRoot]()),
+			`reflector: thArm: keyword "enum" from reflector_test.thArm.Enum is not representable on oneOf; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`, true},
 	})
 }

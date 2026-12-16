@@ -801,6 +801,10 @@ its fields and the policy, and a key the walker wrote into a Preparer's input
 that the Preparer left unchanged gives way to the kind its result picks; when
 that is a `$ref` or arms, so do the walked `type`, `properties`, `required`,
 `items` and `additionalProperties`, unless the input is itself a `$ref`.
+The values of a type's `Enum()`/`NamedEnum()` are its declaration, not the
+walked shape: beside its `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms, or left by its
+Preparer beside the arms or `$ref` it writes, they are refused with the method
+named.
 `additionalProperties` is carried on every kind, a `$ref` included. A `null`
 `const` or `default` and `"items": false` on a typed node are refused. Any
 other keyword the node cannot carry fails with

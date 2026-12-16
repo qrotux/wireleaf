@@ -1201,9 +1201,9 @@ func (w *walker) declared(t reflect.Type, path string, recv reflect.Value) (*api
 // on the reach's receiver. It reflects the arm and not templates, refuses an
 // If, Then or Else exposer and reads the enum; then it sets the description
 // and title, turns n into the combinator or the enum, and runs the Preparer
-// last. As in swaggest, arms replace the walked shape and an enum beside
-// them, and a description or title from a blank field's tags wins over the
-// method's. A failure, the methods' results refused included, is the
+// last. As in swaggest, arms replace the walked shape, while an enum beside
+// them, which they would drop, is refused; a description or title from a
+// blank field's tags wins over the method's. A failure, the methods' results refused included, is the
 // failing method's.
 func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
 	recv := at.val
@@ -1257,8 +1257,8 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if fail != nil {
 		return nil, fail
 	}
-	// Arms replace the enum and a Preparer settles the final schema, so the
-	// walked node judges the values only without either.
+	// An enum beside arms is refused below and a Preparer settles the final
+	// schema, so the walked node judges the values only without either.
 	if len(armed) == 0 && (!preparer(t) || w.skipped(t, "PrepareJSONSchema")) {
 		if err := scalarEnum(t, n, vals, jsonWriter(t, at.addressable), path); err != nil {
 			return nil, err
@@ -1275,6 +1275,15 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	}
 	if len(armed) > 1 {
 		return nil, failed(armed[1], pathErrorf(path, "more than one of anyOf/oneOf/allOf is not representable"))
+	}
+	if len(armed) == 1 && len(vals) > 0 {
+		method, on := enumMethod(t), ""
+		for _, g := range groups {
+			if g.method == armed[0] {
+				on = g.label
+			}
+		}
+		return nil, failed(method, pathErrorf(path, "keyword %q from %v.%s is not representable on %s; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf", "enum", methodOwner(t, method), method, on))
 	}
 
 	walked := n
@@ -1405,6 +1414,9 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 		return nil, pathErrorf(path, "%w", err)
 	}
 	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable, owner: methodOwner(t, "PrepareJSONSchema"), walked: walked})
+	if f := asFailure(err, t); f != nil {
+		return nil, f
+	}
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}

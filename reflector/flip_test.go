@@ -585,7 +585,8 @@ func TestEnumFlipScalarEnum(t *testing.T) {
 }
 
 type (
-	// seMixedArm's arms replace its enum, whose values span two types.
+	// seMixedArm's arms are refused beside its enum, whose values span two
+	// types.
 	seMixedArm       int
 	seMixedArmHolder struct {
 		V seMixedArm `json:"v"`
@@ -623,17 +624,16 @@ func (seNamedMixed) NamedEnum() ([]any, []string) {
 }
 
 // TestEnumFlipScalarEnumBounds pins where the scalar Enum check stays out:
-// arms replace the enum, so its values judge nothing. It also pins the value
+// an enum beside arms is refused before its values are judged. It also pins the value
 // E1 names beside a MarshalJSON, the NamedEnum supplier in E2, and the error
 // at a reach behind two pointers, which no method failure fallback swallows.
 func TestEnumFlipScalarEnumBounds(t *testing.T) {
 	const tail = ", the JSON type the type is written as; return values of that type"
 	const several = "; a type with MarshalJSON takes its JSON type from its Enum values only when they share one"
+	const armsFix = ` is not representable on oneOf; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`
 	checkReaches(t, []reachCase{
-		{"arms beside mixed values", roots(reflect.TypeFor[seMixedArmHolder]()), `{"seMixedArm":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]},` +
-			`"seMixedArmHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/seMixedArm"}},"required":["v"]}}`, false},
-		{"arms beside a plain mismatch", roots(reflect.TypeFor[sePlainArmHolder]()), `{"sePlainArm":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]},` +
-			`"sePlainArmHolder":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/sePlainArm"}},"required":["v"]}}`, false},
+		{"arms beside mixed values", roots(reflect.TypeFor[seMixedArmHolder]()), `reflector: seMixedArm: keyword "enum" from reflector_test.seMixedArm.Enum` + armsFix, true},
+		{"arms beside a plain mismatch", roots(reflect.TypeFor[sePlainArmHolder]()), `reflector: sePlainArm: keyword "enum" from reflector_test.sePlainArm.Enum` + armsFix, true},
 		{"object value beside a marshaler", roots(reflect.TypeFor[seObjectFirstHolder]()),
 			"reflector: seObjectFirst: reflector_test.seObjectFirst.Enum value {} is not an integer" + tail, true},
 		{"named enum, several types", roots(reflect.TypeFor[seNamedMixedHolder]()),

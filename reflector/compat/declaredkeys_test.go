@@ -473,3 +473,86 @@ func TestTypelessArmKeepsRefArmBare(t *testing.T) {
 		})
 	}
 }
+
+type (
+	// dkPrepEnumArms and dkPrepEnumRef keep the Enum values the walker hands
+	// their Preparer beside the arms or the $ref it writes.
+	dkPrepEnumArms string
+	dkPrepEnumRef  string
+	// dkPrepEnumFixed moves the values into an allOf arm with a type, the fix
+	// the refusal names.
+	dkPrepEnumFixed string
+	// dkEnumAllOfFix is the fix the refusal of an Enum beside an arms method
+	// names: the values and the arms on types of their own, listed in allOf.
+	dkEnumValues   string
+	dkEnumArms     string
+	dkEnumAllOfFix string
+	dkEnumFixHold  struct {
+		A dkEnumAllOfFix  `json:"a"`
+		P dkPrepEnumFixed `json:"p"`
+	}
+)
+
+func (dkPrepEnumArms) Enum() []any { return []any{"a"} }
+func (dkPrepEnumArms) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithOneOf(
+		(&jsonschema.Schema{}).WithType(jsonschema.String.Type()).ToSchemaOrBool(),
+		(&jsonschema.Schema{}).WithType(jsonschema.Integer.Type()).ToSchemaOrBool(),
+	)
+	return nil
+}
+func (dkPrepEnumRef) Enum() []any { return []any{"a"} }
+func (dkPrepEnumRef) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithRef("#/definitions/dkTarget")
+	return nil
+}
+func (dkPrepEnumFixed) Enum() []any { return []any{"a"} }
+func (dkPrepEnumFixed) PrepareJSONSchema(s *jsonschema.Schema) error {
+	values := (&jsonschema.Schema{}).WithType(jsonschema.String.Type()).WithEnum(s.Enum...)
+	s.Enum = nil
+	s.WithAllOf(
+		(&jsonschema.Schema{}).WithOneOf(
+			(&jsonschema.Schema{}).WithType(jsonschema.String.Type()).ToSchemaOrBool(),
+			(&jsonschema.Schema{}).WithType(jsonschema.Integer.Type()).ToSchemaOrBool(),
+		).ToSchemaOrBool(),
+		values.ToSchemaOrBool(),
+	)
+	return nil
+}
+func (dkEnumValues) Enum() []any              { return []any{"a"} }
+func (dkEnumArms) JSONSchemaOneOf() []any     { return []any{"", 0} }
+func (dkEnumAllOfFix) JSONSchemaAllOf() []any { return []any{dkEnumValues(""), dkEnumArms("")} }
+
+// TestPreparerKeepsEnumBesideArmsRefused pins that the values of a type's
+// Enum, which the walker hands its Preparer, are refused when left beside the
+// arms or $ref the Preparer writes: they are the type's declaration, not the
+// walked shape, so they do not give way.
+func TestPreparerKeepsEnumBesideArmsRefused(t *testing.T) {
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[dnArmHold[dkPrepEnumArms]](), `keyword "enum" from compat.dkPrepEnumArms.Enum is not representable on oneOf; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own`},
+		{reflect.TypeFor[dnArmHold[dkPrepEnumRef]](), `keyword "enum" from compat.dkPrepEnumRef.Enum is not representable on a $ref; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own`},
+	} {
+		_, err := reflectWith(t, nil, reflect.TypeFor[dkTarget](), c.root)
+		if err == nil || !strings.HasSuffix(err.Error(), c.want) {
+			t.Errorf("%v: err = %v, want it to end with %q", c.root, err, c.want)
+		}
+	}
+}
+
+// TestEnumBesideArmsFixOracle validates the fixes the refusals of an Enum
+// beside arms name: the values and the arms keep both constraints.
+func TestEnumBesideArmsFixOracle(t *testing.T) {
+	root := reflect.TypeFor[dkEnumFixHold]()
+	if err := validateDoc(nil, root, []byte(`{"a":"a","p":"a"}`)); err != nil {
+		t.Errorf("a: %v", err)
+	}
+	for _, doc := range []string{`{"a":"b","p":"a"}`, `{"a":0,"p":"a"}`, `{"a":"a","p":"b"}`, `{"a":"a","p":0}`} {
+		var invalid *oracle.ValidationError
+		if err := validateDoc(nil, root, []byte(doc)); !errors.As(err, &invalid) {
+			t.Errorf("%s: err = %v, want a validation error", doc, err)
+		}
+	}
+}

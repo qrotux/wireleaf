@@ -348,8 +348,9 @@ After rules 5 to 9, the one-level schema methods apply at any pointer depth.
 They are called in this order, and the first that fails is the one reported:
 the oneOf/anyOf/allOf/not exposers (an If/Then/Else exposer is refused there),
 `Enum`/`NamedEnum`, `Description`, `Title`, then the Preparer last. Arms
-replace the walked shape and an enum beside them, an integer kind's `format`
-and bounds included; the Preparer sees the result.
+replace the walked shape, an integer kind's `format` and bounds included, and
+an `Enum`/`NamedEnum` beside them is refused (see "Errors"); the Preparer sees
+the result.
 
 A map value whose schema differs from `T`'s definition because rule 5 hides a
 write method there, on `T` or on a value `T` holds by value, is inlined with
@@ -524,9 +525,10 @@ addressable reach is checked in both forms.
   `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
   re-encoded as the JSON text of the value (`1` becomes `"1"`). The type's
-  `Enum()`/`NamedEnum()` values are left out when the type has sub-schema arms
-  or a Preparer, which may replace them, so the type's definition does not
-  settle them; an `enum` tag on the field still applies. A named type that
+  `Enum()`/`NamedEnum()` values are left out when the type has a Preparer,
+  which may replace them, or sub-schema arms, beside which its definition
+  refuses them, so the type's definition does not settle them; an `enum` tag
+  on the field still applies. A named type that
   would otherwise be a definition is inlined there. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
@@ -733,6 +735,8 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `ref` tag (`ref`, `items.ref`, `additionalProperties.ref`) on a node whose own schema has properties, items, `additionalProperties` other than a blank `_` field's tag, an enum or arms: an inline struct, a slice (`[]string` with `ref:"X"`), a map (`map[string]int` with `ref:"X"`), an inline type with `Enum()` | `keyword "<items>" of the schema tag <ref> replaces is not representable on its $ref; drop the tag`, the first of `properties`, `items`, `additionalProperties`, `enum`, `anyOf`, `oneOf`, `allOf` | drop the tag |
 | an `items.ref` or `additionalProperties.ref` tag on elements of an inline type with `Enum()`/`NamedEnum()`, which the element keeps | `keyword "enum" from <pkg.Type>.Enum is not representable on the $ref of tag <items.ref>; drop the tag or the method` | drop the tag or the method |
 | a type whose blank `_` field's `ref` tag makes it a `$ref`, with `Enum()`/`NamedEnum()` or a sub-schema arms method | `keyword "<enum>" from <pkg.Type>.<Enum> is not representable on a $ref; drop the method or the ref tag`, `<enum>` being `oneOf`, `anyOf` or `allOf` for an arms method | drop the method or the `ref` tag |
+| a type with `Enum()`/`NamedEnum()` beside a sub-schema arms method (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`), whose arms would drop the values | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`, `<oneOf>` the arms method's keyword | drop the method, or return a type with the `Enum()` and a type with the arms from `JSONSchemaAllOf` |
+| a Preparer that leaves the `Enum()`/`NamedEnum()` values the walker hands it beside the arms or `$ref` it writes | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own`, `<oneOf>` being `anyOf`, `oneOf`, `allOf` or `a $ref` | drop the method, or clear the enum in the Preparer or move it into an `allOf` arm with a `type` |
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
 | a declared schema or a Preparer's result with a `const` or `default` of `null` on a typed node (`{"type":["integer","null"],"const":null}`) | `keyword "<const>" value null is not supported: a null default or const cannot be written; drop it` | drop the keyword |
 
@@ -752,8 +756,9 @@ included; the range error to a node written as an integer, or as a number
 by a `float32`, as the tag range rows do. Beside a visible `MarshalJSON` the several-types
 error, which counts scalar values only, comes first, and an object or array
 value is named before a scalar the kind refuses.
-No `Enum()` error is raised where `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms
-replace the enum or a Preparer runs: they own the final schema.
+No `Enum()` value error is raised beside `JSONSchemaOneOf`/`AnyOf`/`AllOf`
+arms, which refuse the enum itself, or where a Preparer runs, which owns the
+final schema.
 
 `Substitutes` is checked once per `ReflectComponents` call, before the walk.
 Each refusal is `reflector: Substitutes[<K>]: …`, where `<K>` is the key
@@ -979,7 +984,9 @@ property it adds that matches no field is dropped and `required` stays the
 policy's. Beside arms the input also holds the walked shape they replace, as
 swaggest builds both. A top-level key the walker wrote into the input and the
 Preparer left unchanged, an equal value counting as unchanged, is not a
-declaration: one the result's kind does not carry gives way to it, and when the
+declaration: one the result's kind does not carry gives way to it, but for the
+`enum` of `T`'s `Enum()`/`NamedEnum()`, which is `T`'s own declaration and is
+refused beside the result's arms or `$ref` (see "Errors"); and when the
 result is a `$ref` or arms, the shape keywords `type`, `properties`,
 `required`, `items` and `additionalProperties` give way even where that kind
 carries them, unless the input is itself a `$ref`, whose keywords they are,
