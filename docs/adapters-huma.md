@@ -404,8 +404,11 @@ string for a type with `UnmarshalText` and no JSON read method
 above for a type with a JSON read method. A request `Body PE` with
 `(*PE).UnmarshalText` is `{"type":"string"}` and accepts `"eee"`, as do the
 values of a `Body map[string]PE`; without the `UnmarshalText` it is the
-integer rule and accepts `3`; a response `Body PE` is the integer rule. When one type is both the request and the
-response body of an operation and the two forms differ, `Register` panics with
+integer rule and accepts `3`; a response `Body PE` is the integer rule. A
+struct reached inside a request body is its shared component, described as
+the reflector describes it, so a map field inside it keeps the reflector's map
+value rule. When one type is both the request and the response body of an
+operation and the two forms differ, `Register` panics with
 `adapters/huma: <T> is both the request and the response body of the operation, …`;
 declare one of the two fields as `Body *T`, or give the methods value
 receivers. A request body registered through `humav2.Register` directly is met
@@ -670,9 +673,10 @@ loudly:
   "`Register` refuses a response struct held by value" note).
 - `Register` tells the bridge the `Body` types of `I` and `O` while huma
   registers the operation, so `I`'s body is described where `encoding/json`
-  reads it, addressable at every depth, and panics when one type is both
-  bodies and the two forms differ (see step 6 of the Registry bridge's
-  resolution order). An operation that already holds a request body schema
+  reads it, addressable at every depth, up to a struct, which is its shared
+  component as the reflector describes it, map fields included, and panics
+  when one type is both bodies and the two forms differ (see step 6 of the
+  Registry bridge's resolution order). An operation that already holds a request body schema
   for the body's content type keeps it, and huma never asks for `I`'s body.
 - `Register` reflects each parameter field of `I` (a `path`, `query`,
   `header`, `form` or `cookie` tag, found as huma finds them) through the
