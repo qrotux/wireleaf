@@ -350,7 +350,10 @@ derived value (a codec, `SchemaProvider` or `SchemaTransformer` type keeps
 huma's answer), and a `[N]byte`, which huma writes as a base64 string, is the
 array of `N` integers `encoding/json` writes (`[3]uint8` is
 `{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}}`;
-a `[]byte` stays base64), while a byte array or slice with a marshal method is
+a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
+`MarshalJSON` or `MarshalText` on either receiver, or `AppendText` or
+`MarshalJSONTo` on Go 1.27's default `encoding/json`, is the array of `E`
+`encoding/json` writes), while a byte array or slice with a marshal method is
 what `encoding/json` writes: `{"type":"string"}` for `MarshalText`, or
 `AppendText` on Go 1.27's default `encoding/json`, and otherwise the shape of the
 same type without the method, a JSON marshaler only once the reflector accepts

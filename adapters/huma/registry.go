@@ -529,12 +529,13 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 
 // byteArray is s, huma's answer for the byte array or slice t, as
 // encoding/json writes it where huma writes a base64 string for every uint8
-// element kind: a [N]byte is the array of N integers, a type with
-// MarshalText, or AppendText where the linked encoding/json calls it, is a
-// plain string, and a type with MarshalJSON, or MarshalJSONTo where the linked
-// encoding/json calls it, is first reflected as a field, so one the reflector
-// refuses panics with its error. An unmarshal-only codec,
-// SchemaProvider or SchemaTransformer type keeps huma's answer.
+// element kind: a [N]byte, and a []E whose element writes itself, is the
+// array of its elements, a type with MarshalText, or AppendText where the
+// linked encoding/json calls it, is a plain string, and a type with
+// MarshalJSON, or MarshalJSONTo where the linked encoding/json calls it, is
+// first reflected as a field, so one the reflector refuses panics with its
+// error. An unmarshal-only codec, SchemaProvider or SchemaTransformer type
+// keeps huma's answer.
 func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	if s == nil || t.Kind() != reflect.Array && t.Kind() != reflect.Slice || t.Elem().Kind() != reflect.Uint8 ||
@@ -566,7 +567,19 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema) *humav2.Schema
 		return &out
 	}
 	if t.Kind() == reflect.Slice {
-		return s
+		// encoding/json writes base64 only when no element method, on either
+		// receiver, writes the element itself.
+		e := jsonshape.CodecOf(t.Elem())
+		if e.MarshalJSON == jsonshape.NoMethod && e.MarshalText == jsonshape.NoMethod &&
+			(!jsonshape.V2() || e.AppendText == jsonshape.NoMethod && e.MarshalJSONTo == jsonshape.NoMethod) {
+			return s
+		}
+		out := &humav2.Schema{
+			Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable,
+			Items: b.Schema(t.Elem(), true, t.Name()+"Item"),
+		}
+		out.PrecomputeMessages()
+		return out
 	}
 	n := t.Len()
 	// wireNull keeps a codec type's answer, so a marshaler's array, never

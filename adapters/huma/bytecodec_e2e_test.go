@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -141,5 +142,85 @@ func TestUnacknowledgedByteJSONCodecPanics(t *testing.T) {
 			_, api := humatest.New(t, NewConfig("t", "1"))
 			assertPanicsWith(t, err.Error(), func() { c.reg(api) })
 		})
+	}
+}
+
+// Byte-kind element types with codec methods of their own.
+type (
+	ElemTextV  uint8
+	ElemTextP  uint8
+	ElemJSON   uint8
+	ElemAppend uint8
+)
+
+func (e ElemTextV) MarshalText() ([]byte, error)  { return []byte{'a' + byte(e)}, nil }
+func (e *ElemTextV) UnmarshalText(b []byte) error { *e = ElemTextV(b[0] - 'a'); return nil }
+func (e *ElemTextP) MarshalText() ([]byte, error) { return []byte{'a' + byte(*e)}, nil }
+func (e *ElemTextP) UnmarshalText(b []byte) error { *e = ElemTextP(b[0] - 'a'); return nil }
+func (e ElemJSON) MarshalJSON() ([]byte, error)   { return []byte(strconv.Itoa(int(e) + 1)), nil }
+func (e *ElemJSON) UnmarshalJSON(b []byte) error {
+	n, err := strconv.Atoi(string(b))
+	*e = ElemJSON(n - 1)
+	return err
+}
+func (e ElemAppend) AppendText(b []byte) ([]byte, error) { return append(b, 'a'+byte(e)), nil }
+
+// checkElemCodecSlice pins the bridge's schema for an S body, an S map value
+// and a [2]E body, where S is a slice of the byte-kind E.
+func checkElemCodecSlice[S ~[]E, E any](t *testing.T, items string) {
+	t.Helper()
+	want := `{"items":` + items + `,"type":["array","null"]}`
+	if got := putBody[S](t, byteCodecAPI(t), "/b"); got != want {
+		t.Errorf("%v body = %s, want %s", reflect.TypeFor[S](), got, want)
+	}
+	if got := schemaJSON(t, elementOf(t, []byte(putBody[map[string]S](t, byteCodecAPI(t), "/m")))); got != want {
+		t.Errorf("map[string]%v value = %s, want %s", reflect.TypeFor[S](), got, want)
+	}
+	arr := `{"items":` + items + `,"maxItems":2,"minItems":2,"type":"array"}`
+	if got := putBody[[2]E](t, byteCodecAPI(t), "/a"); got != arr {
+		t.Errorf("[2]%v body = %s, want %s", reflect.TypeFor[E](), got, arr)
+	}
+}
+
+// huma's answer for a byte-kind element with a codec method, which keeps it.
+const elemCodecInt = `{"format":"int32","minimum":0,"type":"integer"}`
+
+// TestElemCodecSliceIsArray pins that a slice of byte-kind values whose
+// element writes itself, through a value or pointer method, is the array
+// encoding/json writes, not huma's base64 string; AppendText counts only
+// where the linked encoding/json calls it. A fixed array of them is an array
+// on every build.
+func TestElemCodecSliceIsArray(t *testing.T) {
+	checkElemCodecSlice[[]ElemTextV](t, byteString)
+	checkElemCodecSlice[[]ElemTextP](t, byteString)
+	checkElemCodecSlice[[]ElemJSON](t, elemCodecInt)
+	if jsonshape.V2() {
+		checkElemCodecSlice[[]ElemAppend](t, elemCodecInt)
+	} else if got := putBody[[]ElemAppend](t, byteCodecAPI(t), "/b"); got != `{"contentEncoding":"base64","type":["string","null"]}` {
+		t.Errorf("[]ElemAppend body = %s, want the nullable base64 string", got)
+	}
+}
+
+// TestElemCodecSliceReachesHandler pins the request side: the array the
+// document admits decodes through the element's own methods.
+func TestElemCodecSliceReachesHandler(t *testing.T) {
+	api := byteCodecAPI(t)
+	var text []ElemTextP
+	humav2.Register(api, humav2.Operation{OperationID: "post-t", Method: http.MethodPost, Path: "/t"},
+		func(_ context.Context, in *struct{ Body []ElemTextP }) (*struct{}, error) {
+			text = in.Body
+			return nil, nil
+		})
+	var js map[string][]ElemJSON
+	humav2.Register(api, humav2.Operation{OperationID: "post-j", Method: http.MethodPost, Path: "/j"},
+		func(_ context.Context, in *struct{ Body map[string][]ElemJSON }) (*struct{}, error) {
+			js = in.Body
+			return nil, nil
+		})
+	if resp := api.Post("/t", strings.NewReader(`["b","c"]`)); !isSuccess(resp.Code) || !reflect.DeepEqual(text, []ElemTextP{1, 2}) {
+		t.Errorf(`POST /t ["b","c"] = %d, handler saw %v, want 2xx and [1 2]: %s`, resp.Code, text, resp.Body.String())
+	}
+	if resp := api.Post("/j", strings.NewReader(`{"k":[2,3]}`)); !isSuccess(resp.Code) || !reflect.DeepEqual(js["k"], []ElemJSON{1, 2}) {
+		t.Errorf(`POST /j {"k":[2,3]} = %d, handler saw %v, want 2xx and [1 2]: %s`, resp.Code, js, resp.Body.String())
 	}
 }

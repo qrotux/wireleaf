@@ -859,7 +859,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   `MarshalText`, or `AppendText` on Go 1.27's default `encoding/json`, is a
   plain string there, and one with `MarshalJSON`, or `MarshalJSONTo` on that
   default, is the shape of the same type without the method once the
-  reflector accepts it and panics at registration otherwise. huma reads no array
+  reflector accepts it and panics at registration otherwise; a slice of a
+  byte kind whose element writes itself is an array of that element. huma reads no array
   query parameter at request time (it answers 422 `unsupported param type`),
   so such a parameter shows only in the document, where huma applies a
   `minItems`/`maxItems` field tag unchecked: `[3]int` tagged `maxItems:"5"`
