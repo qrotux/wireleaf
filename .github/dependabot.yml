@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /reflector/compat
+    schedule:
+      interval: weekly
+    groups:
+      compat-libraries:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "github.com/qrotux/wireleaf*"
+      - dependency-name: "github.com/swaggest/*"
