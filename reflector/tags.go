@@ -376,16 +376,14 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 // written as that type. Two values JSON writes alike are refused. n is nil
 // where no element can take the values.
 func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, key, path string, nullable bool) ([]any, error) {
-	// json.Unmarshal skips JSON's whitespace (space, tab, CR, LF) around an
-	// array, which a comma list keeps in its first or last value; any other
-	// space leaves the text no JSON array.
-	if trimmed := strings.Trim(raw, " \t\r\n"); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
-		return nil, fmt.Errorf("reflector: %s: tag %s value %q has surrounding spaces; write the list without them", path, key, raw)
+	if err := paddedArray(raw, key, path); err != nil {
+		return nil, err
 	}
 	var out []any
 	array := json.Unmarshal([]byte(raw), &out) == nil
 	// A JSON null decodes to a nil slice: a string node reads the text as a
-	// one-value comma list, and another typed node is told it lists nothing.
+	// one-value comma list, another typed node refuses it as a bare null, and
+	// a node with no type finds no values in it.
 	if checked := checkedTypes(types); array && out == nil && checked != nil {
 		if !slices.Contains(checked, "string") {
 			return nil, fmt.Errorf("reflector: %s: tag %s value null is a bare null, not a list; write the values as a JSON array or a comma list", path, key)
@@ -417,6 +415,17 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 		out = append(out, v)
 	}
 	return out, distinct(out, key, path)
+}
+
+// paddedArray refuses the tag key's text raw when it is a JSON array with
+// JSON's whitespace (space, tab, CR, LF) around it, which json.Unmarshal skips
+// and a comma list keeps in its first or last value; any other space leaves
+// the text no JSON array.
+func paddedArray(raw, key, path string) error {
+	if trimmed := strings.Trim(raw, " \t\r\n"); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
+		return fmt.Errorf("reflector: %s: tag %s value %q has surrounding spaces; write the list without them", path, key, raw)
+	}
+	return nil
 }
 
 // enumHint is err of the comma list part s that the array or object n refuses,
@@ -695,9 +704,8 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	if !ok {
 		return n, nil
 	}
-	// As for a JSON-array enum: json.Unmarshal would skip the whitespace.
-	if trimmed := strings.Trim(raw, " \t\r\n"); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
-		return nil, fmt.Errorf("reflector: %s: tag %sexamples value %q has surrounding spaces; write the list without them", path, prefix, raw)
+	if err := paddedArray(raw, prefix+"examples", path); err != nil {
+		return nil, err
 	}
 	var parsed any
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {

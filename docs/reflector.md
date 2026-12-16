@@ -386,36 +386,37 @@ error (see "Errors"): that nested map value has no component to refer to.
   value when it lies within the kind's range: an integer literal is judged
   exactly by its text, a fraction or exponent form by its `float64`. An
   exclusive bound may sit one outside the range, so `exclusiveMaximum:"128"`
-  and `exclusiveMinimum:"-129"` are accepted on an `int8`, `exclusiveMinimum:"-1"`
-  on a `uint8`, and `exclusiveMaximum:"129"` on an `int8` is refused. A bound
-  whose `float64`, the number the document writes, lies past that range is
-  not written, as the kind's own 64-bit maximum is not:
-  `maximum:"9223372036854775807"` on an `int64` and
+  and `exclusiveMinimum:"-129"` are accepted on an `int8`,
+  `exclusiveMinimum:"-1"` on a `uint8`, and `exclusiveMaximum:"129"` on an
+  `int8` is refused. A bound whose `float64`, the number the document writes,
+  lies past that range is not written, as the kind's own 64-bit maximum is
+  not: `maximum:"9223372036854775807"` on an `int64` and
   `maximum:"18446744073709551615"` on a `uint64` round up to `2^63` and `2^64`
   and leave no `maximum`. An exclusive bound one outside the range adds
   nothing to it and is written only where its `float64` is exact:
   `exclusiveMaximum:"9223372036854775808"` on an `int64` writes `2^63` and
   `exclusiveMaximum:"128"` on an `int8` writes `128`, while
   `exclusiveMinimum:"-9223372036854775809"` on an `int64`, which would round
-  to `-2^63` and shut the minimum out, is not written. On a node written as an integer only, a `format` tag must name a
-  Format Registry integer format whose range lies within the kind's: `int32`
-  or `double-int` on an `int64`, `uint16` on a `uint32`. `email`, a wider
-  format (`int64` on an `int8`), a signed one on an unsigned kind and `-`,
-  which would clear the derived format, are refused. A narrower format
-  replaces the derived bounds with its own range, as its kind would derive
-  them: `format:"uint16"` on an `int32` gives `"minimum":0,"maximum":65535`,
-  `format:"double-int"` on an `int64` gives `±9007199254740991`, and a 64-bit
-  format keeps the 64-bit rule. A bound tag beside it replaces the derived
-  value as before and is held to the format's range: `format:"uint16"
-  maximum:"70000"` on an `int32` is refused as out of range for `uint16`. On a
-  field written as a `$ref` the format sits beside the reference, whose
-  definition keeps its own bounds, and a `ref` tag drops the format's bounds
-  as it drops the kind's. A named integer type
+  to `-2^63` and shut the minimum out, is not written. On a node written as an
+  integer only, a `format` tag must name a Format Registry integer format
+  whose range lies within the kind's: `int32` or `double-int` on an `int64`,
+  `uint16` on a `uint32`. `email`, a wider format (`int64` on an `int8`), a
+  signed one on an unsigned kind and `-`, which would clear the derived
+  format, are refused. A narrower format replaces the derived bounds with its
+  own range, as its kind would derive them: `format:"uint16"` on an `int32`
+  gives `"minimum":0,"maximum":65535`, `format:"double-int"` on an `int64`
+  gives `±9007199254740991`, and a 64-bit format keeps the 64-bit rule. A
+  bound tag beside it replaces the derived value as before and is held to the
+  format's range: `format:"uint16" maximum:"70000"` on an `int32` is refused
+  as out of range for `uint16`. On a field written as a `$ref` the format sits
+  beside the reference, whose definition keeps its own bounds, and a `ref` tag
+  drops the format's bounds as it drops the kind's. A named integer type
   (`type ID int64`, `type Level uint8`) stays inline: its kind's `format` and
   bounds count as annotations, while the same keywords in a declared schema
   make the type a definition. An integer type with an `Enum()` method keeps
   them next to its `enum`: `type Col uint16` listing `1` and `2` is the
-  definition `{"type":"integer","enum":[1,2],"minimum":0,"maximum":65535,"format":"uint16"}`.
+  definition
+  `{"type":"integer","enum":[1,2],"minimum":0,"maximum":65535,"format":"uint16"}`.
 - **Slices and arrays → array nodes** with an `items` schema for the element
   type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
   `[]MyByte`), and no codec of its own usable at that position, is

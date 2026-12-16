@@ -746,8 +746,7 @@ func TestIntegerKindTags(t *testing.T) {
 		{"maximum above a uint8 format beside a definition", roots(reflect.TypeFor[ikColFormatMax]()),
 			"reflector: ikColFormatMax.v: tag maximum value 300 is out of range for uint8", true},
 
-		// A bound inside the range replaces the derived one; a tighter format
-		// leaves the derived bounds.
+		// A bound inside the range replaces the derived one.
 		{"maximum inside int8", roots(reflect.TypeFor[ikInt8Tighter]()),
 			prop("ikInt8Tighter", `{"type":"integer","minimum":-128,"maximum":100,"format":"int8"}`), false},
 		{"exclusiveMaximum one past int8", roots(reflect.TypeFor[ikInt8ExclMax]()),
@@ -929,6 +928,12 @@ type (
 	kvItemsNullEnum struct {
 		V []int `json:"v" items.enum:"null"`
 	}
+	kvRawNullEnum struct {
+		V json.RawMessage `json:"v" enum:"null"`
+	}
+	kvPtrNullEnum struct {
+		V *int `json:"v" enum:"null"`
+	}
 	kvStringNullEnum struct {
 		V string `json:"v" enum:"null"`
 	}
@@ -1012,6 +1017,12 @@ func TestKeywordValues(t *testing.T) {
 			"reflector: kvNullEnum.v: tag enum value null" + bareNull, true},
 		{"null items.enum", roots(reflect.TypeFor[kvItemsNullEnum]()),
 			"reflector: kvItemsNullEnum.v: tag items.enum value null" + bareNull, true},
+		// A pointer admits null but reads no list from a bare one; a node with
+		// no type finds no values in it.
+		{"null enum on a pointer", roots(reflect.TypeFor[kvPtrNullEnum]()),
+			"reflector: kvPtrNullEnum.v: tag enum value null" + bareNull, true},
+		{"null enum with no type", roots(reflect.TypeFor[kvRawNullEnum]()),
+			"reflector: kvRawNullEnum.v: tag enum lists no values", true},
 		{"NaN maximum", roots(reflect.TypeFor[kvNaNMaximum]()),
 			"reflector: kvNaNMaximum.v: tag maximum value NaN is not a finite number", true},
 		{"-Inf minimum", roots(reflect.TypeFor[kvInfMinimum]()),
@@ -1045,13 +1056,13 @@ func TestKeywordValues(t *testing.T) {
 		{"padded boolean example", roots(reflect.TypeFor[kvBoolExample]()),
 			`reflector: kvBoolExample.v: tag example value " true" is not a boolean, the JSON type the field is written as`, true},
 
-		// A string reads the text as written; a count of zero and inner
-		// whitespace in a JSON value are valid.
 		// A string node reads null as a one-value comma list.
 		{"null enum on a string", roots(reflect.TypeFor[kvStringNullEnum]()),
 			prop("kvStringNullEnum", `{"type":"string","enum":["null"]}`), false},
 		{"null items.enum on strings", roots(reflect.TypeFor[kvItemsStringNullEnum]()),
 			prop("kvItemsStringNullEnum", `{"type":["array","null"],"items":{"type":"string","enum":["null"]}}`), false},
+		// A string reads the text as written; a count of zero and inner
+		// whitespace in a JSON value are valid.
 		{"padded string default", roots(reflect.TypeFor[kvStringDefault]()),
 			prop("kvStringDefault", `{"type":"string","default":" 5"}`), false},
 		{"zero counts", roots(reflect.TypeFor[kvZeroCounts]()),
