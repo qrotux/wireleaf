@@ -92,8 +92,9 @@ func (r *Reflector) policy() apidoc.NullabilityPolicy {
 // the result map (an override cannot rescue it).
 // Callers that require a named component must therefore name the type.
 //
-// The result is independent of the order of types, except that when several
-// roots fail, the error returned is the first in that order.
+// The result is independent of the order of types: the roots are walked
+// sorted by package path and type spelling, and when several fail, the error
+// returned is the first in that sorted order.
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	return r.walkComponents(types, overrides)
 }
