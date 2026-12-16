@@ -1087,7 +1087,9 @@ Also rejected, with the same philosophy:
   methods"). Every node carries the annotations, the validation
   keywords, `not`, `x-` extensions and `additionalProperties`, which JSON Schema
   2020-12 applies beside a `$ref` and to a value of any type
-  (`{"$ref":"#/definitions/X","additionalProperties":false}` closes `X`). A
+  (`{"$ref":"#/definitions/X","maxProperties":3}` bounds `X`'s objects;
+  `additionalProperties` there sees none of `X`'s `properties`, so `false`
+  admits no property at all). A
   `$ref` adds `$ref`, a combinator its arms, an enum `type` and `enum`, an
   object `type` and `properties`, and `required` for a struct type only, whose
   fields and the policy decide it; an array adds `type` and `items`, a scalar
