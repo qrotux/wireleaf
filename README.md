@@ -888,6 +888,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   its kind without a read method, and with a JSON read method, which
   `encoding/json` calls ahead of `UnmarshalText`, the write rule above, so its
   kind when it has no write method, a slice, array, map or `[N]byte` included;
+  every slice and map there admits null, which `encoding/json` reads into it
+  whatever its methods, and a byte slice not read as text, `[]byte` included,
+  is `anyOf` the array of its elements and the base64 string, both of which
+  `encoding/json` reads into it;
   one type as both the request and the response body gets each form in its own
   schema, and a request body registered through `humav2.Register` directly is
   described as a response body is. On huma's own path in the response body of

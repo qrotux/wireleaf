@@ -23,12 +23,13 @@ package huma
 // otherwise: an integer kind's format and range (see sizedInteger), a scalar,
 // byte type or container with a write method visible at its position (see
 // scalar, byteArray and inline), and null, which a nil-able slice, map or
-// []byte admits unless a visible method writes it and an array admits only
-// through a pointer, so huma's DefaultArrayNullable is INERT against the
-// bridge for those and for a substitute's As, as FieldsOptionalByDefault is
-// below. A parameter keeps its kind (see kindOf); a SchemaProvider,
-// SchemaTransformer or unmarshal-only codec type keeps huma's answer, except
-// where kindOverText says encoding/json reads or writes its kind.
+// []byte admits unless a visible method writes it, every slice or map in a
+// request body admits, and an array admits only through a pointer, so huma's
+// DefaultArrayNullable is INERT against the bridge for those and for a
+// substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
+// kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
+// codec type keeps huma's answer, except where kindOverText says
+// encoding/json reads or writes its kind.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -176,6 +177,7 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     by the reflector's element rule (see elementNull), with the reflector's
 //     format and range for an integer kind (see sizedInteger), and a scalar or
 //     byte type as encoding/json writes it at its position (see scalar and
+//     byteArray), a request body as encoding/json reads it (see wireNull and
 //     byteArray), a parameter as its kind;
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
@@ -912,10 +914,12 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 // encoding/json writes it where huma writes a base64 string for every uint8
 // element kind: a write method visible at p makes it what visibleWriter
 // says, and otherwise a [N]byte, and a []E whose element writes itself, is the
-// array of its elements, whatever read methods the type has. A parameter keeps
-// huma's answer, as does a text unmarshaler with read methods only, which huma
-// describes as a plain string, unless kindOverText makes it what
-// encoding/json writes.
+// array of its elements, whatever read methods the type has. In a request
+// body a slice not read as text is either JSON type encoding/json reads into
+// it on both builds, the array of its elements or the base64 string, and
+// null. A parameter keeps huma's answer, as does a text unmarshaler with read
+// methods only, which huma describes as a plain string, unless kindOverText
+// makes it what encoding/json writes.
 func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	if s == nil || p.param {
@@ -939,6 +943,16 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 		s = &humav2.Schema{Type: humav2.TypeString, ContentEncoding: "base64",
 			Nullable: orig.Kind() == reflect.Pointer}
 		s.PrecomputeMessages()
+	}
+	if p.request && t.Kind() == reflect.Slice {
+		// nullable leaves an anyOf without a type as it is, so null rides on
+		// the string arm.
+		arr := &humav2.Schema{Type: humav2.TypeArray,
+			Items: b.schema(t.Elem(), true, t.Name()+"Item", true, pos{addressable: true, request: true})}
+		arr.PrecomputeMessages()
+		str := nullable(&humav2.Schema{Type: humav2.TypeString, ContentEncoding: "base64"})
+		str.PrecomputeMessages()
+		return &humav2.Schema{AnyOf: []*humav2.Schema{arr, str}}
 	}
 	called := w != jsonshape.NoWriter
 	if t.Kind() == reflect.Slice {
@@ -969,9 +983,11 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 
 // wireNull is s, huma's answer for t at p, admitting null as encoding/json
 // writes it whatever huma.DefaultArrayNullable says: a slice or map admits
-// null by nilElement, an array only through a pointer. A SchemaProvider's
-// schema, which may be shared, and an array with a writer encoding/json calls
-// at p keep huma's answer.
+// null by nilElement, an array only through a pointer. In a request body a
+// slice or map always admits null, which encoding/json reads into it as nil
+// whatever methods it has; a JSON read method is taken to read null as the
+// type without it does. A SchemaProvider's schema, which may be shared, and
+// an array with a writer encoding/json calls at p keep huma's answer.
 func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
 	t = apidoc.DerefType(t)
@@ -980,7 +996,7 @@ func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	}
 	switch t.Kind() {
 	case reflect.Slice, reflect.Map:
-		if !s.Nullable && nilElement(t, p.addressable) {
+		if !s.Nullable && (p.request || nilElement(t, p.addressable)) {
 			return nullable(s)
 		}
 	case reflect.Array:

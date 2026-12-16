@@ -755,7 +755,8 @@ func (w *ReqPW) MarshalText() ([]byte, error) { return []byte(strings.Repeat("w"
 // TestRequestBodyReadMethod pins that Register describes a request body by the
 // read method encoding/json calls there, not by its write method: a type that
 // writes text through a pointer but has no UnmarshalText is read as its kind,
-// at the top level and as a map value, and a byte slice so is read as base64.
+// at the top level and as a map value, and a byte slice so is read as the
+// base64 string or the array of its elements.
 func TestRequestBodyReadMethod(t *testing.T) {
 	a, h := ptrCodecAPI(t, false)
 	var got ReqPW
@@ -795,8 +796,8 @@ func TestRequestBodyReadMethod(t *testing.T) {
 	if s := servedRequest(t, h, "/wm", `{"k":3}`); s != `{"additionalProperties":`+uint8Rule+`,"type":["object","null"]}` {
 		t.Errorf("map[string]ReqPW request body = %s, want integer values", s)
 	}
-	if s := servedRequest(t, h, "/pb", `"AQI="`); s != `{"contentEncoding":"base64","type":"string"}` {
-		t.Errorf("CodecPB request body = %s, want the base64 string", s)
+	if s := servedRequest(t, h, "/pb", `"AQI="`); s != byteRequest {
+		t.Errorf("CodecPB request body = %s, want %s", s, byteRequest)
 	}
 }
 

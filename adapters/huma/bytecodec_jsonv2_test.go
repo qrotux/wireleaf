@@ -3,7 +3,9 @@
 package huma
 
 import (
+	"encoding/json"
 	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"reflect"
 	"testing"
 
@@ -44,7 +46,30 @@ func (ByteJSONToTextSlice) MarshalJSONTo(enc *jsontext.Encoder) error {
 }
 func (ByteJSONToTextSlice) MarshalText() ([]byte, error) { return []byte("t"), nil }
 
+// Types read through UnmarshalJSONFrom alone.
+type (
+	BytesUF []byte
+	ListUF  []int
+	MapUF   map[string]int
+)
+
+func (s *BytesUF) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain BytesUF
+	return jsonv2.UnmarshalDecode(dec, (*plain)(s), json.DefaultOptionsV1())
+}
+
+func (l *ListUF) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain ListUF
+	return jsonv2.UnmarshalDecode(dec, (*plain)(l), json.DefaultOptionsV1())
+}
+
+func (m *MapUF) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain MapUF
+	return jsonv2.UnmarshalDecode(dec, (*plain)(m), json.DefaultOptionsV1())
+}
+
 func init() {
+	decodedRowsV2 = append(decodedRowsV2, rowAsDecoded[BytesUF](bytesIn), rowAsDecoded[ListUF](listIn), rowAsDecoded[MapUF](mapIn))
 	byteJSONToAcks = append(byteJSONToAcks, reflect.TypeFor[ByteJSONToArr](), reflect.TypeFor[ByteJSONToSlice](),
 		reflect.TypeFor[ByteJSONToTextArr](), reflect.TypeFor[ByteJSONToTextSlice]())
 	byteJSONToUnacked = append(byteJSONToUnacked,

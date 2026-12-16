@@ -96,6 +96,8 @@ const (
 	byteString = `{"type":"string"}`
 	byteBase64 = `{"contentEncoding":"base64","type":"string"}`
 	byteArray4 = `{"items":` + uint8Rule + `,"maxItems":4,"minItems":4,"type":"array"}`
+	// byteRequest is a request byte slice read as encoding/json reads it.
+	byteRequest = `{"anyOf":[{"items":` + uint8Rule + `,"type":"array"},{"contentEncoding":"base64","type":["string","null"]}]}`
 )
 
 // TestByteCodecOnHumaPath pins that a byte array or slice huma would write as
@@ -492,5 +494,170 @@ func TestUnmarshalOnlyOuterCodecElement(t *testing.T) {
 	}
 	if got := postBody[ReadTextElems](t, func() humatest.TestAPI { return byteCodecAPI(t) }, "/post-t", `["b","c"]`); !reflect.DeepEqual(got, ReadTextElems{1, 2}) {
 		t.Errorf(`ReadTextElems from ["b","c"] = %v, want [1 2]`, got)
+	}
+}
+
+// Request types for the decoder rows: byte slices, byte-kind elements, and
+// int slices and maps, each with one method set.
+type (
+	BytesPJ []byte
+	BytesPT []byte
+	BytesN  []byte
+	BytesJJ []byte
+	ElemVJ  uint8
+	ElemVT  uint8
+	ElemUJ  uint8
+	ElemUT  uint8
+	ListUJ  []int
+	ListJJ  []int
+	MapUJ   map[string]int
+	MapJJ   map[string]int
+)
+
+func (*BytesPJ) MarshalJSON() ([]byte, error) { return []byte(`"j"`), nil }
+func (*BytesPT) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (BytesJJ) MarshalJSON() ([]byte, error)  { return []byte(`"AQI="`), nil }
+func (s *BytesJJ) UnmarshalJSON(b []byte) error {
+	type plain BytesJJ
+	return json.Unmarshal(b, (*plain)(s))
+}
+func (ElemVJ) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+func (ElemVT) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (e *ElemUJ) UnmarshalJSON(b []byte) error {
+	var n uint8
+	err := json.Unmarshal(b, &n)
+	*e = ElemUJ(n + 10)
+	return err
+}
+func (e *ElemUT) UnmarshalText(b []byte) error { *e = ElemUT(len(b)); return nil }
+func (l *ListUJ) UnmarshalJSON(b []byte) error {
+	type plain ListUJ
+	return json.Unmarshal(b, (*plain)(l))
+}
+func (ListJJ) MarshalJSON() ([]byte, error) { return []byte(`[9]`), nil }
+func (l *ListJJ) UnmarshalJSON(b []byte) error {
+	type plain ListJJ
+	return json.Unmarshal(b, (*plain)(l))
+}
+func (m *MapUJ) UnmarshalJSON(b []byte) error {
+	type plain MapUJ
+	return json.Unmarshal(b, (*plain)(m))
+}
+func (MapJJ) MarshalJSON() ([]byte, error) { return []byte(`{"j":9}`), nil }
+func (m *MapJJ) UnmarshalJSON(b []byte) error {
+	type plain MapJJ
+	return json.Unmarshal(b, (*plain)(m))
+}
+
+// decodedAcks acknowledges the JSON writers the decoder rows read through a
+// JSON read method.
+var decodedAcks = []reflect.Type{reflect.TypeFor[BytesJJ](), reflect.TypeFor[ElemJSON](), reflect.TypeFor[ListJJ](), reflect.TypeFor[MapJJ]()}
+
+// decodedRow checks one request type against the decoder.
+type decodedRow struct {
+	name  string
+	check func(*testing.T)
+}
+
+// decodedRowsV2 lists the rows whose types build only on the v2 build.
+var decodedRowsV2 []decodedRow
+
+const (
+	bytesIn = `null|"AQI="|[1,2]|["a"]`
+	listIn  = `null|[1,2]|"x"`
+	mapIn   = `null|{"a":1}|"x"`
+)
+
+// rowAsDecoded is the row for B posted with each of the inputs in, which
+// are separated by "|".
+func rowAsDecoded[B any](in string) decodedRow {
+	return decodedRow{reflect.TypeFor[B]().String(), func(t *testing.T) {
+		for v := range strings.SplitSeq(in, "|") {
+			checkAsDecoded[B](t, v)
+			checkAsDecoded[map[string]B](t, `{"k":`+v+`}`)
+			checkAsDecoded[[]B](t, `[`+v+`]`)
+		}
+	}}
+}
+
+// checkAsDecoded posts body as a B request body of an operation Register
+// registers and checks that huma's validator admits it exactly when
+// json.Unmarshal accepts it, and that an accepted body reaches the handler
+// as json.Unmarshal decodes it.
+func checkAsDecoded[B any](t *testing.T, body string) {
+	t.Helper()
+	var want B
+	decErr := json.Unmarshal([]byte(body), &want)
+	a, h := codecContainerAPI(t, decodedAcks...)
+	var got B
+	Register(a, humav2.Operation{OperationID: "post-r", Method: http.MethodPost, Path: "/r"},
+		func(_ context.Context, in *struct{ Body B }) (*struct{}, error) {
+			got = in.Body
+			return nil, nil
+		})
+	oapi := h.OpenAPI()
+	schema := oapi.Paths["/r"].Post.RequestBody.Content["application/json"].Schema
+	var parsed any
+	if err := json.Unmarshal([]byte(body), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	res := &humav2.ValidateResult{}
+	humav2.Validate(oapi.Components.Schemas, schema, humav2.NewPathBuffer(nil, 0), humav2.ModeWriteToServer, parsed, res)
+	if admits := len(res.Errors) == 0; admits != (decErr == nil) {
+		t.Errorf("%v request %s: schema %s admits it = %v, json.Unmarshal error = %v",
+			reflect.TypeFor[B](), body, schemaJSON(t, schema), admits, decErr)
+	}
+	resp := h.Post("/r", strings.NewReader(body))
+	switch {
+	case decErr == nil && (!isSuccess(resp.Code) || !reflect.DeepEqual(got, want)):
+		t.Errorf("POST %v %s = %d, handler saw %#v, want 2xx and %#v: %s", reflect.TypeFor[B](), body, resp.Code, got, want, resp.Body.String())
+	case decErr != nil && (resp.Code < 400 || resp.Code >= 500):
+		t.Errorf("POST %v %s = %d, want 4xx as json.Unmarshal refuses it: %v", reflect.TypeFor[B](), body, resp.Code, decErr)
+	}
+}
+
+// TestRequestByteSliceAsDecoded pins that a request body, at its top, as a
+// map value and as a slice element, admits exactly what json.Unmarshal reads
+// there on the linked build: a byte slice the base64 string or the array of
+// its elements unless UnmarshalText alone reads it, and a slice or map null
+// whatever methods it has.
+func TestRequestByteSliceAsDecoded(t *testing.T) {
+	for _, r := range append([]decodedRow{
+		rowAsDecoded[[]byte](bytesIn),
+		rowAsDecoded[*[]byte](bytesIn),
+		rowAsDecoded[json.RawMessage](bytesIn),
+		rowAsDecoded[BytesPJ](bytesIn),
+		rowAsDecoded[BytesPT](bytesIn),
+		rowAsDecoded[ByteJSONSlice](bytesIn),
+		rowAsDecoded[ByteTextSlice](bytesIn),
+		rowAsDecoded[BytesN](bytesIn),
+		rowAsDecoded[CodecBytesU](bytesIn),
+		rowAsDecoded[ReadBytes](bytesIn),
+		rowAsDecoded[CodecBytesJR](bytesIn),
+		rowAsDecoded[BytesJJ](bytesIn),
+		rowAsDecoded[[]ElemVJ](bytesIn),
+		rowAsDecoded[[]ElemJSONP](bytesIn),
+		rowAsDecoded[[]ElemVT](bytesIn),
+		rowAsDecoded[[]ElemTextP](bytesIn),
+		rowAsDecoded[[]ElemUJ](bytesIn),
+		rowAsDecoded[[]ElemJSON](bytesIn),
+		rowAsDecoded[[]ElemUT](bytesIn),
+		rowAsDecoded[[]int](listIn),
+		rowAsDecoded[CodecListJ](listIn),
+		rowAsDecoded[CodecListPJ](listIn),
+		rowAsDecoded[CodecListT](listIn),
+		rowAsDecoded[CodecListPT](listIn),
+		rowAsDecoded[CodecListU](listIn),
+		rowAsDecoded[ListUJ](listIn),
+		rowAsDecoded[ListJJ](listIn),
+		rowAsDecoded[map[string]int](mapIn),
+		rowAsDecoded[CodecMapJ](mapIn),
+		rowAsDecoded[CodecMapPJ](mapIn),
+		rowAsDecoded[CodecMapT](mapIn),
+		rowAsDecoded[CodecMapU](mapIn),
+		rowAsDecoded[MapUJ](mapIn),
+		rowAsDecoded[MapJJ](mapIn),
+	}, decodedRowsV2...) {
+		t.Run(r.name, r.check)
 	}
 }

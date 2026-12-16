@@ -94,7 +94,7 @@ func postCodecContainer[B any](t *testing.T, path, body string) (string, B) {
 // writer is the string it writes, and neither admits null by value; a
 // pointer-receiver writer counts only where the value is addressable, and
 // elsewhere the container is its Go shape with the null rule. A request body
-// with no read method is read as its kind whatever it writes.
+// with no read method is read as its kind whatever it writes, null included.
 func TestCodecContainerBody(t *testing.T) {
 	const (
 		list    = `{"items":` + int64Rule + `,"type":"array"}`
@@ -206,14 +206,14 @@ func TestCodecContainerBody(t *testing.T) {
 	if s, got := postCodecContainer[CodecArrT](t, "/at", `[1,2]`); s != arrNul || got != (CodecArrT{1, 2}) {
 		t.Errorf("CodecArrT request = %s reading %v, want %s reading [1 2]", s, got, arrNul)
 	}
-	if s, got := postCodecContainer[CodecMapJ](t, "/m", `{"a":1}`); s != obj || got["a"] != 1 {
-		t.Errorf("CodecMapJ request = %s reading %v, want %s reading a: 1", s, got, obj)
+	if s, got := postCodecContainer[CodecMapJ](t, "/m", `{"a":1}`); s != objNul || got["a"] != 1 {
+		t.Errorf("CodecMapJ request = %s reading %v, want %s reading a: 1", s, got, objNul)
 	}
-	if s, got := postCodecContainer[CodecMapPJ](t, "/mp", `{"a":1}`); s != obj || got["a"] != 1 {
-		t.Errorf("CodecMapPJ request = %s reading %v, want %s reading a: 1", s, got, obj)
+	if s, got := postCodecContainer[CodecMapPJ](t, "/mp", `{"a":1}`); s != objNul || got["a"] != 1 {
+		t.Errorf("CodecMapPJ request = %s reading %v, want %s reading a: 1", s, got, objNul)
 	}
-	if s, got := postCodecContainer[CodecMapT](t, "/mt", `{"a":1}`); s != obj || got["a"] != 1 {
-		t.Errorf("CodecMapT request = %s reading %v, want %s reading a: 1", s, got, obj)
+	if s, got := postCodecContainer[CodecMapT](t, "/mt", `{"a":1}`); s != objNul || got["a"] != 1 {
+		t.Errorf("CodecMapT request = %s reading %v, want %s reading a: 1", s, got, objNul)
 	}
 }
 

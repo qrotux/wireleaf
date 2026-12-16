@@ -74,8 +74,8 @@ func TestByteTextUnmarshalerByDirection(t *testing.T) {
 	if s, got := postCodecContainer[CodecHashJR](t, "/hj", `[1,2,3,4]`); s != byteArray4 || got != (CodecHashJR{1, 2, 3, 4}) {
 		t.Errorf("CodecHashJR request = %s reading %v, want %s reading [1 2 3 4]", s, got, byteArray4)
 	}
-	if s, got := postCodecContainer[CodecBytesJR](t, "/bj", `"AQI="`); s != bytesNull || !reflect.DeepEqual(got, CodecBytesJR{1, 2}) {
-		t.Errorf("CodecBytesJR request = %s reading %v, want %s reading [1 2]", s, got, bytesNull)
+	if s, got := postCodecContainer[CodecBytesJR](t, "/bj", `"AQI="`); s != byteRequest || !reflect.DeepEqual(got, CodecBytesJR{1, 2}) {
+		t.Errorf("CodecBytesJR request = %s reading %v, want %s reading [1 2]", s, got, byteRequest)
 	}
 
 	_, h := codecContainerAPI(t)

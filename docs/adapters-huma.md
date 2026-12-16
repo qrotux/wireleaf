@@ -414,7 +414,21 @@ read method, which `encoding/json` calls ahead of `UnmarshalText`, so such a
 type with no write method is its kind, not huma's string for its
 `UnmarshalText`: a request `Body T` with `UnmarshalJSON` beside `UnmarshalText`
 is the integer rule for an `int` and accepts `3`, a slice, array or map of that
-kind is an array or object, and a `[N]byte` the array of `N` integers. A
+kind is an array or object, and a `[N]byte` the array of `N` integers. There
+every slice and map admits `null`, which `encoding/json` reads into it as nil
+on both builds whatever its methods; a JSON read method is taken to read
+`null` as the type without it does (a request `Body Scores`, `type Scores
+map[string]int` with a value `MarshalJSON`, is
+`{"type":["object","null"],"additionalProperties":…}`). A byte slice not read
+as text, `[]byte` included, accepts both JSON types `encoding/json` reads into
+it on both builds, the array of its elements and the base64 string, so a
+request `Body []byte` is
+`{"anyOf":[{"type":"array","items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}},{"type":["string","null"],"contentEncoding":"base64"}]}`
+and accepts `"AQI="`, `[1,2]` and `null`, and a `[]E` of a byte kind has `E`'s
+request schema as its items, a `[]E` whose `E` has only `UnmarshalText`
+`{"type":"string"}`; a byte slice read through `UnmarshalText` alone stays
+`{"type":["string","null"]}`. A struct the body reaches is its component,
+which serves both directions with the reflector's rules. A
 request `Body PE` with `(*PE).UnmarshalText` is `{"type":"string"}` and accepts
 `"eee"`, as do the values of a `Body map[string]PE`; without the
 `UnmarshalText` it is the integer rule and accepts `3`; a response `Body PE` is
