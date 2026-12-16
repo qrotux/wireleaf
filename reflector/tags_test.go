@@ -1022,6 +1022,12 @@ type (
 	nkEnumBare struct {
 		V ntNull `json:"v" enum:"null"`
 	}
+	nkPtrMaxLength struct {
+		V *ntNull `json:"v" maxLength:"3"`
+	}
+	nkPtrPtrElemMinimum struct {
+		V []**ntNull `json:"v" items.minimum:"1"`
+	}
 )
 
 // TestNullOnlyNodeKeys pins that a node typed exactly null is judged by null
@@ -1054,6 +1060,10 @@ func TestNullOnlyNodeKeys(t *testing.T) {
 			"reflector: nkKeptItems.v: tag items.default" + tail, true},
 		{"enum bare null", roots(reflect.TypeFor[nkEnumBare]()),
 			"reflector: nkEnumBare.v: tag enum value null is a bare null, not a list; write the values as a JSON array", true},
+		{"pointer keyword", roots(reflect.TypeFor[nkPtrMaxLength]()),
+			"reflector: nkPtrMaxLength.v: tag maxLength" + tail, true},
+		{"double pointer element keyword", roots(reflect.TypeFor[nkPtrPtrElemMinimum]()),
+			"reflector: nkPtrPtrElemMinimum.v: tag items.minimum" + tail, true},
 	})
 }
 

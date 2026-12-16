@@ -6,6 +6,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/swaggest/jsonschema-go"
@@ -536,9 +537,18 @@ type dnArmHold[T any] struct {
 	V T         `json:"v"`
 }
 
+// dnArmLate reaches dnNullDef after the Preparer's combinator, so its $ref
+// arm to it does not count as the null arm (docs/reflector.md).
+type dnArmLate struct {
+	C dnCode           `json:"c"`
+	V dnPrepArmNullDef `json:"v"`
+	N dnNullDef        `json:"n"`
+}
+
 // TestNullArmOneOfValid pins that a oneOf with a null arm, inline in either
 // spelling or a reference to a null-only definition, leaves its other
-// reference unwrapped, so null matches exactly one arm.
+// reference unwrapped, so null matches exactly one arm. A Preparer's $ref arm
+// counts only when its definition is reached before the combinator.
 func TestNullArmOneOfValid(t *testing.T) {
 	const (
 		null    = `{"type":"null","enum":[null]}`
@@ -557,7 +567,10 @@ func TestNullArmOneOfValid(t *testing.T) {
 		{reflect.TypeFor[dnArmHold[dnPrepArmNullDef]](), "dnPrepArmNullDef", `{"oneOf":[` + dnCodeRef + `,` + nullDef + `]}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			out := reflectInOrders(t, c.root)
+			out, err := reflectWith(t, nil, c.root)
+			if err != nil {
+				t.Fatal(err)
+			}
 			wantComponent(t, out, c.name, c.want)
 			wantComponent(t, out, "dnNullDef", `{"type":"null","enum":[null],"maxLength":1}`)
 			r := &reflector.Reflector{}
@@ -571,4 +584,17 @@ func TestNullArmOneOfValid(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("definition reached late", func(t *testing.T) {
+		root := reflect.TypeFor[dnArmLate]()
+		out, err := reflectWith(t, nil, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantComponent(t, out, "dnPrepArmNullDef", `{"oneOf":[`+dnCodeNull+`,`+nullDef+`]}`)
+		err = validateDoc(&reflector.Reflector{}, root, []byte(`{"c":"a","n":null,"v":null}`))
+		if err == nil || !strings.Contains(err.Error(), "'oneOf' failed") {
+			t.Errorf("null at v: got %v, want a oneOf failure", err)
+		}
+	})
 }
