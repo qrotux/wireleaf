@@ -28,3 +28,8 @@ type Error struct {
 type Leaf struct {
 	C chan int `json:"c"`
 }
+
+// Twin shares its name and its schema with the test package's Twin.
+type Twin struct {
+	X int `json:"x"`
+}

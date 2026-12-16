@@ -598,6 +598,39 @@ func TestOwnerSearchHiddenLeaf(t *testing.T) {
 	}
 }
 
+type Twin struct {
+	X int `json:"x"`
+}
+
+// twinHider declares its own schema, so the reflector never reaches the
+// collide.Twin it holds, which defines the same schema as Twin alone.
+type twinHider struct {
+	T collide.Twin `json:"t"`
+}
+
+func (twinHider) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"string"}`), nil }
+
+func (twinHider) MarshalJSON() ([]byte, error) { return []byte(`""`), nil }
+
+type twinHiderBody struct {
+	A Twin      `json:"a"`
+	H twinHider `json:"h"`
+}
+
+// TestOwnerSearchPrunesDeclaredSchema pins that the owner search does not
+// look inside a type that declares its schema: the hidden twin would define
+// Twin alone as well and leave the component without an owner.
+func TestOwnerSearchPrunesDeclaredSchema(t *testing.T) {
+	b, c := newTestBridge()
+	b.Schema(reflect.TypeFor[twinHiderBody](), true, "")
+	if got, ok := c.TypeOf("Twin"); !ok || got != reflect.TypeFor[Twin]() {
+		t.Fatalf("Twin is bound to %v, %v, want huma.Twin", got, ok)
+	}
+	if s := b.Map()["Twin"]; s == nil || s.Type != "object" || s.Properties["x"] == nil {
+		t.Fatalf("Twin is not served typed: %+v", s)
+	}
+}
+
 type BookA struct {
 	T string `json:"t"`
 }
