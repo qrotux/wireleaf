@@ -788,3 +788,41 @@ func TestElementValueTags(t *testing.T) {
 		t.Errorf("evSubExample under a Null substitute:\n got  %s\n want %s", got, want)
 	}
 }
+
+// ntNull declares a schema that admits null alone.
+type ntNull struct{}
+
+func (ntNull) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"null"}`), nil }
+
+type (
+	ntField struct {
+		V ntNull `json:"v"`
+	}
+	ntFieldElem struct {
+		V []ntNull `json:"v"`
+	}
+	ntFieldPtr struct {
+		V *ntNull `json:"v"`
+	}
+	ntFieldOmit struct {
+		V ntNull `json:"v,omitempty"`
+	}
+)
+
+// TestNullOnlyField pins that a field of a type declaring null alone is the
+// node its element gets, under the policy's verdict.
+func TestNullOnlyField(t *testing.T) {
+	const null = `{"type":"null","enum":[null]}`
+	checkReaches(t, []reachCase{
+		{"field", roots(reflect.TypeFor[ntField]()),
+			`{"ntField":{"type":"object","properties":{"v":` + null + `},"required":["v"]}}`, false},
+		{"element", roots(reflect.TypeFor[ntFieldElem]()),
+			`{"ntFieldElem":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + null + `}},"required":["v"]}}`, false},
+		// The pointer's null is the node's own, and omitempty never omits a
+		// struct, so both stay required.
+		{"pointer", roots(reflect.TypeFor[ntFieldPtr]()),
+			`{"ntFieldPtr":{"type":"object","properties":{"v":` + null + `},"required":["v"]}}`, false},
+		{"omitempty", roots(reflect.TypeFor[ntFieldOmit]()),
+			`{"ntFieldOmit":{"type":"object","properties":{"v":` + null + `},"required":["v"]}}`, false},
+	})
+}

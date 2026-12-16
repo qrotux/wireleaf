@@ -106,9 +106,10 @@ func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflec
 
 // stripNull removes the null type from a property's schema or a definition,
 // whether a reach or a declaration put it there: a field's null is the policy's
-// verdict alone, and a definition's is carried by its references.
+// verdict alone, and a definition's is carried by its references. A node typed
+// exactly null keeps it, as null is all it admits.
 func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
-	if n == nil || !slices.Contains(n.Types, "null") {
+	if n == nil || !slices.Contains(n.Types, "null") || slices.Equal(n.Types, []string{"null"}) {
 		return n
 	}
 	c := *n

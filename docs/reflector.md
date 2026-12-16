@@ -206,8 +206,10 @@ value, a combinator arm or a `not` that references it becomes
 `apidoc.VerdictNull` from a custom policy to carry the declared null on a
 field, which also makes it required (`apidoc.VerdictOptionalNull` carries it
 without). A trivial declarer is inlined and keeps
-its null as an element; a null-only declaration keeps its definition, and its
-references are not wrapped; a null declared through `anyOf` stays in the
+its null as an element; one that declares null alone (`{"type":"null"}`)
+keeps it on a property too, whatever the policy's verdict, which still decides
+`required`, since null is all it admits. A null-only declaration keeps its
+definition, and its references are not wrapped; a null declared through `anyOf` stays in the
 definition. Two references are not wrapped: one written inside a type's own
 declared schema, which belongs to that declaration (spell
 `{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
