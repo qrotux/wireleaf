@@ -663,6 +663,9 @@ func (w *walker) object(t reflect.Type, path string, at reach) (*apidoc.IRNode, 
 		if throughEmbeddedPointer(t, f.Index) {
 			verdict = liftOptional(verdict)
 		}
+		if hiddenNil(sf.Type, fat.addressable) {
+			verdict = liftNull(verdict)
+		}
 		nullable := verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull
 		child, err := w.property(f, sf, path+"."+f.Name, fat, nullable)
 		if err != nil {
@@ -949,6 +952,13 @@ func nilElement(t reflect.Type, addressable bool) bool {
 	c := jsonshape.CodecOf(t)
 	return c.MarshalJSON != jsonshape.ValueMethod && c.MarshalText != jsonshape.ValueMethod &&
 		c.AppendText != jsonshape.ValueMethod && c.MarshalJSONTo != jsonshape.ValueMethod
+}
+
+// hiddenNil reports a slice or map type that encoding/json writes as null
+// when nil where it is not addressable, though not where it is: its write
+// methods all need a pointer.
+func hiddenNil(t reflect.Type, addressable bool) bool {
+	return !addressable && nilElement(t, false) && !nilElement(t, true)
 }
 
 // legacyEmbed refuses a field that the v2-backed encoding/json writes in
@@ -1247,7 +1257,7 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	if fail != nil {
 		return nil, fail
 	}
-	n, err := w.ingest(out, t, path, ingestion{prepared: true})
+	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable})
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}

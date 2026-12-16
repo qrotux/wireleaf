@@ -162,8 +162,14 @@ func (w *walker) hiddenDiffers(t reflect.Type, seen map[reflect.Type]bool) bool 
 		}
 		seen[t] = true
 		for _, f := range jsonshape.Fields(t) {
+			if throughEmbeddedPointer(t, f.Index) {
+				continue
+			}
+			if hiddenNil(f.Type, false) {
+				return true
+			}
 			ft, _, _, _ := w.substituted(f.Type, reflect.Value{})
-			if ft.Kind() != reflect.Pointer && !throughEmbeddedPointer(t, f.Index) && w.hiddenDiffers(ft, seen) {
+			if ft.Kind() != reflect.Pointer && w.hiddenDiffers(ft, seen) {
 				return true
 			}
 		}

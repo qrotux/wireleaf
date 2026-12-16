@@ -27,6 +27,10 @@ type adAT []int
 
 func (*adAT) AppendText(b []byte) ([]byte, error) { return append(b, "at"...), nil }
 
+type adNS []int
+
+func (*adNS) MarshalText() ([]byte, error) { return []byte("ns"), nil }
+
 // adPtrSlice writes "[]" through a pointer only: a nil one in a value that is
 // not addressable is written as null.
 type adPtrSlice []int
@@ -75,6 +79,17 @@ type (
 	}
 	adNilElem struct {
 		M map[string]struct{ A [1]adPtrSlice } `json:"m"`
+	}
+	// adNS writes text through a pointer only, so a nil one that is not
+	// addressable is written as null.
+	adNSIn struct {
+		S adNS `json:"s"`
+	}
+	adNSMap    map[string]adNSIn
+	adNSHolder struct {
+		M map[string]adNSIn    `json:"m"`
+		A map[string][1]adNSIn `json:"a"`
+		N adNSMap              `json:"n"`
 	}
 
 	adN2 struct {
@@ -151,6 +166,12 @@ func TestNonAddressableFidelity(t *testing.T) {
 		{Name: "NilElem", T: reflect.TypeFor[adNilElem](),
 			Samples:    []any{adNilElem{}, adNilElem{M: map[string]struct{ A [1]adPtrSlice }{"k": {}, "j": {A: [1]adPtrSlice{{1}}}}}},
 			Marshalers: []reflect.Type{reflect.TypeFor[adPtrSlice]()}},
+		{Name: "NilField", T: reflect.TypeFor[adNSHolder](),
+			Samples: []any{adNSHolder{}, adNSHolder{
+				M: map[string]adNSIn{"k": {}, "j": {S: adNS{1}}},
+				A: map[string][1]adNSIn{"k": {}},
+				N: adNSMap{"k": {}},
+			}}},
 		{Name: "AppendTextElem", T: reflect.TypeFor[adSATHolder](),
 			Samples: []any{adSATHolder{}, adSATHolder{M: map[string]adSAT{"k": {}, "j": {A: [1]adAT{{1}}}}}}},
 		{Name: "ArrayCycle", T: reflect.TypeFor[adN2Holder](),

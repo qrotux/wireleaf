@@ -151,6 +151,14 @@ policy's verdict, a custom policy's included and after a substitute's `Null`:
 `VerdictPlain` becomes `VerdictOptional` and `VerdictNull` becomes
 `VerdictOptionalNull`. A field shadowing a promoted one keeps its own verdict.
 
+A field that is not addressable (see "Positions and rules": a field of a map
+value, or of a value held in one by value) whose type is a slice or map with
+pointer-receiver write methods only is written as `null` when nil, since
+`encoding/json` calls none of them there, so the reflector lifts its verdict
+as a substitute's `Null` does: `VerdictPlain` becomes `VerdictNull` and
+`VerdictOptional` becomes `VerdictOptionalNull`. A Preparer's result gets the
+same lift.
+
 The canonical null forms (produced via `apidoc.Nullable` — the reflector no
 longer carries a local copy): a nullable scalar widens to
 `{"type":["T","null"]}`; a nullable component reference becomes

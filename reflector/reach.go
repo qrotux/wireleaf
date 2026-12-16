@@ -829,7 +829,7 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 // does not blame field values.
 func (w *walker) zeroFailure(t reflect.Type, path string, at reach, d *definition, fail *methodFailure) error {
 	if fail.panicked && fail == d.fail && fail.method == "PrepareJSONSchema" && at.parent == nil && d.pre != nil {
-		if _, err := w.prepareRaw(d.pre, t, path, reach{typ: at.typ, parent: emptyOpaque()}); err == nil {
+		if _, err := w.prepareRaw(d.pre, t, path, reach{addressable: at.addressable, typ: at.typ, parent: emptyOpaque()}); err == nil {
 			return fmt.Errorf("reflector: %s: %s.%s panicked on a nil Parent: %v; a root has no parent schema",
 				path, methodOwner(t, fail.method), fail.method, fail.value)
 		}
@@ -1110,7 +1110,7 @@ func (w *walker) ownForm(t reflect.Type, path string, site *tagSite, at reach) (
 // prepareAt is t's form at the reach at: its definition's Preparer input
 // handed to the Preparer with the reach's own reached type and parent.
 func (w *walker) prepareAt(t reflect.Type, d *definition, path string, at reach) (*apidoc.IRNode, error) {
-	return w.prepareRaw(d.pre, t, path, reach{typ: at.typ, parent: at.parent})
+	return w.prepareRaw(d.pre, t, path, reach{addressable: at.addressable, typ: at.typ, parent: at.parent})
 }
 
 // formUses records the references inside a map-value form that became a

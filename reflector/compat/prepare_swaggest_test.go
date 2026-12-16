@@ -369,3 +369,36 @@ func TestPreparerKeepsEmbeddedPointerLift(t *testing.T) {
 		t.Errorf("ppEmbed:\n got  %s\n want %s", got, want)
 	}
 }
+
+// ppNS writes text through a pointer only, so a nil one is null where it is
+// not addressable.
+type ppNS []int
+
+func (*ppNS) MarshalText() ([]byte, error) { return []byte("ns"), nil }
+
+type (
+	ppNSPrep struct {
+		S ppNS    `json:"s"`
+		A [1]ppNS `json:"a"`
+	}
+	ppNSHolder struct {
+		M map[string]ppNSPrep `json:"m"`
+	}
+)
+
+func (ppNSPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithTitle("ns")
+	return nil
+}
+
+// TestPreparerKeepsHiddenNil pins that the read-back admits null for a field
+// and an array element written as null when nil inside a map value, as the
+// walk does.
+func TestPreparerKeepsHiddenNil(t *testing.T) {
+	want := `{"ppNSHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
+		`{"type":"object","properties":{"s":{"type":["array","null"],"items":{"type":"integer","format":"int64"}},` +
+		`"a":{"type":"array","minItems":1,"maxItems":1,"items":{"type":["array","null"],"items":{"type":"integer","format":"int64"}}}},"required":["s","a"],"title":"ns"}}},"required":["m"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[ppNSHolder]()); got != want {
+		t.Errorf("ppNSHolder:\n got  %s\n want %s", got, want)
+	}
+}

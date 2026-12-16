@@ -39,6 +39,9 @@ type ingestion struct {
 	// declared: inside a schema a type declares, which owns its elements: no
 	// element null is added and no reference is widened.
 	declared bool
+	// hidden: the value described is not addressable, nor what it holds by
+	// value.
+	hidden bool
 }
 
 // ingest reads a schema's JSON into IR under the typed-ingress rules: a
@@ -72,6 +75,9 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	dt := apidoc.DerefType(t)
 	if dt != nil && declares(dt) {
 		in.declared = true
+	}
+	if dt != t {
+		in.hidden = false
 	}
 	types, err := typesOf(m["type"], path)
 	if err != nil {
@@ -135,7 +141,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 			}
 			n.Items = emptyOpaque()
 		case map[string]any:
-			el, err := w.ingestMap(v, et, path+".items", in)
+			sub := in
+			if dt != nil && dt.Kind() == reflect.Slice {
+				sub.hidden = false
+			}
+			el, err := w.ingestMap(v, et, path+".items", sub)
 			if err != nil {
 				return nil, err
 			}
@@ -350,7 +360,11 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			}
 			// The walk built a substituted field as As, so the result reads by As.
 			ft, _, _, _ := w.substituted(sf.Type, reflect.Value{})
-			child, err := w.ingestMap(sub, ft, path+"."+f.Name, in)
+			fin := in
+			if throughEmbeddedPointer(dt, f.Index) {
+				fin.hidden = false
+			}
+			child, err := w.ingestMap(sub, ft, path+"."+f.Name, fin)
 			if err != nil {
 				return nil, err
 			}
@@ -360,6 +374,9 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			}
 			if throughEmbeddedPointer(dt, f.Index) {
 				verdict = liftOptional(verdict)
+			}
+			if hiddenNil(sf.Type, !fin.hidden) {
+				verdict = liftNull(verdict)
 			}
 			child = stripNull(child)
 			if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
@@ -378,7 +395,11 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 		if dt != nil && dt.Kind() == reflect.Map {
 			vt, _, _, _ = w.substituted(dt.Elem(), reflect.Value{})
 		}
-		el, err := w.ingestMap(v, vt, path+".additionalProperties", in)
+		sub := in
+		if dt != nil && dt.Kind() == reflect.Map {
+			sub.hidden = true
+		}
+		el, err := w.ingestMap(v, vt, path+".additionalProperties", sub)
 		if err != nil {
 			return nil, err
 		}
@@ -400,7 +421,8 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 	}
 	switch ct.Kind() {
 	case reflect.Slice, reflect.Array, reflect.Map:
-		if s, _ := w.substituteOf(ct.Elem()); nilElement(ct.Elem(), ct.Kind() != reflect.Map) || s.Null {
+		addressable := ct.Kind() == reflect.Slice || ct.Kind() == reflect.Array && !in.hidden
+		if s, _ := w.substituteOf(ct.Elem()); nilElement(ct.Elem(), addressable) || s.Null {
 			return apidoc.Nullable(n)
 		}
 	}
