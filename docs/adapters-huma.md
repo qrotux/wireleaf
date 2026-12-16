@@ -370,7 +370,7 @@ and no upper bound (`int8` is `{"type":"integer","format":"int8","minimum":-128,
 the handler's Go type holds, at the top level, as an element and as a
 parameter, where a `minimum`/`maximum`/`format` field tag still replaces the
 derived value (an unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps
-huma's answer), and a `[N]byte`, which huma writes as a base64 string, is the
+huma's answer, except as described for a request body below), and a `[N]byte`, which huma writes as a base64 string, is the
 array of `N` integers `encoding/json` writes (`[3]uint8` is
 `{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}}`;
 a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
@@ -384,7 +384,8 @@ describes it: `{"type":"string"}` for `MarshalText`, or `AppendText` on Go
 the method, with the integer rule, a JSON marshaler (`MarshalJSON`, or
 `MarshalJSONTo` on Go 1.27's default `encoding/json`) only once the reflector
 accepts it (an unmarshal-only codec scalar, `SchemaProvider` or
-`SchemaTransformer` type keeps huma's answer). A pointer-receiver method counts
+`SchemaTransformer` type keeps huma's answer, except an unmarshal-only codec
+in a request body, below). A pointer-receiver method counts
 only where `encoding/json` can take the value's address, as in the reflector: in
 a slice element, behind a pointer, and in an array element where its array can,
 never in a top-level response body or a map value, so a `type PE uint8` with
@@ -401,7 +402,11 @@ type is what `encoding/json` reads, whatever its write methods: the plain string
 for a type with `UnmarshalText` and no JSON read method (`UnmarshalJSON`, or
 `UnmarshalJSONFrom` where `encoding/json` is backed by `encoding/json/v2`), its
 kind for a type with no read method, and the rule above for a type with a JSON
-read method. A request `Body PE` with `(*PE).UnmarshalText` is
+read method, which `encoding/json` calls ahead of `UnmarshalText`, so such a
+type with no write method is its kind, not huma's string for its
+`UnmarshalText`: a request `Body T` with `UnmarshalJSON` beside `UnmarshalText`
+is the integer rule for an `int` and accepts `3`, and a slice, array or map of
+that kind is built as an array or object. A request `Body PE` with `(*PE).UnmarshalText` is
 `{"type":"string"}` and accepts `"eee"`, as do the values of a
 `Body map[string]PE`; without the `UnmarshalText` it is the integer rule and
 accepts `3`; a response `Body PE` is the integer rule. A struct reached inside a

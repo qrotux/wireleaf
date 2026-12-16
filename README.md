@@ -882,7 +882,9 @@ Known, deliberate limits — read these before porting an existing huma service.
   `wfhuma.Register` registers, which huma decodes into an addressable field, is
   addressable at every depth, map values included, and a scalar or byte type
   there is what `encoding/json` reads: a string through `UnmarshalText` alone,
-  its kind without a read method; one type as both the request and the
+  its kind without a read method, and with a JSON read method, which
+  `encoding/json` calls ahead of `UnmarshalText`, the write rule above, so its
+  kind when it has no write method, a slice, array or map included; one type as both the request and the
   response body gets each form in its own schema, and a request body
   registered through `humav2.Register` directly is described as a response
   body is. A parameter keeps its kind with the integer rule

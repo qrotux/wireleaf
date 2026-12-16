@@ -27,7 +27,8 @@ package huma
 // huma's DefaultArrayNullable is INERT against the bridge for those and for a
 // substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
 // kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
-// codec scalar keeps huma's answer.
+// codec scalar keeps huma's answer, except a request body a JSON read method
+// reads (see scalar).
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -656,8 +657,9 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 // inline is the schema of orig at p on huma's own path: huma's answer, with
 // what encoding/json writes where the two differ. A SchemaProvider or
 // SchemaTransformer type keeps huma's answer, as does a slice, array or map
-// huma describes as a string for its UnmarshalText; any other slice, array or
-// map is built here, so its element is met at its own position.
+// huma describes as a string for its UnmarshalText, except in a request body
+// where a JSON read method reads it ahead of UnmarshalText; any other slice,
+// array or map is built here, so its element is met at its own position.
 func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	pt := reflect.PointerTo(t)
@@ -674,7 +676,8 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 		if t.Kind() != reflect.Map && t.Elem().Kind() == reflect.Uint8 {
 			return b.byteArray(orig, humav2.SchemaFromType(b, orig), p)
 		}
-		if !t.Implements(textUnmarshalerType) && !pt.Implements(textUnmarshalerType) {
+		text := t.Implements(textUnmarshalerType) || pt.Implements(textUnmarshalerType)
+		if !text || p.request && jsonReader(jsonshape.CodecOf(t)) {
 			return b.container(t, p)
 		}
 	}
@@ -717,12 +720,13 @@ var bareKinds = map[reflect.Kind]reflect.Type{
 // (see kindOf), and so is a value whose write methods encoding/json does not
 // call at p; a text writer makes it a string, and a type with no write method
 // on any build keeps huma's answer, with the integer rule when it has no codec
-// method at all (see sizedInteger).
+// method at all (see sizedInteger), except in a request body read by a JSON
+// read method, which encoding/json calls ahead of UnmarshalText.
 func (b *Registry) scalar(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	switch c := jsonshape.CodecOf(t); {
 	case p.param:
-	case c == readMethods(c):
+	case c == readMethods(c) && !(p.request && jsonReader(c)):
 		return sizedInteger(t, humav2.SchemaFromType(b, orig))
 	case b.positionWriter(orig, p) == jsonshape.TextWriter:
 		return textSchema(humav2.SchemaFromType(b, orig))
@@ -772,7 +776,7 @@ func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 func (b *Registry) positionWriter(orig reflect.Type, p pos) jsonshape.Writer {
 	if p.request {
 		c := jsonshape.CodecOf(apidoc.DerefType(orig))
-		if c.UnmarshalJSON == jsonshape.NoMethod && (!jsonshape.V2() || c.UnmarshalJSONFrom == jsonshape.NoMethod) {
+		if !jsonReader(c) {
 			if c.UnmarshalText != jsonshape.NoMethod {
 				return jsonshape.TextWriter
 			}
@@ -780,6 +784,12 @@ func (b *Registry) positionWriter(orig reflect.Type, p pos) jsonshape.Writer {
 		}
 	}
 	return b.visibleWriter(orig, p)
+}
+
+// jsonReader reports a JSON read method the linked encoding/json calls, which
+// it calls ahead of UnmarshalText.
+func jsonReader(c jsonshape.Codec) bool {
+	return c.UnmarshalJSON != jsonshape.NoMethod || jsonshape.V2() && c.UnmarshalJSONFrom != jsonshape.NoMethod
 }
 
 // textSchema is s, huma's answer, as the plain string a text marshaler
