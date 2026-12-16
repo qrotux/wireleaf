@@ -1145,6 +1145,17 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   among them: its `As` is a plain string. Where such values occur, a
   `Substitutes` entry with a wider `As` (`any` gives `{}`) or a `Set` delta on
   the field describes them.
+- **Values the schema admits and `encoding/json` refuses.** A number's schema
+  carries its JSON type and the range derived from the kind, not every limit
+  of the decoder. JSON Schema counts `5.0` and `1e2` as integers, so an `int`
+  admits them; `int64` has no bound and `uint64` no upper bound, so
+  `9223372036854775808` passes as an `int64` and `18446744073709551616` as a
+  `uint64`; a `float32` is `{"type":"number"}`, so `1e39` passes; and an
+  integer field with the `,string` option is `{"type":"string"}`, so `"x"`
+  passes. `encoding/json` refuses each of them, on Go 1.27's default
+  implementation and on the legacy one (Go 1.26, `GOEXPERIMENT=nojsonv2`)
+  alike. The huma bridge answers them with a 422 (see
+  [adapters-huma.md → Config](adapters-huma.md#config-configgo)).
 
 ## Conformance
 

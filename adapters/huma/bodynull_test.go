@@ -1,6 +1,7 @@
 package huma
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -417,4 +418,63 @@ func TestElementNullMatchesReflector(t *testing.T) {
 	checkElemNull[json.RawMessage](t)
 	checkElemNull[[2]int](t)
 	checkElemNull[BodyNullSub](t)
+}
+
+type BodyNullOptional struct {
+	Opt *int   `json:"opt,omitempty"`
+	S   string `json:"s,omitempty"`
+}
+
+// TestOptionalPropertyNullPassesHuma pins a huma boundary: its validator skips
+// a null optional property the served document refuses, and encoding/json
+// reads that null as a no-op, so the handler sees the zero value. A huma
+// upgrade that starts refusing the null fails here; docs/adapters-huma.md
+// describes it.
+func TestOptionalPropertyNullPassesHuma(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	var got BodyNullOptional
+	humav2.Register(api, humav2.Operation{OperationID: "put-opt", Method: http.MethodPut, Path: "/opt"},
+		func(_ context.Context, in *struct{ Body BodyNullOptional }) (*struct{}, error) {
+			got = in.Body
+			return nil, nil
+		})
+	want := `{"properties":{"opt":{"format":"int64","type":"integer"},"s":{"type":"string"}},"type":"object"}`
+	if comp := servedComponent(t, api, "BodyNullOptional"); comp != want {
+		t.Errorf("BodyNullOptional = %s, want %s", comp, want)
+	}
+	resp := api.Put("/opt", strings.NewReader(`{"opt":null,"s":null}`))
+	if !isSuccess(resp.Code) || got.Opt != nil || got.S != "" {
+		t.Errorf(`PUT {"opt":null,"s":null} = %d, handler saw %+v, want 2xx and the zero value: %s`, resp.Code, got, resp.Body.String())
+	}
+}
+
+type BodyDecodeRefused struct {
+	I   int     `json:"i,omitempty"`
+	I64 int64   `json:"i64,omitempty"`
+	U64 uint64  `json:"u64,omitempty"`
+	F32 float32 `json:"f32,omitempty"`
+	S   int     `json:"s,omitempty,string"`
+}
+
+// TestDecoderRefusedValuesAre422 pins the values the served schema admits and
+// encoding/json refuses: huma's validation lets them through, and the decode
+// error is a 422 at "body" carrying the decoder's message, as
+// docs/reflector.md lists them.
+func TestDecoderRefusedValuesAre422(t *testing.T) {
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerBody[BodyDecodeRefused](api, "post-refused", "/refused")
+	for _, body := range []string{
+		`{"i":1e2}`, `{"i":5.0}`, `{"i64":9223372036854775808}`,
+		`{"u64":18446744073709551616}`, `{"f32":1e39}`, `{"s":"x"}`,
+	} {
+		resp := api.Post("/refused", strings.NewReader(body))
+		var problem struct {
+			Errors []struct{ Message, Location string }
+		}
+		_ = json.Unmarshal(resp.Body.Bytes(), &problem)
+		if resp.Code != http.StatusUnprocessableEntity || len(problem.Errors) != 1 ||
+			problem.Errors[0].Location != "body" || !strings.HasPrefix(problem.Errors[0].Message, "json: ") {
+			t.Errorf("POST %s = %d %s, want 422 with the decoder's error at body", body, resp.Code, resp.Body.String())
+		}
+	}
 }

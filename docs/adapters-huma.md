@@ -242,6 +242,20 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   such a schema. huma does not require a `readOnly` property in a request, and
   a value the client sends reaches the handler, which as the owning authority
   ignores or rejects it.
+- **A null optional property passes validation.** huma's validator skips a
+  property whose value is null unless the property is required, so
+  `{"opt":null}` passes although the served document admits no null for
+  `opt` (a `*int` with `omitempty` is an integer without null). `encoding/json`
+  reads that null as a no-op, so the handler sees the field's zero value, as
+  if the key were absent. A required property's null is a 422.
+- **A value the decoder refuses is a 422 at `body`.** A value the schema
+  admits and `encoding/json` refuses (`5.0` for an `int`, `1e39` for a
+  `float32`; the full list is in
+  [reflector.md → Known boundaries](reflector.md#known-boundaries)) passes
+  validation and fails decoding: huma answers 422 `validation failed` with one
+  error at location `body` carrying the decoder's message, not an error at
+  the property. The message differs between the two `encoding/json`
+  implementations for a `,string` field.
 - **Request parameters admit no null.** A filing hook removes top-level null
   from the schema of every documented query, path, header and cookie
   parameter: it clears `Nullable` and drops an `anyOf` arm of type `null`.
@@ -800,7 +814,10 @@ opaque never goes through `toHuma`. Otherwise nothing new panics at request
 time, and validation follows the served document (strict casing, open objects).
 Body decoding agrees with it: a key validation treats as unknown never reaches
 a field, except one tagged `case:ignore`, and a `readOnly` value a client sends
-reaches the handler (see [Config](#config-configgo)).
+reaches the handler (see [Config](#config-configgo)). Two departures, both
+described there: a null for an optional property passes validation, and a
+value the schema admits and `encoding/json` refuses fails decoding with a 422
+at `body`.
 
 ## Versions
 

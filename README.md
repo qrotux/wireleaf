@@ -820,6 +820,9 @@ Known, deliberate limits — read these before porting an existing huma service.
   requests, so a `readOnly` property stays in `required`, as OpenAPI 3.1.1
   permits. huma does not require it in a request, and a sent value reaches the
   handler, which ignores or rejects it.
+- **A null optional property passes huma's validation.** huma skips a null
+  for a property that is not required, though the document admits none there;
+  `encoding/json` reads it as a no-op, so the handler sees the zero value.
 - **`additionalProperties` is not emitted by default.** The canonical
   reflector writes no `"additionalProperties": false` unless
   `reflector.Reflector.CloseObjects` is set, while stock huma does for structs.
