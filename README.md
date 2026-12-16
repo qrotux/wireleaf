@@ -855,7 +855,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   field tag still replaces it, and a codec, `SchemaProvider` or
   `SchemaTransformer` type keeps huma's answer. A fixed-length array `[N]T`
   has `minItems` and `maxItems` `N` there as in a component, and a `[N]byte`
-  is that array of integers, not huma's base64 string. huma reads no array
+  is that array of integers, not huma's base64 string; a byte type with
+  `MarshalText` is a plain string there. huma reads no array
   query parameter at request time (it answers 422 `unsupported param type`),
   so such a parameter shows only in the document, where huma applies a
   `minItems`/`maxItems` field tag unchecked: `[3]int` tagged `maxItems:"5"`

@@ -147,8 +147,8 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     null encoding/json writes: a nil-able slice, map or []byte admits null,
 //     a fixed-length array only through a pointer, and an element admits null
 //     by the reflector's element rule (see elementNull), with the reflector's
-//     format and range for an integer kind (see sizedInteger), and a [N]byte
-//     as an array of N integers (see byteArray);
+//     format and range for an integer kind (see sizedInteger), and a byte
+//     array or slice as encoding/json writes it (see byteArray);
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
@@ -208,7 +208,7 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 		return b.answer(b.registerDerived(t, hint, ir), allowRef)
 	}
 	if !componentWorthy(t) {
-		s := b.elementNull(t, b.byteArray(t, sizedInteger(t, humav2.SchemaFromType(b, orig))))
+		s := b.elementNull(t, b.byteArray(orig, sizedInteger(t, humav2.SchemaFromType(b, orig))))
 		if substitute {
 			s = wireNull(orig, s)
 		}
@@ -527,13 +527,17 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 	return &c
 }
 
-// byteArray is s, huma's answer for the array t, as the array of N integers
-// encoding/json writes for a [N]byte, built as huma builds any other array:
-// huma writes a base64 string for every uint8 element kind. A codec,
+// byteArray is s, huma's answer for the byte array or slice t, as
+// encoding/json writes it where huma writes a base64 string for every uint8
+// element kind: a [N]byte is the array of N integers, a type with
+// MarshalText, or AppendText where the linked encoding/json calls it, is a
+// plain string, and a JSON marshaler is first reflected as a field, so one
+// the reflector refuses panics with its error. An unmarshal-only codec,
 // SchemaProvider or SchemaTransformer type keeps huma's answer.
-func (b *Registry) byteArray(t reflect.Type, s *humav2.Schema) *humav2.Schema {
-	if s == nil || t.Kind() != reflect.Array || t.Elem().Kind() != reflect.Uint8 ||
-		s.Type != humav2.TypeString || s.ContentEncoding != "base64" || jsonshape.CodecOf(t) != (jsonshape.Codec{}) {
+func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema) *humav2.Schema {
+	t := apidoc.DerefType(orig)
+	if s == nil || t.Kind() != reflect.Array && t.Kind() != reflect.Slice || t.Elem().Kind() != reflect.Uint8 ||
+		s.Type != humav2.TypeString || s.ContentEncoding != "base64" {
 		return s
 	}
 	pt := reflect.PointerTo(t)
@@ -542,13 +546,36 @@ func (b *Registry) byteArray(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 			return s
 		}
 	}
+	c := jsonshape.CodecOf(t)
+	marshal := c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod ||
+		c.AppendText != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod
+	switch {
+	case !marshal && c != (jsonshape.Codec{}):
+		return s
+	case c.MarshalJSON != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod && jsonshape.V2():
+		// The reflector describes an acknowledged marshaler by its Go shape. The
+		// holder's name differs from t's, the only other name it reflects.
+		hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: orig, Tag: `json:"v"`}})
+		if _, err := b.r.ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: t.Name() + "Hold"}); err != nil {
+			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
+		}
+	case c.MarshalText != jsonshape.NoMethod || c.AppendText != jsonshape.NoMethod && jsonshape.V2():
+		out := *s
+		out.ContentEncoding = ""
+		return &out
+	}
+	if t.Kind() == reflect.Slice {
+		return s
+	}
 	n := t.Len()
-	c := &humav2.Schema{
-		Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable,
+	// wireNull keeps a codec type's answer, so a marshaler's array, never
+	// null as a value, takes no null from huma.DefaultArrayNullable here.
+	out := &humav2.Schema{
+		Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable && !marshal,
 		Items: b.Schema(t.Elem(), true, t.Name()+"Item"), MinItems: &n, MaxItems: &n,
 	}
-	c.PrecomputeMessages()
-	return c
+	out.PrecomputeMessages()
+	return out
 }
 
 // wireNull is s, huma's answer for t, admitting null as encoding/json writes

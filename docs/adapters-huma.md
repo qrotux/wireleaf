@@ -350,8 +350,12 @@ derived value (a codec, `SchemaProvider` or `SchemaTransformer` type keeps
 huma's answer), and a `[N]byte`, which huma writes as a base64 string, is the
 array of `N` integers `encoding/json` writes (`[3]uint8` is
 `{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}}`;
-a codec, `SchemaProvider` or `SchemaTransformer` type keeps huma's answer, and
-a `[]byte` stays base64); (7) everything else → canonical reflector,
+a `[]byte` stays base64), while a byte array or slice with a marshal method is
+what `encoding/json` writes: `{"type":"string"}` for `MarshalText`, or
+`AppendText` on Go 1.27's default `encoding/json`, and otherwise the shape of the
+same type without the method, a JSON marshaler only once the reflector accepts
+it (an unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps
+huma's answer); (7) everything else → canonical reflector,
 with the top component *and* every auxiliary registered into the shared set.
 Every binding the set already holds (`Components.TypeNames`) goes to the
 reflector as a name override, so a nested wire type the graph binds as `Book`
@@ -372,6 +376,9 @@ Contracts and gotchas:
   type writing its own JSON (a visible `MarshalJSON`, or another codec its
   schema may not match) panics at registration with
   `adapters/huma: reflecting <T> into component "<name>": reflector: unacknowledged marshalers: …`.
+  A byte array or slice huma generates with a `MarshalJSON` (or `MarshalJSONTo`
+  on Go 1.27's default `encoding/json`) gets the same check and panics with
+  `adapters/huma: describing <T>: reflector: unacknowledged marshalers: …`.
   The same check makes `New` panic with `adapters/huma: emitting graph components: …`
   for a node wire type that writes its own JSON, and `NewConfig` panic for such
   a `WithErrorType` type. Describe the type's bytes and acknowledge it with
@@ -415,7 +422,7 @@ Contracts and gotchas:
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
   its elements) from huma, both with `minItems` and `maxItems` `N`, a
-  `[N]byte` included (see step 6). For `[0]T` the reflector leaves out the zero
+  `[N]byte` included unless it writes its own text (see step 6). For `[0]T` the reflector leaves out the zero
   `minItems` while huma writes `minItems: 0`, which means the same. huma reads
   no array query parameter at request time (`[2]int8` with `query:"a"`
   answers 422 `unsupported param type`), so such a parameter shows only in the
