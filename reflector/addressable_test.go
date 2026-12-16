@@ -1,6 +1,7 @@
 package reflector_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -857,4 +858,64 @@ func TestRootOrderOfLocalTypes(t *testing.T) {
 			t.Errorf("%v:\n got  %s\n want %s", rs, got, first)
 		}
 	}
+}
+
+type (
+	// adSEItem's map-value form holds adSEOwner's, whose items field holds
+	// adSEItem as an addressable slice element: two forms of adSEItem, an
+	// object p in map values and a string p in the slice.
+	adSEItem struct {
+		P adP                  `json:"p"`
+		Y map[string]adSEOwner `json:"y"`
+	}
+	adSEOwner struct {
+		M map[string]adSEItem `json:"m"`
+		S adSEItems           `json:"s"`
+	}
+	adSEItems  []adSEItem
+	adSEHolder struct {
+		V map[string]adSEItem `json:"v"`
+	}
+)
+
+func (*adSEItems) MarshalText() ([]byte, error) { return []byte("s"), nil }
+
+// TestNestedFormMetInsideItsOwnDefinition pins the nested map value error in
+// every root order, also when the census meets adSEOwner's map-value form only
+// inside adSEOwner's own definition: the slice element reach of adSEItem
+// inside that form gives adSEItem a component of another form than its
+// map-value one, which holds itself again. The error a walk meets first
+// depends on the order the roots are walked in.
+func TestNestedFormMetInsideItsOwnDefinition(t *testing.T) {
+	limitStack(t)
+	wire, err := json.Marshal(adSEHolder{V: map[string]adSEItem{"a": {Y: map[string]adSEOwner{"b": {S: adSEItems{{}}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"v":{"a":{"p":{"X":0},"y":{"b":{"m":null,"s":[{"p":"p","y":null}]}}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true, reflect.TypeFor[adSEItems](): true}}
+	holder, owner := reflect.TypeFor[adSEHolder](), reflect.TypeFor[adSEOwner]()
+	fromHolder := nestedMapFormWant("adSEItem.y.additionalProperties", "reflector_test.adSEOwner", "adSEOwner")
+	fromOwner := nestedMapFormWant("adSEOwner.m.additionalProperties", "reflector_test.adSEItem", "adSEItem")
+	check := func(t *testing.T, roots []reflect.Type, want string) {
+		t.Helper()
+		if _, err := reflectWith(t, r, roots...); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", roots, err, want)
+		}
+	}
+	for _, roots := range permutations([]reflect.Type{holder, owner}) {
+		check(t, roots, fromHolder)
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, roots := range permutations([]reflect.Type{holder, owner}) {
+			want := fromOwner
+			if roots[0] == holder {
+				want = fromHolder
+			}
+			check(t, roots, want)
+		}
+	})
 }

@@ -1097,8 +1097,10 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 // mapComponent is a map-value reach of t whose form is t's component. The
 // form is built once per pass, at the first such reach, in a context of its
 // own as a definition is, so that a reach met inside another map-value form
-// takes its reference instead of building it again there. Inside t's own
-// definition or form the reach takes the reference at once.
+// takes its reference instead of building it again there. Every such reach
+// takes the reference; inside t's definition in progress only the census
+// builds the form, so that the reaches inside it are recorded even when every
+// reach of the form is met there, which depends on the root order.
 func (w *walker) mapComponent(t reflect.Type, path string, at reach, d *definition, ref func() (*apidoc.IRNode, error)) (*apidoc.IRNode, error) {
 	ctx := mapFormCtx(t)
 	class := classZero
@@ -1110,7 +1112,7 @@ func (w *walker) mapComponent(t reflect.Type, path string, at reach, d *definiti
 		w.facts.formIn[ctx] = map[reflect.Type]bool{}
 	}
 	w.facts.formIn[ctx][w.ctx] = true
-	if d.mapNode == nil && !d.mapBuilding && !d.building && w.mapForming[t] == 0 {
+	if d.mapNode == nil && !d.mapBuilding && (!d.building || w.census()) && w.mapForming[t] == 0 {
 		outer, untracked, bare := w.ctx, w.untracked, w.bare
 		forming, mapForming := w.forming, w.mapForming
 		w.ctx, w.untracked, w.bare = ctx, 0, false
