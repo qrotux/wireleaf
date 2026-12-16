@@ -599,3 +599,35 @@ func TestNestedMapFormErrorIsOrderFree(t *testing.T) {
 		}
 	}
 }
+
+type (
+	// adHNS writes text through a pointer only, so a nil one that is not
+	// addressable is written as null, unless an omit option leaves it out.
+	adHNS   []int
+	adHNSIn struct {
+		P adHNS `json:"p"`
+		E adHNS `json:"e,omitempty"`
+		Z adHNS `json:"z,omitzero"`
+	}
+	adHNSHolder struct {
+		M map[string]adHNSIn `json:"m"`
+	}
+)
+
+func (*adHNS) MarshalText() ([]byte, error) { return []byte("h"), nil }
+
+// TestHiddenNilVerdict pins the verdict of a slice field written as null
+// when nil inside a map value: a plain one admits null, while omitempty or
+// omitzero leaves the nil one out, so it stays optional without null.
+func TestHiddenNilVerdict(t *testing.T) {
+	limitStack(t)
+	out, err := reflectWith(t, &reflector.Reflector{}, reflect.TypeFor[adHNSHolder]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := `"items":{"type":"integer","format":"int64"}`
+	checkCompProps(t, out, "adHNSHolder", []compPropWant{
+		{"m", `{"type":["object","null"],"additionalProperties":{"type":"object","properties":{` +
+			`"p":{"type":["array","null"],` + items + `},"e":{"type":"array",` + items + `},"z":{"type":"array",` + items + `}},"required":["p"]}}`, true},
+	})
+}

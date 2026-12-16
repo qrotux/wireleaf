@@ -380,6 +380,7 @@ type (
 	ppNSPrep struct {
 		S ppNS    `json:"s"`
 		A [1]ppNS `json:"a"`
+		E ppNS    `json:"e,omitempty"`
 	}
 	ppNSHolder struct {
 		M map[string]ppNSPrep `json:"m"`
@@ -393,11 +394,12 @@ func (ppNSPrep) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 // TestPreparerKeepsHiddenNil pins that the read-back admits null for a field
 // and an array element written as null when nil inside a map value, as the
-// walk does.
+// walk does, and not for an omitempty field, whose nil value is left out.
 func TestPreparerKeepsHiddenNil(t *testing.T) {
 	want := `{"ppNSHolder":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
 		`{"type":"object","properties":{"s":{"type":["array","null"],"items":{"type":"integer","format":"int64"}},` +
-		`"a":{"type":"array","minItems":1,"maxItems":1,"items":{"type":["array","null"],"items":{"type":"integer","format":"int64"}}}},"required":["s","a"],"title":"ns"}}},"required":["m"]}}`
+		`"a":{"type":"array","minItems":1,"maxItems":1,"items":{"type":["array","null"],"items":{"type":"integer","format":"int64"}}},` +
+		`"e":{"type":"array","items":{"type":"integer","format":"int64"}}},"required":["s","a"],"title":"ns"}}},"required":["m"]}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[ppNSHolder]()); got != want {
 		t.Errorf("ppNSHolder:\n got  %s\n want %s", got, want)
 	}

@@ -676,8 +676,8 @@ func (w *walker) object(t reflect.Type, path string, at reach) (*apidoc.IRNode, 
 		if throughEmbeddedPointer(t, f.Index) {
 			verdict = liftOptional(verdict)
 		}
-		if hiddenNil(sf.Type, fat.addressable) {
-			verdict = liftNull(verdict)
+		if verdict == apidoc.VerdictPlain && hiddenNil(sf.Type, fat.addressable) {
+			verdict = apidoc.VerdictNull
 		}
 		nullable := verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull
 		child, err := w.property(f, sf, path+"."+f.Name, fat, nullable)
@@ -969,7 +969,8 @@ func nilElement(t reflect.Type, addressable bool) bool {
 
 // hiddenNil reports a slice or map type that encoding/json writes as null
 // when nil where it is not addressable, though not where it is: its write
-// methods all need a pointer.
+// methods all need a pointer. Only a plain field admits that null; an omit
+// option leaves the nil value out.
 func hiddenNil(t reflect.Type, addressable bool) bool {
 	return !addressable && nilElement(t, false) && !nilElement(t, true)
 }

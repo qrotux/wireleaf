@@ -375,8 +375,8 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			if throughEmbeddedPointer(dt, f.Index) {
 				verdict = liftOptional(verdict)
 			}
-			if hiddenNil(sf.Type, !fin.hidden) {
-				verdict = liftNull(verdict)
+			if verdict == apidoc.VerdictPlain && hiddenNil(sf.Type, !fin.hidden) {
+				verdict = apidoc.VerdictNull
 			}
 			child = stripNull(child)
 			if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
