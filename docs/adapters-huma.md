@@ -533,7 +533,7 @@ Contracts and gotchas:
   struct between (`type L []L`, `type M map[string]M`, `type S []*S`,
   `type P *P`), as a request or response body or anywhere inside one, or as an
   exported field of a struct a body reaches (`type W struct{ L L }`), a
-  struct the set binds included, panics at registration
+  struct the set binds and a field tagged `json:"-"` included, panics at registration
   through `Register` and `humav2.Register` alike, naming the type (and the
   field) and the fix: wrap the recursive part in a named struct type
   (`type T struct{ Items []T }`) or use a named struct as the recursive

@@ -21,6 +21,10 @@ type (
 	SelfW struct {
 		L SelfL `json:"l"`
 	}
+	SelfHidden struct {
+		L SelfL `json:"-"`
+		N int   `json:"n"`
+	}
 )
 
 const selfHeldFix = " again through pointers, slices, arrays or maps with no struct between, which huma's walk of a request's input type never leaves; " +
@@ -80,4 +84,18 @@ func TestSelfHeldBoundStructPanics(t *testing.T) {
 		humav2.Register(api, humav2.Operation{OperationID: "put", Method: http.MethodPut, Path: "/b"},
 			func(context.Context, *struct{ Body SelfW }) (*struct{}, error) { return &struct{}{}, nil })
 	})
+}
+
+// An exported field encoding/json skips (json:"-") is still refused: huma's
+// walk of a request's input type reads every exported field whatever its tag
+// and overflows on it, though the field is never on the wire.
+func TestSelfHeldSkippedFieldPanics(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	for entry, register := range selfHeldRegistrations[SelfHidden]() {
+		t.Run(entry, func(t *testing.T) {
+			assertPanicsWith(t, "adapters/huma: field L of huma.SelfHidden, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix,
+				func() { register(t) })
+		})
+	}
 }

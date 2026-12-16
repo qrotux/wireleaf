@@ -108,6 +108,9 @@ type Registry struct {
 	// inlining holds the substituted types being described by their As.
 	// UNGUARDED: registration-time only.
 	inlining map[reflect.Type]bool
+	// notSelfHeld holds the types assertNotSelfHeld has cleared, with every
+	// struct each reaches. UNGUARDED: registration-time only.
+	notSelfHeld map[reflect.Type]bool
 	// reqBody and respBody are the Body types of the operation Register is
 	// registering, nil outside it; see Schema. UNGUARDED: registration-time only.
 	reqBody, respBody reflect.Type
@@ -127,12 +130,13 @@ func NewRegistry(c *apidoc.Components, r apidoc.Reflector) humav2.Registry {
 		panic("adapters/huma: NewRegistry: nil Reflector")
 	}
 	return &Registry{
-		c:         c,
-		r:         r,
-		types:     map[string]reflect.Type{},
-		aliases:   map[reflect.Type]reflect.Type{},
-		converted: map[string]*humav2.Schema{},
-		inlining:  map[reflect.Type]bool{},
+		c:           c,
+		r:           r,
+		types:       map[string]reflect.Type{},
+		aliases:     map[reflect.Type]reflect.Type{},
+		converted:   map[string]*humav2.Schema{},
+		inlining:    map[reflect.Type]bool{},
+		notSelfHeld: map[reflect.Type]bool{},
 	}
 }
 
@@ -232,7 +236,7 @@ type pos struct{ addressable, param, request bool }
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
 	if t != nil {
-		assertNotSelfHeld(t)
+		b.assertNotSelfHeld(t)
 	}
 	orig := t
 	t = apidoc.DerefType(t)
@@ -527,10 +531,13 @@ func selfHeld(t reflect.Type) (reflect.Type, bool) {
 }
 
 // assertNotSelfHeld panics on t, or an exported field of a struct t reaches,
-// that selfHeld finds. huma's walk of a request's input type, which reads
-// every exported field whatever its tag, follows such a chain without end, so
-// it is refused in request and response bodies alike, bound structs included.
-func assertNotSelfHeld(t reflect.Type) {
+// that selfHeld finds. huma's walk of a request's input type follows such a
+// chain without end, so it is refused in request and response bodies alike,
+// bound structs included.
+func (b *Registry) assertNotSelfHeld(t reflect.Type) {
+	if b.notSelfHeld[t] {
+		return
+	}
 	seen := map[reflect.Type]bool{}
 	var walk func(cur reflect.Type, what string)
 	walk = func(cur reflect.Type, what string) {
@@ -542,17 +549,23 @@ func assertNotSelfHeld(t reflect.Type) {
 		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
 			cur = cur.Elem()
 		}
-		if cur.Kind() != reflect.Struct || seen[cur] {
+		if cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[cur] {
 			return
 		}
 		seen[cur] = true
 		for i := range cur.NumField() {
+			// huma's walk reads every exported field, embedded or tagged
+			// json:"-" too, so a field encoding/json skips is still refused.
 			if f := cur.Field(i); f.IsExported() {
 				walk(f.Type, fmt.Sprintf("field %s of %v, of type %v,", f.Name, cur, f.Type))
 			}
 		}
 	}
 	walk(t, t.String())
+	b.notSelfHeld[t] = true
+	for s := range seen {
+		b.notSelfHeld[s] = true
+	}
 }
 
 // registerDerived registers a DERIVED component (a success envelope) under the
