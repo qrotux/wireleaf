@@ -19,7 +19,7 @@ func DerefType(t reflect.Type) reflect.Type {
 			slow = slow.Elem()
 		}
 		if t == slow {
-			panic(fmt.Sprintf("apidoc: DerefType: pointer type %v points to itself, so it has no type to dereference to", t))
+			panic(fmt.Sprintf("apidoc: DerefType: pointer type %v reaches itself, so it has no type to dereference to", t))
 		}
 	}
 	return t

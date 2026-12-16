@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/humatest"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/include"
 )
 
 type (
@@ -20,6 +21,9 @@ type (
 	SelfP *SelfP
 	SelfW struct {
 		L SelfL `json:"l"`
+	}
+	SelfTree struct {
+		Kids []SelfTree `json:"kids"`
 	}
 	SelfHidden struct {
 		L SelfL `json:"-"`
@@ -60,6 +64,10 @@ func TestSelfHeldBodyPanics(t *testing.T) {
 		"map":             {selfHeldRegistrations[SelfM](), "adapters/huma: huma.SelfM holds itself: its elements reach huma.SelfM"},
 		"pointer element": {selfHeldRegistrations[SelfS](), "adapters/huma: huma.SelfS holds itself: its elements reach huma.SelfS"},
 		"pointer":         {selfHeldRegistrations[SelfP](), "adapters/huma: huma.SelfP holds itself: its elements reach huma.SelfP"},
+		"unnamed slice": {selfHeldRegistrations[[]SelfL](),
+			"adapters/huma: huma.SelfL, reached from []huma.SelfL, holds itself: its elements reach huma.SelfL"},
+		"unnamed map": {selfHeldRegistrations[map[string]SelfL](),
+			"adapters/huma: huma.SelfL, reached from map[string]huma.SelfL, holds itself: its elements reach huma.SelfL"},
 		"struct field": {selfHeldRegistrations[SelfW](),
 			"adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"},
 	} {
@@ -80,10 +88,27 @@ func TestSelfHeldBoundStructPanics(t *testing.T) {
 	c.Add("SelfW", apidoc.RawFragment(map[string]any{"type": "object"}))
 	c.RegisterType(reflect.TypeFor[SelfW](), "SelfW")
 	_, api := humatest.New(t, cfg)
-	assertPanicsWith(t, "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix, func() {
-		humav2.Register(api, humav2.Operation{OperationID: "put", Method: http.MethodPut, Path: "/b"},
-			func(context.Context, *struct{ Body SelfW }) (*struct{}, error) { return &struct{}{}, nil })
-	})
+	const want = "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL" + selfHeldFix
+	put := humav2.Operation{OperationID: "put", Method: http.MethodPut, Path: "/b"}
+	in := func(context.Context, *struct{ Body SelfW }) (*struct{}, error) { return &struct{}{}, nil }
+	assertPanicsWith(t, want, func() { humav2.Register(api, put, in) })
+
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1")
+	a.Components().Add("SelfW", apidoc.RawFragment(map[string]any{"type": "object"}))
+	a.Components().RegisterType(reflect.TypeFor[SelfW](), "SelfW")
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	assertPanicsWith(t, want, func() { Register(a, put, in) })
+}
+
+// A type that recurses through a named struct registers on both entry points
+// and both sides: the struct is a component whose $ref cuts the recursion.
+func TestSelfHeldThroughStructRegisters(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	for entry, register := range selfHeldRegistrations[SelfTree]() {
+		t.Run(entry, register)
+	}
 }
 
 // An exported field encoding/json skips (json:"-") is still refused: huma's

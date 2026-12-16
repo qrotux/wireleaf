@@ -42,7 +42,7 @@ func TestDerefTypeSelfPointingPanics(t *testing.T) {
 			defer func() {
 				msg, _ := recover().(string)
 				if !strings.HasPrefix(msg, "apidoc: DerefType: pointer type "+want) ||
-					!strings.HasSuffix(msg, " points to itself, so it has no type to dereference to") {
+					!strings.HasSuffix(msg, " reaches itself, so it has no type to dereference to") {
 					t.Errorf("DerefType(%v) panics with %q", in, msg)
 				}
 			}()

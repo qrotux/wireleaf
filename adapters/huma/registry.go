@@ -539,9 +539,16 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type) {
 		return
 	}
 	seen := map[reflect.Type]bool{}
-	var walk func(cur reflect.Type, what string)
-	walk = func(cur reflect.Type, what string) {
+	var walk func(cur reflect.Type, field string)
+	walk = func(cur reflect.Type, field string) {
 		if again, ok := selfHeld(cur); ok {
+			what := cur.String()
+			if field != "" {
+				what = fmt.Sprintf("%s, of type %v,", field, cur)
+			}
+			if again != cur {
+				what = fmt.Sprintf("%v, reached from %s", again, strings.TrimSuffix(what, ",")+",")
+			}
 			panic(fmt.Sprintf("adapters/huma: %s holds itself: its elements reach %v again through pointers, slices, arrays or maps "+
 				"with no struct between, which huma's walk of a request's input type never leaves; "+
 				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again))
@@ -557,11 +564,11 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type) {
 			// huma's walk reads every exported field, embedded or tagged
 			// json:"-" too, so a field encoding/json skips is still refused.
 			if f := cur.Field(i); f.IsExported() {
-				walk(f.Type, fmt.Sprintf("field %s of %v, of type %v,", f.Name, cur, f.Type))
+				walk(f.Type, fmt.Sprintf("field %s of %v", f.Name, cur))
 			}
 		}
 	}
-	walk(t, t.String())
+	walk(t, "")
 	b.notSelfHeld[t] = true
 	for s := range seen {
 		b.notSelfHeld[s] = true
