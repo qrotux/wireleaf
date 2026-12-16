@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,19 @@ type (
 	}
 	SelfStr struct {
 		L SelfL
+	}
+	FormSelfL struct {
+		X SelfL
+	}
+	FormSelfLs struct {
+		X []SelfL
+	}
+	FormSelfW struct {
+		X SelfW
+	}
+	FormOK struct {
+		File humav2.FormFile `form:"file"`
+		Name string          `form:"name"`
 	}
 )
 
@@ -552,6 +566,76 @@ func TestRegisterHeaderSelfHeld(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, _ := paramTagAPI(t)
 			register(a)
+		})
+	}
+}
+
+// registerForm registers a POST /f taking the multipart form F and answering
+// O through the bridge's Register; the handler stores the form it gets in got.
+func registerForm[F, O any](op humav2.Operation, got *F) func(*API) {
+	return func(a *API) {
+		Register(a, op, func(_ context.Context, in *struct{ RawBody humav2.MultipartFormFiles[F] }) (*O, error) {
+			*got = *in.RawBody.Data()
+			return new(O), nil
+		})
+	}
+}
+
+// postForm posts a multipart form with a file and the field name=bob to /f.
+func postForm(t *testing.T, h humatest.TestAPI) {
+	t.Helper()
+	body := "--B\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbob\r\n" +
+		"--B\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhi\r\n--B--\r\n"
+	if r := h.Post("/f", "Content-Type: multipart/form-data; boundary=B", strings.NewReader(body)); r.Code >= 300 {
+		t.Fatalf("POST /f = %d: %s", r.Code, r.Body)
+	}
+}
+
+// huma asks the registry for each non-file field of a multipart form under its
+// form name before its parameter search of the form, which follows a
+// self-holding field without end, so the bridge refuses such a field there by
+// the request rule with a reason naming the form type, whether or not huma
+// asks for a response body; a form without one registers and is served. The
+// test runs in a child process, where a hang inside huma fails it.
+func TestRegisterFormSelfHeld(t *testing.T) {
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
+	post := humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f"}
+	const (
+		self = " holds itself: its elements reach huma.SelfL again through pointers, slices, arrays or maps with no struct between, " +
+			"which the bridge refuses by the request rule where huma asks for it as the schema of a multipart form field of huma."
+		fix = "; wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+	)
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"field":                  {registerForm[FormSelfL, struct{ Body int }](post, nil), "huma.SelfL" + self + "FormSelfL"},
+		"element":                {registerForm[FormSelfLs, struct{ Body int }](post, nil), "huma.SelfL, reached from []huma.SelfL," + self + "FormSelfLs"},
+		"struct field":           {registerForm[FormSelfW, struct{ Body int }](post, nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+		"field, no body":         {registerForm[FormSelfL, struct{}](post, nil), "huma.SelfL" + self + "FormSelfL"},
+		"struct field, no body":  {registerForm[FormSelfW, struct{}](post, nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+		"struct field, a header": {registerForm[FormSelfW, struct{ H string }](post, nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			assertPanicsExactly(t, "adapters/huma: "+c.want+fix, func() { c.register(a) })
+		})
+	}
+	for name, register := range map[string]func(*API, *FormOK){
+		"body":    func(a *API, got *FormOK) { registerForm[FormOK, struct{ Body int }](post, got)(a) },
+		"no body": func(a *API, got *FormOK) { registerForm[FormOK, struct{}](post, got)(a) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, h := paramTagAPI(t)
+			var got FormOK
+			register(a, &got)
+			postForm(t, h)
+			if got.Name != "bob" || got.File.Filename != "a.txt" {
+				t.Errorf("the handler got name %q and file %q, want bob and a.txt", got.Name, got.File.Filename)
+			}
 		})
 	}
 }

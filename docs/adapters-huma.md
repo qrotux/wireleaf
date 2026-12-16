@@ -617,12 +617,17 @@ Contracts and gotchas:
   answers by the request rule, so a self-holding field of that struct panics
   there; under `wfhuma.Register`, which tells the bridge that huma asks for the
   headers after the response body, the panic says the type is asked for as a
-  response header's schema and names the output type. In the response body of
-  an operation `wfhuma.Register` registers, a named slice, array or map on such
-  a cycle is described by the component the reflector defines for it when a
-  struct field holds it, whose
-  `$ref` ends the recursion huma's inline schema never would, with the null a
-  nil value writes: `Body L` is `L`'s `$ref` or null, with `L` an array of `L`
+  response header's schema and names the output type. huma asks for a field of
+  `T` in a `MultipartFormFiles[T]` raw body the same way, under its form name,
+  before it searches `T` for parameters, so the request rule refuses a
+  self-holding form field there (`struct{ X L }`, `struct{ X []L }`,
+  `struct{ X W }` as `T`); under `wfhuma.Register` the panic says the type is
+  asked for as a multipart form field's schema and names `T`. In the response
+  body of an operation `wfhuma.Register` registers, a named slice, array or map
+  on such a cycle is described by the component the reflector defines for it
+  when a struct field holds it, whose `$ref` ends the recursion huma's inline
+  schema never would, with the null a nil value writes: `Body L` is `L`'s
+  `$ref` or null, with `L` an array of `L`
   or null, and `[]L`, `map[string]L`, `*L` and `type S []*S` reach a component
   the same way. That component has no Go type, so `TypeFromRef` answers none for
   it. A self-holding container on a cycle with a `SchemaProvider` type, where

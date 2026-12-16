@@ -323,11 +323,11 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			}
 			b.checkResponseBody(reflect.TypeFor[O]())
 			// huma's Schema call cannot tell a request body from a response
-			// body or a response header, so the registry is told which is
-			// which for this operation.
+			// body, a response header or a multipart form field, so the
+			// registry is told which is which for this operation.
 			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), responseBodyType(reflect.TypeFor[O]())
-			b.out = reflect.TypeFor[O]()
-			defer func() { b.reqBody, b.respBody, b.out = nil, nil, nil }()
+			b.out, b.form = reflect.TypeFor[O](), formType(reflect.TypeFor[I](), hop)
+			defer func() { b.reqBody, b.respBody, b.out, b.form = nil, nil, nil, nil }()
 		}
 	}
 	humav2.Register(a.huma, hop, handler)
@@ -351,6 +351,31 @@ func responseBodyType(out reflect.Type) reflect.Type {
 		return t
 	}
 	return nil
+}
+
+// formType is the struct T of in's RawBody MultipartFormFiles[T] when huma
+// asks for T's fields, or nil: huma takes a RawBody whose type is named
+// MultipartFormFiles for one, and asks for its fields unless the field's
+// content type is another or op already holds a multipart/form-data schema.
+func formType(in reflect.Type, op humav2.Operation) reflect.Type {
+	if in.Kind() != reflect.Struct {
+		return nil
+	}
+	f, ok := in.FieldByName("RawBody")
+	if !ok || f.Type.Kind() != reflect.Struct || !strings.HasPrefix(f.Type.Name(), "MultipartFormFiles") {
+		return nil
+	}
+	if c := f.Tag.Get("contentType"); c != "" && c != "multipart/form-data" {
+		return nil
+	}
+	if op.RequestBody != nil && op.RequestBody.Content["multipart/form-data"] != nil {
+		return nil
+	}
+	data, ok := f.Type.FieldByName("data")
+	if !ok || data.Type.Kind() != reflect.Pointer || data.Type.Elem().Kind() != reflect.Struct {
+		return nil
+	}
+	return data.Type.Elem()
 }
 
 // requestBodyType is bodyType of in, or nil when op already holds a schema

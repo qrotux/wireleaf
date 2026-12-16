@@ -123,9 +123,10 @@ type Registry struct {
 	// response is set while Schema answers respBody, nested asks included.
 	// UNGUARDED: registration-time only.
 	response bool
-	// out is the output type of the operation Register is registering, nil
-	// outside it; see askWhy. UNGUARDED: registration-time only.
-	out reflect.Type
+	// out is the output type of the operation Register is registering, and
+	// form the multipart form type huma asks for the fields of, nil outside
+	// it; see askWhy. UNGUARDED: registration-time only.
+	out, form reflect.Type
 }
 
 // heldSide is a type cleared by assertNotSelfHeld for a request or a response.
@@ -227,13 +228,25 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	return b.schema(t, allowRef, hint, true, p)
 }
 
-// askWhy is the reason a refusal by the request rule gives for an ask at p
-// outside the bodies of the operation Register is registering, or "" for the
-// side's own: once huma is past out's response body, an ask with a name hint
-// is for a response header's schema, or for the error model's after them,
-// which gets that reason too.
-func (b *Registry) askWhy(p pos) string {
-	if b.out == nil || b.respBody != nil || b.response || p.param || p.request {
+// askWhy is the reason a refusal by the request rule gives for an ask of t at
+// p outside the bodies of the operation Register is registering, or "" for
+// the side's own. huma asks for each field of form by its form name before
+// the response body, and once past out's response body, or at once when it
+// asks for none, for a response header's schema and then the error model's,
+// which gets the header's reason too. A header of a form field's type is
+// refused at the form field's ask, which comes first.
+func (b *Registry) askWhy(t reflect.Type, p pos) string {
+	if b.out == nil || b.response || p.param || p.request {
+		return ""
+	}
+	if b.form != nil {
+		for i := range b.form.NumField() {
+			if b.form.Field(i).Type == t {
+				return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a multipart form field of %v", b.form)
+			}
+		}
+	}
+	if b.respBody != nil {
 		return ""
 	}
 	return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a response header of %v", b.out)
@@ -262,7 +275,7 @@ type pos struct{ addressable, param, request bool }
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
 	if t != nil {
-		b.assertNotSelfHeld(t, b.response, b.askWhy(p))
+		b.assertNotSelfHeld(t, b.response, b.askWhy(t, p))
 	}
 	orig := t
 	t = apidoc.DerefType(t)
