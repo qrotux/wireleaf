@@ -243,3 +243,109 @@ func TestCodecContainerUnacknowledged(t *testing.T) {
 	registerGet(a, "/a", CodecArrPJ{})
 	registerGet(a, "/m", map[string]CodecMapPJ{})
 }
+
+// Types read through a pointer-receiver UnmarshalText with no write method,
+// and CodecListPT, which also writes text through a pointer receiver.
+type (
+	CodecIntU   int
+	CodecListU  []int
+	CodecArrU   [2]int
+	CodecMapU   map[string]int
+	CodecListPT []int
+)
+
+func (*CodecIntU) UnmarshalText([]byte) error     { return nil }
+func (*CodecListU) UnmarshalText([]byte) error    { return nil }
+func (*CodecArrU) UnmarshalText([]byte) error     { return nil }
+func (*CodecMapU) UnmarshalText([]byte) error     { return nil }
+func (*CodecListPT) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (*CodecListPT) UnmarshalText([]byte) error   { return nil }
+
+// TestResponseTextUnmarshalerIsItsKind pins that in the response body of an
+// operation Register registers a type whose UnmarshalText is its only codec,
+// or whose writer encoding/json cannot call there, is described as the kind
+// encoding/json writes, with the element and null rules, not as huma's string
+// for UnmarshalText. A request body keeps the string UnmarshalText reads, and
+// a body registered through humav2.Register directly, whose side the bridge
+// cannot tell, keeps huma's string.
+func TestResponseTextUnmarshalerIsItsKind(t *testing.T) {
+	const (
+		list    = `{"items":` + int64Rule + `,"type":["array","null"]}`
+		arr     = `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":"array"}`
+		obj     = `{"additionalProperties":` + int64Rule + `,"type":["object","null"]}`
+		str     = `{"type":"string"}`
+		strNull = `{"type":["string","null"]}`
+	)
+	for _, c := range []struct {
+		name         string
+		get          func(*testing.T) (string, string)
+		schema, wire string
+	}{
+		{"int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", CodecIntU(3)) }, int64Rule, `3`},
+		{"[]int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", CodecListU{1, 2}) }, list, `[1,2]`},
+		{"nil []int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", CodecListU(nil)) }, list, `null`},
+		{"[2]int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", CodecArrU{1, 2}) }, arr, `[1,2]`},
+		{"map", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", CodecMapU{"a": 1}) }, obj, `{"a":1}`},
+		{"[]int pointer MarshalText", func(t *testing.T) (string, string) {
+			return getCodecContainer(t, "/r", CodecListPT{1, 2})
+		}, list, `[1,2]`},
+
+		{"slice of int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", []CodecIntU{3}) },
+			`{"items":` + int64Rule + `,"type":["array","null"]}`, `[3]`},
+		{"slice of []int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", []CodecListU{{1}, nil}) },
+			`{"items":` + list + `,"type":["array","null"]}`, `[[1],null]`},
+		{"slice of [2]int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", []CodecArrU{{1, 2}}) },
+			`{"items":` + arr + `,"type":["array","null"]}`, `[[1,2]]`},
+		{"slice of map", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", []CodecMapU{{"a": 1}}) },
+			`{"items":` + obj + `,"type":["array","null"]}`, `[{"a":1}]`},
+		{"slice of []int pointer MarshalText", func(t *testing.T) (string, string) {
+			return getCodecContainer(t, "/r", []CodecListPT{{1}})
+		}, `{"items":` + str + `,"type":["array","null"]}`, `["t"]`},
+
+		{"map of int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", map[string]CodecIntU{"k": 3}) },
+			`{"additionalProperties":` + int64Rule + `,"type":["object","null"]}`, `{"k":3}`},
+		{"map of []int", func(t *testing.T) (string, string) {
+			return getCodecContainer(t, "/r", map[string]CodecListU{"k": {1}})
+		},
+			`{"additionalProperties":` + list + `,"type":["object","null"]}`, `{"k":[1]}`},
+		{"map of [2]int", func(t *testing.T) (string, string) {
+			return getCodecContainer(t, "/r", map[string]CodecArrU{"k": {1, 2}})
+		},
+			`{"additionalProperties":` + arr + `,"type":["object","null"]}`, `{"k":[1,2]}`},
+		{"map of map", func(t *testing.T) (string, string) {
+			return getCodecContainer(t, "/r", map[string]CodecMapU{"k": {"a": 1}})
+		},
+			`{"additionalProperties":` + obj + `,"type":["object","null"]}`, `{"k":{"a":1}}`},
+		{"map of []int pointer MarshalText", func(t *testing.T) (string, string) {
+			return getCodecContainer(t, "/r", map[string]CodecListPT{"k": {1, 2}})
+		}, `{"additionalProperties":` + list + `,"type":["object","null"]}`, `{"k":[1,2]}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if schema, wire := c.get(t); schema != c.schema || wire != c.wire {
+				t.Errorf("schema %s writing %s, want %s writing %s", schema, wire, c.schema, c.wire)
+			}
+		})
+	}
+
+	if s, _ := postCodecContainer[CodecIntU](t, "/i", `"x"`); s != str {
+		t.Errorf("CodecIntU request = %s, want %s", s, str)
+	}
+	if s, _ := postCodecContainer[CodecListU](t, "/l", `"x"`); s != strNull {
+		t.Errorf("CodecListU request = %s, want %s", s, strNull)
+	}
+	if s, _ := postCodecContainer[CodecArrU](t, "/a", `"x"`); s != str {
+		t.Errorf("CodecArrU request = %s, want %s", s, str)
+	}
+	if s, _ := postCodecContainer[CodecMapU](t, "/m", `"x"`); s != strNull {
+		t.Errorf("CodecMapU request = %s, want %s", s, strNull)
+	}
+
+	_, h := codecContainerAPI(t)
+	humav2.Register(h, humav2.Operation{OperationID: "get-d", Method: http.MethodGet, Path: "/d"},
+		func(context.Context, *struct{}) (*struct{ Body CodecIntU }, error) {
+			return &struct{ Body CodecIntU }{}, nil
+		})
+	if s := docSchema(t, h, "paths", "/d", "get", "responses", "200", "content", "application/json", "schema"); s != str {
+		t.Errorf("CodecIntU response through humav2.Register = %s, want huma's %s", s, str)
+	}
+}

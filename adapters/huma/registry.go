@@ -27,8 +27,8 @@ package huma
 // huma's DefaultArrayNullable is INERT against the bridge for those and for a
 // substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
 // kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
-// codec scalar keeps huma's answer, except a request body a JSON read method
-// reads (see scalar).
+// codec type keeps huma's answer, except where kindOverText says
+// encoding/json reads or writes its kind.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -660,9 +660,9 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 // write method visible at p is what positionWriter says, as a scalar is: the
 // string for a text writer, the Go shape for a JSON writer the reflector
 // accepts. Otherwise one huma describes as a string for its UnmarshalText
-// keeps that answer, except in a request body where a JSON read method reads
-// it ahead of UnmarshalText; any other is built here, so its element is met
-// at its own position.
+// keeps that answer when it has read methods only, unless kindOverText makes
+// it its kind; any other is built here, so its element is met at its own
+// position.
 func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	pt := reflect.PointerTo(t)
@@ -688,7 +688,7 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 			}
 		}
 		text := t.Implements(textUnmarshalerType) || pt.Implements(textUnmarshalerType)
-		if !text || p.request && jsonReader(jsonshape.CodecOf(t)) {
+		if c := jsonshape.CodecOf(t); !text || !p.param && (c != readMethods(c) || b.kindOverText(c, p)) {
 			return b.container(t, p)
 		}
 	}
@@ -740,18 +740,30 @@ var bareKinds = map[reflect.Kind]reflect.Type{
 // (see kindOf), and so is a value whose write methods encoding/json does not
 // call at p; a text writer makes it a string, and a type with no write method
 // on any build keeps huma's answer, with the integer rule when it has no codec
-// method at all (see sizedInteger), except in a request body read by a JSON
-// read method, which encoding/json calls ahead of UnmarshalText.
+// method at all (see sizedInteger), unless kindOverText makes it its kind.
 func (b *Registry) scalar(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	switch c := jsonshape.CodecOf(t); {
 	case p.param:
-	case c == readMethods(c) && !(p.request && jsonReader(c)):
+	case c == readMethods(c) && !b.kindOverText(c, p):
 		return sizedInteger(t, humav2.SchemaFromType(b, orig))
 	case b.positionWriter(orig, p) == jsonshape.TextWriter:
 		return textSchema(humav2.SchemaFromType(b, orig))
 	}
 	return b.kindOf(orig)
+}
+
+// kindOverText reports whether a type with read methods only is its kind at
+// p rather than huma's string for its UnmarshalText: in a request body a JSON
+// read method reads it ahead of UnmarshalText, and in the response body of an
+// operation Register registers encoding/json writes it as its kind. A body
+// registered through humav2.Register directly may be either, so it keeps
+// huma's answer.
+func (b *Registry) kindOverText(c jsonshape.Codec, p pos) bool {
+	if p.request {
+		return jsonReader(c)
+	}
+	return b.response
 }
 
 // readMethods is c without its write methods. A codec equal to it has none on

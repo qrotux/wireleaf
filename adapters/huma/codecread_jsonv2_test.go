@@ -36,7 +36,7 @@ func (*jfInt) UnmarshalText([]byte) error { return errors.New("jfInt: UnmarshalT
 // TestRequestUnmarshalJSONFromBeforeText pins that a request body whose type
 // has UnmarshalJSONFrom beside UnmarshalText is described by the write rule,
 // not as the string UnmarshalText alone would read, and that the same type as
-// a response map value registers.
+// a response map value is the kind encoding/json writes.
 func TestRequestUnmarshalJSONFromBeforeText(t *testing.T) {
 	if !jsonshape.V2() {
 		t.Fatal("a goexperiment.jsonv2 build links a legacy encoding/json")
@@ -49,13 +49,13 @@ func TestRequestUnmarshalJSONFromBeforeText(t *testing.T) {
 			return nil, nil
 		})
 	registerGet(a, "/jfm", map[string]jfInt{"k": 3})
-	if r := h.Get("/jfm"); !isSuccess(r.Code) || r.Body.String() != `{"k":3}` {
-		t.Errorf("GET /jfm = %d writing %s, want 2xx writing {\"k\":3}", r.Code, r.Body.String())
-	}
 	if s := servedRequest(t, h, "/jf", `3`); s != int64Rule {
 		t.Errorf("jfInt request body = %s, want %s", s, int64Rule)
 	}
 	if r := h.Post("/jf", strings.NewReader(`3`)); !isSuccess(r.Code) || got != 3 {
 		t.Errorf("POST /jf 3 = %d, handler saw %d, want 2xx and 3: %s", r.Code, got, r.Body.String())
+	}
+	if schema, wire := servedWire(t, h, "/jfm"); wire != `{"k":3}` {
+		t.Errorf("map[string]jfInt response = %s writing %s, want it writing {\"k\":3}", schema, wire)
 	}
 }

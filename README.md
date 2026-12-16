@@ -866,7 +866,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   huma answers an out-of-range value with a 422 at its location, where it
   would otherwise wrap a parameter (`?q=200` reaching an `int8` as `-56`); a
   field tag still replaces it, and an unmarshal-only codec, `SchemaProvider` or
-  `SchemaTransformer` type keeps huma's answer. A fixed-length array `[N]T`
+  `SchemaTransformer` type keeps huma's answer, except an unmarshal-only codec
+  in the bodies of an operation `wfhuma.Register` registers (below). A fixed-length array `[N]T`
   has `minItems` and `maxItems` `N` there as in a component, and a `[N]byte`
   is that array of integers, not huma's base64 string; a scalar, byte type,
   slice, array or map with `MarshalText`, or `AppendText` on Go 1.27's default
@@ -889,7 +890,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   kind when it has no write method, a slice, array or map included; one type as both the request and the
   response body gets each form in its own schema, and a request body
   registered through `humav2.Register` directly is described as a response
-  body is. A parameter keeps its kind with the integer rule
+  body is. In the response body of an operation `wfhuma.Register` registers, a
+  type with `UnmarshalText` and no write method `encoding/json` calls there is
+  the kind it writes, not huma's string; through `humav2.Register` directly,
+  whose side the bridge cannot tell, it keeps huma's string. A parameter keeps its kind with the integer rule
   whatever its methods, because huma parses it by kind, and an `http.Cookie`
   parameter is the string huma parses it from: the bridge recognises one by
   the empty name hint huma builds its schema with, so a direct `Registry.Schema`
