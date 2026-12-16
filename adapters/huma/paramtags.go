@@ -40,7 +40,7 @@ func (b *Registry) checkParams(in reflect.Type) {
 				walk(f.Type)
 			default:
 				if name, ok := paramName(f); ok {
-					b.checkParam(f, name)
+					b.checkParam(t, f, name)
 				}
 			}
 		}
@@ -59,9 +59,9 @@ func paramName(f reflect.StructField) (string, bool) {
 	return "", false
 }
 
-// checkParam reflects a holder of f's tags on the type the bridge describes
-// f as, its schema discarded.
-func (b *Registry) checkParam(f reflect.StructField, name string) {
+// checkParam reflects a holder of f's tags, a field of the struct owner, on
+// the type the bridge describes f as, its schema discarded.
+func (b *Registry) checkParam(owner reflect.Type, f reflect.StructField, name string) {
 	shape, ok := b.paramShape(f.Type, map[reflect.Type]bool{})
 	if !ok {
 		return
@@ -100,7 +100,10 @@ func (b *Registry) checkParam(f reflect.StructField, name string) {
 	overrides := b.c.TypeNames()
 	overrides[hold] = d.Name() + "Hold"
 	if _, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
-		panic(fmt.Sprintf("adapters/huma: parameter %s: %v", name, err))
+		// The bridge built the holder path prefix itself, so the exact trim is
+		// deterministic; an error without it keeps the reflector's full text.
+		msg := strings.TrimPrefix(err.Error(), "reflector: "+hold.String()+".v: ")
+		panic(fmt.Sprintf("adapters/huma: parameter %s (field %s of %v): %s", name, f.Name, owner, msg))
 	}
 }
 

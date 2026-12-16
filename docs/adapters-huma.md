@@ -571,8 +571,9 @@ loudly:
 - `Register` reflects each parameter field of `I` (a `path`, `query`,
   `header`, `form` or `cookie` tag, found as huma finds them) through the
   bridge's reflector as a one-field struct, and panics with
-  `adapters/huma: parameter <name>: reflector: …` when the reflector refuses
-  its tags. The field is reflected as the type the bridge describes the
+  `adapters/huma: parameter <name> (field <Field> of <input type>): …`, the
+  reflector's message without its holder path, when the reflector refuses its
+  tags. The field is reflected as the type the bridge describes the
   parameter as: a type the component set binds as itself, so its tags are
   checked beside its `$ref` as on a struct field, its kind for a scalar,
   whatever its codec methods, a string for a text unmarshaler (a
@@ -590,7 +591,7 @@ loudly:
   a bound type is checked as a struct field of that type is, a bound type
   with its own `MarshalJSON` needs the marshaler acknowledgement as a
   parameter once it carries a checked tag, and panics with
-  `adapters/huma: parameter <name>: reflector: unacknowledged marshalers: …`
+  `adapters/huma: parameter <name> (field <Field> of <input type>): reflector: unacknowledged marshalers: …`
   without it.
 
 `New` does the emission itself: `apidoc.EmitComponents(&reflector.Reflector{},

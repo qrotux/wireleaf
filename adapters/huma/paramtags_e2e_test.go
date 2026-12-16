@@ -55,7 +55,7 @@ func checkParamTag[I, S any](t *testing.T, want string) {
 		return
 	}
 	_, tail, _ := strings.Cut(err.Error(), ".x: ")
-	if !strings.HasPrefix(msg, "adapters/huma: parameter x: reflector: ") || !strings.HasSuffix(msg, ": "+tail) {
+	if !strings.HasPrefix(msg, "adapters/huma: parameter x (field X of ") || !strings.HasSuffix(msg, "): "+tail) {
 		t.Fatalf("Register panics with %q, want the reflector's %q under the parameter's name", msg, err)
 	}
 }
@@ -284,7 +284,7 @@ func TestParamTagsBoundCodec(t *testing.T) {
 		}) (*struct{}, error) {
 			return nil, nil
 		})
-	assertPanicsWith(t, "adapters/huma: parameter c: reflector: unacknowledged marshalers", func() {
+	assertPanicsWith(t, "adapters/huma: parameter c (field C of ", func() {
 		Register(bind(), humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
 			func(context.Context, *struct {
 				C ParamTagsCodec `query:"c" minimum:"0"`
@@ -292,4 +292,51 @@ func TestParamTagsBoundCodec(t *testing.T) {
 				return nil, nil
 			})
 	})
+}
+
+// ParamTagsNamedInput is a named input struct whose parameter tag the
+// reflector refuses.
+type ParamTagsNamedInput struct {
+	Loose int8 `query:"x" maximum:"1000"`
+}
+
+// ParamTagsCodecInput is a named input struct whose bound parameter type needs
+// the marshaler acknowledgement once it carries a tag.
+type ParamTagsCodecInput struct {
+	C ParamTagsCodec `query:"c" minimum:"0"`
+}
+
+// TestParamTagsPanicText pins the exact panic text: the holder path the
+// bridge built is trimmed off the reflector's error, and an error the holder
+// does not prefix keeps the reflector's full text.
+func TestParamTagsPanicText(t *testing.T) {
+	panicText := func(a *API, register func(*API)) (msg string) {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		register(a)
+		return ""
+	}
+	a, _ := paramTagAPI(t)
+	got := panicText(a, func(a *API) {
+		Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+			func(context.Context, *ParamTagsNamedInput) (*struct{}, error) { return nil, nil })
+	})
+	const want = "adapters/huma: parameter x (field Loose of huma.ParamTagsNamedInput): tag maximum value 1000 is out of range for int8"
+	if got != want {
+		t.Fatalf("panic = %q, want %q", got, want)
+	}
+
+	a, _ = paramTagAPI(t)
+	a.Components().Add("ParamTagsCodec", apidoc.RawFragment(map[string]any{"type": "string"}))
+	a.Components().RegisterType(reflect.TypeFor[ParamTagsCodec](), "ParamTagsCodec")
+	got = panicText(a, func(a *API) {
+		Register(a, humav2.Operation{OperationID: "get-c", Method: http.MethodGet, Path: "/c"},
+			func(context.Context, *ParamTagsCodecInput) (*struct{}, error) { return nil, nil })
+	})
+	const wantFallback = "adapters/huma: parameter c (field C of huma.ParamTagsCodecInput): reflector: unacknowledged marshalers: " +
+		"1 type(s) are reflected from their Go fields or kind, which may not match the bytes their codec methods write or read; " +
+		"acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, or describe it in Reflector.Substitutes: " +
+		"github.com/qrotux/wireleaf/adapters/huma.ParamTagsCodec (json.Marshaler)"
+	if got != wantFallback {
+		t.Fatalf("panic = %q, want %q", got, wantFallback)
+	}
 }
