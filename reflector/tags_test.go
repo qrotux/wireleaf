@@ -30,6 +30,21 @@ type (
 
 func (soEnum) Enum() []any { return []any{1, 2} }
 
+type (
+	// soArm's arms replace its Enum values in its own definition.
+	soArm     int
+	soArmHold struct {
+		V soArm `json:"v,string"`
+	}
+	soArmTag struct {
+		V soArm `json:"v,string" enum:"1"`
+	}
+)
+
+func (soArm) Enum() []any { return []any{1, 2} }
+
+func (soArm) JSONSchemaOneOf() []any { return []any{"", 0} }
+
 // TestStringOptionEnum pins the string option's node: a JSON string whose
 // values are the JSON text encoding/json quotes.
 func TestStringOptionEnum(t *testing.T) {
@@ -45,6 +60,10 @@ func TestStringOptionEnum(t *testing.T) {
 			`"b":{"type":"string","const":"true"},` +
 			`"s":{"type":"string","enum":["\"a\""]},` +
 			`"p":{"type":["string","null"],"default":"1.5"}},"required":["n","b","s","p"]}}`},
+		// soArm's Enum values do not describe what the field holds; an enum tag
+		// still does.
+		{reflect.TypeFor[soArmHold](), `{"soArmHold":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`},
+		{reflect.TypeFor[soArmTag](), `{"soArmTag":{"type":"object","properties":{"v":{"type":"string","enum":["1"]}},"required":["v"]}}`},
 	} {
 		if got := walkJSON(t, nil, c.root); got != c.want {
 			t.Errorf("%v:\n got  %s\n want %s", c.root, got, c.want)

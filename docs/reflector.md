@@ -519,8 +519,11 @@ addressable reach is checked in both forms.
 - **The `string` option** (`json:",string"`) makes the property
   `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
-  re-encoded as the JSON text of the value (`1` becomes `"1"`). A named type
-  that would otherwise be a definition is inlined there. A validation tag
+  re-encoded as the JSON text of the value (`1` becomes `"1"`). The type's
+  `Enum()`/`NamedEnum()` values are left out when the type has sub-schema arms
+  or a Preparer, whose definition does not write them; an `enum` tag on the
+  field still applies. A named type that would otherwise be a definition is
+  inlined there. A validation tag
   (`minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf`,
   `minLength`, `maxLength`, `pattern`, `format`) is an error (see "Errors").
   On a type with a `MarshalJSON` or `MarshalText` `encoding/json` ignores the

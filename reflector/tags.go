@@ -813,6 +813,20 @@ func (w *walker) rejected(t reflect.Type, retried bool) bool {
 	return retried
 }
 
+// valuesReplaced reports whether t's definition leaves out its Enum and
+// NamedEnum values: sub-schema arms or a Preparer replace them.
+func valuesReplaced(t reflect.Type) bool {
+	if preparer(t) {
+		return true
+	}
+	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
+		if armsExposer(t, m) {
+			return true
+		}
+	}
+	return false
+}
+
 // rejectedEnum is t's own enum on an inline element behind two pointers whose
 // $ref the field's tags rejected: the methods work, so the values stand, as
 // t's definition has already judged them. A type whose definition the values
@@ -820,13 +834,8 @@ func (w *walker) rejected(t reflect.Type, retried bool) bool {
 // replace them, and a MarshalJSON writes them as their own JSON type (see
 // "Flipped nodes" in docs/reflector.md).
 func (w *walker) rejectedEnum(t reflect.Type) ([]any, []string) {
-	if preparer(t) {
+	if valuesReplaced(t) {
 		return nil, nil
-	}
-	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
-		if armsExposer(t, m) {
-			return nil, nil
-		}
 	}
 	skip, skipped := w.skip[t]
 	delete(w.skip, t)
@@ -909,7 +918,7 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 // stringOption is a ,string field's node: a JSON string, its value tags and
 // its type's own enum read by the node of its kind, then quoted as
 // encoding/json writes them. The type is not walked: the string form is not
-// its definition.
+// its definition, so a type whose arms or Preparer replace its enum gives none.
 func (w *walker) stringOption(f reflect.StructField, path string, nullable bool) (*apidoc.IRNode, conversion, error) {
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
@@ -959,9 +968,12 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		}
 		return n, c, nil
 	}
-	vals, _, fail := w.typeEnum(t, reflect.Value{})
-	if fail != nil {
-		return nil, none, fail.reported(path, true)
+	var vals []any
+	if !valuesReplaced(t) {
+		var fail *methodFailure
+		if vals, _, fail = w.typeEnum(t, reflect.Value{}); fail != nil {
+			return nil, none, fail.reported(path, true)
+		}
 	}
 	if raw := f.Tag.Get("enum"); raw != "" {
 		if vals, err = enumValues(raw, nil, kind.Types, t, "enum", path, nullable); err != nil {

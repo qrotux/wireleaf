@@ -421,6 +421,35 @@ func (ptEnum) PrepareJSONSchema(s *jsonschema.Schema) error {
 	return nil
 }
 
+type (
+	// ptStr's definition is its Preparer's result, which replaces its Enum
+	// values.
+	ptStr     int
+	ptStrHold struct {
+		V ptStr `json:"v,string"`
+	}
+)
+
+func (ptStr) Enum() []any { return []any{1, 2} }
+
+func (ptStr) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithEnum(7)
+	return nil
+}
+
+// TestPreparerStringOptionEnum pins that a ,string field whose type has a
+// Preparer writes none of the type's Enum values: the field holding 7, which
+// the Preparer allows, is written "7".
+func TestPreparerStringOptionEnum(t *testing.T) {
+	want := `{"ptStrHold":{"type":"object","properties":{"v":{"type":"string"}},"required":["v"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[ptStrHold]()); got != want {
+		t.Errorf("ptStrHold:\n got  %s\n want %s", got, want)
+	}
+	if err := validateDoc(nil, reflect.TypeFor[ptStrHold](), []byte(`{"v":"7"}`)); err != nil {
+		t.Errorf("ptStrHold {\"v\":\"7\"}: %v", err)
+	}
+}
+
 // TestPreparerTwoPointerElementEnum pins that an element behind two pointers
 // retried inline, whose type has a Preparer, keeps its kind without the
 // type's Enum values.
