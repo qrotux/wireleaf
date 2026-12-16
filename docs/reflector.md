@@ -392,8 +392,12 @@ error (see "Errors"): that nested map value has no component to refer to.
   not written, as the kind's own 64-bit maximum is not:
   `maximum:"9223372036854775807"` on an `int64` and
   `maximum:"18446744073709551615"` on a `uint64` round up to `2^63` and `2^64`
-  and leave no `maximum`, while `exclusiveMaximum:"9223372036854775808"` on
-  an `int64` writes `2^63` exactly. On a node written as an integer only, a `format` tag must name a
+  and leave no `maximum`. An exclusive bound one outside the range adds
+  nothing to it and is written only where its `float64` is exact:
+  `exclusiveMaximum:"9223372036854775808"` on an `int64` writes `2^63` and
+  `exclusiveMaximum:"128"` on an `int8` writes `128`, while
+  `exclusiveMinimum:"-9223372036854775809"` on an `int64`, which would round
+  to `-2^63` and shut the minimum out, is not written. On a node written as an integer only, a `format` tag must name a
   Format Registry integer format whose range lies within the kind's: `int32`
   or `double-int` on an `int64`, `uint16` on a `uint32`. `email`, a wider
   format (`int64` on an `int8`), a signed one on an unsigned kind and `-`,

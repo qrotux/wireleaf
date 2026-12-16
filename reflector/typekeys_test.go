@@ -556,6 +556,9 @@ type (
 	ikInt64ExclMaxPast struct {
 		V int64 `json:"v" exclusiveMaximum:"9223372036854775809"`
 	}
+	ikInt64ExclMinPast struct {
+		V int64 `json:"v" exclusiveMinimum:"-9223372036854775809"`
+	}
 	ikUint64ExclMax struct {
 		V uint64 `json:"v" exclusiveMaximum:"18446744073709551616"`
 	}
@@ -758,6 +761,10 @@ func TestIntegerKindTags(t *testing.T) {
 			prop("ikInt64ExclMax", `{"type":"integer","exclusiveMaximum":9223372036854776000,"format":"int64"}`), false},
 		{"exponent exclusiveMaximum one past int64", roots(reflect.TypeFor[ikInt64ExclMaxExp]()),
 			prop("ikInt64ExclMaxExp", `{"type":"integer","exclusiveMaximum":9223372036854776000,"format":"int64"}`), false},
+		// One below int64's minimum rounds to -2^63, which would shut the
+		// minimum out, so the bound is not written.
+		{"exclusiveMinimum one below int64", roots(reflect.TypeFor[ikInt64ExclMinPast]()),
+			prop("ikInt64ExclMinPast", `{"type":"integer","format":"int64"}`), false},
 		{"exclusiveMaximum one past uint64", roots(reflect.TypeFor[ikUint64ExclMax]()),
 			prop("ikUint64ExclMax", `{"type":"integer","minimum":0,"exclusiveMaximum":18446744073709552000,"format":"uint64"}`), false},
 		// The kind's maximum is in range, but its float64 lies past it, so the

@@ -221,9 +221,10 @@ func kindChecked(t reflect.Type, types []string) bool {
 // outside the range of t's integer kind, or of the integer format tag beside
 // it: an integer literal judged exactly by its text, a fraction or exponent
 // form by its float64. An exclusive bound may sit one outside the range. A
-// bound whose float64, the number the document writes, lies past that range
-// is dropped from kw: only a 64-bit limit rounds so, and the range already
-// holds the bound.
+// bound whose float64, the number the document writes, lies past that range,
+// or an exclusive bound one outside whose float64 is not exact, is dropped
+// from kw: only a 64-bit limit rounds so, and the range already holds the
+// bound.
 func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[string]any, prefix, path string) error {
 	if !kindChecked(t, types) {
 		return nil
@@ -255,7 +256,9 @@ func kindBound(t reflect.Type, types []string, tag reflect.StructTag, kw map[str
 		if !within(v, min, max) {
 			return rangeErr(path, prefix+key, raw, name)
 		}
-		if !within(written, min, max) {
+		// An exclusive bound one outside adds nothing to the range, and a
+		// float64 that rounds it inward would shut the limit out.
+		if !within(written, min, max) || !within(v, lo, hi) && written.Cmp(v) != 0 {
 			delete(kw, key)
 		}
 	}
