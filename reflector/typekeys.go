@@ -568,7 +568,8 @@ func embedKey(tag reflect.StructTag, raw bool, path string) error {
 			continue
 		}
 		if schemaKey(k[strings.LastIndexByte(k, '.')+1:]) {
-			return fmt.Errorf("reflector: %s: tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field", path, k)
+			return fmt.Errorf("reflector: %s: tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field; "+
+				"constrain the values with additionalProperties. keys, or the object with a blank _ field", path, k)
 		}
 	}
 	return nil
@@ -591,10 +592,18 @@ func schemaKey(k string) bool {
 // configures does not read: a value key of its own, or any key of an element.
 func blankKey(tag reflect.StructTag, path string) error {
 	for _, k := range tagKeys(tag) {
-		if slices.Contains([]string{"default", "const", "enum", "doc"}, k) ||
-			strings.HasPrefix(k, "items.") || strings.HasPrefix(k, "additionalProperties.") {
-			return fmt.Errorf("reflector: %s: tag %s is not read on a blank _ field, which sets the object's own keywords", path, k)
+		var fix string
+		switch {
+		case k == "doc":
+			fix = "use description"
+		case slices.Contains([]string{"default", "const", "enum"}, k):
+			fix = "put it on a field"
+		case strings.HasPrefix(k, "items.") || strings.HasPrefix(k, "additionalProperties."):
+			fix = "put it on the slice or map field it constrains"
+		default:
+			continue
 		}
+		return fmt.Errorf("reflector: %s: tag %s is not read on a blank _ field, which sets the object's own keywords; %s", path, k, fix)
 	}
 	return nil
 }

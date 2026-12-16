@@ -435,8 +435,12 @@ func TestDroppedTagsRefused(t *testing.T) {
 	const (
 		notInteger  = ": tag %s value null is not an integer, the JSON type the field is written as"
 		unsupported = ": tag %s value null is not supported: a null default or const cannot be written; drop the tag"
-		embed       = ": tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field"
-		blank       = ": tag %s is not read on a blank _ field, which sets the object's own keywords"
+		embed       = ": tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field; " +
+			"constrain the values with additionalProperties. keys, or the object with a blank _ field"
+		blank      = ": tag %s is not read on a blank _ field, which sets the object's own keywords; "
+		blankDoc   = blank + "use description"
+		blankField = blank + "put it on a field"
+		blankElem  = blank + "put it on the slice or map field it constrains"
 	)
 	refused := func(root reflect.Type, path, text, key string) reachCase {
 		return reachCase{root.Name() + " " + key, roots(root), "reflector: " + path + fmt.Sprintf(text, key), true}
@@ -452,12 +456,12 @@ func TestDroppedTagsRefused(t *testing.T) {
 		// A string node reads the text as a string.
 		{"string default", roots(reflect.TypeFor[dtStringDefault]()),
 			`{"dtStringDefault":{"type":"object","properties":{"v":{"type":"string","default":"null"}},"required":["v"]}}`, false},
-		refused(reflect.TypeFor[dtBlankDefault](), "dtBlankDefault._", blank, "default"),
-		refused(reflect.TypeFor[dtBlankConst](), "dtBlankConst._", blank, "const"),
-		refused(reflect.TypeFor[dtBlankEnum](), "dtBlankEnum._", blank, "enum"),
-		refused(reflect.TypeFor[dtBlankDoc](), "dtBlankDoc._", blank, "doc"),
-		refused(reflect.TypeFor[dtBlankItems](), "dtBlankItems._", blank, "items.maxLength"),
-		refused(reflect.TypeFor[dtBlankValue](), "dtBlankValue._", blank, "additionalProperties.minimum"),
+		refused(reflect.TypeFor[dtBlankDefault](), "dtBlankDefault._", blankField, "default"),
+		refused(reflect.TypeFor[dtBlankConst](), "dtBlankConst._", blankField, "const"),
+		refused(reflect.TypeFor[dtBlankEnum](), "dtBlankEnum._", blankField, "enum"),
+		refused(reflect.TypeFor[dtBlankDoc](), "dtBlankDoc._", blankDoc, "doc"),
+		refused(reflect.TypeFor[dtBlankItems](), "dtBlankItems._", blankElem, "items.maxLength"),
+		refused(reflect.TypeFor[dtBlankValue](), "dtBlankValue._", blankElem, "additionalProperties.minimum"),
 		{"blank kept", roots(reflect.TypeFor[dtBlankKept]()),
 			`{"dtBlankKept":{"type":"object","properties":{"a":{"type":"integer","format":"int64"}},"required":["a"],"additionalProperties":false,"description":"x"}}`, false},
 		{"blank example", roots(reflect.TypeFor[dtBlankExample]()),
