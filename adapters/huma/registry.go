@@ -603,7 +603,7 @@ func (b *Registry) scalar(orig reflect.Type, p pos) *humav2.Schema {
 	case p.param:
 	case c == readMethods(c):
 		return sizedInteger(t, humav2.SchemaFromType(b, orig))
-	case b.visibleWriter(orig, p) == jsonshape.TextWriter:
+	case b.positionWriter(orig, p) == jsonshape.TextWriter:
 		return textSchema(humav2.SchemaFromType(b, orig))
 	}
 	return b.kindOf(orig)
@@ -642,6 +642,23 @@ func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 		}
 	}
 	return w
+}
+
+// positionWriter is visibleWriter, except in a request body, which
+// encoding/json reads, calling every read method there: UnmarshalText alone
+// reads the string TextWriter describes and no read method reads what NoWriter
+// does, while a JSON read method keeps visibleWriter's answer.
+func (b *Registry) positionWriter(orig reflect.Type, p pos) jsonshape.Writer {
+	if p.request {
+		c := jsonshape.CodecOf(apidoc.DerefType(orig))
+		if c.UnmarshalJSON == jsonshape.NoMethod && (!jsonshape.V2() || c.UnmarshalJSONFrom == jsonshape.NoMethod) {
+			if c.UnmarshalText != jsonshape.NoMethod {
+				return jsonshape.TextWriter
+			}
+			return jsonshape.NoWriter
+		}
+	}
+	return b.visibleWriter(orig, p)
 }
 
 // textSchema is s, huma's answer, as the plain string a text marshaler
@@ -735,7 +752,7 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 	if s == nil || p.param || s.Type != humav2.TypeString || s.ContentEncoding != "base64" {
 		return s
 	}
-	w := b.visibleWriter(orig, p)
+	w := b.positionWriter(orig, p)
 	if w == jsonshape.TextWriter {
 		return textSchema(s)
 	}

@@ -742,6 +742,59 @@ func TestRequestBodyPointerMethod(t *testing.T) {
 	}
 }
 
+// ReqPW writes text through a pointer receiver and has no read method.
+type ReqPW uint8
+
+func (w *ReqPW) MarshalText() ([]byte, error) { return []byte(strings.Repeat("w", int(*w))), nil }
+
+// TestRequestBodyReadMethod pins that Register describes a request body by the
+// read method encoding/json calls there, not by its write method: a type that
+// writes text through a pointer but has no UnmarshalText is read as its kind,
+// at the top level and as a map value, and a byte slice so is read as base64.
+func TestRequestBodyReadMethod(t *testing.T) {
+	a, h := ptrCodecAPI(t, false)
+	var got ReqPW
+	var gotMap map[string]ReqPW
+	var gotPB CodecPB
+	Register(a, humav2.Operation{OperationID: "post-w", Method: http.MethodPost, Path: "/w"},
+		func(_ context.Context, in *struct{ Body ReqPW }) (*struct{}, error) {
+			got = in.Body
+			return nil, nil
+		})
+	Register(a, humav2.Operation{OperationID: "post-wm", Method: http.MethodPost, Path: "/wm"},
+		func(_ context.Context, in *struct{ Body map[string]ReqPW }) (*struct{}, error) {
+			gotMap = in.Body
+			return nil, nil
+		})
+	Register(a, humav2.Operation{OperationID: "post-pb", Method: http.MethodPost, Path: "/pb"},
+		func(_ context.Context, in *struct{ Body CodecPB }) (*struct{}, error) {
+			gotPB = in.Body
+			return nil, nil
+		})
+
+	if r := h.Post("/w", strings.NewReader(`3`)); !isSuccess(r.Code) || got != 3 {
+		t.Errorf(`POST /w 3 = %d, handler saw %d, want 2xx and 3: %s`, r.Code, got, r.Body.String())
+	}
+	if r := h.Post("/w", strings.NewReader(`"eee"`)); r.Code != http.StatusUnprocessableEntity {
+		t.Errorf(`POST /w "eee" = %d, want 422: %s`, r.Code, r.Body.String())
+	}
+	if r := h.Post("/wm", strings.NewReader(`{"k":3}`)); !isSuccess(r.Code) || gotMap["k"] != 3 {
+		t.Errorf(`POST /wm {"k":3} = %d, handler saw %v, want 2xx and k: 3: %s`, r.Code, gotMap, r.Body.String())
+	}
+	if r := h.Post("/pb", strings.NewReader(`"AQI="`)); !isSuccess(r.Code) || string(gotPB) != "\x01\x02" {
+		t.Errorf(`POST /pb "AQI=" = %d, handler saw %v, want 2xx and [1 2]: %s`, r.Code, gotPB, r.Body.String())
+	}
+	if s := servedRequest(t, h, "/w", `3`); s != uint8Rule {
+		t.Errorf("ReqPW request body = %s, want %s", s, uint8Rule)
+	}
+	if s := servedRequest(t, h, "/wm", `{"k":3}`); s != `{"additionalProperties":`+uint8Rule+`,"type":["object","null"]}` {
+		t.Errorf("map[string]ReqPW request body = %s, want integer values", s)
+	}
+	if s := servedRequest(t, h, "/pb", `"AQI="`); s != `{"contentEncoding":"base64","type":"string"}` {
+		t.Errorf("CodecPB request body = %s, want the base64 string", s)
+	}
+}
+
 // TestSharedBodyPointerMethodPanics pins that Register refuses one type as
 // both the request and the response body when encoding/json reads the one and
 // writes the other in different forms, and that the request body rule ends

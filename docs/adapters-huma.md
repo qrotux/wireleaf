@@ -396,10 +396,15 @@ The request body of an operation `wfhuma.Register` registers is addressable at
 every depth: huma decodes it into an addressable field, and `encoding/json`
 decodes a map value into an addressable temporary. huma's `Registry.Schema`
 call does not say which body it asks for, so `Register` tells the bridge `I`'s
-and `O`'s `Body` types for the duration of the registration: a request
-`Body PE` with `(*PE).UnmarshalText` is `{"type":"string"}` and accepts
-`"eee"`, as do the values of a `Body map[string]PE`, while a response
-`Body PE` is the integer rule. When one type is both the request and the
+and `O`'s `Body` types for the duration of the registration. There a scalar or
+byte type is what `encoding/json` reads, whatever its write methods: the plain
+string for a type with `UnmarshalText` and no JSON read method
+(`UnmarshalJSON`, or `UnmarshalJSONFrom` where `encoding/json` is backed by
+`encoding/json/v2`), its kind for a type with no read method, and the rule
+above for a type with a JSON read method. A request `Body PE` with
+`(*PE).UnmarshalText` is `{"type":"string"}` and accepts `"eee"`, as do the
+values of a `Body map[string]PE`; without the `UnmarshalText` it is the
+integer rule and accepts `3`; a response `Body PE` is the integer rule. When one type is both the request and the
 response body of an operation and the two forms differ, `Register` panics with
 `adapters/huma: <T> is both the request and the response body of the operation, …`;
 declare one of the two fields as `Body *T`, or give the methods value
