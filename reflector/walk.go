@@ -59,6 +59,9 @@ type walker struct {
 	// the type met inside one takes its reference instead of building the
 	// form again.
 	forming, mapForming map[reflect.Type]int
+	// apart counts the definitions being built apart, whose map-value reaches
+	// take a reference in place of a form and so hold no form to judge by.
+	apart int
 	// skip holds, per type, the user methods a fallback build leaves out; "*"
 	// leaves out all of them.
 	skip map[reflect.Type]map[string]bool

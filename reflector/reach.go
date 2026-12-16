@@ -1111,7 +1111,8 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	case d.building && nested:
 		// The form holds t again, which takes the reference of t's definition
 		// in progress; define holds that definition to this form once built.
-		if d.mapForm == nil {
+		// One built inside a definition built apart is not the form t has.
+		if d.mapForm == nil && w.apart == 0 {
 			d.mapForm, d.mapFormPath = own, path
 		}
 		return w.usualRef(t, d, at, site)
@@ -1212,7 +1213,9 @@ func nestedMapFormError(t reflect.Type, path string) error {
 func (w *walker) apartForm(t reflect.Type, d *definition) (*apidoc.IRNode, error) {
 	if d.apart == nil {
 		d.placing = true
+		w.apart++
 		n, err := w.placedForm(t)
+		w.apart--
 		d.placing = false
 		if err != nil {
 			return nil, err

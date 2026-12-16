@@ -1163,3 +1163,67 @@ func TestNamedSliceWrittenOnlyAsText(t *testing.T) {
 		check(t)
 	})
 }
+
+type (
+	// adABNode's field in holds adABInner by value, whose s is written by its
+	// pointer MarshalText only where adABNode is addressable; m, promoted
+	// through the embedded pointer, holds adABNode again in a map value.
+	adABNode struct {
+		L  []adABLeaf `json:"l"`
+		In adABInner  `json:"in"`
+		*adABInner
+	}
+	adABInner struct {
+		S adABLeaves          `json:"s"`
+		M map[string]adABNode `json:"m"`
+	}
+	adABLeaf struct {
+		M map[string]adABNode `json:"m"`
+	}
+	adABLeaves []adABLeaf
+)
+
+func (*adABLeaves) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+// TestNestedFormBuiltApart pins the nested map value error in every root
+// order, also when adABInner's definition, built apart to be compared with
+// its map-value form, meets adABNode's map-value form first. The error a walk
+// meets first depends on the order the roots are walked in.
+func TestNestedFormBuiltApart(t *testing.T) {
+	limitStack(t)
+	node := adABNode{In: adABInner{S: adABLeaves{}}}
+	for _, c := range []struct {
+		v    any
+		want string
+	}{
+		{&node, `{"l":null,"in":{"s":"x","m":null}}`},
+		{map[string]adABNode{"a": node}, `{"a":{"l":null,"in":{"s":[],"m":null}}}`},
+	} {
+		if wire, err := json.Marshal(c.v); err != nil || string(wire) != c.want {
+			t.Fatalf("wire:\n got  %s, %v\n want %s", wire, err, c.want)
+		}
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adABLeaves](): true}}
+	inner, nodeT := reflect.TypeFor[adABInner](), reflect.TypeFor[adABNode]()
+	fromInner := nestedMapFormWant("adABLeaf.m.additionalProperties", "reflector_test.adABNode", "adABNode")
+	fromNode := nestedMapFormWant("adABInner.m.additionalProperties", "reflector_test.adABNode", "adABNode")
+	check := func(t *testing.T, roots []reflect.Type, want string) {
+		t.Helper()
+		if _, err := reflectWith(t, r, roots...); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", roots, err, want)
+		}
+	}
+	for _, roots := range permutations([]reflect.Type{inner, nodeT}) {
+		check(t, roots, fromInner)
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, roots := range permutations([]reflect.Type{inner, nodeT}) {
+			want := fromNode
+			if roots[0] == inner {
+				want = fromInner
+			}
+			check(t, roots, want)
+		}
+	})
+}
