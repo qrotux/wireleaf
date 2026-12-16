@@ -464,8 +464,9 @@ type (
 	prLeaf struct {
 		A int `json:"a"`
 	}
-	// prDocRef's Preparer points a property and an extension at prLeaf in the
-	// document's form, which only a Preparer's result may write.
+	// prDocRef's Preparer points a property at prLeaf in the document's form,
+	// which only a Preparer's result may write, and copies that ref into an
+	// extension, where it is data.
 	prDocRef struct {
 		L prLeaf `json:"l"`
 	}
@@ -475,6 +476,10 @@ type (
 	// prData's Preparer writes "$ref" objects only as data: a const in the
 	// document's form and an extension value in no component form at all.
 	prData struct{}
+	// prDefault's no-op Preparer receives a default holding a "$ref" object.
+	prDefault struct {
+		F any `json:"f" default:"{\"$ref\":\"#/components/schemas/Q\"}"`
+	}
 )
 
 func (prDocRef) PrepareJSONSchema(s *jsonschema.Schema) error {
@@ -512,11 +517,23 @@ func TestPreparerRefForms(t *testing.T) {
 
 // TestPreparerDataRefIsKept pins that a "$ref" object a Preparer writes as a
 // const or an extension value is data, kept as written whatever form it
-// takes, and that the component validates the const as a value.
+// takes.
 func TestPreparerDataRefIsKept(t *testing.T) {
 	want := `{"prData":{"const":{"$ref":"#/components/schemas/Q"},"x-links":{"$ref":"#/$defs/prLeaf"}}}`
 	if got := walkJSON(t, nil, reflect.TypeFor[prData]()); got != want {
 		t.Errorf("prData:\n got  %s\n want %s", got, want)
+	}
+}
+
+func (prDefault) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+
+// TestPreparerInputKeepsDataRef pins that a Preparer's input moves only the
+// refs at schema positions into swaggest's form: a "$ref" object in a default
+// is handed over, and so read back, as declared.
+func TestPreparerInputKeepsDataRef(t *testing.T) {
+	want := `{"prDefault":{"type":"object","properties":{"f":{"default":{"$ref":"#/components/schemas/Q"}}},"required":["f"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[prDefault]()); got != want {
+		t.Errorf("prDefault:\n got  %s\n want %s", got, want)
 	}
 }
 

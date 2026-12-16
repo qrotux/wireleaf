@@ -524,7 +524,10 @@ the reflector alone: `ReflectComponents` renders the structs, a `Components`
 set holds them next to hand-declared schemas, refuses a component name or
 `$ref` target outside the OpenAPI key pattern `^[a-zA-Z0-9._-]+$`
 (`apidoc.ErrInvalidComponentName`), checks every `$ref` (`Verify`), and `Merge`
-writes them into a document's `components/schemas`.
+writes them into a document's `components/schemas`. `Verify` and the reflector
+read a `$ref` only at schema positions; the values of `x-` extensions, `const`,
+`default`, `enum` and `examples` are data, and a `$ref` inside them is kept as
+written.
 Four tools cover what plain reflection cannot say:
 
 - **`apidoc.StringEnum(values...)`** declares a string enum from typed Go

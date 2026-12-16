@@ -3,12 +3,12 @@ package reflector
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // componentConflictKeys are the structural and validation keywords a tag can
@@ -104,8 +104,9 @@ func tagKeys(tag reflect.StructTag) []string {
 	return keys
 }
 
-// firstRef returns the first "$ref" in the serialized IR node, walking object
-// keys in sorted order, so every keyword is searched and the pick is stable.
+// firstRef returns the first "$ref" at a schema position of the serialized IR
+// node, walking object keys in sorted order so the pick is stable; a "$ref"
+// inside data such as a default is a value, not a reference.
 func firstRef(s any) (string, error) {
 	raw, err := json.Marshal(s)
 	if err != nil {
@@ -115,28 +116,10 @@ func firstRef(s any) (string, error) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return "", fmt.Errorf("component tag target is not serializable: %w", err)
 	}
-	var walk func(any) string
-	walk = func(v any) string {
-		switch t := v.(type) {
-		case map[string]any:
-			for _, k := range slices.Sorted(maps.Keys(t)) {
-				if r, ok := t[k].(string); ok && k == "$ref" {
-					return r
-				}
-				if r := walk(t[k]); r != "" {
-					return r
-				}
-			}
-		case []any:
-			for _, sub := range t {
-				if r := walk(sub); r != "" {
-					return r
-				}
-			}
-		}
-		return ""
+	if refs := schemaref.Refs(v); len(refs) > 0 {
+		return refs[0], nil
 	}
-	return walk(v), nil
+	return "", nil
 }
 
 // checkFlattenedComponentTags refuses a `component` tag on an embedded struct

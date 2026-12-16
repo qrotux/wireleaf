@@ -397,6 +397,21 @@ func TestComponentTagOnComponentValue(t *testing.T) {
 	}
 }
 
+// TestComponentTagOnDataRef pins that a "$ref" object inside data, here a
+// default, is a value: the tag still replaces the plain value it sits on.
+func TestComponentTagOnDataRef(t *testing.T) {
+	type holder struct {
+		F any `json:"f" component:"X" default:"{\"$ref\":\"nope\"}"`
+	}
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[holder]()}, nil)
+	if err != nil {
+		t.Fatalf("ReflectComponents: %v", err)
+	}
+	if got, want := propJSON(t, out, "holder", "f"), `{"anyOf":[{"$ref":"#/components/schemas/X"},{"type":"null","enum":[null]}],"default":{"$ref":"nope"}}`; got != want {
+		t.Errorf("f:\n got  %s\n want %s", got, want)
+	}
+}
+
 type compFlatEmbed struct {
 	compEmbedBase `component:"X"`
 }

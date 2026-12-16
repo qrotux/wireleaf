@@ -666,7 +666,9 @@ fourth guards embedded structs:
    the target already holds a `$ref`: a named struct, a named slice or map
    (`type Tags []string`), `[]Inner`, `map[string]Inner`, a type with a
    non-trivial schema of its own. Replacing it would leave that component an
-   orphan in the output; name the type through `overrides` instead.
+   orphan in the output; name the type through `overrides` instead. Only a
+   `$ref` at a schema position counts: a `$ref` object in a `default` or
+   another data value is a plain value.
 4. `reflector: <path>: component tag on an embedded struct that is flattened; tag its fields instead` —
    a flattened embed's fields take its place, so the tag has no value to
    replace.
