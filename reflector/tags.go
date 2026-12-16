@@ -434,7 +434,8 @@ func paddedArray(raw, key, path string) error {
 // list for an element's types and Go type. t is n's dereferenced Go type,
 // whose element sizes the values by its kind.
 func elementHint(err error, n *apidoc.IRNode, t reflect.Type, key string, fits func(types []string, et reflect.Type) bool) error {
-	if n == nil {
+	pe, ok := err.(*PathError)
+	if n == nil || !ok {
 		return err
 	}
 	var et reflect.Type
@@ -450,7 +451,7 @@ func elementHint(err error, n *apidoc.IRNode, t reflect.Type, key string, fits f
 		// is refused there.
 		if checkedTypes(el.Types) != nil {
 			if fits(el.Types, et) {
-				return fmt.Errorf("%w; put the values on the elements with %s", err, strings.TrimSuffix(key, "enum")+e.prefix+"enum")
+				return &PathError{Path: pe.Path, Err: fmt.Errorf("%w; put the values on the elements with %s", pe.Err, strings.TrimSuffix(key, "enum")+e.prefix+"enum")}
 			}
 		}
 	}

@@ -56,6 +56,12 @@ type (
 	peExamples struct {
 		V int `json:"v" examples:"[1"`
 	}
+	peEnumHint struct {
+		L []string `json:"l" enum:"a"`
+	}
+	peKeyHint struct {
+		M map[string]int `json:"m" minimum:"1"`
+	}
 )
 
 func (pePanic) Enum() []any { panic("no values") }
@@ -106,6 +112,11 @@ func TestPathError(t *testing.T) {
 			`failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax`, nil},
 		{"examples that are no JSON", reflect.TypeFor[peExamples](), "peExamples.v",
 			"failed to parse examples in field V: unexpected end of JSON input", nil},
+		// The hint naming the elements' key belongs to Err.
+		{"enum hint", reflect.TypeFor[peEnumHint](), "peEnumHint.l",
+			`tag enum value "a" is not an array, the JSON type the field is written as; put the values on the elements with items.enum`, nil},
+		{"keyword hint", reflect.TypeFor[peKeyHint](), "peKeyHint.m",
+			"tag minimum does not apply to an object, the JSON type the field is written as; put it on the elements with additionalProperties.minimum", nil},
 		{"non-struct root", reflect.TypeFor[peScalar](), "reflector_test.peScalar",
 			"only struct types can be reflected into components", nil},
 	} {

@@ -65,13 +65,13 @@ func (w *walker) checkKeys(n *apidoc.IRNode, types []string, tag reflect.StructT
 		if _, ok := tag.Lookup(prefix + d.key); !ok || !typed(d.key) || takes(types, d.key) {
 			continue
 		}
-		err := notApplied(path, prefix+d.key, types)
+		pe := notApplied(path, prefix+d.key, types).(*PathError)
 		for _, e := range elementKeys {
 			if el := e.elem(n); el != nil && takes(checkedTypes(el.Types), d.key) {
-				return fmt.Errorf("%w; put it on the elements with %s", err, prefix+e.prefix+d.key)
+				return &PathError{Path: pe.Path, Err: fmt.Errorf("%w; put it on the elements with %s", pe.Err, prefix+e.prefix+d.key)}
 			}
 		}
-		return err
+		return pe
 	}
 	return nil
 }
