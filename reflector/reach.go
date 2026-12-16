@@ -1107,14 +1107,15 @@ func (w *walker) definitionTaken(t reflect.Type, d *definition) bool {
 }
 
 // zeroUnused reports that no reach of t takes the definition its zero
-// receiver builds: t's component is its map-value form or comes from its
-// value reaches. The census, which places nothing, walks on as if so.
+// receiver builds: t's component is its map-value form, or the form of value
+// reaches that are not addressable, which a map value writes too. The census,
+// which places nothing, walks on as if so.
 func (w *walker) zeroUnused(t reflect.Type, d *definition) bool {
 	if w.census() || !w.definitionTaken(t, d) {
 		return true
 	}
-	kind, _, _ := w.prev.placement(t)
-	return kind != fromZero
+	kind, r, _ := w.prev.placement(t)
+	return kind == fromValues && !r.at.addressable
 }
 
 // mapFormReach is a reach of t at k = 0 that is not addressable, inside a map

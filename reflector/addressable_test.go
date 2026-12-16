@@ -270,11 +270,10 @@ func TestNonAddressableCycles(t *testing.T) {
 		{"other form through another component", roots(reflect.TypeFor[adOAH](), reflect.TypeFor[adOA3H]()), `{` + adOA + `,` + adOA3HJ + `,` + adOAHJ + `}`, false},
 		{"other form through another component, field root", roots(reflect.TypeFor[adOAH]()), `{` + adOA + `,` + adOAHJ + `}`, false},
 		{"other form through another component, map root", roots(reflect.TypeFor[adOA3H]()), `{"adOA1":` + adOA1Map + `,"adOA3":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adOA1"}}},"required":["m"]},` + adOA3HJ + `}`, false},
-		// The template holds adCB where it is addressable, so adCA inside it is
-		// too and adCA's component is that form, while its map-value form holds
-		// itself through adCB's.
+		// The template holds adCB where it is addressable, so adCB's component is
+		// that form, and its map-value form holds itself through adCA's.
 		{"cycle through a named struct held by pointer in a template", roots(reflect.TypeFor[adCVHold]()),
-			nestedMapFormWant("adCVHold.m.additionalProperties", "reflector_test.adCA", "adCA"), true},
+			nestedMapFormWant("adCA.m.additionalProperties", "reflector_test.adCB", "adCB"), true},
 	}, reflect.TypeFor[adP]())
 }
 
@@ -1891,6 +1890,98 @@ func TestTemplateValueTagsJudgedByItsForm(t *testing.T) {
 		reflector.DisableRootSort(t)
 		for _, rs := range permutations(roots) {
 			check(t, rs)
+		}
+	})
+}
+
+type (
+	// adVPV is placed from the template's pointer to it, where p is the
+	// string MarshalText writes, while its map values write p as an object
+	// and hold adVPV again.
+	adVPV struct {
+		P adP              `json:"p"`
+		M map[string]adVPV `json:"m"`
+	}
+	adVPTpl struct {
+		V any `json:"v"`
+	}
+	adVPArm struct {
+		V any `json:"v"`
+	}
+	adVPNode struct {
+		L  []adVPLeaf `json:"l"`
+		In adVPInner  `json:"in"`
+		A  adVPArm    `json:"a"`
+	}
+	adVPInner struct {
+		M map[string]adVPNode `json:"m"`
+	}
+	adVPLeaf struct {
+		M map[string]adVPNode `json:"m"`
+	}
+	adVQArm struct {
+		V any `json:"v"`
+	}
+	adVQHold struct {
+		A adVQArm `json:"a"`
+	}
+	adVQNode struct {
+		L  []adVQLeaf       `json:"l"`
+		In adVQInner        `json:"in"`
+		Y  map[string]adVPV `json:"y"`
+	}
+	adVQInner struct {
+		M map[string]adVQNode `json:"m"`
+	}
+	adVQLeaf struct {
+		M map[string]adVQNode `json:"m"`
+	}
+)
+
+func (adVPArm) InlineJSONSchema()               {}
+func (adVPArm) JSONSchemaOneOf() []any          { return []any{adVPTpl{V: &adVPV{}}} }
+func (*adVPNode) MarshalJSON() ([]byte, error)  { return []byte(`1`), nil }
+func (*adVPInner) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+func (adVQArm) JSONSchemaOneOf() []any          { return []any{adVPTpl{V: &adVPV{}}} }
+func (*adVQNode) MarshalJSON() ([]byte, error)  { return []byte(`1`), nil }
+func (*adVQInner) MarshalJSON() ([]byte, error) { return []byte(`1`), nil }
+
+// TestNestedFormOfAddressableValuePlacedType pins the nested map value error
+// of adVPV, placed from a template value it is addressable in, when its map
+// value is met inside another type's form: the map value writes another form
+// than adVPV's component, in every root order.
+func TestNestedFormOfAddressableValuePlacedType(t *testing.T) {
+	limitStack(t)
+	wire, err := json.Marshal(adVPTpl{V: &adVPV{M: map[string]adVPV{"k": {}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"v":{"p":"p","m":{"k":{"p":{"X":0},"m":null}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[adP](): true, reflect.TypeFor[adVPNode](): true, reflect.TypeFor[adVPInner](): true,
+		reflect.TypeFor[adVQNode](): true, reflect.TypeFor[adVQInner](): true,
+	}}
+	want := nestedMapFormWant("adVPV.m.additionalProperties", "reflector_test.adVPV", "adVPV")
+	check := func(t *testing.T, roots []reflect.Type) {
+		t.Helper()
+		if _, err := reflectWith(t, r, roots...); err == nil || err.Error() != want {
+			t.Errorf("%v:\n got  %v\n want %s", roots, err, want)
+		}
+	}
+	sets := [][]reflect.Type{{reflect.TypeFor[adVPInner]()}, {reflect.TypeFor[adVQInner](), reflect.TypeFor[adVQHold]()}}
+	for _, set := range sets {
+		for _, roots := range permutations(set) {
+			check(t, roots)
+		}
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, set := range sets {
+			for _, roots := range permutations(set) {
+				check(t, roots)
+			}
 		}
 	})
 }
