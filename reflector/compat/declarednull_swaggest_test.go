@@ -1006,3 +1006,97 @@ func TestPreparerRefToBadNameEveryOrder(t *testing.T) {
 		})
 	}
 }
+
+// dnIz's Preparer, on the zero receiver, lists null and a $ref to a name
+// nothing claims, and on a template value a string alone; only a template
+// reaches it.
+type dnIz struct {
+	P *dnInner `json:"-"`
+}
+
+func (z dnIz) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if z.P == nil {
+		return json.Unmarshal([]byte(`{"type":["string","null"],"not":{"$ref":"#/components/schemas/bad name"}}`), s)
+	}
+	return json.Unmarshal([]byte(`{"type":"string","minLength":2}`), s)
+}
+
+type (
+	dnIzArm struct{}
+	dnIq    string
+)
+
+func (dnIzArm) JSONSchemaOneOf() []any { return []any{dnIz{P: &dnInner{X: "q"}}, 1} }
+func (dnIq) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/components/schemas/dnIz"},{"type":"integer"}]}`), s)
+}
+
+// The roots sort by name, so dnIzAArm is walked before dnIzBQ and dnIzAQ
+// before dnIzBArm.
+type (
+	dnIzAQ struct {
+		A dnIzArm `json:"a"`
+		Q dnIq    `json:"q"`
+	}
+	dnIzQA struct {
+		Q dnIq    `json:"q"`
+		A dnIzArm `json:"a"`
+	}
+	dnIzAArm struct {
+		A dnIzArm `json:"a"`
+	}
+	dnIzBQ struct {
+		Q dnIq `json:"q"`
+	}
+	dnIzAQ2 struct {
+		Q dnIq `json:"q"`
+	}
+	dnIzBArm struct {
+		A dnIzArm `json:"a"`
+	}
+)
+
+// TestPreparerOwnWalkRefusesUnclaimedName pins that the walk a Preparer
+// type's own null fact comes from refuses a $ref to a name nothing claims, as
+// the call does, so that fact stays false and no reference to dnIz is widened.
+func TestPreparerOwnWalkRefusesUnclaimedName(t *testing.T) {
+	const (
+		ref = `{"$ref":"#/components/schemas/`
+		iqz = `"dnIq":{"oneOf":[` + ref + `dnIz"},{"type":"integer"}]},"dnIz":{"type":"string","minLength":2},`
+		arm = `"dnIzArm":{"oneOf":[` + ref + `dnIz"},{"type":"integer","format":"int64"}]}`
+		a   = `{"type":"object","properties":{"a":` + ref + `dnIzArm"}},"required":["a"]}`
+		q   = `{"type":"object","properties":{"q":` + ref + `dnIq"}},"required":["q"]}`
+	)
+	for _, c := range []struct {
+		roots []reflect.Type
+		want  string
+	}{
+		{
+			[]reflect.Type{reflect.TypeFor[dnIzAQ]()},
+			`{` + iqz + `"dnIzAQ":{"type":"object","properties":{"a":` + ref + `dnIzArm"},"q":` + ref + `dnIq"}},"required":["a","q"]},` + arm + `}`,
+		},
+		{
+			[]reflect.Type{reflect.TypeFor[dnIzQA]()},
+			`{` + iqz + arm + `,"dnIzQA":{"type":"object","properties":{"q":` + ref + `dnIq"},"a":` + ref + `dnIzArm"}},"required":["q","a"]}}`,
+		},
+		{[]reflect.Type{reflect.TypeFor[dnIzAArm](), reflect.TypeFor[dnIzBQ]()}, `{` + iqz + `"dnIzAArm":` + a + `,` + arm + `,"dnIzBQ":` + q + `}`},
+		{[]reflect.Type{reflect.TypeFor[dnIzAQ2](), reflect.TypeFor[dnIzBArm]()}, `{` + iqz + `"dnIzAQ2":` + q + `,` + arm + `,"dnIzBArm":` + a + `}`},
+	} {
+		if got := walkJSON(t, nil, c.roots...); got != c.want {
+			t.Errorf("%v:\n got  %s\n want %s", c.roots, got, c.want)
+		}
+	}
+	r := &reflector.Reflector{}
+	for _, root := range []reflect.Type{reflect.TypeFor[dnIzAQ](), reflect.TypeFor[dnIzQA]()} {
+		for _, doc := range []string{`{"a":"ab","q":"ab"}`, `{"a":1,"q":1}`} {
+			if err := validateDoc(r, root, []byte(doc)); err != nil {
+				t.Errorf("%v %s: %v", root, doc, err)
+			}
+		}
+		for _, doc := range []string{`{"a":null,"q":1}`, `{"a":1,"q":null}`} {
+			if err := validateDoc(r, root, []byte(doc)); err == nil {
+				t.Errorf("%v %s validates, though dnIz admits no null", root, doc)
+			}
+		}
+	}
+}
