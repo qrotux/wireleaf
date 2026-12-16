@@ -35,9 +35,8 @@ type walker struct {
 	// uses and reports are kept per ctx, so that a definition built only to
 	// be compared with a reach's own form adds no component and no report
 	// unless something references it.
-	ctx  reflect.Type
-	uses map[reflect.Type]map[reflect.Type]bool
-	// reports is nil in a walk that only reads a Preparer type's own schema.
+	ctx     reflect.Type
+	uses    map[reflect.Type]map[reflect.Type]bool
 	reports map[reflect.Type]map[reflect.Type]strictLabel
 	// untracked counts the `component`-tagged fields being walked.
 	untracked int

@@ -71,7 +71,7 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 // never reported, nor is anything under a `component` tag, which replaces the
 // value with a $ref.
 func (w *walker) report(t reflect.Type, k int, at reach) {
-	if w.reports == nil || w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
+	if w.untracked > 0 || declares(t) || fixedSchema(t) != nil || opaqueCodecStruct(t) {
 		return
 	}
 	l := strictReach(t, k, at, w.enumType(t, k > 0 || at.addressable) != "")
@@ -92,7 +92,7 @@ func (w *walker) report(t reflect.Type, k int, at reach) {
 // without its user methods: the report `node` made before the fallback read a
 // flip the fallback node does not carry.
 func (w *walker) reportFallback(t reflect.Type, at reach) {
-	if w.reports == nil || w.enumType(t, at.addressable) == "" {
+	if w.enumType(t, at.addressable) == "" {
 		return
 	}
 	skip, skipped := w.skip[t]

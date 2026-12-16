@@ -23,8 +23,8 @@ type definition struct {
 	root bool
 	// building: a reach met now is recursive and gets a $ref.
 	building bool
-	// null: node's type lists null next to another type, so an element or map
-	// value reference to it admits null.
+	// null: own lists null next to another type and no method of t fails
+	// there, so a reference to t admits null where own is its component.
 	null bool
 	// live: a root, or used by a reach a root leads to.
 	live bool

@@ -427,11 +427,7 @@ func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, first error,
 	if fail == nil {
 		return nil, conversion{}, false, first
 	}
-	uses := maps.Clone(w.uses[w.ctx])
-	var reports map[reflect.Type]strictLabel
-	if w.reports != nil {
-		reports = maps.Clone(w.reports[w.ctx])
-	}
+	uses, reports := maps.Clone(w.uses[w.ctx]), maps.Clone(w.reports[w.ctx])
 	// The reach's own reading of t's enum falls back too.
 	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": !shortCircuited(fail.method), fail.method: true}
@@ -443,10 +439,7 @@ func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, first error,
 		w.skip[t] = skip
 	}
 	if err != nil || first == nil && n.Kind == apidoc.KindRef {
-		w.uses[w.ctx] = uses
-		if w.reports != nil {
-			w.reports[w.ctx] = reports
-		}
+		w.uses[w.ctx], w.reports[w.ctx] = uses, reports
 		if metRef(first) && err != nil {
 			return nil, c, false, err
 		}
@@ -721,7 +714,7 @@ func (w *walker) decide(t reflect.Type) (*definition, error) {
 	}
 	d := w.defs[t]
 	if d == nil {
-		d = &definition{null: w.zeroNull(t)}
+		d = &definition{}
 		w.defs[t] = d
 	}
 	d.decided, d.node, d.least = true, nil, nil
@@ -772,26 +765,6 @@ func (w *walker) valueForm(t reflect.Type, r formRec) (*apidoc.IRNode, error) {
 		return nil, err
 	}
 	return n, nil
-}
-
-// zeroNull is t's declared null, read from a fresh zero receiver: a
-// declaration that fails there declares none.
-func (w *walker) zeroNull(t reflect.Type) bool {
-	if !declares(t) {
-		return false
-	}
-	raw, _, fail := w.declaredJSON(t, reflect.Value{})
-	if fail != nil {
-		return false
-	}
-	var m struct {
-		Type any `json:"type"`
-	}
-	if json.Unmarshal(raw, &m) != nil {
-		return false
-	}
-	types, _ := m.Type.([]any)
-	return len(types) > 1 && slices.Contains(types, any("null"))
 }
 
 // usualRef is the node a reach that takes t's definition gets: its $ref, or

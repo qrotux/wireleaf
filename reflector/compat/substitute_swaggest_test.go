@@ -66,7 +66,7 @@ func (subPrepHolderTwin) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 // TestSubstituteSwaggestHooksNeverRun pins that an entry wins over the
 // schema its key exposes and that a key's Preparer never runs, also inside a
-// Preparer type's own walk.
+// Preparer type reached as an element.
 func TestSubstituteSwaggestHooksNeverRun(t *testing.T) {
 	as := reflect.TypeFor[subSwAs]()
 	r := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
