@@ -149,3 +149,39 @@ func TestDanglingDeclaredRefResolvesAtAssembly(t *testing.T) {
 		t.Errorf("Verify must report the dangling ref, got: %v", err)
 	}
 }
+
+// TestDeclaredRefRefusalReportsSmallest pins that a fragment holding two refs
+// that name no component reports the smaller one, whatever their order in the
+// JSON, so the error is the same in every run.
+func TestDeclaredRefRefusalReportsSmallest(t *testing.T) {
+	const want = `reflector_test.drDecl declares $ref "#/a/X", which names no component`
+	t.Cleanup(func() { drSchema = "" })
+	for _, schema := range []string{
+		`{"not":{"anyOf":[{"$ref":"#/z/X"},{"$ref":"#/a/X"}]}}`,
+		`{"type":"object","x-links":[{"$ref":"#/z/X"},{"$ref":"#/a/X"}]}`,
+	} {
+		drSchema = schema
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drHold[drDecl]]()}, nil)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want it to contain %q", schema, err, want)
+		}
+	}
+}
+
+// drPromoted declares its schema through drDecl's promoted method.
+type drPromoted struct{ drDecl }
+
+// TestPromotedDeclarerRefusedRefNamesDeclarer pins that a refused $ref from a
+// method promoted through an embedded field names the embedded type that
+// declares the method, not the type it is promoted to.
+func TestPromotedDeclarerRefusedRefNamesDeclarer(t *testing.T) {
+	const want = `: reflector_test.drDecl declares $ref "#/foo/X", which names no component`
+	t.Cleanup(func() { drSchema = "" })
+	drSchema = `{"$ref":"#/foo/X"}`
+	for _, root := range []reflect.Type{reflect.TypeFor[drPromoted](), reflect.TypeFor[drHold[drPromoted]]()} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: err = %v, want it to contain %q", root, err, want)
+		}
+	}
+}
