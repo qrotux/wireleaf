@@ -552,10 +552,14 @@ Contracts and gotchas:
 - **`Register` refuses a response struct held by value whose write method
   needs a pointer.** huma marshals a copy of the response body
   (`huma.go:1284`), so a `Body T` is not addressable, and neither is a map
-  value or the element of an array held by value. When the write method
-  `encoding/json` calls for a struct `T` held so in `O`'s `Body` differs from
-  the one it calls through a pointer (`T` with only `(*T).MarshalText` is
-  written from its fields, not as the text its schema describes),
+  value or the element of an array held by value. A value behind a pointer and
+  a slice element are addressable, so the check follows pointers and slices to
+  the map values and array elements they hold: `Body *T` and `Body []T` are
+  not refused, while `Body *map[string]T` and `Body []map[string]T` are. When
+  the write method `encoding/json` calls for a struct `T` held so in `O`'s
+  `Body` differs from the one it calls through a pointer (`T` with only
+  `(*T).MarshalText` is written from its fields, not as the text its schema
+  describes),
   `wfhuma.Register` panics with
   `adapters/huma: <T> is held by value in the response body <B>, where encoding/json cannot take its address …`,
   whether or not `Reflector.Marshalers` acknowledges `T`. Declare `Body *T`,
@@ -564,8 +568,8 @@ Contracts and gotchas:
   acknowledges `T`. Or give the method a value receiver; a value-receiver
   `MarshalJSON` still needs that acknowledgement. The check reads `T`'s own
   methods only, so a by-value field of `T` with a pointer write method is
-  still described in its addressable form. The check stops at a map or an
-  array with its own write method that `encoding/json` calls by value
+  still described in its addressable form. The check stops at a map, a slice
+  or an array with its own write method that `encoding/json` calls there
   (`type Tags map[string]T` with a value `MarshalJSON`), which writes its
   elements itself. A request body is decoded into an addressable field and is
   not checked, and neither is a `SchemaProvider` or substituted `T`.
@@ -654,9 +658,9 @@ loudly:
   Without the guard the same wiring bug surfaces later, deep inside huma's
   reflection, as `Node[W].Schema` failing to find W's component.
 - `Register` panics on a struct `O`'s `Body` holds by value, directly or as a
-  map value or an array element held by value, whose write method needs a
-  pointer (see the Registry bridge's "`Register` refuses a response struct
-  held by value" note).
+  map value or an array element held by value, behind pointers and slices
+  too, whose write method needs a pointer (see the Registry bridge's
+  "`Register` refuses a response struct held by value" note).
 - `Register` tells the bridge the `Body` types of `I` and `O` while huma
   registers the operation, so `I`'s body is described where `encoding/json`
   reads it, addressable at every depth, and panics when one type is both

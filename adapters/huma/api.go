@@ -333,12 +333,12 @@ func bodyType(t reflect.Type) reflect.Type {
 	return nil
 }
 
-// checkResponseBody panics on a struct the Body field of out holds by value,
-// directly or as the value of a map or an array held by value, whose write
-// method needs a pointer. huma marshals a copy of the response body
-// (huma.go:1284), so encoding/json never calls that method and writes bytes
-// the struct's schema does not describe. A request body is decoded into an
-// addressable field and is not checked.
+// checkResponseBody panics on a struct the Body field of out holds where
+// encoding/json cannot take its address (directly, as a map value, or as the
+// element of an array held so) whose write method needs a pointer. huma
+// marshals a copy of the response body (huma.go:1284), so encoding/json never
+// calls that method and writes bytes the struct's schema does not describe. A
+// request body is decoded into an addressable field and is not checked.
 func (b *Registry) checkResponseBody(out reflect.Type) {
 	if out.Kind() != reflect.Struct {
 		return
@@ -347,15 +347,24 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 	if !ok {
 		return
 	}
-	t := f.Type
+	t, addressable, inMap := f.Type, false, false
 	// A container with its own write method is written whole, so its elements
 	// are never reached.
-	for (t.Kind() == reflect.Map || t.Kind() == reflect.Array) && jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter {
+	for k := t.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Map || k == reflect.Array; k = t.Kind() {
+		if k != reflect.Pointer && jsonshape.CodecOf(t).Writer(addressable) != jsonshape.NoWriter {
+			return
+		}
+		switch k {
+		case reflect.Pointer, reflect.Slice:
+			addressable = true
+		case reflect.Map:
+			addressable, inMap = false, true
+		}
 		t = t.Elem()
 	}
 	// A SchemaProvider's schema and a substitute's As are the caller's own
 	// description of the bytes.
-	if t.Kind() != reflect.Struct || t.Implements(schemaProviderType) || reflect.PointerTo(t).Implements(schemaProviderType) {
+	if addressable || t.Kind() != reflect.Struct || t.Implements(schemaProviderType) || reflect.PointerTo(t).Implements(schemaProviderType) {
 		return
 	}
 	if _, ok := b.substituteOf(t); ok {
@@ -367,7 +376,7 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 	fix := fmt.Sprintf("declare the field as Body *%s", t.Name())
 	if t != f.Type {
 		fix = fmt.Sprintf("hold it through a pointer in the body ([N]*%[1]s)", t.Name())
-		if f.Type.Kind() == reflect.Map {
+		if inMap {
 			fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", t.Name())
 		}
 	}

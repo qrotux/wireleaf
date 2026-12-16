@@ -898,24 +898,77 @@ func TestByValueStructPointerWriterPanics(t *testing.T) {
 	}
 }
 
-// BodyTagsMap and BodyTagsArr hold a pointer-writer struct by value but write
-// themselves whole through a value MarshalJSON, so encoding/json never reaches
-// their elements.
+// TestResponseBodyCheckWalksPointersAndSlices pins that the response-body
+// check follows pointers and slices, whose elements are addressable, to the
+// map values and by-value array elements that are not: a pointer-writer struct
+// reached there is refused, while one reached addressably registers and is
+// served as the text encoding/json writes.
+func TestResponseBodyCheckWalksPointersAndSlices(t *testing.T) {
+	v := BodyPtrTextObj{X: 1}
+	m := map[string]BodyPtrTextObj{"k": v}
+	for _, c := range []struct {
+		v    any
+		want string
+	}{
+		{&m, `{"k":{"X":1}}`}, {[]map[string]BodyPtrTextObj{m}, `[{"k":{"X":1}}]`}, {&[1]BodyPtrTextObj{v}, `["t"]`},
+		{[]BodyPtrTextObj{v}, `["t"]`}, {map[string]*BodyPtrTextObj{"k": &v}, `{"k":"t"}`}, {[][1]BodyPtrTextObj{{v}}, `[["t"]]`},
+	} {
+		if b, err := json.Marshal(c.v); err != nil || string(b) != c.want {
+			t.Errorf("encoding/json writes %s, %v for %T, want %s", b, err, c.v, c.want)
+		}
+	}
+	const (
+		held   = "adapters/huma: huma.BodyPtrTextObj is held by value in the response body "
+		nested = "hold it through a pointer in the body (map[K]*BodyPtrTextObj, [N]*BodyPtrTextObj), or make the body a named struct type holding the map"
+	)
+	for _, ack := range []bool{false, true} {
+		a, _ := ptrCodecAPI(t, ack)
+		assertPanicsWith(t, held+"*map[string]huma.BodyPtrTextObj", func() { registerGet(a, "/pm", &m) })
+		assertPanicsWith(t, nested, func() { registerGet(a, "/pm2", &m) })
+		assertPanicsWith(t, held+"[]map[string]huma.BodyPtrTextObj", func() { registerGet(a, "/sm", []map[string]BodyPtrTextObj{m}) })
+		assertPanicsWith(t, held+"*[]map[string]huma.BodyPtrTextObj", func() { registerGet(a, "/psm", &[]map[string]BodyPtrTextObj{m}) })
+		assertPanicsWith(t, held+"[]map[string][1]huma.BodyPtrTextObj", func() { registerGet(a, "/sma", []map[string][1]BodyPtrTextObj{{"k": {v}}}) })
+	}
+	for _, c := range []struct {
+		path string
+		reg  func(*API, string)
+		want string
+	}{
+		{"/s", func(a *API, p string) { registerGet(a, p, []BodyPtrTextObj{v}) }, `["t"]`},
+		{"/pa", func(a *API, p string) { registerGet(a, p, &[1]BodyPtrTextObj{v}) }, `["t"]`},
+		{"/sa", func(a *API, p string) { registerGet(a, p, [][1]BodyPtrTextObj{{v}}) }, `[["t"]]`},
+		{"/mp", func(a *API, p string) { registerGet(a, p, map[string]*BodyPtrTextObj{"k": &v}) }, `{"k":"t"}`},
+	} {
+		// huma serves the document it rendered first, so each is a fresh API.
+		a, h := ptrCodecAPI(t, true)
+		c.reg(a, c.path)
+		if _, wire := servedWire(t, h, c.path); wire != c.want {
+			t.Errorf("%s body writes %s, want %s", c.path, wire, c.want)
+		}
+	}
+}
+
+// BodyTagsMap, BodyTagsArr and BodyTagsSlice hold a pointer-writer struct by
+// value but write themselves whole through a value MarshalJSON, so
+// encoding/json never reaches their elements.
 type (
-	BodyTagsMap map[string]BodyPtrTextObj
-	BodyTagsArr [1]BodyPtrTextObj
+	BodyTagsMap   map[string]BodyPtrTextObj
+	BodyTagsArr   [1]BodyPtrTextObj
+	BodyTagsSlice []map[string]BodyPtrTextObj
 )
 
-func (BodyTagsMap) MarshalJSON() ([]byte, error) { return []byte(`{"a":"t"}`), nil }
-func (BodyTagsArr) MarshalJSON() ([]byte, error) { return []byte(`["t"]`), nil }
+func (BodyTagsMap) MarshalJSON() ([]byte, error)   { return []byte(`{"a":"t"}`), nil }
+func (BodyTagsArr) MarshalJSON() ([]byte, error)   { return []byte(`["t"]`), nil }
+func (BodyTagsSlice) MarshalJSON() ([]byte, error) { return []byte(`[{"a":"t"}]`), nil }
 
 // TestSelfWritingContainerBodyRegisters pins that the response-body check
-// stops at a map or an array that encoding/json writes through a value write
-// method, whose elements it never reaches, and that the served schema admits
-// the bytes written.
+// stops at a map, an array or a slice that encoding/json writes through a
+// value write method, whose elements it never reaches, and that the served
+// schema admits the bytes written.
 func TestSelfWritingContainerBodyRegisters(t *testing.T) {
 	acks := map[reflect.Type]bool{
 		reflect.TypeFor[BodyPtrTextObj](): true, reflect.TypeFor[BodyTagsMap](): true, reflect.TypeFor[BodyTagsArr](): true,
+		reflect.TypeFor[BodyTagsSlice](): true,
 	}
 	for _, c := range []struct {
 		name string
@@ -924,6 +977,7 @@ func TestSelfWritingContainerBodyRegisters(t *testing.T) {
 	}{
 		{"map", func(a *API) { registerGet(a, "/c", BodyTagsMap{"a": {X: 1}}) }, `{"a":"t"}`},
 		{"array", func(a *API) { registerGet(a, "/c", BodyTagsArr{{X: 1}}) }, `["t"]`},
+		{"slice", func(a *API) { registerGet(a, "/c", BodyTagsSlice{{"a": {X: 1}}}) }, `[{"a":"t"}]`},
 	} {
 		a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(&reflector.Reflector{Marshalers: acks})))
 		_, h := humatest.New(t, a.Config())
