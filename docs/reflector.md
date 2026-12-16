@@ -589,7 +589,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `format` tag at any prefix, on a node written as an integer only, that names no OpenAPI Format Registry integer format within the range of the Go integer kind it describes (`email`, `int64` on an `int8`, `int8` on a `uint8`, `-`) | `tag <k> value "<v>" is not an integer format within the range of <int8>; use <int8>` | a format the error lists, or none: the kind's own format is derived |
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
-| a `ref` tag at any prefix (`ref`, `items.ref`, `additionalProperties.ref`, on a blank `_` field too) whose target without its `#/definitions/` or `#/components/schemas/` prefix is not a valid component name (`ref:"bad name"`) | `tag <k> value "<v>" is not a valid component name: want ^[a-zA-Z0-9._-]+$`, `<v>` the tag's text | a name of letters, digits, `.`, `_` and `-` |
+| a `ref` tag at any prefix (`ref`, `items.ref`, `additionalProperties.ref`, on a blank `_` field too) whose target without its `#/definitions/` or `#/components/schemas/` prefix is not a valid component name (`ref:"bad name"`) | `tag <k>: apidoc: invalid component name "<name>": want ^[a-zA-Z0-9._-]+$`, `<name>` the target without its prefix; the error wraps `apidoc.ErrInvalidComponentName` | a name of letters, digits, `.`, `_` and `-` |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
@@ -1170,8 +1170,9 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   the target read with or without a `#/definitions/` or
   `#/components/schemas/` prefix, with none of the `component` tag's checks
   besides the name: a target that is not a valid component name is refused
-  at the field (`reflector: <path>: tag ref value "bad name" is not a valid
-  component name: …`, see "Errors"). There is no conflict check beyond an
+  at the field (`reflector: <path>: tag ref: apidoc: invalid component name
+  "bad name": …`, wrapping `apidoc.ErrInvalidComponentName`, see "Errors").
+  There is no conflict check beyond an
   `enum` tag beside it, no guard against a value that already reflects to a
   component. As under `component`,
   the `$ref` keeps only the field's annotations, plus the keywords the field's

@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -525,12 +526,17 @@ func TestRefTag(t *testing.T) {
 			`{"rtPtrBytesValues":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"anyOf":[` + other + `,{"type":"null"}]}}},"required":["v"]}}`, false},
 		// The target is a component name, checked where the tag is read.
 		{"invalid name", roots(reflect.TypeFor[rtBadName]()),
-			`reflector: rtBadName.v: tag ref value "bad name" is not a valid component name: ` + wantName, true},
+			`reflector: rtBadName.v: tag ref: apidoc: invalid component name "bad name": ` + wantName, true},
 		{"invalid name on items", roots(reflect.TypeFor[rtBadNameItems]()),
-			`reflector: rtBadNameItems.v: tag items.ref value "#/components/schemas/a b" is not a valid component name: ` + wantName, true},
+			`reflector: rtBadNameItems.v: tag items.ref: apidoc: invalid component name "a b": ` + wantName, true},
 		{"invalid name on map values", roots(reflect.TypeFor[rtBadNameValues]()),
-			`reflector: rtBadNameValues.v: tag additionalProperties.ref value "#/definitions/a/b" is not a valid component name: ` + wantName, true},
+			`reflector: rtBadNameValues.v: tag additionalProperties.ref: apidoc: invalid component name "a/b": ` + wantName, true},
 		{"empty name on a blank field", roots(reflect.TypeFor[rtBadNameBlank]()),
-			`reflector: rtBadNameBlank._: tag ref value "#/definitions/" is not a valid component name: ` + wantName, true},
+			`reflector: rtBadNameBlank._: tag ref: apidoc: invalid component name "": ` + wantName, true},
 	})
+	for _, rt := range roots(reflect.TypeFor[rtBadName](), reflect.TypeFor[rtBadNameItems](), reflect.TypeFor[rtBadNameValues](), reflect.TypeFor[rtBadNameBlank]()) {
+		if _, err := reflectWith(t, &reflector.Reflector{}, rt); !errors.Is(err, apidoc.ErrInvalidComponentName) {
+			t.Errorf("%v: %v does not wrap apidoc.ErrInvalidComponentName", rt, err)
+		}
+	}
 }

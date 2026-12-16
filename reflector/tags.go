@@ -197,18 +197,16 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 }
 
 // refTagCheck refuses the ref tag key's target ref, when set, whose component
-// name is not one apidoc accepts, by the reason apidoc gives after the name it
-// quotes.
+// name is not one apidoc accepts, wrapping apidoc's error as the component
+// tag does.
 func refTagCheck(ref, key, path string) error {
 	if ref == "" {
 		return nil
 	}
-	err := apidoc.ValidateComponentName(refTagName(ref))
-	if err == nil {
-		return nil
+	if err := apidoc.ValidateComponentName(refTagName(ref)); err != nil {
+		return fmt.Errorf("reflector: %s: tag %s: %w", path, key, err)
 	}
-	msg := err.Error()
-	return fmt.Errorf("reflector: %s: tag %s value %q is not a valid component name: %s", path, key, ref, msg[strings.LastIndex(msg, ": ")+2:])
+	return nil
 }
 
 // toRef turns n into a reference to ref, keeping its annotations, those of
@@ -351,12 +349,11 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 	return nil, false, w.dialectErr(err)
 }
 
-// enumValues reads the enum tag key by types, the JSON types of the node n
-// (nil where no element can take the values): a JSON array as written, its
-// values checked, else a comma list each part of which one of the types
-// parses. t, the dereferenced Go type,
-// sizes an integer or a number where its kind is written as that type. Two
-// values JSON writes alike are refused.
+// enumValues reads the enum tag key by types, the JSON types of the node n: a
+// JSON array as written, its values checked, else a comma list each part of
+// which one of the types parses. t, the dereferenced Go type, sizes an
+// integer or a number where its kind is written as that type. Two values JSON
+// writes alike are refused. n is nil where no element can take the values.
 func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, key, path string) ([]any, error) {
 	var out []any
 	if err := json.Unmarshal([]byte(raw), &out); err == nil {
