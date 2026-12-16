@@ -515,6 +515,50 @@ func TestPreparerRefForms(t *testing.T) {
 	}
 }
 
+// prExternal is the $ref prExtRef and prExtNot write, so two types serve every row.
+var prExternal string
+
+type (
+	prExtRef struct {
+		V int `json:"v"`
+	}
+	prExtNot struct {
+		V int `json:"v"`
+	}
+)
+
+func (prExtRef) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.Properties["v"] = (&jsonschema.Schema{}).WithRef(prExternal).ToSchemaOrBool()
+	return nil
+}
+
+func (prExtNot) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.Properties["v"] = (&jsonschema.Schema{}).WithNot((&jsonschema.Schema{}).WithRef(prExternal).ToSchemaOrBool()).ToSchemaOrBool()
+	return nil
+}
+
+// TestPreparerRefIntoAnotherDocumentNamesFix pins that a Preparer's $ref into
+// another document, as a typed node or inside an opaque fragment, is refused
+// with the working fix and both component forms named.
+func TestPreparerRefIntoAnotherDocumentNamesFix(t *testing.T) {
+	t.Cleanup(func() { prExternal = "" })
+	for _, ref := range []string{"https://example.com/s.json#/X", "other.json#/X", "other.json"} {
+		prExternal = ref
+		for _, c := range []struct {
+			root  reflect.Type
+			owner string
+		}{
+			{reflect.TypeFor[prExtRef](), "compat.prExtRef"},
+			{reflect.TypeFor[prExtNot](), "compat.prExtNot"},
+		} {
+			want := c.owner + ` declares $ref "` + ref + `" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>" or "#/components/schemas/<Name>"`
+			if _, err := reflectWith(t, &reflector.Reflector{}, c.root); err == nil || !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("%v %s: err = %v, want it to end with %q", c.root, ref, err, want)
+			}
+		}
+	}
+}
+
 // TestPreparerDataRefIsKept pins that a "$ref" object a Preparer writes as a
 // const or an extension value is data, kept as written whatever form it
 // takes.

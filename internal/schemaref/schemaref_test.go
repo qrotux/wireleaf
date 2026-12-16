@@ -121,3 +121,15 @@ func TestRewriteDoesNotMutate(t *testing.T) {
 		t.Fatalf("output aliases input: %v", in)
 	}
 }
+
+func TestExternal(t *testing.T) {
+	t.Parallel()
+	for ref, want := range map[string]bool{
+		"": false, "#": false, "#/definitions/X": false, "#/components/schemas/X": false,
+		"https://example.com/s.json#/X": true, "other.json#/X": true, "other.json": true, "X": true,
+	} {
+		if got := External(ref); got != want {
+			t.Errorf("External(%q) = %v, want %v", ref, got, want)
+		}
+	}
+}

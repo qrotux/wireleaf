@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // dialectKeys are the scalar keywords swaggest's tag dialect reads, each under
@@ -225,10 +226,16 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 
 // refTagCheck refuses the ref tag key's target ref, when set, whose component
 // name is not one apidoc accepts, wrapping apidoc's error as the component
-// tag does.
+// tag does, or apidoc's sentinel with the fix for a target in another document.
 func refTagCheck(ref, key, path string) error {
 	if ref == "" {
 		return nil
+	}
+	// A bare component name is a relative reference too, so only a scheme, a
+	// path or a fragment marks a target in another document.
+	if schemaref.External(ref) && strings.ContainsAny(ref, ":/#") {
+		return pathErrorf(path, "tag %s: %w %q: a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it by name",
+			key, apidoc.ErrInvalidComponentName, ref)
 	}
 	if err := apidoc.ValidateComponentName(refTagName(ref)); err != nil {
 		return pathErrorf(path, "tag %s: %w", key, err)

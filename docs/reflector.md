@@ -718,6 +718,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a `required` tag at any prefix (`required`, `items.required`, `additionalProperties.required`), with any value | `tag <k> is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option` | drop the tag; an omit option makes the field optional |
 | a `nullable` tag at any prefix (`nullable`, `items.nullable`, `additionalProperties.nullable`), with any value | `tag <k> is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy` | drop the tag; a pointer, or a custom `Nullability`, admits null |
 | a `ref` tag at any prefix (`ref`, `items.ref`, `additionalProperties.ref`, on a blank `_` field too) whose target without its `#/definitions/` or `#/components/schemas/` prefix is not a valid component name (`ref:"bad name"`) | `tag <k>: apidoc: invalid component name "<name>": want ^[a-zA-Z0-9._-]+$`, `<name>` the target without its prefix; the error wraps `apidoc.ErrInvalidComponentName` | a name of letters, digits, `.`, `_` and `-` |
+| a `ref` tag at any prefix whose target is a reference into another document: it does not start with `#` and holds a `:`, `/` or `#` (`ref:"https://example.com/s.json"`, `items.ref:"other.json#/X"`, `additionalProperties.ref:"dir/other.json"`); `ref:"other.json"` is the component name `other.json` | `tag <k>: invalid component name "<target>": a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it by name`; the error wraps `apidoc.ErrInvalidComponentName` | copy the schema in under a component name and point the tag at that name |
 | an `enum` tag on a field or element written as a `$ref` (`S Inner` with `enum:"a"`, `Inner` a struct), or beside a `ref` tag, whose target without its `#/definitions/` or `#/components/schemas/` prefix is `<Name>`; an `items.enum` on an element of a shared definition keeps the error of the first row, but behind two pointers the element is retried inline and a value that fails there is the error | `tag <k> cannot constrain a $ref to <Name>; put the constraint on <Name> itself` | list the values on `<Name>` (its `Enum()`), or drop the tag |
 | a scalar's `Enum()`/`NamedEnum()` value its node does not admit: a value of another JSON type than the type is written as (a plain kind, a pointer-receiver `MarshalJSON` hidden at a map value by rule 5, a text marshaler or a byte slice written as a string), or an object or array value on a scalar | `<pkg.Type>.Enum value <v> is not <an integer>, the JSON type the type is written as; return values of that type` | values of the node's type |
 | a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
@@ -1009,7 +1010,8 @@ A `$ref` a declaration or a Preparer's result writes at a schema position
 names a component:
 `#/definitions/<Name>`, or in a Preparer's result also
 `#/components/schemas/<Name>`; any other form is refused (see "Rejected
-constructs"). One to a component the call does not produce is kept and
+constructs"), and one into another document names the fix, copying that schema
+into the document. One to a component the call does not produce is kept and
 resolved at assembly by `Components.Verify`
 (`apidoc: 1 unresolved $ref(s): <Owner> -> <Name>`), since the target may be
 declared outside the reflector (`Components.Add`, `Components.ExternalRefs`).
@@ -1090,8 +1092,8 @@ Also rejected, with the same philosophy:
   are refused with the keyword and its source named (see "Errors");
 - a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
   a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
-  `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, a bare `X`, an absolute URI, another
-  document, `#/definitions/a/b`), as a schema or at a schema position inside a
+  `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, `#/definitions/a/b`, or a reference into
+  another document, see below), as a schema or at a schema position inside a
   typeless fragment (the JSON Schema 2020-12 applicators such as `not` or
   `properties`, and the draft-7 `definitions`, `dependencies`,
   `additionalItems` and array `items`). Values of `default`, `const`,
@@ -1101,6 +1103,13 @@ Also rejected, with the same philosophy:
   `<pkg.Type> declares $ref "<ref>", which names no component; write "#/definitions/<Name>" with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`,
   naming the type whose method declared it, and in a Preparer's result
   `, or "#/components/schemas/<Name>" in a Preparer's result,` after the first form.
+  A `$ref` into another document, one that does not start with `#` (an
+  absolute URI such as `https://example.com/s.json#/X`, a relative reference
+  such as `other.json#/X`, `other.json` or a bare `X`), is refused with the fix
+  instead:
+  `<pkg.Type> declares $ref "<ref>" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>"`,
+  and in a Preparer's result `or "#/components/schemas/<Name>"` after that
+  form (see "Known boundaries").
   A Preparer's result may keep a reference to a name the call gives a type,
   which the walk itself writes into the Preparer's input; a name outside the
   pattern there is refused for the type that claims it (see "Naming and
@@ -1455,7 +1464,9 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   with none of the `component` tag's checks besides the name: a target that is
   not a valid component name is refused at the field (`reflector: <path>: tag
   ref: apidoc: invalid component name "bad name": …`, wrapping
-  `apidoc.ErrInvalidComponentName`, see "Errors"). There is no guard against a
+  `apidoc.ErrInvalidComponentName`, see "Errors"); a target in another
+  document, one that does not start with `#` and holds a `:`, `/` or `#`, is
+  refused with the fix the next boundary names. There is no guard against a
   value that already reflects to a component. An `enum` tag beside it, and the
   properties, items, a map's `additionalProperties`, an enum or arms of an
   inline type it replaces, are refused (see "Errors"). Like `component`, the
@@ -1472,6 +1483,16 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   only when the same call also reaches the named type, so the holder can
   reflect differently in two calls, which the huma bridge refuses as a
   re-registration.
+- **A `$ref` into another document is not resolved.** A reference names a
+  component of the same document: apidoc keeps a component name, and huma's
+  validator resolves only `#/components/schemas/`. A declared `$ref` that does
+  not start with `#`, as a schema, at a schema position inside a typeless
+  fragment or in a Preparer's result, and a `ref` tag target that is a URI or
+  a path, are refused with the working fix: copy that schema into the
+  document with `Components.Add` or `apidoc.RawFragment` under a component
+  name and reference it by that name (see "Rejected constructs" and
+  "Errors"). `Components.ExternalRefs` whitelists component names of the same
+  document, not other documents.
 - **A null `default` or `const` cannot be written.** The IR reads a nil
   `Default` or `Const` as absent, so `default:"null"` and `const:"null"` are
   refused even where null is admitted (`*int`, an element that admits null, a

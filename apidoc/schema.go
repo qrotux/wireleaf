@@ -14,6 +14,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // Schema is a fluent wrapper over one typed IR node (*IRNode).
@@ -67,7 +69,7 @@ func RawFragment(m map[string]any) Schema {
 // OpaqueFragment wraps a raw OAS-3.1 fragment VERBATIM as one opaque node: the
 // bytes are validated as JSON and scanned once for "$ref" at schema positions,
 // so a reference made from inside the fragment still takes part in components
-// assembly's dangling-ref check.
+// assembly's dangling-ref check; one into another document is refused.
 //
 // It is the escape hatch for a producer that already holds bytes and whose
 // shape the typed IR does not model — a reflector folding a TYPELESS schema,
@@ -208,6 +210,9 @@ func fragmentToIRMode(m map[string]any, strict bool) (*IRNode, error) {
 		ref, ok := m["$ref"].(string)
 		if !ok {
 			return nil, fmt.Errorf(`apidoc: fragment "$ref" must be a string, got %T`, m["$ref"])
+		}
+		if schemaref.External(ref) {
+			return nil, externalRefErr("fragment", ref)
 		}
 		n = newRef(strings.TrimPrefix(ref, RefPrefix))
 		claim("$ref")

@@ -408,6 +408,11 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		return nil, fmt.Errorf("apidoc: opaque schema fragment is not valid JSON: %w", err)
 	}
+	for _, ref := range schemaref.Refs(decoded) {
+		if schemaref.External(ref) {
+			return nil, externalRefErr("opaque schema fragment", ref)
+		}
+	}
 	n := &IRNode{
 		Kind:       KindOpaque,
 		Opaque:     append(json.RawMessage(nil), raw...),

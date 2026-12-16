@@ -1022,6 +1022,22 @@ Known, deliberate limits — read these before porting an existing huma service.
   replaces are refused, and only what a replaced scalar derives (format,
   bounds) gives way. The supported path is `component`; see
   [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries).
+- **A `$ref` into another document is not resolved.** A reference names a
+  component of the same document, and huma's validator resolves only
+  `#/components/schemas/`. A `$ref` that does not start with `#` (an absolute
+  URI such as `https://example.com/s.json#/X`, a relative reference such as
+  `other.json#/X` or `other.json`) is refused where wireleaf first reads it,
+  and the error names the fix: copy that schema into the document and
+  reference it by name. A declared schema or a Preparer's result gives
+  `<pkg.Type> declares $ref "<ref>" into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>"`;
+  a `ref` tag target that is a URI or a path, a `RawFragment`, `Set` or
+  `OpaqueFragment` `$ref`, and a `RefTo` or `Schema.Ref` target that holds a
+  scheme or a fragment end with
+  `copy that schema into the document with Components.Add or RawFragment and reference it by name`,
+  which the reflector's tag error spells `apidoc.RawFragment`. `Components.ExternalRefs`
+  whitelists component names of the same document, not other documents. See
+  [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries)
+  and [`docs/apidoc.md` → References into another document](docs/apidoc.md#references-into-another-document).
 - **`component` replaces plain values only.** A value that already reflects to
   a component of its own (a named struct, a named slice or map, `[]Inner`) is a
   reflection error under the tag; such a type is named through `overrides` or a

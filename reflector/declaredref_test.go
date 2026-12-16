@@ -2,6 +2,7 @@ package reflector_test
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -98,9 +99,6 @@ func TestDeclaredRefNamingNoComponentIsRefused(t *testing.T) {
 	for _, ref := range []string{
 		"#/$defs/X",
 		"#/foo/X",
-		"X",
-		"https://x/y.json#/X",
-		"other.json#/definitions/X",
 		"#/definitions/a/b",
 		"#/definitions/",
 		"#/components/schemas/X",
@@ -211,9 +209,72 @@ func TestDataRefIsNotARef(t *testing.T) {
 	}
 
 	drSchema = `{"not":{"$ref":"nope"}}`
-	const want = `reflector_test.drDecl declares $ref "nope", which names no component`
+	const want = `reflector_test.drDecl declares $ref "nope" into another document`
 	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("%s: err = %v, want it to contain %q", drSchema, err, want)
+	}
+}
+
+// TestDeclaredRefIntoAnotherDocumentNamesFix pins that a declared $ref into
+// another document, an absolute URI or a relative reference, is refused with
+// the working fix named, as a typed node and inside an opaque fragment,
+// whether the declarer is a root or held in a field.
+func TestDeclaredRefIntoAnotherDocumentNamesFix(t *testing.T) {
+	const tail = ` into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as "#/definitions/<Name>"`
+	t.Cleanup(func() { drSchema = "" })
+	for _, ref := range []string{
+		"https://example.com/s.json#/X",
+		"other.json#/X",
+		"other.json",
+		"other.json#/definitions/X",
+		"X",
+	} {
+		q, _ := json.Marshal(ref)
+		for _, schema := range []string{
+			`{"$ref":` + string(q) + `}`,
+			`{"not":{"$ref":` + string(q) + `}}`,
+		} {
+			drSchema = schema
+			want := `reflector_test.drDecl declares $ref ` + string(q) + tail
+			for _, root := range []reflect.Type{reflect.TypeFor[drDecl](), reflect.TypeFor[drHold[drDecl]]()} {
+				_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
+				if err == nil || !strings.HasSuffix(err.Error(), want) {
+					t.Errorf("%v %s: err = %v, want it to end with %q", root, schema, err, want)
+				}
+			}
+		}
+	}
+}
+
+type (
+	drTagURI struct {
+		V int `json:"v" ref:"https://example.com/s.json"`
+	}
+	drTagItems struct {
+		V []int `json:"v" items.ref:"other.json#/X"`
+	}
+	drTagValues struct {
+		V map[string]int `json:"v" additionalProperties.ref:"dir/other.json"`
+	}
+)
+
+// TestRefTagIntoAnotherDocumentNamesFix pins that a ref tag whose target is a
+// reference into another document is refused at the field with the working
+// fix named, still wrapping apidoc.ErrInvalidComponentName.
+func TestRefTagIntoAnotherDocumentNamesFix(t *testing.T) {
+	const fix = `: a $ref into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it by name`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[drTagURI](), `reflector: drTagURI.v: tag ref: invalid component name "https://example.com/s.json"` + fix},
+		{reflect.TypeFor[drTagItems](), `reflector: drTagItems.v: tag items.ref: invalid component name "other.json#/X"` + fix},
+		{reflect.TypeFor[drTagValues](), `reflector: drTagValues.v: tag additionalProperties.ref: invalid component name "dir/other.json"` + fix},
+	} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err == nil || err.Error() != c.want || !errors.Is(err, apidoc.ErrInvalidComponentName) {
+			t.Errorf("%v: err = %v, want %q wrapping apidoc.ErrInvalidComponentName", c.root, err, c.want)
+		}
 	}
 }

@@ -803,8 +803,17 @@ func (w *walker) claimed(name string) bool {
 	return false
 }
 
-// refErr refuses a declared $ref that names no component.
+// refErr refuses a declared $ref that names no component, naming the copy
+// into the document as the fix for one into another document.
 func refErr(ref, path string, in ingestion) error {
+	if schemaref.External(ref) {
+		form := `"` + defPrefix + `<Name>"`
+		if in.prepared {
+			form += ` or "` + apidoc.RefPrefix + `<Name>"`
+		}
+		return pathErrorf(path, "%v declares $ref %q into another document, which wireleaf does not resolve; copy that schema into the document with Components.Add or apidoc.RawFragment and reference it as %s",
+			in.owner, ref, form)
+	}
 	form := `"` + defPrefix + `<Name>"`
 	if in.prepared {
 		form += `, or "` + apidoc.RefPrefix + `<Name>" in a Preparer's result,`

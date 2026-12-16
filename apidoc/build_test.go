@@ -569,3 +569,78 @@ func TestComponentsTypeOf(t *testing.T) {
 		}
 	}
 }
+
+// TestRefIntoAnotherDocumentNamesFix pins that a $ref into another document is
+// refused where apidoc first sees it, with the working fix named: a
+// RawFragment or Set $ref and an opaque fragment's when the fragment is built,
+// a RefTo or Schema.Ref target holding a scheme or a fragment when the
+// component is registered. A same-document pointer that names no component
+// keeps the name refusal, and "other.json" handed to RefTo is a component name.
+func TestRefIntoAnotherDocumentNamesFix(t *testing.T) {
+	const fix = `, which wireleaf does not resolve; copy that schema into the document with Components.Add or RawFragment and reference it by name`
+	panicText := func(fn func()) (got string) {
+		defer func() { got = fmt.Sprint(recover()) }()
+		fn()
+		return ""
+	}
+	for _, ref := range []string{"https://example.com/s.json#/X", "other.json#/X", "other.json"} {
+		q, _ := json.Marshal(ref)
+		frag := `apidoc: fragment $ref ` + string(q) + ` points into another document` + fix
+		for name, fn := range map[string]func(){
+			"RawFragment": func() { RawFragment(map[string]any{"$ref": ref}) },
+			"RawFragment property": func() {
+				RawFragment(map[string]any{"type": "object", "properties": map[string]any{"p": map[string]any{"$ref": ref}}})
+			},
+			"Set": func() { RawFragment(map[string]any{"type": "object"}).Set("$ref", ref) },
+		} {
+			if got := panicText(fn); !strings.HasSuffix(got, frag) {
+				t.Errorf("%s %s: panic = %q, want it to end with %q", name, ref, got, frag)
+			}
+		}
+		opaque := `apidoc: opaque schema fragment $ref ` + string(q) + ` points into another document` + fix
+		if got := panicText(func() { RawFragment(map[string]any{"$ref": ref, "if": map[string]any{}}) }); got != opaque {
+			t.Errorf("opaque RawFragment %s: panic = %q, want %q", ref, got, opaque)
+		}
+		for _, raw := range []string{`{"$ref":` + string(q) + `}`, `{"not":{"anyOf":[{"$ref":"#/components/schemas/A"},{"$ref":` + string(q) + `}]}}`} {
+			if _, err := OpaqueFragment(json.RawMessage(raw)); err == nil || err.Error() != opaque {
+				t.Errorf("OpaqueFragment %s: err = %v, want %q", raw, err, opaque)
+			}
+		}
+	}
+
+	for _, ref := range []string{"https://example.com/s.json#/X", "other.json#/X", "urn:x"} {
+		want := `apidoc: component "Holder": $ref: invalid component name "` + ref + `": a $ref into another document` + fix
+		for name, s := range map[string]Schema{
+			"RefTo":      RefTo(ref),
+			"Schema.Ref": RawFragment(map[string]any{"type": "object", "properties": map[string]any{"p": map[string]any{"type": "string"}}}).Ref("p", ref),
+		} {
+			err := NewComponents().RegisterReflected("Holder", s.IR(), nil)
+			if err == nil || err.Error() != want || !errors.Is(err, ErrInvalidComponentName) {
+				t.Errorf("%s %s: err = %v, want %q wrapping ErrInvalidComponentName", name, ref, err, want)
+			}
+			if got := panicText(func() { NewComponents().Add("Holder", s) }); got != want {
+				t.Errorf("%s %s: Add panic = %q, want %q", name, ref, got, want)
+			}
+		}
+	}
+
+	for ref, name := range map[string]string{"#/definitions/X": "#/definitions/X", RefPrefix + "A/properties/b": "A/properties/b"} {
+		err := NewComponents().RegisterReflected("Holder", RawFragment(map[string]any{"$ref": ref}).IR(), nil)
+		if want := `apidoc: component "Holder": $ref: invalid component name "` + name + `": want ^[a-zA-Z0-9._-]+$`; err == nil || err.Error() != want {
+			t.Errorf("%s: err = %v, want %q", ref, err, want)
+		}
+	}
+	opaque, err := OpaqueFragment(json.RawMessage(`{"not":{"$ref":"#/definitions/X"}}`))
+	if err != nil {
+		t.Fatalf("OpaqueFragment: %v", err)
+	}
+	c := NewComponents()
+	c.Add("Holder", opaque)
+	if err := c.Verify(); err == nil || err.Error() != `apidoc: 1 unresolved $ref(s): Holder -> #/definitions/X` {
+		t.Errorf("opaque #/definitions/X: Verify = %v", err)
+	}
+
+	if got := RefTo("other.json").Map()["$ref"]; got != RefPrefix+"other.json" {
+		t.Errorf(`RefTo("other.json") = %v, want a component reference`, got)
+	}
+}

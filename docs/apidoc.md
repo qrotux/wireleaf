@@ -63,7 +63,8 @@ nullable form of a node — see "Nullability" below.
 
 An opaque node wraps a fragment the IR does not model. Its bytes are validated
 as JSON, scanned once for `$ref` at schema positions (which still participate
-in `Verify`), and thereafter held **byte-exact**: `MarshalJSON` returns a copy of
+in `Verify`; the scan refuses one into another document, see "References into
+another document"), and thereafter held **byte-exact**: `MarshalJSON` returns a copy of
 the original bytes, nothing inside them is reshaped, inlined, or re-escaped.
 The flip side: an opaque node may carry no other fields, cannot be addressed by
 `Set`, is never inlined as an auxiliary, and `Describe` on an opaque property
@@ -158,6 +159,34 @@ Constructors:
 | `AnyOfNull(inner Schema) Schema` | `anyOf[inner, {"type":"null","enum":[null]}]`; idempotent when inner is already an anyOf with a null arm. |
 | `RawFragment(m map[string]any) Schema` | hand-built fragment → typed IR, **forgiving** mode; panics on an unconvertible fragment. Properties are ordered by **sorted key** (a Go map has no order). |
 | `OpaqueFragment(raw json.RawMessage) (Schema, error)` | wraps bytes verbatim as one opaque node; returns an error (its callers are pipelines, not declarations). |
+
+### References into another document
+
+A `$ref` names a component of the same document: the IR keeps the component
+name and writes `RefPrefix` at serialization, and huma's validator resolves
+only `#/components/schemas/`. A `$ref` into another document is therefore
+refused where apidoc first reads it, each error ending with the working fix
+`copy that schema into the document with Components.Add or RawFragment and reference it by name`:
+
+- a fragment `$ref` (`RawFragment`, `Set`) that does not start with `#`
+  (`https://example.com/s.json#/X`, `other.json#/X`, `other.json`): the
+  conversion fails with
+  `apidoc: fragment $ref "<ref>" points into another document, which wireleaf does not resolve; …`,
+  which `RawFragment` and `Set` panic with;
+- the same `$ref` at a schema position of opaque bytes (`OpaqueFragment`, or
+  a `RawFragment` that folds into one): `OpaqueFragment` returns
+  `apidoc: opaque schema fragment $ref "<ref>" points into another document, which wireleaf does not resolve; …`;
+- a typed `$ref` target (`RefTo`, `Schema.Ref`, `IRNode.Ref`) that does not
+  start with `#` and holds a scheme or a fragment (a `:` or a `#`):
+  registration refuses it with
+  `apidoc: component "<Owner>": $ref: invalid component name "<target>": a $ref into another document, which wireleaf does not resolve; …`,
+  wrapping `ErrInvalidComponentName`. Another target outside the name pattern
+  keeps the name refusal, a `/` included, since the rest of a
+  `#/components/schemas/A/properties/b` pointer holds one.
+  `RefTo("other.json")` is the component name `other.json`.
+
+A `#` pointer that is not a component path (`#/definitions/X`) keeps the name
+refusal, or, inside opaque bytes, `Verify`'s unresolved report.
 
 `RawFragment` conversion rule: a fragment made only of keywords the IR models
 parses into a typed node; any standard-but-untyped keyword (`if`,
@@ -299,7 +328,9 @@ var ErrInvalidComponentName error
   registration runs, exported so a `Reflector` (and `reflectortest`) can check output before
   handing it to assembly.
 - `Verify` reports **every** unresolved `$ref` at once. A ref resolves when it
-  names a registered entry or an `ExternalRefs` whitelist member. The walk
+  names a registered entry or an `ExternalRefs` whitelist member, a component
+  name of the same document; a `$ref` into another document never reaches
+  `Verify`, it is refused earlier (see "References into another document"). The walk
   covers all typed sub-schemas plus the refs at schema positions of opaque
   bytes: the JSON Schema 2020-12 applicators and the draft-7 `definitions`,
   `dependencies`, `additionalItems` and array `items`. A `$ref` inside data

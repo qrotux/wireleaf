@@ -44,6 +44,10 @@ func Refs(v any) []string {
 	return out
 }
 
+// External reports whether ref points into another document: anything but a
+// fragment of the same document, which is empty or starts with "#".
+func External(ref string) bool { return ref != "" && ref[0] != '#' }
+
 func schema(v any, f func(string) string) any {
 	m, ok := v.(map[string]any)
 	if !ok {

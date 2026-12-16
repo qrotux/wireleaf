@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/qrotux/wireleaf/internal/schemaref"
 )
 
 // ---------------------------------------------------------------------------
@@ -381,6 +383,9 @@ func assignKeyword(n *IRNode, key string, v any) error {
 		s, ok := v.(string)
 		if !ok {
 			return mistyped(key, "string", v)
+		}
+		if schemaref.External(s) {
+			return externalRefErr("fragment", s)
 		}
 		n.Ref = strings.TrimPrefix(s, RefPrefix)
 		return nil

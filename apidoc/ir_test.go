@@ -466,13 +466,9 @@ func TestIROpaque(t *testing.T) {
 		}
 	})
 
-	t.Run("external ref kept verbatim", func(t *testing.T) {
-		n, err := newOpaque(json.RawMessage(`{"$ref":"https://example.com/s.json"}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(n.opaqueRefs, []string{"https://example.com/s.json"}) {
-			t.Fatalf("got %+v", n.opaqueRefs)
+	t.Run("external ref refused", func(t *testing.T) {
+		if _, err := newOpaque(json.RawMessage(`{"$ref":"https://example.com/s.json"}`)); err == nil {
+			t.Fatal("a $ref into another document must be refused")
 		}
 	})
 
