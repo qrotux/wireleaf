@@ -939,8 +939,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   element of an array held by value. `wfhuma.Register` panics on a struct `T`
   written another way there (only `(*T).MarshalText`: its fields, not its
   text), acknowledged or not; declare `Body *T`, hold map values as `*T` or
-  array elements as `*T` (a map may instead be held by a named struct type as
-  the body), with `T` acknowledged in `Reflector.Marshalers`, or give the
+  array elements as `*T` (a map of a `T` with a pointer text write method may
+  instead be held by a named struct type as the body), with `T` acknowledged in `Reflector.Marshalers`, or give the
   method a value receiver. The check follows pointers and slices, whose
   elements are addressable, so `Body []T` is not refused while
   `Body []map[string]T` is, and it stops at a map, a slice or an array with its
@@ -956,8 +956,10 @@ Known, deliberate limits — read these before porting an existing huma service.
   an unnamed map type (`map[string]T`) whose value type `T` holds by value a
   value with a pointer-receiver write method documents its values as `$ref T`,
   the form `T` has where it is addressable, while `encoding/json` writes that
-  value from its fields. Name the body type, a struct holding the map, whose
-  map value is described as `encoding/json` writes it, or use `map[K]*T`; see
+  value from its fields. Use `map[K]*T`, or, for a text write method, name the
+  body type, a struct holding the map, whose map value is described as
+  `encoding/json` writes it (a JSON write method keeps its shared component
+  there); see
   [`docs/adapters-huma.md` → The Registry bridge](docs/adapters-huma.md#the-registry-bridge-registrygo).
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a

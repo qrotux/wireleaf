@@ -1125,6 +1125,83 @@ func TestResponseBodyCheckWalksPointersAndSlices(t *testing.T) {
 	}
 }
 
+// BodyValJSON and BodyValText write through value receivers; BodyPtrTextHold
+// is a named body holding pointer-text map values.
+type (
+	BodyValJSON     struct{ X int }
+	BodyValText     struct{ X int }
+	BodyPtrTextHold struct {
+		V map[string]BodyPtrTextObj `json:"v"`
+	}
+)
+
+func (BodyValJSON) MarshalJSON() ([]byte, error) { return []byte(`"v"`), nil }
+func (BodyValText) MarshalText() ([]byte, error) { return []byte("v"), nil }
+
+// writerFixAPI is ptrCodecAPI with BodyValJSON acknowledged too, and the JSON
+// writers' components describing their method's string, as a Set delta would.
+func writerFixAPI(t *testing.T) (*API, humatest.TestAPI) {
+	t.Helper()
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyPtrTextObj](): true, reflect.TypeFor[BodyPtrJSONRT](): true, reflect.TypeFor[BodyValJSON](): true}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(&reflector.Reflector{Marshalers: acks})))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	c := a.huma.OpenAPI().Components.Schemas.(*Registry).Components()
+	for _, typ := range []reflect.Type{reflect.TypeFor[BodyPtrJSONRT](), reflect.TypeFor[BodyValJSON]()} {
+		c.Add(typ.Name(), apidoc.RawFragment(map[string]any{"type": "string"}))
+		c.RegisterType(typ, typ.Name())
+	}
+	return a, h
+}
+
+// TestResponseBodyPanicFixesByWriter pins that the response-body panic offers
+// a named struct holding the map only for a pointer text writer: the reflector
+// writes such a map value from its fields, while it describes a JSON writer's
+// map value by the component every reach shares, which describes the method's
+// bytes. Each fix offered is served with a schema the wire validates against.
+func TestResponseBodyPanicFixesByWriter(t *testing.T) {
+	const (
+		holder  = "or make the body a named struct type holding the map"
+		jsonFix = "hold it through a pointer in the body (map[K]*BodyPtrJSONRT, [N]*BodyPtrJSONRT), which the reflector describes"
+	)
+	for _, ack := range []bool{false, true} {
+		a, _ := ptrCodecAPI(t, ack)
+		assertPanicsWith(t, holder, func() { registerGet(a, "/t", map[string]BodyPtrTextObj{"k": {}}) })
+		assertPanicsWith(t, jsonFix, func() { registerGet(a, "/j", map[string]BodyPtrJSONRT{"k": {}}) })
+		func() {
+			defer func() {
+				if msg := fmt.Sprint(recover()); strings.Contains(msg, "named struct type") {
+					t.Errorf("the pointer JSON writer's map body panic offers a named holder: %s", msg)
+				}
+			}()
+			registerGet(a, "/j2", map[string]BodyPtrJSONRT{"k": {}})
+		}()
+	}
+	text, jsonW := BodyPtrTextObj{X: 1}, BodyPtrJSONRT{X: 1}
+	for _, c := range []struct {
+		path string
+		reg  func(*API, string)
+		want string
+	}{
+		{"/tp", func(a *API, p string) { registerGet(a, p, &text) }, `"t"`},
+		{"/tm", func(a *API, p string) { registerGet(a, p, map[string]*BodyPtrTextObj{"k": &text}) }, `{"k":"t"}`},
+		{"/ta", func(a *API, p string) { registerGet(a, p, [1]*BodyPtrTextObj{&text}) }, `["t"]`},
+		{"/th", func(a *API, p string) { registerGet(a, p, BodyPtrTextHold{V: map[string]BodyPtrTextObj{"k": text}}) }, `{"v":{"k":{"X":1}}}`},
+		{"/tv", func(a *API, p string) { registerGet(a, p, map[string]BodyValText{"k": {}}) }, `{"k":"v"}`},
+		{"/jp", func(a *API, p string) { registerGet(a, p, &jsonW) }, `"j"`},
+		{"/jm", func(a *API, p string) { registerGet(a, p, map[string]*BodyPtrJSONRT{"k": &jsonW}) }, `{"k":"j"}`},
+		{"/ja", func(a *API, p string) { registerGet(a, p, [1]*BodyPtrJSONRT{&jsonW}) }, `["j"]`},
+		{"/jv", func(a *API, p string) { registerGet(a, p, map[string]BodyValJSON{"k": {}}) }, `{"k":"v"}`},
+	} {
+		// huma serves the document it rendered first, so each is a fresh API.
+		a, h := writerFixAPI(t)
+		c.reg(a, c.path)
+		if _, wire := servedWire(t, h, c.path); wire != c.want {
+			t.Errorf("%s body writes %s, want %s", c.path, wire, c.want)
+		}
+	}
+}
+
 // BodyCycleL and BodyCycleM hold themselves as their own element.
 type (
 	BodyCycleL []BodyCycleL

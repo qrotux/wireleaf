@@ -639,9 +639,12 @@ Contracts and gotchas:
   `wfhuma.Register` panics with
   `adapters/huma: <T> is held by value in the response body <B>, where encoding/json cannot take its address …`,
   whether or not `Reflector.Marshalers` acknowledges `T`. Declare `Body *T`,
-  hold a map value or array element as `*T`, or, for a map, make the body a
+  hold a map value or array element as `*T`, or, for a map whose `T` has a
+  pointer text write method (`MarshalText`, `AppendText`), make the body a
   named struct type holding it; the reflector describes `*T` once `Marshalers`
-  acknowledges `T`. Or give the method a value receiver; a value-receiver
+  acknowledges `T`. A named holder does not fix a pointer JSON write method:
+  its map value is `T`'s component, which a `Set` delta makes the method's
+  bytes, so the panic does not offer it there. Or give the method a value receiver; a value-receiver
   `MarshalJSON` still needs that acknowledgement. The check reads `T`'s own
   methods only, so a by-value field of `T` with a pointer write method
   (`T{F PT}`) is still described in its addressable form while
@@ -663,9 +666,10 @@ Contracts and gotchas:
   addressable. When a value `T` holds by value has a pointer-receiver write
   method, `encoding/json` writes it from its fields inside the map's values
   instead, so the document and the validation describe another form than the
-  wire. Name the body type, a struct holding the map, whose map value the
-  reflector describes as `encoding/json` writes it, or use `map[K]*T`, whose
-  values are addressable. A write method on `T` itself makes `Register` panic
+  wire. Use `map[K]*T`, whose values are addressable, or, when that method is
+  a text write method, name the body type, a struct holding the map, whose map
+  value the reflector describes as `encoding/json` writes it; a JSON write
+  method keeps the component every reach shares there. A write method on `T` itself makes `Register` panic
   (see above).
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain

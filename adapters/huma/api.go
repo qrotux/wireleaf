@@ -393,7 +393,8 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 	if _, ok := b.substituteOf(t); ok {
 		return
 	}
-	if c := jsonshape.CodecOf(t); c.Writer(false) == c.Writer(true) {
+	c := jsonshape.CodecOf(t)
+	if c.Writer(false) == c.Writer(true) {
 		return
 	}
 	name := typeName(t)
@@ -401,7 +402,14 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 	if t != f.Type {
 		fix = fmt.Sprintf("hold it through a pointer in the body ([N]*%[1]s)", name)
 		if inMap {
-			fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", name)
+			fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s)", name)
+		}
+		// A named holder's map value is written from its fields, which the
+		// reflector describes there only for a text writer: a JSON writer's
+		// value takes the component every reach shares, which a Set delta
+		// makes the method's bytes.
+		if inMap && c.Writer(true) == jsonshape.TextWriter {
+			fix += ", or make the body a named struct type holding the map"
 		}
 	}
 	panic(fmt.Sprintf("adapters/huma: %v is held by value in the response body %v, where encoding/json cannot take its address "+
