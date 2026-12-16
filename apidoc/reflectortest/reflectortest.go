@@ -17,8 +17,8 @@
 //
 //   - A pointer field without omitempty is PRESENT and may be NULL: a scalar
 //     widens to {"type":["T","null"]}, a struct reference becomes
-//     anyOf[$ref,{"type":"null"}] — never a $ref carrying a null type of its
-//     own, never a "nullable" keyword.
+//     anyOf[$ref, null arm] in the IR (the arm serializes with "enum":[null]),
+//     never a $ref carrying a null type of its own, never a "nullable" keyword.
 //   - A slice or map field without an omit option is PRESENT and may be NULL
 //     ({"type":["array","null"]}, {"type":["object","null"]}, a []byte
 //     {"type":["string","null"]}), as encoding/json writes a nil one.
@@ -910,7 +910,8 @@ func resolve(got map[string]*apidoc.IRNode, n *apidoc.IRNode) *apidoc.IRNode {
 }
 
 // isCanonicalNullableRef reports whether n is exactly anyOf[$ref name,
-// {"type":"null"}] — the ONE encoding of a nullable component reference.
+// {"type":"null"}] in the IR, the ONE encoding of a nullable component reference.
+// The arm serializes with "enum":[null].
 func isCanonicalNullableRef(n *apidoc.IRNode, name string) bool {
 	if n == nil || n.Kind != apidoc.KindCombinator || len(n.AnyOf) != 2 {
 		return false

@@ -539,8 +539,9 @@ has another reach is checked in both forms.
   keeps that whitespace in a value (`enum:"a,b "` on a `string` gives
   `["a","b "]`).
   An array or object node takes only the JSON array form (`enum:"[[1,2]]"` on
-  `[]int`); its error on a comma list points to the key that reaches its
-  elements (`items.enum`, `additionalProperties.enum`, `items.items.enum`
+  `[]int`); its error on a comma list, or on a JSON array whose every value the
+  elements read (`enum:"[1,2]"` on `[]int`), points to the key that reaches
+  its elements (`items.enum`, `additionalProperties.enum`, `items.items.enum`
   under `items.`) when they read the refused part. A pointer adds null to the values, so `*int`
   with `enum:"1,2"` is
   `{"type":["integer","null"],"enum":[1,2,null],"format":"int64"}`, and

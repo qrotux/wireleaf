@@ -703,7 +703,9 @@ key), preserves property declaration order, and writes opaque nodes byte-exact
 emits as a bare string; an object with zero properties omits `properties`
 entirely (`{"type":"object"}` round-trips to itself). Values are encoded
 without HTML escaping — see the `SetEscapeHTML(false)` caveat for anything
-that re-encodes the produced bytes.
+that re-encodes the produced bytes. A node typed exactly `["null"]` with no
+`enum` is written with `"enum":[null]` while the IR keeps `Types: ["null"]`;
+an opaque fragment is written verbatim.
 
 ## Subpackages
 

@@ -928,9 +928,9 @@ Known, deliberate limits — read these before porting an existing huma service.
   reflection error under the tag; such a type is named through `overrides` or a
   `Components` binding instead.
 - **Null arms are documented as `{"type":"null","enum":[null]}`**, in apidoc and
-  huma output alike. It is an equivalent form of `{"type":"null"}` — the set of
-  admitted values is unchanged — and it is there because huma's validator has no
-  `"null"` type case: without the enum the arm would match *any* value and every
+  huma output alike (an opaque fragment is written as given). It is an
+  equivalent form of `{"type":"null"}`, since the set of admitted values is
+  unchanged, and it is there because huma's validator has no `"null"` type case: without the enum the arm would match *any* value and every
   nullable reference in the document would go unenforced at runtime.
 
 Parallel edge loading preserves output bytes and error precedence when

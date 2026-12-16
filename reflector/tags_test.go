@@ -902,6 +902,9 @@ type (
 	ntFieldNumber struct {
 		V ntNull `json:"v" default:"5"`
 	}
+	ntFieldMaxLen struct {
+		V ntNull `json:"v" maxLength:"3"`
+	}
 	ntFieldPtr struct {
 		V *ntNull `json:"v"`
 	}
@@ -949,6 +952,8 @@ func TestNullOnlyField(t *testing.T) {
 			`{"ntFieldExample":{"type":"object","properties":{"v":{"type":"null","enum":[null],"examples":[null]}},"required":["v"]}}`, false},
 		{"default number", roots(reflect.TypeFor[ntFieldNumber]()),
 			"reflector: ntFieldNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
+		{"constraint keyword", roots(reflect.TypeFor[ntFieldMaxLen]()),
+			`{"ntFieldMaxLen":{"type":"object","properties":{"v":{"type":"null","enum":[null],"maxLength":3}},"required":["v"]}}`, false},
 		// The pointer's null is the node's own, and omitempty never omits a
 		// struct, so both stay required.
 		{"pointer", roots(reflect.TypeFor[ntFieldPtr]()),

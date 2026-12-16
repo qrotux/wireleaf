@@ -38,6 +38,8 @@ type NullabilitySub struct {
 //	promoted      -> VerdictOptional:     VerdictPlain, promoted through the embedded *NullabilityBase
 //	promotedNull  -> VerdictOptionalNull: VerdictNull, promoted likewise: NOT required, {"type":["string","null"]}
 //
+// The anyOf null arm is {"type":"null"} in the IR and serializes with "enum":[null].
+//
 // The expectations are not hard-coded in the suite: checkNullability calls
 // apidoc.DefaultNullability on these very fields, so the harness and the policy
 // cannot drift apart.
