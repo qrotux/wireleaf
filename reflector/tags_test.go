@@ -130,9 +130,9 @@ type (
 	}
 )
 
-// TestTagDialectErrors pins the baseline's wording for a tag it cannot read:
-// the whole message names the reflected root, and a value tag's on a node
-// with no type names the path from it.
+// TestTagDialectErrors pins the wording for a tag the dialect cannot read: a
+// keyword or value that does not parse is refused at the field's path, and an
+// examples tag that is no JSON names the reflected root and the field.
 func TestTagDialectErrors(t *testing.T) {
 	var junk []any
 	examplesErr := json.Unmarshal([]byte("[1"), &junk)
@@ -142,16 +142,16 @@ func TestTagDialectErrors(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[tdBadNumber](), `reflector: reflecting reflector_test.tdBadNumber: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
-		{reflect.TypeFor[tdBadBool](), `reflector: reflecting reflector_test.tdBadBool: failed to parse bool value maybe in tag readOnly: strconv.ParseBool: parsing "maybe": invalid syntax`},
+		{reflect.TypeFor[tdBadNumber](), `reflector: tdBadNumber.v: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
+		{reflect.TypeFor[tdBadBool](), `reflector: tdBadBool.v: failed to parse bool value maybe in tag readOnly: strconv.ParseBool: parsing "maybe": invalid syntax`},
 		{reflect.TypeFor[tdBadExamples](), `reflector: reflecting reflector_test.tdBadExamples: failed to parse examples in field V: ` + examplesErr.Error()},
-		{reflect.TypeFor[tdBadItems](), `reflector: reflecting reflector_test.tdBadItems: failed to parse float value x in tag items.minimum: strconv.ParseFloat: parsing "x": invalid syntax`},
+		{reflect.TypeFor[tdBadItems](), `reflector: tdBadItems.v: failed to parse float value x in tag items.minimum: strconv.ParseFloat: parsing "x": invalid syntax`},
 		{reflect.TypeFor[tdDocConflict](), `reflector: reflecting reflector_test.tdDocConflict: reflector: v: doc and description tags disagree ("a" vs "b")`},
 		{reflect.TypeFor[tdBlankBad](), `reflector: reflecting reflector_test.tdBlankBad: failed to parse bool value nope in tag additionalProperties: strconv.ParseBool: parsing "nope": invalid syntax`},
-		{reflect.TypeFor[tdHolder](), `reflector: reflecting reflector_test.tdHolder: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
+		{reflect.TypeFor[tdHolder](), `reflector: tdBadNumber.v: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
 		// A value no JSON type of the node reads is named by that type.
 		{reflect.TypeFor[tdDefaultHolder](), `reflector: tdBadDefault.v: tag default value "x" is not an array, the JSON type the field is written as`},
-		{reflect.TypeFor[tdAnyDefaultHolder](), `reflector: reflecting reflector_test.tdAnyDefaultHolder: l.[].y.V: parsing default as JSON: ` + defaultErr.Error()},
+		{reflect.TypeFor[tdAnyDefaultHolder](), `reflector: tdAnyDefault.v: parsing default as JSON: ` + defaultErr.Error()},
 	} {
 		_, err := reflectWith(t, nil, c.root)
 		if err == nil || err.Error() != c.want {
@@ -760,9 +760,10 @@ func TestElementValueTags(t *testing.T) {
 			prop("evDeepLevels", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","default":1}}`), false},
 		{"items default the inline element refuses", roots(reflect.TypeFor[evDeepLevelsText]()),
 			`reflector: evDeepLevelsText.v: tag items.default value "x" is not an integer, the JSON type the field is written as`, true},
-		// The dialect's parse errors name the element on the trail.
+		// A value that is no JSON is refused at the field; examples that are
+		// no JSON name the element on the trail.
 		{"items default on an element with no type", roots(reflect.TypeFor[evAnyDefault]()),
-			"reflector: reflecting reflector_test.evAnyDefault: v.[]: parsing items.default as JSON: invalid character 'x' looking for beginning of value", true},
+			"reflector: evAnyDefault.v: parsing items.default as JSON: invalid character 'x' looking for beginning of value", true},
 		{"items examples that are no JSON", roots(reflect.TypeFor[evBadExamples]()),
 			"reflector: reflecting reflector_test.evBadExamples: failed to parse items.examples in field v.[]: unexpected end of JSON input", true},
 		{"items default on a string", roots(reflect.TypeFor[evNoItems]()),

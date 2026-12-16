@@ -305,6 +305,12 @@ type ParamTagsNamedInput struct {
 	Loose int8 `query:"x" maximum:"1000"`
 }
 
+// ParamTagsParseInput is a named input struct whose parameter tag the
+// reflector cannot parse.
+type ParamTagsParseInput struct {
+	Limit int `query:"limit" maxLength:"abc"`
+}
+
 // ParamTagsCodecInput is a named input struct whose bound parameter type needs
 // the marshaler acknowledgement once it carries a tag.
 type ParamTagsCodecInput struct {
@@ -328,6 +334,16 @@ func TestParamTagsPanicText(t *testing.T) {
 	const want = "adapters/huma: parameter x (field Loose of huma.ParamTagsNamedInput): tag maximum value 1000 is out of range for int8"
 	if got != want {
 		t.Fatalf("panic = %q, want %q", got, want)
+	}
+
+	a, _ = paramTagAPI(t)
+	got = panicText(a, func(a *API) {
+		Register(a, humav2.Operation{OperationID: "get-limit", Method: http.MethodGet, Path: "/limit"},
+			func(context.Context, *ParamTagsParseInput) (*struct{}, error) { return nil, nil })
+	})
+	const wantParse = `adapters/huma: parameter limit (field Limit of huma.ParamTagsParseInput): failed to parse int value abc in tag maxLength: strconv.ParseInt: parsing "abc": invalid syntax`
+	if got != wantParse {
+		t.Fatalf("panic = %q, want %q", got, wantParse)
 	}
 
 	a, _ = paramTagAPI(t)

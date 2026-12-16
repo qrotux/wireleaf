@@ -38,7 +38,13 @@ type (
 	peDoc struct {
 		A string `json:"a" doc:"one" description:"two"`
 	}
-	peScalar int
+	peScalar   int
+	peParseInt struct {
+		V int `json:"v" maxLength:"abc"`
+	}
+	peParseJSON struct {
+		V any `json:"v" default:"x"`
+	}
 )
 
 func (pePanic) Enum() []any { panic("no values") }
@@ -79,6 +85,10 @@ func TestPathError(t *testing.T) {
 		// location of its own.
 		{"doc and description", reflect.TypeFor[peDoc](), "a",
 			`doc and description tags disagree ("one" vs "two")`, nil},
+		{"tag that does not parse", reflect.TypeFor[peParseInt](), "peParseInt.v",
+			`failed to parse int value abc in tag maxLength: strconv.ParseInt: parsing "abc": invalid syntax`, nil},
+		{"tag that is no JSON", reflect.TypeFor[peParseJSON](), "peParseJSON.v",
+			"parsing default as JSON: invalid character 'x' looking for beginning of value", nil},
 		{"non-struct root", reflect.TypeFor[peScalar](), "reflector_test.peScalar",
 			"only struct types can be reflected into components", nil},
 	} {

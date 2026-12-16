@@ -166,7 +166,7 @@ func (w *walker) applyTags(n *apidoc.IRNode, types []string, t reflect.Type, tag
 		}
 	}
 	if len(errs) > 0 {
-		return nil, c, w.dialectErr(errors.New(strings.Join(errs, ", ")))
+		return nil, c, pathErrorf(path, "%s", strings.Join(errs, ", "))
 	}
 	if err := w.checkKeys(n, types, tag, prefix, path); err != nil {
 		return nil, c, err
@@ -280,13 +280,13 @@ func (w *walker) typeHint(n *apidoc.IRNode, t reflect.Type) []string {
 // inlineValue reads a default, const or example tag as swaggest's
 // checkInlineValue does: by the first JSON type of n that parses it, else as
 // JSON, else as a bracketed list of strings for an array of strings. A text
-// that none of n's types reads is refused at path; on a node with no type it
-// is the dialect's error, under field's path when field is set; a number
-// beyond float64 is out of range for t's float kind. A JSON null is a value
-// of another type on a typed node unless nullable, the field's verdict,
-// admits null; where null is admitted, a node with no type included, an
-// example takes it and a default or const is refused.
-func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, key, field, path string, nullable bool) (any, bool, error) {
+// that none of n's types reads is refused at path, on a node with no type
+// with the JSON parse error; a number beyond float64 is out of range for t's
+// float kind. A JSON null is a value of another type on a typed node unless
+// nullable, the field's verdict, admits null; where null is admitted, a node
+// with no type included, an example takes it and a default or const is
+// refused.
+func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, key, path string, nullable bool) (any, bool, error) {
 	raw, ok := tag.Lookup(key)
 	if !ok {
 		return nil, false, nil
@@ -362,11 +362,7 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 		}
 		return nil, false, notOfType(path, key, strconv.Quote(raw), checked)
 	}
-	err = fmt.Errorf("parsing %s as JSON: %w", key, err)
-	if field != "" {
-		err = fmt.Errorf("%s: %w", w.trailPath(field), err)
-	}
-	return nil, false, w.dialectErr(err)
+	return nil, false, pathErrorf(path, "parsing %s as JSON: %w", key, err)
 }
 
 // enumValues reads the enum tag key by types, the JSON types of the node n: a
@@ -581,7 +577,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	types := w.typeHint(n, f.Type)
 	t := apidoc.DerefType(f.Type)
 	var none conversion
-	v, ok, err := w.inlineValue(n, types, t, f.Tag, "default", f.Name, path, nullable)
+	v, ok, err := w.inlineValue(n, types, t, f.Tag, "default", path, nullable)
 	if err != nil {
 		return nil, none, err
 	}
@@ -594,7 +590,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 		}
 	}
 	set := map[string]any{}
-	if v, ok, err = w.inlineValue(n, types, t, f.Tag, "const", "", path, nullable); err != nil {
+	if v, ok, err = w.inlineValue(n, types, t, f.Tag, "const", path, nullable); err != nil {
 		return nil, none, err
 	} else if ok {
 		if err = checkValue(types, t, "const", v, f.Tag.Get("const"), path); err != nil {
@@ -688,7 +684,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	if encode == nil {
 		encode = func(v any) any { return v }
 	}
-	v, ok, err := w.inlineValue(n, types, t, tag, prefix+"example", field, path, nullable)
+	v, ok, err := w.inlineValue(n, types, t, tag, prefix+"example", path, nullable)
 	if err != nil {
 		return nil, err
 	}
@@ -709,7 +705,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	}
 	var parsed any
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		// An element's field is its trail step, named as inlineValue names it.
+		// An element's field is its trail step from the reflected root.
 		if prefix != "" {
 			field = w.trailPath(field)
 		}
@@ -735,8 +731,8 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 // elementTags applies a field's prefixed tags to the element node n of type
 // et, as swaggest does for an element that is not a reference, in a field's
 // order with doc after the examples, and et's own enum, also where no field's
-// tags reach. step names the element on the trail in the dialect's parse
-// errors. nullable is whether the element admits null, which a value tag may
+// tags reach. step names the element on the trail in the dialect's examples
+// parse error. nullable is whether the element admits null, which a value tag may
 // then hold.
 func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path, step string, val reflect.Value, nullable bool) (*apidoc.IRNode, error) {
 	if s != nil {
@@ -761,7 +757,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		t := apidoc.DerefType(et)
 		set := map[string]any{}
 		for _, k := range []string{"default", "const"} {
-			v, ok, err := w.inlineValue(n, n.Types, t, tag, pre+k, step, site, nullable)
+			v, ok, err := w.inlineValue(n, n.Types, t, tag, pre+k, site, nullable)
 			if err != nil {
 				return nil, err
 			}
@@ -879,11 +875,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	n := &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}}
 	set := map[string]any{}
 	for _, key := range []string{"default", "const"} {
-		field := ""
-		if key == "default" {
-			field = f.Name
-		}
-		v, ok, err := w.inlineValue(kind, kind.Types, t, f.Tag, key, field, path, nullable)
+		v, ok, err := w.inlineValue(kind, kind.Types, t, f.Tag, key, path, nullable)
 		if err != nil {
 			return nil, none, err
 		}
