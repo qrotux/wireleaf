@@ -1157,7 +1157,7 @@ func writerFixAPI(t *testing.T) (*API, humatest.TestAPI) {
 
 // TestResponseBodyPanicFixesByWriter pins that the response-body panic offers
 // a named struct holding the map only for a pointer text writer: the reflector
-// writes such a map value from its fields, while it describes a JSON writer's
+// describes such a map value from its fields, while it describes a JSON writer's
 // map value by the component every reach shares, which describes the method's
 // bytes. Each fix offered is served with a schema the wire validates against.
 func TestResponseBodyPanicFixesByWriter(t *testing.T) {

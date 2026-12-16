@@ -88,13 +88,9 @@ func postCodecContainer[B any](t *testing.T, path, body string) (string, B) {
 }
 
 // TestCodecContainerBody pins that a slice, array or map with its own write
-// method is described as encoding/json writes it at each position of a
-// response: a JSON writer visible there is checked by the reflector, refused
-// unless acknowledged and then described by its Go shape, a visible text
-// writer is the string it writes, and neither admits null by value; a
-// pointer-receiver writer counts only where the value is addressable, and
-// elsewhere the container is its Go shape with the null rule. A request body
-// with no read method is read as its kind whatever it writes, null included.
+// method is described by the writer encoding/json calls at each position of a
+// response, an unacknowledged JSON writer refused. A request body with no read
+// method is read as its kind whatever it writes, null included.
 func TestCodecContainerBody(t *testing.T) {
 	const (
 		list    = `{"items":` + int64Rule + `,"type":"array"}`

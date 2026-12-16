@@ -851,113 +851,109 @@ Known, deliberate limits — read these before porting an existing huma service.
   `NewConfig` does not accept them.
 - **Non-struct top-level bodies** (`[]T` and friends) are generated as huma's
   own `SchemaFromType` generates them, with every slice, array and map built by
-  the bridge so each element is met at its position, and with wireleaf's null:
-  a slice, map or `[]byte` without a write method `encoding/json` calls there admits null, a
-  fixed-length array only through a pointer, and an element admits null where the
-  reflector's does (a pointer, an interface, such a slice or map), at the top
-  level and at every depth, as for a struct field of the same type. huma's `DefaultArrayNullable` is inert for
-  them and for a substitute's `As`, whose null comes from its key; a
-  `SchemaProvider` type keeps huma's answer. A request parameter (query, path,
-  header, cookie) of the same type admits no null at its top level:
-  `NewConfig`'s filing hook removes it, because a parameter value cannot be
-  JSON null. An integer kind there, a parameter included, gets the reflector's
-  `format` and range (`int8` is `format: int8`, `-128`…`127`; `uint` and
-  `uint64` are `format: uint64`, `minimum: 0`), not huma's `int32`/`int64`, so
-  huma answers an out-of-range value with a 422 at its location, where it
-  would otherwise wrap a parameter (`?q=200` reaching an `int8` as `-56`); a
-  field tag still replaces it, and an unmarshal-only codec, `SchemaProvider` or
-  `SchemaTransformer` type keeps huma's answer, except an unmarshal-only codec
-  in the bodies of an operation `wfhuma.Register` registers (below). A
-  fixed-length array `[N]T` has `minItems` and `maxItems` `N` there as in a
-  component, and a `[N]byte` is that array of integers, not huma's base64
-  string; a scalar, byte type, slice, array or map with `MarshalText`, or
-  `AppendText` on Go 1.27's default `encoding/json`, is a plain string there,
-  and one with `MarshalJSON`, or `MarshalJSONTo` on that default, is the shape
-  of the same type without the method, with the integer rule, once the
-  reflector accepts it and panics at registration otherwise, and a slice, array
-  or map written so admits null only behind a pointer; a slice of a byte kind
-  whose element writes itself is an array of that element, whatever read
-  methods the slice has.
-  As in the reflector, a pointer-receiver method counts only where
-  `encoding/json` can take the value's address (a slice element, a value behind
-  a pointer, an array element where its array can), never in a top-level
-  response body or a map value. The request body of an operation
-  `wfhuma.Register` registers, which huma decodes into an addressable field, is
-  addressable at every depth, map values included, and a scalar or byte type
-  there is what `encoding/json` reads: a string through `UnmarshalText` alone,
-  its kind without a read method, and with a JSON read method, which
-  `encoding/json` calls ahead of `UnmarshalText`, the write rule above, so its
-  kind when it has no write method, a slice, array, map or `[N]byte` included;
-  every slice and map there admits null, which `encoding/json` reads into it
-  whatever its methods, and a byte slice not read as text, `[]byte` included,
-  is `anyOf` the array of its elements and the base64 string, both of which
-  `encoding/json` reads into it;
-  one type as both the request and the response body gets each form in its own
-  schema, and a request body registered through `humav2.Register` directly is
-  described as a response body is. On huma's own path in the response body of
-  an operation `wfhuma.Register` registers, a type with no write method
-  `encoding/json` calls there is the kind it writes, not huma's string for its
-  `UnmarshalText`; through `humav2.Register` directly, whose side the bridge
-  cannot tell, a type with read methods only keeps huma's string. A parameter
-  keeps its kind with the integer rule whatever its methods, because huma
-  parses it by kind, and an `http.Cookie` parameter is the string huma
-  parses it from: the bridge recognises one by
-  the empty name hint huma builds its schema with, so a direct `Registry.Schema`
-  call with an empty hint is treated as a parameter, as is the data of an
-  `sse` event registered under the empty name, while a response header
-  and a multipart form field, which huma asks for under a name hint, get the
-  body rule in the document though huma handles them by kind (see
-  `docs/adapters-huma.md`). huma
-  reads no array query parameter at request time (it answers 422
-  `unsupported param type`), so such a parameter shows only in the document.
-  `wfhuma.Register` runs each parameter field's tags through the reflector's
-  tag check and panics at registration with its error (`default:"300"` on an
-  `int8`, `maxItems:"5"` on a `[3]int`). For an operation registered through
-  `humav2.Register` directly,
-  `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` runs
-  the same check and returns the error; without it huma applies those tags
+  the bridge so each element is met at its position, and with wireleaf's null: a
+  slice, map or `[]byte` without a write method `encoding/json` calls there
+  admits null, a fixed-length array only through a pointer, and an element
+  admits null where the reflector's does (a pointer, an interface, such a slice
+  or map), at the top level and at every depth, as for a struct field of the
+  same type. huma's `DefaultArrayNullable` is inert for them and for a
+  substitute's `As`, whose null comes from its key; a `SchemaProvider` type
+  keeps huma's answer. A request parameter (query, path, header, cookie) of the
+  same type admits no null at its top level: `NewConfig`'s filing hook removes
+  it, because a parameter value cannot be JSON null. An integer kind there, a
+  parameter included, gets the reflector's `format` and range (`int8` is
+  `format: int8`, `-128`…`127`; `uint` and `uint64` are `format: uint64`,
+  `minimum: 0`), not huma's `int32`/`int64`, so huma answers an out-of-range
+  value with a 422 at its location, where it would otherwise wrap a parameter
+  (`?q=200` reaching an `int8` as `-56`); a field tag still replaces it, and an
+  unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps
+  huma's answer, except an unmarshal-only codec in the bodies of an operation
+  `wfhuma.Register` registers (below). A fixed-length array `[N]T` has
+  `minItems` and `maxItems` `N` there as in a component, and a `[N]byte` is that
+  array of integers, not huma's base64 string; a scalar, byte type, slice, array
+  or map with `MarshalText`, or `AppendText` on Go 1.27's default
+  `encoding/json`, is a plain string there, and one with `MarshalJSON`, or
+  `MarshalJSONTo` on that default, is the shape of the same type without the
+  method, with the integer rule, once the reflector accepts it and panics at
+  registration otherwise, and a slice, array or map written so admits null only
+  behind a pointer; a slice of a byte kind whose element writes itself is an
+  array of that element, whatever read methods the slice has. As in the
+  reflector, a pointer-receiver method counts only where `encoding/json` can
+  take the value's address (a slice element, a value behind a pointer, an array
+  element where its array can), never in a top-level response body or a map
+  value. The request body of an operation `wfhuma.Register` registers, which
+  huma decodes into an addressable field, is addressable at every depth, map
+  values included, and a scalar or byte type there is what `encoding/json`
+  reads: a string through `UnmarshalText` alone, its kind without a read method,
+  and with a JSON read method, which `encoding/json` calls ahead of
+  `UnmarshalText`, the write rule above, so its kind when it has no write
+  method, a slice, array, map or `[N]byte` included; every slice and map there
+  admits null, which `encoding/json` reads into it whatever its methods (a JSON
+  read method is assumed to read null as the plain type does), and a byte slice
+  not read as text, `[]byte` included, is `anyOf` the array of its elements and
+  the base64 string, both of which `encoding/json` reads into it; one type as
+  both the request and the response body gets each form in its own schema, and a
+  request body registered through `humav2.Register` directly is described as a
+  response body is. On huma's own path in the response body of an operation
+  `wfhuma.Register` registers, a type with no write method `encoding/json` calls
+  there is the kind it writes, not huma's string for its `UnmarshalText`;
+  through `humav2.Register` directly, whose side the bridge cannot tell, a type
+  with read methods only keeps huma's string. A parameter keeps its kind with
+  the integer rule whatever its methods, because huma parses it by kind, and an
+  `http.Cookie` parameter is the string huma parses it from: the bridge
+  recognises one by the empty name hint huma builds its schema with, so a direct
+  `Registry.Schema` call with an empty hint is treated as a parameter, as is the
+  data of an `sse` event registered under the empty name, while a response
+  header and a multipart form field, which huma asks for under a name hint, get
+  the body rule in the document though huma handles them by kind (see
+  `docs/adapters-huma.md`). huma reads no array query parameter at request time
+  (it answers 422 `unsupported param type`), so such a parameter shows only in
+  the document. `wfhuma.Register` runs each parameter field's tags through the
+  reflector's tag check and panics at registration with its error
+  (`default:"300"` on an `int8`, `maxItems:"5"` on a `[3]int`). For an operation
+  registered through `humav2.Register` directly,
+  `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` runs the
+  same check and returns the error; without it huma applies those tags
   unchecked. huma applies tags unchecked elsewhere on its own path: a `Body`
   field's own tags, a response header and a multipart form field (see
   `docs/adapters-huma.md`).
-- **A body that holds itself through containers alone panics, except where
-  the reflector describes it.** A slice, array, map or pointer type whose
-  elements reach the same type again with no struct between (`type L []L`,
-  `type S []*S`) panics at registration; wrap the recursive part in a named
-  struct type (`type T struct{ Items []T }`) or use a named struct as the
-  recursive element. In a request body, and in any body registered through
-  `humav2.Register`, it panics as the body or as any exported field of a
-  struct the body reaches, `json:"-"` included, because huma's own walk of a
-  request's input type never ends on it. With the bridge registry,
-  `wfhuma.Register` applies this rule to the whole input type before calling
-  huma, so a field that is neither the body nor a parameter
-  (`struct{ X L; Body int }`) panics too, naming the field; through
-  `humav2.Register` directly huma hangs on such a field before it asks the
-  bridge anything, so that path cannot be protected. A self-holding output
-  field other than `Body` and `Status`, which huma's search for response
-  headers never leaves, is refused, and left unprotected through
-  `humav2.Register`, the same way. In the response body of an operation
-  `wfhuma.Register` registers, a named slice, array or map on such a cycle is
-  described by the component the reflector defines for it, whose `$ref` ends
-  the recursion, and struct fields are left to the reflector, which describes
-  them with a component that refers to itself. It panics there only where
-  nothing describes it: a pointer cycle (`type P *P`), a container whose
-  write method needs a pointer met by value, a `SchemaTransformer`, or a
-  component name the set binds to another type or gives another schema (see
-  `docs/adapters-huma.md`).
+- **A body that holds itself through containers alone panics, except where the
+  reflector describes it.** A slice, array, map or pointer type whose elements
+  reach the same type again with no struct between (`type L []L`, `type S []*S`)
+  panics at registration; wrap the recursive part in a named struct type
+  (`type T struct{ Items []T }`) or use a named struct as the recursive element.
+  In a request body, and in any body registered through `humav2.Register`, it
+  panics as the body or as any exported field of a struct the body reaches,
+  `json:"-"` included, because huma's own walk of a request's input type never
+  ends on it. With the bridge registry, `wfhuma.Register` applies this rule to
+  the whole input type before calling huma, so a field that is neither the body
+  nor a parameter (`struct{ X L; Body int }`) panics too, naming the field;
+  through `humav2.Register` directly huma hangs on such a field before it asks
+  the bridge anything, so that path cannot be protected. A self-holding output
+  field other than `Body` and `Status`, which huma's search for response headers
+  never leaves, is refused, and left unprotected through `humav2.Register`, the
+  same way. In the response body of an operation `wfhuma.Register` registers, a
+  named slice, array or map on such a cycle is described by the component the
+  reflector defines for it, whose `$ref` ends the recursion, and struct fields
+  are left to the reflector, which describes them with a component that refers
+  to itself. It panics there only where nothing describes it: a pointer cycle
+  (`type P *P`), a container whose write method needs a pointer met by value, a
+  `SchemaTransformer`, or a component name the set binds to another type or
+  gives another schema (see `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON
   string `encoding/json` would write. A named byte slice type is encoded as
   that string; see `docs/adapters-huma.md`.
-- **A response struct held by value whose write method needs a pointer
-  panics.** huma marshals a copy of the response body, so `encoding/json`
-  never calls a pointer-receiver write method on a `Body T`, a map value or an
-  element of an array held by value. `wfhuma.Register` panics on a struct `T`
-  written another way there (only `(*T).MarshalText`: its fields, not its
-  text), acknowledged or not; declare `Body *T`, hold map values as `*T` or
-  array elements as `*T` (a map of a `T` with a pointer text write method may
-  instead be held by a named struct type as the body), with `T` acknowledged in `Reflector.Marshalers`, or give the
-  method a value receiver. The check follows pointers and slices, whose
+- **A response struct held by value whose write method needs a pointer panics.**
+  huma marshals a copy of the response body, so `encoding/json` never calls a
+  pointer-receiver write method on a `Body T`, a map value or an element of an
+  array held by value. `wfhuma.Register` panics on a struct `T` written another
+  way there (only `(*T).MarshalText`: its fields, not its text), acknowledged or
+  not; declare `Body *T`, hold map values as `*T` or array elements as `*T` (a
+  map of a `T` with a pointer text write method may instead be held by a named
+  struct type as the body), with `T` acknowledged in `Reflector.Marshalers`, or
+  give the method a value receiver. The check follows pointers and slices, whose
   elements are addressable, so `Body []T` is not refused while
   `Body []map[string]T` is, and it stops at a map, a slice or an array with its
   own write method that `encoding/json` calls there. It reads `T`'s own methods
@@ -965,18 +961,18 @@ Known, deliberate limits — read these before porting an existing huma service.
   still described in its addressable form while `encoding/json` writes its
   fields; hold the field as `F *PT` or declare `Body *T`. The reflector cannot
   tell the bridge which fields these are (it describes an acknowledged JSON
-  writer by one schema at every reach); a request body, which huma decodes into an
-  addressable field, is not checked, and `humav2.Register` directly does not
+  writer by one schema at every reach). A request body, which huma decodes into
+  an addressable field, is not checked, and `humav2.Register` directly does not
   check.
-- **An unnamed map body documents its values by their component.** A body of
-  an unnamed map type (`map[string]T`) whose value type `T` holds by value a
-  value with a pointer-receiver write method documents its values as `$ref T`,
-  the form `T` has where it is addressable, while `encoding/json` writes that
-  value from its fields. Use `map[K]*T`, or, for a text write method, name the
-  body type, a struct holding the map, whose map value is described as
+- **An unnamed map body documents its values by their component.** A body of an
+  unnamed map type (`map[string]T`) whose value type `T` holds by value a value
+  with a pointer-receiver write method documents its values as `$ref T`, the
+  form `T` has where it is addressable, while `encoding/json` writes that value
+  from its fields. Use `map[K]*T`, or, for a text write method, name the body
+  type, a struct holding the map, whose map value is described as
   `encoding/json` writes it (a JSON write method keeps its shared component
-  there); see
-  [`docs/adapters-huma.md` → The Registry bridge](docs/adapters-huma.md#the-registry-bridge-registrygo).
+  there); see [`docs/adapters-huma.md` → The Registry
+  bridge](docs/adapters-huma.md#the-registry-bridge-registrygo).
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a
   hand-assembled fragment, some `RegisterType` bindings) is handed to huma as

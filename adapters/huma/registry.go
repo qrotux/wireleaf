@@ -807,15 +807,10 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 	return reflector.Substitute{}, false
 }
 
-// inline is the schema of orig at p on huma's own path: huma's answer, with
-// what encoding/json writes where the two differ. A SchemaProvider or
-// SchemaTransformer type keeps huma's answer. A slice, array or map with a
-// write method visible at p is what positionWriter says, as a scalar is: the
-// string for a text writer, the Go shape for a JSON writer the reflector
-// accepts. Otherwise one huma describes as a string for its UnmarshalText
-// keeps that answer when it has read methods only, unless kindOverText makes
-// it its kind; any other is built here, so its element is met at its own
-// position.
+// inline is huma's schema of orig at p, with what encoding/json writes where
+// the two differ; a container is built here so each element is met at its own
+// position. huma's string for a container's UnmarshalText stays for a
+// parameter, and for read methods only unless kindOverText makes it its kind.
 func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	pt := reflect.PointerTo(t)
