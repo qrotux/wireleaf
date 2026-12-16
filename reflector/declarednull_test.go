@@ -100,20 +100,14 @@ func (nsRefPlain) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"$ref":"#/components/schemas/X","type":"null"}`), nil
 }
 
-// TestNullOnlyEnumBesideRef pins that the null enum spelling next to a $ref
-// stays refused as a structural keyword, while the plain spelling is read as before.
-func TestNullOnlyEnumBesideRef(t *testing.T) {
-	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[nsRefEnum]()}, nil)
-	const want = "$ref combined with a structural keyword is not representable"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("enum spelling: err = %v, want it to contain %q", err, want)
-	}
-
-	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[nsRefPlain]()}, nil)
-	if err != nil {
-		t.Fatalf("plain spelling: %v", err)
-	}
-	if b, _ := json.Marshal(out); string(b) != "{}" {
-		t.Errorf("plain spelling: got %s, want {}", b)
+// TestNullTypeBesideRefIsRefused pins that a null type next to a $ref is
+// refused with the nullable-reference fix, in the enum spelling and the plain one.
+func TestNullTypeBesideRefIsRefused(t *testing.T) {
+	const want = `$ref combined with a structural keyword is not representable: "type"; drop it, or list the $ref and "type" as allOf arms; for a nullable reference write anyOf [{"$ref":...},{"type":"null"}]`
+	for _, root := range []reflect.Type{reflect.TypeFor[nsRefEnum](), reflect.TypeFor[nsRefPlain]()} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%v: err = %v, want it to end with %q", root, err, want)
+		}
 	}
 }

@@ -1001,7 +1001,14 @@ fails with an error naming the keyword for: `$id`, `$schema`, `$comment`,
 Also rejected, with the same philosophy:
 
 - **tuple-form `items`** (an array of schemas) — explicitly not representable;
-- `$ref` combined with any structural keyword (properties, items, enum, arms);
+- `$ref` combined with a structural keyword: `properties`, `items`,
+  `additionalProperties` (its boolean form too), `type`, `enum`, `anyOf`/`oneOf`/`allOf`;
+  the error names the first of them in that order and the fix, listing the `$ref`
+  and the keyword as `allOf` arms (`{"allOf":[{"$ref":"#/definitions/X"},{"type":"object"}]}`);
+  when the `type` lists `"null"` the error also gives the nullable reference,
+  `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since beside a `$ref`
+  the `null` would still have to satisfy the target. Annotations and
+  constraint keywords beside a `$ref` (`description`, `maxLength`) are kept;
 - more than one of `anyOf`/`oneOf`/`allOf` on one schema, and boolean arms;
 - properties on a schema with no struct type to order them by.
 

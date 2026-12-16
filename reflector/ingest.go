@@ -97,8 +97,12 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	var n *apidoc.IRNode
 	switch {
 	case m["$ref"] != nil:
-		if len(props) > 0 || items != nil || len(enum) > 0 || declaresArms(m) {
-			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable")
+		if k := besideRef(m, props, enum); k != "" {
+			hint := ""
+			if k == "type" && slices.Contains(types, "null") {
+				hint = `; for a nullable reference write anyOf [{"$ref":...},{"type":"null"}]`
+			}
+			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable: %q; drop it, or list the $ref and %q as allOf arms%s", k, k, hint)
 		}
 		ref, _ := m["$ref"].(string)
 		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: refName(ref, in)}
@@ -300,6 +304,30 @@ func declaresArms(m map[string]any) bool {
 		}
 	}
 	return false
+}
+
+// besideRef is the first structural keyword set beside a $ref, or "". The
+// IR's reference node carries no types, properties or arms, so each would be
+// dropped; additionalProperties counts in its boolean form too.
+func besideRef(m, props map[string]any, enum []any) string {
+	switch {
+	case len(props) > 0:
+		return "properties"
+	case m["items"] != nil:
+		return "items"
+	case m["additionalProperties"] != nil:
+		return "additionalProperties"
+	case m["type"] != nil:
+		return "type"
+	case len(enum) > 0:
+		return "enum"
+	}
+	for _, k := range []string{"anyOf", "oneOf", "allOf"} {
+		if a, _ := m[k].([]any); len(a) > 0 {
+			return k
+		}
+	}
+	return ""
 }
 
 // ingestArms is an anyOf, oneOf or allOf node.
