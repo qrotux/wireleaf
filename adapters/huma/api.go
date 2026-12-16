@@ -294,7 +294,8 @@ func dropQueryParams(op *humav2.Operation) {
 	op.Parameters = kept
 }
 
-// Register registers op with its decorators on the attached huma API.
+// Register registers op with its decorators on the attached huma API, once
+// the reflector accepts the tags of every parameter field of I.
 func Register[I, O any](a *API, op humav2.Operation, handler func(context.Context, *I) (*O, error), opts ...OpOpt) {
 	if a == nil {
 		panic("adapters/huma: Register on a nil *API")
@@ -303,6 +304,13 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 		panic("adapters/huma: Register before Attach")
 	}
 	a.checkBound(reflect.TypeFor[O]())
+	// huma applies a parameter field's tags after Registry.Schema, which sees
+	// only the type, so they are checked here, before huma serves them.
+	if c := a.huma.OpenAPI().Components; c != nil {
+		if b, ok := c.Schemas.(*Registry); ok {
+			b.checkParams(reflect.TypeFor[I]())
+		}
+	}
 	humav2.Register(a.huma, Op(op, opts...), handler)
 }
 

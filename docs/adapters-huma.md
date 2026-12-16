@@ -475,10 +475,23 @@ Contracts and gotchas:
   `minItems` while huma writes `minItems: 0`, which means the same. huma reads
   no array query parameter at request time (`[2]int8` with `query:"a"`
   answers 422 `unsupported param type`), so such a parameter shows only in the
-  document; there huma applies a `minItems`/`maxItems` field tag after
-  `Registry.Schema` without the reflector's check, so `[3]int` tagged
-  `maxItems:"5"` is documented with `maxItems: 5`, where the reflector refuses
-  the tag on a struct field.
+  document. `Register` refuses a `minItems`/`maxItems` tag there that
+  contradicts the length, as the reflector does on a struct field (see the
+  parameter tag check below); through `humav2.Register` directly, huma applies
+  it unchecked, so `[3]int` tagged `maxItems:"5"` is documented with
+  `maxItems: 5`.
+- **`Register` checks parameter tags; huma's own path elsewhere does not.**
+  huma applies a field's tags after `Registry.Schema`, which sees only the
+  type, so `Register` checks the parameters itself (see
+  [API](#api-apigo-requestgo-boundgo)). Still applied unchecked: the tags of
+  a parameter of an operation registered through `humav2.Register` directly,
+  of a request or response `Body` field itself, of a response header field
+  and of a multipart form field, and the tags huma reads that the dialect
+  does not (`doc`, `encoding`, `nullable`, `patternDescription`,
+  `timeFormat`), with an array parameter's `default`, `example` and `const`.
+  There `Loose int8` tagged `maximum:"1000"` is documented with
+  `maximum: 1000`, and `default:"300"` on an `int8` documents `44`, the value
+  huma converts it to, and answers every request that omits it with a 422.
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would
@@ -553,6 +566,20 @@ loudly:
   this package's or the core `apidoc.Node[W]` — no `Bind` registered.
   Without the guard the same wiring bug surfaces later, deep inside huma's
   reflection, as `Node[W].Schema` failing to find W's component.
+- `Register` reflects each parameter field of `I` (a `path`, `query`,
+  `header`, `form` or `cookie` tag, found as huma finds them) through the
+  bridge's reflector as a one-field struct, and panics with
+  `adapters/huma: parameter <name>: reflector: …` when the reflector refuses
+  its tags. The field is reflected as the type the bridge describes the
+  parameter as: its kind for a scalar, whatever its codec methods, a string
+  for a text unmarshaler, and `[]byte` for a byte slice or array; the type of
+  a `SchemaProvider` or `SchemaTransformer` is not checked. huma's own tags are
+  left out, and the tags huma puts on an array parameter's items (`format`,
+  `enum`, the bounds, `multipleOf`, `minLength`, `maxLength`, `pattern`) are
+  checked as `items.` tags. So `X int8` tagged `query:"x" default:"300"`
+  panics, as `[3]int` tagged `maxItems:"5"` does, and
+  `[]int8` tagged `enum:"1,300"` panics on `items.enum`. The schema of the
+  check is discarded: the parameter keeps the kind answer of step 6.
 
 `New` does the emission itself: `apidoc.EmitComponents(&reflector.Reflector{},
 g.Roots())` collects the reachable set from the roots and its fragments are
@@ -864,7 +891,7 @@ does not, which is one more reason it is the shipped path.
 
 Panics (at wiring/startup time, except a component conversion error, below): nil `Components`/`Reflector`, reflection or
 registration failure (a component name two types claim, or one outside the OpenAPI key alphabet, included), anonymous body structs and named types whose declared schema is a `$ref`, a reached struct named like a component the set binds to another type, node wrappers reaching the
-reflector, unregistered `Node[W]`, `BridgeOf`/`operationAt` on a wrong document,
+reflector, unregistered `Node[W]`, a parameter tag the reflector refuses (through `Register`), `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
 clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as a
 panic at wiring time for query-parameter and declared request-body schemas).

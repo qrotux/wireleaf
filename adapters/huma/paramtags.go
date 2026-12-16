@@ -1,0 +1,152 @@
+package huma
+
+import (
+	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
+
+	"github.com/qrotux/wireleaf/apidoc"
+)
+
+// The tags huma's SchemaFromField applies to a parameter schema that the
+// reflector's dialect reads too (dialectKeys in reflector/tags.go, plus enum,
+// const, default and example); both lists must match those two sources.
+// huma puts itemKeys on an array's items (its targetSchema).
+var (
+	itemKeys = []string{"format", "enum", "minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum",
+		"multipleOf", "minLength", "maxLength", "pattern"}
+	nodeKeys = []string{"minItems", "maxItems", "uniqueItems", "minProperties", "maxProperties",
+		"readOnly", "writeOnly", "deprecated"}
+)
+
+// checkParams panics with the reflector's error when it refuses the tags of
+// a parameter field of the input struct in, found as huma's findParams finds
+// them, as huma would apply them unchecked to the parameter schema.
+func (b *Registry) checkParams(in reflect.Type) {
+	seen := map[reflect.Type]bool{}
+	var walk func(reflect.Type)
+	walk = func(t reflect.Type) {
+		t = apidoc.DerefType(t)
+		if t.Kind() != reflect.Struct || seen[t] {
+			return
+		}
+		seen[t] = true
+		for i := range t.NumField() {
+			f := t.Field(i)
+			switch {
+			case !f.IsExported() || f.Name == "Body":
+			case f.Anonymous:
+				walk(f.Type)
+			default:
+				if name, ok := paramName(f); ok {
+					b.checkParam(f, name)
+				}
+			}
+		}
+	}
+	walk(in)
+}
+
+// paramName is the name of the parameter f declares, read as huma reads it.
+func paramName(f reflect.StructField) (string, bool) {
+	for _, loc := range []string{"path", "query", "header", "form", "cookie"} {
+		if v := f.Tag.Get(loc); v != "" {
+			name, _, _ := strings.Cut(v, ",")
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// checkParam reflects a holder of f's tags on the type the bridge describes
+// f as, its schema discarded.
+func (b *Registry) checkParam(f reflect.StructField, name string) {
+	shape, ok := b.paramShape(f.Type, map[reflect.Type]bool{})
+	if !ok {
+		return
+	}
+	d := apidoc.DerefType(shape)
+	array := (d.Kind() == reflect.Slice || d.Kind() == reflect.Array) && d.Elem().Kind() != reflect.Uint8
+	var tag strings.Builder
+	add := func(key, as string) {
+		if v := f.Tag.Get(key); v != "" {
+			fmt.Fprintf(&tag, " %s:%s", as, strconv.Quote(v))
+		}
+	}
+	for _, k := range itemKeys {
+		if array {
+			add(k, "items."+k)
+		} else {
+			add(k, k)
+		}
+	}
+	for _, k := range nodeKeys {
+		add(k, k)
+	}
+	// huma reads an array's default and example as a comma list, and puts
+	// const on the items, where the reflector reads none of them.
+	if !array {
+		for _, k := range []string{"const", "default", "example"} {
+			add(k, k)
+		}
+	}
+	if tag.Len() == 0 {
+		return
+	}
+	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: shape, Tag: reflect.StructTag(`json:"v"` + tag.String())}})
+	if _, err := b.r.ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: d.Name() + "Hold"}); err != nil {
+		panic(fmt.Sprintf("adapters/huma: parameter %s: %v", name, err))
+	}
+}
+
+// paramShape is the type the bridge describes the parameter type t as (see
+// kindOf): a scalar's kind, a byte slice or array as []byte, a text
+// unmarshaler as a string, a container of such elements. ok is false for a
+// type that keeps huma's answer.
+func (b *Registry) paramShape(t reflect.Type, seen map[reflect.Type]bool) (reflect.Type, bool) {
+	d := apidoc.DerefType(t)
+	if seen[d] {
+		return nil, false
+	}
+	seen[d] = true
+	defer delete(seen, d)
+	ptr := func(s reflect.Type, ok bool) (reflect.Type, bool) {
+		if ok && t.Kind() == reflect.Pointer {
+			s = reflect.PointerTo(s)
+		}
+		return s, ok
+	}
+	if alias, ok := b.aliases[d]; ok {
+		return ptr(b.paramShape(alias, seen))
+	}
+	if sub, ok := b.substituteOf(d); ok {
+		return ptr(b.paramShape(sub.As, seen))
+	}
+	pd := reflect.PointerTo(d)
+	for _, iface := range []reflect.Type{schemaProviderType, schemaTransformerType} {
+		if d.Implements(iface) || pd.Implements(iface) {
+			return nil, false
+		}
+	}
+	switch k := d.Kind(); {
+	case bareKinds[k] != nil:
+		return ptr(bareKinds[k], true)
+	case (k == reflect.Slice || k == reflect.Array) && d.Elem().Kind() == reflect.Uint8:
+		return ptr(reflect.TypeFor[[]byte](), true)
+	case d.Implements(textUnmarshalerType) || pd.Implements(textUnmarshalerType):
+		return ptr(reflect.TypeFor[string](), true)
+	case k == reflect.Slice || k == reflect.Array || k == reflect.Map:
+		e, ok := b.paramShape(d.Elem(), seen)
+		switch {
+		case !ok:
+			return nil, false
+		case k == reflect.Slice:
+			return ptr(reflect.SliceOf(e), true)
+		case k == reflect.Array:
+			return ptr(reflect.ArrayOf(d.Len(), e), true)
+		}
+		return ptr(reflect.MapOf(d.Key(), e), true)
+	}
+	return ptr(d, true)
+}

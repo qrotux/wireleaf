@@ -873,10 +873,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   body rule in the document though huma handles them by kind (see
   `docs/adapters-huma.md`). huma
   reads no array query parameter at request time (it answers 422
-  `unsupported param type`), so such a parameter shows only in the document,
-  where huma applies a `minItems`/`maxItems` field tag unchecked: `[3]int`
-  tagged `maxItems:"5"` is documented with `maxItems: 5`, a tag the
-  reflector refuses on a struct field.
+  `unsupported param type`), so such a parameter shows only in the document.
+  `wfhuma.Register` runs each parameter field's tags through the reflector's
+  tag check and panics at registration with its error (`default:"300"` on an
+  `int8`, `maxItems:"5"` on a `[3]int`). huma applies tags unchecked
+  elsewhere on its own path: a parameter of an operation registered through
+  `humav2.Register` directly, a `Body` field's own tags, a response header
+  and a multipart form field (see `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON
