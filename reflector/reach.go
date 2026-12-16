@@ -235,14 +235,29 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 	}
 	// A plain reach met only inside definitions that are never emitted, or
 	// emitted only because of such reaches, does not give T a definition of
-	// another form than its map-value one.
-	plain := map[reflect.Type]bool{}
+	// another form than its map-value one. A value reach may take T's
+	// definition as built, so one met where it counts makes T's own reaches
+	// count too.
+	valueIn := map[reflect.Type]map[reflect.Type]bool{}
+	for _, r := range f.recs {
+		if valueIn[r.t] == nil {
+			valueIn[r.t] = map[reflect.Type]bool{}
+		}
+		valueIn[r.t][r.ctx] = true
+	}
+	plain, valued := map[reflect.Type]bool{}, map[reflect.Type]bool{}
+	counts := func(c reflect.Type) bool { return c == nil || !f.mapNodes[c] || plain[c] || valued[c] }
 	for grown := true; grown; {
 		grown = false
-		for t, ctxs := range f.plainIn {
-			for c := range ctxs {
-				if !plain[t] && (c == nil || !f.mapNodes[c] || plain[c]) {
-					plain[t], grown = true, true
+		for _, met := range []struct {
+			in  map[reflect.Type]map[reflect.Type]bool
+			set map[reflect.Type]bool
+		}{{f.plainIn, plain}, {valueIn, valued}} {
+			for t, ctxs := range met.in {
+				for c := range ctxs {
+					if !met.set[t] && counts(c) {
+						met.set[t], grown = true, true
+					}
 				}
 			}
 		}

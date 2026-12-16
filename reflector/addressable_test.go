@@ -168,7 +168,21 @@ type (
 	adCR2 struct {
 		M map[string]adCB `json:"m"`
 	}
+	// adCVHold holds adCA only in map values, but its template holds a
+	// pointer to adCB, inside which adCA is addressable.
+	adCVHold struct {
+		M   map[string]adCA `json:"m"`
+		Arm adCVArm         `json:"arm"`
+	}
+	adCVArm struct{}
+	adCVTpl struct {
+		V any `json:"v"`
+	}
 )
+
+func (adCVArm) JSONSchemaOneOf() []any {
+	return []any{adCVTpl{V: &adCB{A: adCA{M: map[string]adCB{"k": {}}}}}}
+}
 
 func (*adN2) MarshalText() ([]byte, error) { return []byte("n"), nil }
 
@@ -209,6 +223,8 @@ func TestNonAddressableCycles(t *testing.T) {
 			`,"adCR1":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCA"}}},"required":["m"]}` +
 			`,"adCR2":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adCB"}}},"required":["m"]}}`, false},
 		{"cycle through a named struct and its root", roots(reflect.TypeFor[adCR1](), reflect.TypeFor[adCA]()),
+			nestedMapFormWant("adCA.m.additionalProperties.a", "reflector_test.adCA", "adCA"), true},
+		{"cycle through a named struct held by pointer in a template", roots(reflect.TypeFor[adCVHold]()),
 			nestedMapFormWant("adCA.m.additionalProperties.a", "reflector_test.adCA", "adCA"), true},
 	}, reflect.TypeFor[adP]())
 }
