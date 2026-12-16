@@ -1113,6 +1113,11 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   which the huma bridge refuses as a re-registration.
 - **A schema method that recurses forever** ends the process with a `stack
   overflow`, which no `recover` can catch.
+- **A dense group of pointer-codec types as map values.** Types whose write
+  method has a pointer receiver, named or `InlineJSONSchema()`, are written by
+  their fields as map values, and that form is built once per reach. A group of
+  them reaching each other as map values therefore costs time in the number of
+  paths through it, factorially when nearly all of them reach each other.
 - **Values outside a built-in row.** A few values the table's types write
   fail the schema of their row: `pgtype.Numeric` writes `"NaN"`, `"Infinity"`
   and `"-Infinity"` as strings, not numbers; `pgtype.Timestamptz` and
