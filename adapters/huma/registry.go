@@ -67,6 +67,7 @@ var (
 	schemaProviderType    = reflect.TypeFor[humav2.SchemaProvider]()
 	schemaTransformerType = reflect.TypeFor[humav2.SchemaTransformer]()
 	textUnmarshalerType   = reflect.TypeFor[encoding.TextUnmarshaler]()
+	errorType             = reflect.TypeFor[error]()
 )
 
 // Registry bridges huma's schema registry onto a shared apidoc.Components plus
@@ -809,17 +810,22 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 			return
 		}
 		seen[cur] = true
+		// The reflector takes a declared schema whole and reaches nothing in it.
+		inside := !declaresSchema(cur)
 		switch cur.Kind() {
-		case reflect.Slice, reflect.Array:
-			walk(cur.Elem(), false)
-		case reflect.Map:
-			walk(cur.Elem(), false)
+		case reflect.Slice, reflect.Array, reflect.Map:
+			if inside {
+				walk(cur.Elem(), false)
+			}
 		case reflect.Struct:
 			if !componentWorthy(cur) {
 				return
 			}
 			if n := reflector.ComponentName(cur); n != "" {
 				out[n] = append(out[n], cur)
+			}
+			if !inside {
+				return
 			}
 			// An embedded field jsonshape lists under its own index is written
 			// under a key, so the reflector substitutes it; a field written in
@@ -869,11 +875,14 @@ func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, ov
 }
 
 // definesAlone reports whether reflecting cand on its own defines n as ir,
-// and panics when the reflector refuses cand on its own.
+// and panics when the reflector refuses cand on its own. Only a name another
+// reached or bound type shares sends cand here, so a unique name avoids it;
+// binding one of them does not, as the search still reflects the other.
 func (b *Registry) definesAlone(cand reflect.Type, n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
 	got, err := b.r.ReflectComponents([]reflect.Type{cand}, overrides)
 	if err != nil {
-		panic(fmt.Sprintf("adapters/huma: reflecting %v alone to find which reached type defines component %q: %v", cand, n, err))
+		panic(fmt.Sprintf("adapters/huma: reflecting %v alone to find which reached type defines component %q: %v; "+
+			"rename %v to a name no other reached type has and the component set does not bind", cand, n, err, cand))
 	}
 	def, ok := got[n]
 	return ok && reflect.DeepEqual(def, ir)
@@ -1003,6 +1012,27 @@ func componentWorthy(t reflect.Type) bool {
 		}
 	}
 	return true
+}
+
+// declaresSchema reports a type whose whole schema the reflector takes from
+// swaggest's JSONSchema or JSONSchemaBytes method, on either receiver, as the
+// reflector's own method test does; the jsonschema-go package is matched by
+// path so the bridge does not import it.
+func declaresSchema(t reflect.Type) bool {
+	if t.Kind() == reflect.Interface {
+		return false
+	}
+	pt := reflect.PointerTo(t)
+	if m, ok := pt.MethodByName("JSONSchema"); ok {
+		mt := m.Type
+		if mt.NumIn() == 1 && mt.NumOut() == 2 && mt.Out(1) == errorType &&
+			mt.Out(0).PkgPath() == "github.com/swaggest/jsonschema-go" && mt.Out(0).Name() == "Schema" {
+			return true
+		}
+	}
+	m, ok := pt.MethodByName("JSONSchemaBytes")
+	return ok && m.Type.NumIn() == 1 && m.Type.NumOut() == 2 &&
+		m.Type.Out(0) == reflect.TypeFor[[]byte]() && m.Type.Out(1) == errorType
 }
 
 // componentName is huma's naming rule, which agrees with the reflector's own

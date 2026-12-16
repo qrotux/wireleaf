@@ -22,3 +22,9 @@ func (a *Addr) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, &a.v) }
 type Error struct {
 	Reason string `json:"reason"`
 }
+
+// Leaf shares its name with the test package's Leaf and fails reflected
+// alone: encoding/json writes no chan.
+type Leaf struct {
+	C chan int `json:"c"`
+}

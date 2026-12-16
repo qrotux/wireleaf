@@ -547,7 +547,8 @@ func TestAuxOwnerSoloErrorPanics(t *testing.T) {
 		b.Schema(reflect.TypeFor[ownerExposerFirst](), true, "")
 		return ""
 	}()
-	const want = `adapters/huma: reflecting collide.Addr alone to find which reached type defines component "Addr": solo`
+	const want = `adapters/huma: reflecting collide.Addr alone to find which reached type defines component "Addr": solo; ` +
+		`rename collide.Addr to a name no other reached type has and the component set does not bind`
 	if got != want {
 		t.Fatalf("panic = %q, want %q", got, want)
 	}
@@ -573,7 +574,8 @@ func TestOwnerIndexingReflectionError(t *testing.T) {
 	if soloErr == nil {
 		t.Fatalf("the reflector accepts %v alone, want it refused", bad)
 	}
-	want := `adapters/huma: reflecting huma.Error alone to find which reached type defines component "Error": ` + soloErr.Error()
+	want := `adapters/huma: reflecting huma.Error alone to find which reached type defines component "Error": ` + soloErr.Error() +
+		`; rename huma.Error to a name no other reached type has and the component set does not bind`
 	got := func() (msg string) {
 		defer func() { msg = fmt.Sprint(recover()) }()
 		b.ownerOf("Error", []reflect.Type{good, bad}, comps["Error"], overrides)
@@ -581,6 +583,66 @@ func TestOwnerIndexingReflectionError(t *testing.T) {
 	}()
 	if got != want {
 		t.Fatalf("panic = %q, want %q", got, want)
+	}
+}
+
+type Leaf struct {
+	X int `json:"x"`
+}
+
+// leafHider declares its own schema, so the reflector never reaches the
+// collide.Leaf it holds.
+type leafHider struct {
+	L collide.Leaf `json:"l"`
+}
+
+func (leafHider) JSONSchemaBytes() ([]byte, error) { return []byte(`{"type":"string"}`), nil }
+
+func (leafHider) MarshalJSON() ([]byte, error) { return []byte(`""`), nil }
+
+type leafHiderBody struct {
+	A Leaf      `json:"a"`
+	H leafHider `json:"h"`
+}
+
+// leafTextHider is written as its MarshalText string, so the reflector never
+// reaches the collide.Leaf it holds either, but the owner search does.
+type leafTextHider struct {
+	L collide.Leaf `json:"l"`
+}
+
+func (leafTextHider) MarshalText() ([]byte, error) { return nil, nil }
+
+type leafTextHiderBody struct {
+	A Leaf          `json:"a"`
+	H leafTextHider `json:"h"`
+}
+
+// TestOwnerSearchRemedy pins the fix the owner-search panic names for a
+// same-named type the search still reflects alone.
+func TestOwnerSearchRemedy(t *testing.T) {
+	b, _ := newTestBridge()
+	got := func() (msg string) {
+		defer func() { msg = fmt.Sprint(recover()) }()
+		b.Schema(reflect.TypeFor[leafTextHiderBody](), true, "")
+		return ""
+	}()
+	const want = `adapters/huma: reflecting collide.Leaf alone to find which reached type defines component "Leaf": ` +
+		`reflector: Leaf.c: type chan int is not supported by encoding/json; ` +
+		`rename collide.Leaf to a name no other reached type has and the component set does not bind`
+	if got != want {
+		t.Fatalf("panic = %q, want %q", got, want)
+	}
+}
+
+// TestOwnerSearchSkipsDeclaredSchema pins that a type held only inside a type
+// that declares its schema is no owner candidate, as the reflector never
+// reaches it.
+func TestOwnerSearchSkipsDeclaredSchema(t *testing.T) {
+	b, c := newTestBridge()
+	b.Schema(reflect.TypeFor[leafHiderBody](), true, "")
+	if got, ok := c.TypeOf("Leaf"); !ok || got != reflect.TypeFor[Leaf]() {
+		t.Fatalf("Leaf is bound to %v, %v, want huma.Leaf", got, ok)
 	}
 }
 
