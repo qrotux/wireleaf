@@ -399,7 +399,7 @@ func TestFmtNodeWire(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
 	ref := `{"$ref":"#/components/schemas/FmtNode"}`
-	nullRef := `{"anyOf":[` + ref + `,{"type":"null"}]}`
+	nullRef := `{"anyOf":[` + ref + `,{"type":"null","enum":[null]}]}`
 	asObject := `"FmtNode":{"type":"object","format":"node","properties":{"kids":{"type":["object","null"],"additionalProperties":` + ref + `}},"required":["kids"]}`
 	asString := `"FmtNode":{"type":"string","format":"node"}`
 	holder := func(name, prop, schema string) string {

@@ -961,7 +961,7 @@ func TestTemplateValueBesideMapValues(t *testing.T) {
 	limitStack(t)
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
 	tpl := func(name string) string {
-		return `"adCVTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null"}]}},"required":["v"]}`
+		return `"adCVTpl":{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},{"type":"null","enum":[null]}]}},"required":["v"]}`
 	}
 	holder := func(name, value, arm string) string {
 		return `"` + name + `Arm":{"oneOf":[{"$ref":"#/components/schemas/adCVTpl"}]},` +
@@ -1084,7 +1084,7 @@ func TestAddressableElementOfMapForm(t *testing.T) {
 	want := `{"adAEItem":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/adAEOwner"}},"required":["f"]},` +
 		`"adAEItems":{"type":"array","items":{"$ref":"#/components/schemas/adAEItem"}},` +
 		`"adAEMap":{"type":"object","properties":{"f":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"f":` +
-		`{"type":"object","properties":{"z":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adAEMap"}},"s":{"anyOf":[{"$ref":"#/components/schemas/adAEItems"},{"type":"null"}]}},"required":["z","s"]}},` +
+		`{"type":"object","properties":{"z":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adAEMap"}},"s":{"anyOf":[{"$ref":"#/components/schemas/adAEItems"},{"type":"null","enum":[null]}]}},"required":["z","s"]}},` +
 		`"required":["f"]}}},"required":["f"]},` +
 		`"adAEOwner":{"type":"object","properties":{"z":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adAEMap"}},"s":{"type":"string"}},"required":["z","s"]}}`
 	check := func(t *testing.T, roots []reflect.Type) {
@@ -1142,9 +1142,9 @@ func TestNamedSliceWrittenOnlyAsText(t *testing.T) {
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
 		reflect.TypeFor[adSNOuter](): true, reflect.TypeFor[adSNInner](): true, reflect.TypeFor[adSNKids](): true,
 	}}
-	want := `{"adSNKids":{"type":"object","additionalProperties":{"type":"object","properties":{"s":{"anyOf":[{"$ref":"#/components/schemas/adSNOuter"},{"type":"null"}]},` +
-		`"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/adSNKids"},{"type":"null"}]}}},"required":["s","m"]}},` +
-		`"adSNNode":{"type":"object","properties":{"s":{"type":"string"},"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/adSNKids"},{"type":"null"}]}}},"required":["s","m"]},` +
+	want := `{"adSNKids":{"type":"object","additionalProperties":{"type":"object","properties":{"s":{"anyOf":[{"$ref":"#/components/schemas/adSNOuter"},{"type":"null","enum":[null]}]},` +
+		`"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/adSNKids"},{"type":"null","enum":[null]}]}}},"required":["s","m"]}},` +
+		`"adSNNode":{"type":"object","properties":{"s":{"type":"string"},"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/adSNKids"},{"type":"null","enum":[null]}]}}},"required":["s","m"]},` +
 		`"adSNOuter":{"type":"array","items":{"type":"string"}}}`
 	check := func(t *testing.T) {
 		t.Helper()
