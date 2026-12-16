@@ -73,7 +73,7 @@ type walker struct {
 	// leaves out all of them.
 	skip map[reflect.Type]map[string]bool
 	// pre holds a Preparer type's input at its definition's reach.
-	pre    map[reflect.Type][]byte
+	pre    map[reflect.Type]*preparerInput
 	mapRec map[reflect.Type]bool
 	// diffs caches formDiffers at a reach that is not addressable.
 	diffs map[reflect.Type]bool
@@ -168,7 +168,7 @@ func (w *walker) reset() {
 	w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{}
 	w.misCuts, w.cutPath = map[reflect.Type]int{}, map[reflect.Type]string{}
 	w.skip = map[reflect.Type]map[string]bool{}
-	w.pre = map[reflect.Type][]byte{}
+	w.pre = map[reflect.Type]*preparerInput{}
 	w.mapRec = map[reflect.Type]bool{}
 	w.diffs = map[reflect.Type]bool{}
 	w.cycles = map[reflect.Type]bool{}
@@ -1361,6 +1361,7 @@ func (w *walker) prepare(n, walked *apidoc.IRNode, t reflect.Type, path string, 
 	if err != nil {
 		return nil, pathErrorf(path, "%w", err)
 	}
+	pre := &preparerInput{}
 	if walked != nil {
 		wm, err := swaggestJSON(walked)
 		if err != nil {
@@ -1369,21 +1370,29 @@ func (w *walker) prepare(n, walked *apidoc.IRNode, t reflect.Type, path string, 
 		for k, v := range wm.(map[string]any) {
 			if _, ok := m.(map[string]any)[k]; !ok {
 				m.(map[string]any)[k] = v
+				pre.merged = append(pre.merged, k)
 			}
 		}
 	}
-	raw, err := json.Marshal(m)
-	if err != nil {
+	if pre.raw, err = json.Marshal(m); err != nil {
 		return nil, pathErrorf(path, "%w", err)
 	}
 	if w.canonical(t, at) {
-		w.pre[t] = raw
+		w.pre[t] = pre
 	}
-	return w.prepareRaw(raw, t, path, at)
+	return w.prepareRaw(pre, t, path, at)
 }
 
-// prepareRaw runs t's Preparer at the reach at on raw and reads its result.
-func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+// preparerInput is the schema a Preparer is handed, and the keys of the
+// walked shape merged into it beside arms, which the arms node lacks.
+type preparerInput struct {
+	raw    []byte
+	merged []string
+}
+
+// prepareRaw runs t's Preparer at the reach at on pre and reads its result.
+func (w *walker) prepareRaw(pre *preparerInput, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
+	raw := pre.raw
 	var parent []byte
 	if at.parent != nil {
 		if m, err := swaggestJSON(at.parent); err == nil {
@@ -1402,7 +1411,7 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	if err := json.Unmarshal(raw, &walked); err != nil {
 		return nil, pathErrorf(path, "%w", err)
 	}
-	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable, owner: methodOwner(t, "PrepareJSONSchema"), walked: walked})
+	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable, owner: methodOwner(t, "PrepareJSONSchema"), walked: walked, merged: pre.merged})
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}

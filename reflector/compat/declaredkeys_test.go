@@ -58,13 +58,51 @@ type (
 	dkArmedTextNoop string
 	dkArmedRequired struct{ A int }
 	dkArmedRetyped  struct{ A int }
-	dkArmedHold     struct {
-		A  dkArmed         `json:"a"`
-		AN dkArmedNoop     `json:"an"`
-		T  dkArmedText     `json:"t"`
-		TN dkArmedTextNoop `json:"tn"`
+	// dkTarget is an object arm that dkMapArmed's values and dkClosedArmed's
+	// closed object would refuse, were their walked shape kept beside it.
+	dkTarget       struct{ B string }
+	dkMapArmed     map[string]int
+	dkMapArmedNoop map[string]int
+	dkClosedArmed  struct {
+		_ struct{} `additionalProperties:"false"`
+		A int
+	}
+	dkClosedArmedNoop struct {
+		_ struct{} `additionalProperties:"false"`
+		A int
+	}
+	dkArmedHold struct {
+		A  dkArmed           `json:"a"`
+		AN dkArmedNoop       `json:"an"`
+		T  dkArmedText       `json:"t"`
+		TN dkArmedTextNoop   `json:"tn"`
+		M  dkMapArmed        `json:"m"`
+		MN dkMapArmedNoop    `json:"mn"`
+		C  dkClosedArmed     `json:"c"`
+		CN dkClosedArmedNoop `json:"cn"`
+	}
+	dkRefPrepared struct{ A int }
+	dkRefWidened  struct{ A int }
+	dkRefHold     struct {
+		R dkRefPrepared `json:"r"`
 	}
 )
+
+func (dkMapArmed) JSONSchemaOneOf() []any                            { return []any{dkTarget{}, ""} }
+func (dkMapArmedNoop) JSONSchemaOneOf() []any                        { return []any{dkTarget{}, ""} }
+func (dkMapArmedNoop) PrepareJSONSchema(*jsonschema.Schema) error    { return nil }
+func (dkClosedArmed) JSONSchemaOneOf() []any                         { return []any{dkTarget{}, ""} }
+func (dkClosedArmedNoop) JSONSchemaOneOf() []any                     { return []any{dkTarget{}, ""} }
+func (dkClosedArmedNoop) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+func (dkRefPrepared) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithRef("#/definitions/dkTarget")
+	return nil
+}
+func (dkRefWidened) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithRef("#/definitions/dkTarget")
+	s.WithPropertiesItem("extra", (&jsonschema.Schema{}).WithType(jsonschema.String.Type()).ToSchemaOrBool())
+	return nil
+}
 
 func (dkArmed) JSONSchemaOneOf() []any                             { return []any{"", 0} }
 func (dkArmedNoop) JSONSchemaOneOf() []any                         { return []any{"", 0} }
@@ -92,10 +130,26 @@ func TestPreparerWalkedShapeGivesWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range [][2]string{{"dkArmed", "dkArmedNoop"}, {"dkArmedText", "dkArmedTextNoop"}} {
+	for _, c := range [][2]string{
+		{"dkArmed", "dkArmedNoop"}, {"dkArmedText", "dkArmedTextNoop"},
+		{"dkMapArmed", "dkMapArmedNoop"}, {"dkClosedArmed", "dkClosedArmedNoop"},
+	} {
 		if got, want := componentJSON(t, out, c[1]), componentJSON(t, out, c[0]); got != want {
 			t.Errorf("%s:\n got  %s\n want %s", c[1], got, want)
 		}
+	}
+	// The object arm admits a string B, which the walked map's integer values
+	// or the walked struct's closed object would refuse.
+	const doc = `{"a":"x","an":"x","t":"x","tn":"x","m":{"B":"x"},"mn":{"B":"x"},"c":{"B":"x"},"cn":{"B":"x"}}`
+	if err := validateDoc(nil, reflect.TypeFor[dkArmedHold](), []byte(doc)); err != nil {
+		t.Errorf("%s: %v", doc, err)
+	}
+
+	// A Preparer that turns the object into a $ref leaves the walked type and
+	// properties, which give way to it.
+	if got, want := walkJSON(t, nil, reflect.TypeFor[dkRefHold]()),
+		`{"dkRefHold":{"type":"object","properties":{"r":{"$ref":"#/components/schemas/dkTarget"}},"required":["r"]}}`; got != want {
+		t.Errorf("dkRefHold:\n got  %s\n want %s", got, want)
 	}
 
 	const arm = ` is not representable on oneOf; drop it, or list it in an allOf arm of its own`
@@ -105,6 +159,7 @@ func TestPreparerWalkedShapeGivesWay(t *testing.T) {
 	}{
 		{reflect.TypeFor[dkArmedRequired](), `reflector: dkArmedRequired: keyword "required"` + arm},
 		{reflect.TypeFor[dkArmedRetyped](), `reflector: dkArmedRetyped: keyword "type"` + arm},
+		{reflect.TypeFor[dkRefWidened](), `reflector: dkRefWidened: keyword "properties" is not representable on a $ref; drop it`},
 	} {
 		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
 			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)

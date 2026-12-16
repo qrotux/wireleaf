@@ -71,7 +71,7 @@ type definition struct {
 	mapFormPath string
 	// pre is the Preparer's input at t's definition, which every other reach
 	// hands it again with its own reached type and parent.
-	pre []byte
+	pre *preparerInput
 }
 
 func (d *definition) emitted() bool {

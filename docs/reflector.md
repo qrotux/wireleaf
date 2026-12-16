@@ -961,9 +961,9 @@ as an `x-` value is handed over as declared); its result is read back by `T`'s f
 property it adds that matches no field is dropped and `required` stays the
 policy's. Beside arms the input also holds the walked shape they replace, as
 swaggest builds both: a top-level key the walker wrote into the input and the
-Preparer left unchanged gives way to the result's arms or `$ref`, while one
-the Preparer adds or changes there is refused like a declared one (see
-"Rejected constructs"). On an integer kind that input already holds the kind's `format` and,
+Preparer left unchanged gives way to the result's arms or `$ref`, the walked
+shape's `additionalProperties` included, while one the Preparer adds or changes
+there is refused like a declared one (see "Rejected constructs"). On an integer kind that input already holds the kind's `format` and,
 for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
 result no longer admits `integer` (`type: string`), those keys are removed; a
 value the Preparer sets that differs from the kind's (`maximum: 100` on an

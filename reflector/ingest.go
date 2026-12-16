@@ -50,6 +50,9 @@ type ingestion struct {
 	// keyword the walker wrote there and the Preparer left unchanged is not a
 	// declaration: it gives way to the kind the result picks, unrefused.
 	walked map[string]any
+	// merged: the keys of walked that come from the walked shape beside arms;
+	// left unchanged they give way to arms or a $ref even where it carries them.
+	merged []string
 }
 
 // ingest reads a schema's JSON into IR under the typed-ingress rules: a
@@ -70,8 +73,16 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	if err := rejectKeywords(m, path); err != nil {
 		return nil, err
 	}
-	walked := in.walked
-	in.walked = nil
+	walked, merged := in.walked, in.merged
+	in.walked, in.merged = nil, nil
+	if len(merged) > 0 && (m["$ref"] != nil || declaresArms(m)) {
+		m = maps.Clone(m)
+		for _, k := range merged {
+			if reflect.DeepEqual(m[k], walked[k]) {
+				delete(m, k)
+			}
+		}
+	}
 	ext := map[string]any{}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch {
