@@ -544,7 +544,7 @@ Four tools cover what plain reflection cannot say:
   See [`docs/apidoc.md` → Field unions](docs/apidoc.md#field-unions).
 - **The marshaler check** makes reflection fail on every reachable type whose
   schema may not match the bytes it writes or reads: a visible `MarshalJSON`
-  over a schema from its Go fields, a pointer-receiver codec whose bytes depend
+  (or `MarshalJSONTo` on Go 1.27's default) over a schema from its Go fields, a pointer-receiver codec whose bytes depend
   on whether it is marshalled through a pointer, and a type written as its
   kind or fields but read only from a JSON string by its `UnmarshalText`. It
   always runs, in the huma bridge's default reflector too;

@@ -16,8 +16,8 @@ type strictLabel uint8
 
 const (
 	labelNone strictLabel = iota
-	// The schema is the kind walk, which does not describe what MarshalJSON
-	// writes.
+	// The schema is the Go shape, which does not describe what the JSON
+	// writer writes.
 	labelMarshaler
 	// A field or root written by a pointer-receiver method only when
 	// json.Marshal is given a pointer: the schema assumes it is.
@@ -40,12 +40,12 @@ var strictLabelText = [...]string{
 
 // strictReach is the label t gets at a reach through k pointers. flipped
 // marks a scalar typed by its Enum values there, whose node describes what
-// its MarshalJSON writes.
+// its JSON writer writes.
 func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
-	c, lost := visibleCodec(t, k > 0 || at.addressable)
+	_, lost := visibleCodec(t, k > 0 || at.addressable)
 	full := jsonshape.CodecOf(t)
 	switch {
-	case c.MarshalJSON != jsonshape.NoMethod && !flipped && t != bigIntType:
+	case jsonWriter(t, k > 0 || at.addressable) && !flipped && t != bigIntType:
 		// A big.Int's node is the integer its MarshalJSON writes.
 		return labelMarshaler
 	case flipped:
@@ -63,7 +63,7 @@ func strictReach(t reflect.Type, k int, at reach, flipped bool) strictLabel {
 		return labelMapValue
 	case full.MarshalJSON == jsonshape.NoMethod && full.MarshalText == jsonshape.NoMethod &&
 		full.UnmarshalJSON == jsonshape.NoMethod && full.UnmarshalText != jsonshape.NoMethod &&
-		t.Kind() != reflect.String && (t.Kind() != reflect.Slice || !base64Slice(t, true)):
+		t.Kind() != reflect.String && (t.Kind() != reflect.Slice || !base64Slice(t)):
 		// A string kind or a base64 byte slice writes the JSON string it reads.
 		return labelTextUnmarshaler
 	}

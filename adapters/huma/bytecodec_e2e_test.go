@@ -39,6 +39,10 @@ func (ByteAppendSlice) AppendText(b []byte) ([]byte, error) {
 	return append(b, 'a'), nil
 }
 
+// byteJSONToAcks lists the JSON codec byte types that build only on the v2
+// build.
+var byteJSONToAcks []reflect.Type
+
 // byteCodecAPI is a test API whose reflector acknowledges the JSON codec
 // byte types.
 func byteCodecAPI(t *testing.T) humatest.TestAPI {
@@ -46,6 +50,9 @@ func byteCodecAPI(t *testing.T) humatest.TestAPI {
 	acks := map[reflect.Type]bool{
 		reflect.TypeFor[ByteJSONArr](): true, reflect.TypeFor[ByteJSONSlice](): true, reflect.TypeFor[OuterJSON](): true,
 		reflect.TypeFor[ElemJSON](): true,
+	}
+	for _, typ := range byteJSONToAcks {
+		acks[typ] = true
 	}
 	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
 	return api

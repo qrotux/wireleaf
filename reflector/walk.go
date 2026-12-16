@@ -572,7 +572,7 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 	case reflect.Struct:
 		return w.object(t, path, at)
 	case reflect.Slice:
-		if base64Slice(t, at.addressable) {
+		if base64Slice(t) {
 			return &apidoc.IRNode{Kind: apidoc.KindScalar, Types: []string{"string"}, ContentEncoding: "base64"}, nil
 		}
 		return w.array(t, path, site, reach{kind: reachElem, addressable: true, held: at.held, val: liveItem(at.val)})
@@ -652,17 +652,12 @@ func wellKnownUUID(t reflect.Type) bool {
 	return false
 }
 
-// base64Slice reports a byte slice other than []byte itself that
-// encoding/json writes as a base64 string: a uint8 element with no write
-// method on it or its pointer, in a slice type with none it can call here.
-func base64Slice(t reflect.Type, visible bool) bool {
-	if t.Elem().Kind() != reflect.Uint8 {
-		return false
-	}
-	e := jsonshape.CodecOf(t.Elem())
-	s, _ := visibleCodec(t, visible)
-	return e.MarshalJSON == jsonshape.NoMethod && e.MarshalText == jsonshape.NoMethod &&
-		s.MarshalJSON == jsonshape.NoMethod && s.MarshalText == jsonshape.NoMethod
+// base64Slice reports a byte slice kind whose Go shape is the base64 string:
+// a uint8 element with no write method encoding/json calls on it or its
+// pointer. The slice's own write methods are settled before its Go shape is
+// asked for: a text writer is a string, a JSON writer has this shape.
+func base64Slice(t reflect.Type) bool {
+	return t.Elem().Kind() == reflect.Uint8 && jsonshape.CodecOf(t.Elem()).Writer(true) == jsonshape.NoWriter
 }
 
 // encodableKey is legacy encoding/json's key set, plus AppendText where the
@@ -1185,8 +1180,7 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	// Arms replace the enum and a Preparer settles the final schema, so the
 	// walked node judges the values only without either.
 	if len(armed) == 0 && (!preparer(t) || w.skipped(t, "PrepareJSONSchema")) {
-		codec, _ := visibleCodec(t, at.addressable)
-		if err := scalarEnum(t, n, vals, codec.MarshalJSON != jsonshape.NoMethod, path); err != nil {
+		if err := scalarEnum(t, n, vals, jsonWriter(t, at.addressable), path); err != nil {
 			return nil, err
 		}
 	}

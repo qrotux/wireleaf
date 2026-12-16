@@ -293,7 +293,7 @@ rule decides:
    value) is ignored; with no write method left, `T` is walked from its kind
    or fields, as `encoding/json` writes it.
 6. **A text marshaler** (`big.Float`, `net.IP`: a visible `MarshalText`, no
-   visible `MarshalJSON`) is `{"type":"string"}`, the string it writes, at
+   JSON writer `encoding/json` calls there, see rule 8) is `{"type":"string"}`, the string it writes, at
    every position, a **struct requested as a root** included. Such a root is
    a string component, which `SchemaFor`, edge stitching, `FieldUnion` and
    `Set` refuse with their non-object errors. `UnmarshalText` plays no part: a
@@ -308,8 +308,11 @@ rule decides:
    hides its methods (a map value, or a field held in one by value) it is the
    object of its fields, `{"type":"object"}`. `decimal.Decimal` is a string by
    its built-in row (see "Substitutes").
-8. **A JSON marshaler** (a visible `MarshalJSON`) is described from its kind or
-   fields, and the marshaler check reports it. A scalar one whose
+8. **A JSON marshaler** (a visible `MarshalJSON`, or on Go 1.27's default
+   `encoding/json` a visible `MarshalJSONTo`, which it calls first, over a
+   `MarshalText` too) is described by its Go shape, rule 9 without its own
+   write methods, and the marshaler check reports it: a named byte slice is
+   the base64 string, unless its element writes itself. A scalar one whose
    `Enum()`/`NamedEnum()` values include one its kind's JSON type does not
    admit takes the one JSON type the values share (`type Color int` listing
    `"red","green"` is `{"type":"string","enum":["red","green"]}`) and is not
@@ -369,8 +372,9 @@ has another reach is checked in both forms.
   named after its type or its json tag, and skips an unexported one. A
   `JSONSchema` or `JSONSchemaBytes` promoted from the embedded type still wins
   as the struct's declared schema.
-  A struct whose JSON codec (`json.Marshaler` or `json.Unmarshaler`, on the
-  struct or its pointer) comes from an embedded non-struct type, directly or
+  A struct whose JSON codec (`json.Marshaler`, `MarshalJSONTo` on Go 1.27's
+  default `encoding/json`, or `json.Unmarshaler`, on the struct or its
+  pointer) comes from an embedded non-struct type, directly or
   through embedded structs, reflects as `{}`: `encoding/json` reads or writes
   the whole struct through that codec, so its fields do not describe both
   directions (`struct{ json.RawMessage }`, a struct embedding a slice or scalar
@@ -458,9 +462,11 @@ has another reach is checked in both forms.
   definition
   `{"type":"integer","enum":[1,2],"minimum":0,"maximum":65535,"format":"uint16"}`.
 - **Slices and arrays → array nodes** with an `items` schema for the element
-  type. A slice of a `uint8`-kind element with no codec (`type Blob []byte`,
-  `[]MyByte`), and no codec of its own usable at that position, is
-  `{"type":"string","contentEncoding":"base64"}`, the string `encoding/json` writes.
+  type. A slice of a `uint8`-kind element with no write method `encoding/json`
+  calls on it or its pointer (`type Blob []byte`, `[]MyByte`), and no text
+  writer of its own at that position (rule 6), is
+  `{"type":"string","contentEncoding":"base64"}`, the string `encoding/json`
+  writes, a JSON marshaler's Go shape included (rule 8).
   `[N]byte` stays an array of numbers. An array `[N]T` has the exact length
   `encoding/json` writes, `minItems` and `maxItems` both `N`, a pointer to it
   and a nested array included: `[2][3]int` is
@@ -1056,16 +1062,17 @@ as its `items`.
 
 ## Marshaler check
 
-A type with its own `MarshalJSON` is still reflected from its Go fields or
-kind, so the document can describe bytes the type never writes. Every
+A type with its own `MarshalJSON` (or `MarshalJSONTo`) is still reflected
+from its Go fields or kind, so the document can describe bytes the type never writes. Every
 `ReflectComponents` call turns that silent mismatch into an error, and so do
 `Reflect`, `ReflectType` and the huma bridge's default reflector. Every reach
 of a type (a root, a field, an element, a map value, an anonymous struct, a
 combinator arm or `not` template) yields at most one label:
 
-1. `json.Marshaler`: a `MarshalJSON` visible at the reach (see "Positions and
-   rules"). The schema is the kind walk, which does not describe the
-   marshaler's bytes. `big.Int` is not reported: its node is the integer it
+1. `json.Marshaler`: a JSON writer `encoding/json` calls at the reach, a
+   `MarshalJSON` or, on Go 1.27's default, a `MarshalJSONTo` (see "Positions
+   and rules", rule 8). The schema is its Go shape, which does not describe
+   the marshaler's bytes. `big.Int` is not reported: its node is the integer it
    writes (rule 7).
 2. `pointer-receiver codec: written as its fields when marshalled through a value`:
    a field or root reached by value, or an array element through one, whose

@@ -67,21 +67,23 @@ func visibleCodec(t reflect.Type, visible bool) (c jsonshape.Codec, lost bool) {
 	return c, had && c.MarshalJSON == jsonshape.NoMethod && c.MarshalText == jsonshape.NoMethod
 }
 
-// textString reports a type with a visible MarshalText and no visible
-// MarshalJSON: encoding/json writes it as the string MarshalText returns.
+// textString reports a type with a visible MarshalText and no JSON writer
+// encoding/json calls: it writes the string MarshalText returns.
 func textString(t reflect.Type, visible bool) bool {
 	c, _ := visibleCodec(t, visible)
-	return c.MarshalText != jsonshape.NoMethod && c.MarshalJSON == jsonshape.NoMethod
+	return c.MarshalText != jsonshape.NoMethod && !jsonWriter(t, visible)
+}
+
+// jsonWriter reports a type encoding/json writes through its MarshalJSONTo or
+// MarshalJSON at a reach.
+func jsonWriter(t reflect.Type, visible bool) bool {
+	return jsonshape.CodecOf(t).Writer(visible) == jsonshape.JSONWriter
 }
 
 // bigInteger reports a big.Int whose MarshalJSON is visible, which writes
 // a JSON number of any size.
 func bigInteger(t reflect.Type, visible bool) bool {
-	if t != bigIntType {
-		return false
-	}
-	c, _ := visibleCodec(t, visible)
-	return c.MarshalJSON != jsonshape.NoMethod
+	return t == bigIntType && jsonWriter(t, visible)
 }
 
 // opaqueCodecStruct reports a struct whose JSON codec comes from a non-struct
@@ -93,8 +95,7 @@ func opaqueCodecStruct(t reflect.Type) bool {
 }
 
 func jsonCodec(t reflect.Type) bool {
-	c := jsonshape.CodecOf(t)
-	return c.MarshalJSON != jsonshape.NoMethod || c.UnmarshalJSON != jsonshape.NoMethod
+	return jsonWriter(t, true) || jsonshape.CodecOf(t).UnmarshalJSON != jsonshape.NoMethod
 }
 
 // embedsJSONCodec reports a non-struct type with a JSON codec among st's

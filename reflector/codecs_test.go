@@ -1,9 +1,13 @@
 package reflector_test
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"math/big"
 	"net"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/qrotux/wireleaf/apidoc"
@@ -192,7 +196,8 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 
 	// An array element follows its container: through a field it is assumed
 	// addressable, as the field is. A map value is never addressable, so a
-	// pointer-only codec on a byte slice there leaves base64, null when nil.
+	// pointer-only codec on a byte slice there leaves base64, null when nil,
+	// which is the acknowledged marshaler's Go shape too.
 	for _, c := range []struct {
 		root      reflect.Type
 		pos       string
@@ -201,7 +206,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		report    string
 	}{
 		{reflect.TypeFor[posField[[2]PT]](), "field", `{"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}}`, "PT", marTestPkg + "PT (" + labelPointer + ")"},
-		{reflect.TypeFor[posMap[prBytes]](), "map", `{"type":["string","null"],"contentEncoding":"base64"}`, "prBytes", ""},
+		{reflect.TypeFor[posMap[prBytes]](), "map", `{"anyOf":[{"$ref":"#/components/schemas/prBytes"},{"type":"null"}]}`, "", ""},
 	} {
 		out, err := reflectWith(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[PT](): true}}, c.root)
 		if err != nil {
@@ -220,6 +225,10 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 		if c.report != "" && (err == nil || err.Error() != marWant(c.report)) {
 			t.Errorf("%v strict:\n got  %v\n want %s", c.root, err, marWant(c.report))
 		}
+	}
+
+	if got, want := walkJSON(t, nil, reflect.TypeFor[posMap[prBytes]]()), `{"PosMapPrBytes":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/prBytes"},{"type":"null"}]}}},"required":["m"]},"prBytes":{"type":"string","contentEncoding":"base64"}}`; got != want {
+		t.Errorf("prBytes map value:\n got  %s\n want %s", got, want)
 	}
 
 	// A named array is one definition, but its elements are reported at the
@@ -600,4 +609,127 @@ func TestCodecRules(t *testing.T) {
 			t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
 		}
 	}
+}
+
+// wireAdmits reports whether n, its references resolved in out, admits the
+// JSON value raw. It reads the keywords the codec oracles meet: type, $ref,
+// anyOf, items with minItems and maxItems, properties with required,
+// additionalProperties, minimum and maximum, and base64 contentEncoding.
+func wireAdmits(out map[string]*apidoc.IRNode, n *apidoc.IRNode, raw json.RawMessage) bool {
+	switch {
+	case n == nil:
+		return false
+	case n.Ref != "":
+		return wireAdmits(out, out[n.Ref], raw)
+	case len(n.AnyOf) > 0:
+		return slices.ContainsFunc(n.AnyOf, func(a *apidoc.IRNode) bool { return wireAdmits(out, a, raw) })
+	case n.Kind == apidoc.KindOpaque:
+		return string(n.Opaque) == "{}"
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return false
+	}
+	typ := ""
+	switch x := v.(type) {
+	case nil:
+		typ = "null"
+	case bool:
+		typ = "boolean"
+	case string:
+		typ = "string"
+		if n.ContentEncoding == "base64" {
+			if _, err := base64.StdEncoding.DecodeString(x); err != nil {
+				return false
+			}
+		}
+	case json.Number:
+		typ = "number"
+		if !strings.ContainsAny(x.String(), ".eE") {
+			typ = "integer"
+		}
+		f, _ := x.Float64()
+		if n.Minimum != nil && f < *n.Minimum || n.Maximum != nil && f > *n.Maximum {
+			return false
+		}
+	case []any:
+		typ = "array"
+		var items []json.RawMessage
+		_ = json.Unmarshal(raw, &items)
+		if n.MinItems != nil && len(items) < *n.MinItems || n.MaxItems != nil && len(items) > *n.MaxItems {
+			return false
+		}
+		for _, it := range items {
+			if n.Items != nil && !wireAdmits(out, n.Items, it) {
+				return false
+			}
+		}
+	case map[string]any:
+		typ = "object"
+		var props map[string]json.RawMessage
+		_ = json.Unmarshal(raw, &props)
+		for _, p := range n.Props {
+			pv, ok := props[p.Name]
+			if !ok && p.Required || ok && !wireAdmits(out, p.Schema, pv) {
+				return false
+			}
+			delete(props, p.Name)
+		}
+		if ap, ok := n.AdditionalProperties.(*apidoc.IRNode); ok {
+			for _, pv := range props {
+				if !wireAdmits(out, ap, pv) {
+					return false
+				}
+			}
+		}
+	}
+	return len(n.Types) == 0 || slices.Contains(n.Types, typ) || typ == "integer" && slices.Contains(n.Types, "number")
+}
+
+// checkWire marshals v with encoding/json, expects the bytes want and checks
+// that the component root, reflected with acks acknowledged, admits them.
+func checkWire(t *testing.T, acks map[reflect.Type]bool, root reflect.Type, v any, want string) {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("json.Marshal(%T): %v", v, err)
+	}
+	if string(b) != want {
+		t.Errorf("json.Marshal(%T) = %s, want %s", v, b, want)
+	}
+	out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, root)
+	if err != nil {
+		t.Fatalf("reflect %v: %v", root, err)
+	}
+	if n := out[reflector.ComponentName(root)]; !wireAdmits(out, n, b) {
+		t.Errorf("%v: schema %s does not admit %s", root, jsonOf(t, out), b)
+	}
+}
+
+// ackBytes is a named byte slice whose MarshalJSON writes what its Go shape
+// does.
+type ackBytes []byte
+
+func (b ackBytes) MarshalJSON() ([]byte, error) { return json.Marshal([]byte(b)) }
+
+// An acknowledged JSON marshaler is described by its Go shape, which for a
+// byte slice is the base64 string.
+func TestAckMarshalJSONByteSlice(t *testing.T) {
+	const str64 = `{"type":"string","contentEncoding":"base64"}`
+	typ, root := reflect.TypeFor[ackBytes](), reflect.TypeFor[posField[ackBytes]]()
+	acks := map[reflect.Type]bool{typ: true}
+	out, err := reflectWith(t, &reflector.Reflector{Marshalers: acks}, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := componentJSON(t, out, "ackBytes"); got != str64 {
+		t.Errorf("ackBytes:\n got  %s\n want %s", got, str64)
+	}
+	if err := strictErr(t, &reflector.Reflector{}, root); err == nil || err.Error() != marWant(marTestPkg+"ackBytes ("+labelMarshaler+")") {
+		t.Errorf("strict: %v", err)
+	}
+	checkWire(t, acks, root, &posField[ackBytes]{F: ackBytes{1, 2}}, `{"f":"AQI="}`)
+	checkWire(t, acks, reflect.TypeFor[posMap[ackBytes]](), posMap[ackBytes]{M: map[string]ackBytes{"a": {1, 2}}}, `{"m":{"a":"AQI="}}`)
 }

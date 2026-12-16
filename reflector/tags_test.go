@@ -574,8 +574,8 @@ type (
 	rtTimeItems struct {
 		V []time.Time `json:"v" items.ref:"Other"`
 	}
-	// rtPtrBytes marshals through a pointer receiver, which a map value does
-	// not reach, so the value is written as base64.
+	// rtPtrBytes writes text through a pointer receiver, which a map value
+	// does not reach, so the value is written as base64.
 	rtPtrBytes       []byte
 	rtPtrBytesValues struct {
 		V map[string]rtPtrBytes `json:"v" additionalProperties.ref:"Other"`
@@ -595,7 +595,7 @@ type (
 	}
 )
 
-func (*rtPtrBytes) MarshalJSON() ([]byte, error) { return []byte(`"p"`), nil }
+func (*rtPtrBytes) MarshalText() ([]byte, error) { return []byte("p"), nil }
 
 // TestRefTag pins the ref tag's target, read without its definitions or
 // components prefix, and the $ref it writes, which keeps only the
