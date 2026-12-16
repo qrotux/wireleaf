@@ -373,11 +373,12 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 	if c := jsonshape.CodecOf(t); c.Writer(false) == c.Writer(true) {
 		return
 	}
-	fix := fmt.Sprintf("declare the field as Body *%s", t.Name())
+	name := typeName(t)
+	fix := fmt.Sprintf("declare the field as Body *%s", name)
 	if t != f.Type {
-		fix = fmt.Sprintf("hold it through a pointer in the body ([N]*%[1]s)", t.Name())
+		fix = fmt.Sprintf("hold it through a pointer in the body ([N]*%[1]s)", name)
 		if inMap {
-			fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", t.Name())
+			fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", name)
 		}
 	}
 	panic(fmt.Sprintf("adapters/huma: %v is held by value in the response body %v, where encoding/json cannot take its address "+
@@ -385,7 +386,7 @@ func (b *Registry) checkResponseBody(out reflect.Type) {
 		"so its pointer-receiver write method is never called and the bytes are not the ones its schema describes; "+
 		"%s, which the reflector describes once Reflector.Marshalers acknowledges %s, "+
 		"or give the method a value receiver (a value-receiver MarshalJSON still needs that acknowledgement)",
-		t, f.Type, fix, t.Name()))
+		t, f.Type, fix, name))
 }
 
 // checkBound walks t and panics on a Node[W] wrapper no Bind registered:

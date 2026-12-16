@@ -948,6 +948,33 @@ func TestResponseBodyCheckWalksPointersAndSlices(t *testing.T) {
 	}
 }
 
+// TestByValueUnnamedStructPanicNamesIt pins that the response-body panic
+// spells an unnamed struct out where it names the type to declare and to
+// acknowledge, rather than leaving the name empty.
+func TestByValueUnnamedStructPanicNamesIt(t *testing.T) {
+	type unnamed = struct{ BodyPtrTextObj }
+	const spelled = "struct { huma.BodyPtrTextObj }"
+	for _, c := range []struct {
+		reg  func(*API)
+		want string
+	}{
+		{func(a *API) { registerGet(a, "/u", unnamed{}) }, "declare the field as Body *" + spelled + ", "},
+		{func(a *API) { registerGet(a, "/um", map[string]unnamed{}) }, "(map[K]*" + spelled + ", [N]*" + spelled + ")"},
+	} {
+		a, _ := ptrCodecAPI(t, true)
+		func() {
+			defer func() {
+				msg := fmt.Sprint(recover())
+				if !strings.Contains(msg, c.want) || !strings.Contains(msg, "acknowledges "+spelled+", ") ||
+					strings.Contains(msg, "*,") || strings.Contains(msg, "acknowledges ,") {
+					t.Errorf("panic = %q, want it to name %s", msg, spelled)
+				}
+			}()
+			c.reg(a)
+		}()
+	}
+}
+
 // BodyTagsMap, BodyTagsArr and BodyTagsSlice hold a pointer-writer struct by
 // value but write themselves whole through a value MarshalJSON, so
 // encoding/json never reaches their elements.
