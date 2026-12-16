@@ -1197,7 +1197,7 @@ Two normalizations guarantee determinism: every `$ref` at a schema position
 inside the fragment is rewritten from swaggest's `#/definitions/` location into
 component coordinates (so it resolves and is seen by the dangling-ref check),
 while a `$ref` inside data (`const`, `default`, `examples`) stays as declared,
-and the bytes are re-marshalled through a map so keys come out **sorted** — the
+and the bytes are re-marshalled through a map so keys come out **sorted**: the
 fragment, and therefore the component, is byte-identical between runs.
 
 An array whose items are typeless (or absent) gets the empty Opaque fragment
