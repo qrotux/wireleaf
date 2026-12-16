@@ -404,3 +404,29 @@ func TestPreparerKeepsHiddenNil(t *testing.T) {
 		t.Errorf("ppNSHolder:\n got  %s\n want %s", got, want)
 	}
 }
+
+type (
+	// ptEnum's definition is its Preparer's result, which replaces its Enum
+	// values.
+	ptEnum    int
+	ptEnumMax struct {
+		V []**ptEnum `json:"v" items.maximum:"5"`
+	}
+)
+
+func (ptEnum) Enum() []any { return []any{1, 2} }
+
+func (ptEnum) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithEnum(7)
+	return nil
+}
+
+// TestPreparerTwoPointerElementEnum pins that an element behind two pointers
+// retried inline, whose type has a Preparer, keeps its kind without the
+// type's Enum values.
+func TestPreparerTwoPointerElementEnum(t *testing.T) {
+	want := `{"ptEnumMax":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["integer","null"],"maximum":5,"format":"int64"}}},"required":["v"]}}`
+	if got := walkJSON(t, nil, reflect.TypeFor[ptEnumMax]()); got != want {
+		t.Errorf("ptEnumMax:\n got  %s\n want %s", got, want)
+	}
+}

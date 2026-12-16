@@ -815,10 +815,19 @@ func (w *walker) rejected(t reflect.Type, retried bool) bool {
 
 // rejectedEnum is t's own enum on an inline element behind two pointers whose
 // $ref the field's tags rejected: the methods work, so the values stand, as
-// t's definition has already judged them. A type its MarshalJSON writes as
-// its values' JSON type keeps its kind without them (see "Flipped nodes" in
-// docs/reflector.md).
+// t's definition has already judged them. A type whose definition the values
+// do not settle keeps its kind without them: sub-schema arms or a Preparer
+// replace them, and a MarshalJSON writes them as their own JSON type (see
+// "Flipped nodes" in docs/reflector.md).
 func (w *walker) rejectedEnum(t reflect.Type) ([]any, []string) {
+	if preparer(t) {
+		return nil, nil
+	}
+	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
+		if armsExposer(t, m) {
+			return nil, nil
+		}
+	}
 	skip, skipped := w.skip[t]
 	delete(w.skip, t)
 	defer func() {

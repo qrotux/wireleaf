@@ -1031,17 +1031,25 @@ type (
 	tpTextMax struct {
 		V []**tpText `json:"v" items.maximum:"5"`
 	}
+	// tpArm's definition is its arms, which replace its Enum values.
+	tpArm    int
+	tpArmMax struct {
+		V []**tpArm `json:"v" items.maximum:"5"`
+	}
 )
 
-func (tpE) Enum() []any    { return []any{1, 2} }
-func (tpText) Enum() []any { return []any{"x"} }
+func (tpE) Enum() []any              { return []any{1, 2} }
+func (tpText) Enum() []any           { return []any{"x"} }
+func (tpArm) Enum() []any            { return []any{"a", "b"} }
+func (tpArm) JSONSchemaOneOf() []any { return []any{"", 0} }
 
 func (tpN) NamedEnum() ([]any, []string) { return []any{1, 2}, []string{"a", "b"} }
 
 // TestTwoPointerElementKeepsEnum pins that an element retried inline behind
 // two pointers keeps its type's Enum or NamedEnum values, null added, unless
 // an enum tag replaces them. A tag the values contradict is written beside
-// them, not refused; a value the kind refuses is the type's own error.
+// them, not refused; a value the kind refuses is the type's own error. A
+// type with sub-schema arms keeps its kind without the values.
 func TestTwoPointerElementKeepsEnum(t *testing.T) {
 	prop := func(holder, node string) string {
 		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
@@ -1060,6 +1068,8 @@ func TestTwoPointerElementKeepsEnum(t *testing.T) {
 		{"no tag keeps the reference", roots(reflect.TypeFor[tpBare]()),
 			`{"tpBare":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/tpE"},{"type":"null","enum":[null]}]}}},"required":["v"]},` +
 				`"tpE":{"type":"integer","enum":[1,2],"format":"int64"}}`, false},
+		{"arms replace the values", roots(reflect.TypeFor[tpArmMax]()),
+			prop("tpArmMax", `{"type":["array","null"],"items":{"type":["integer","null"],"maximum":5,"format":"int64"}}`), false},
 		{"a value the kind refuses", roots(reflect.TypeFor[tpTextMax]()),
 			`reflector: tpText: reflector_test.tpText.Enum value "x" is not an integer, the JSON type the type is written as; return values of that type`, true},
 	})
