@@ -287,13 +287,19 @@ func TestElemCodecSliceReachesHandler(t *testing.T) {
 	}
 }
 
-// getWire registers GET path returning v as its response body, checks the
-// bytes huma writes against the response schema the document serves, and
-// returns that schema and those bytes.
+// getWire registers GET path returning v as its response body through
+// humav2.Register and returns servedWire's answer.
 func getWire[B any](t *testing.T, api humatest.TestAPI, path string, v B) (schema, wire string) {
 	t.Helper()
 	humav2.Register(api, humav2.Operation{OperationID: "get" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodGet, Path: path},
 		func(context.Context, *struct{}) (*struct{ Body B }, error) { return &struct{ Body B }{Body: v}, nil })
+	return servedWire(t, api, path)
+}
+
+// servedWire checks the bytes GET path answers against the response schema
+// the document serves, and returns that schema and those bytes.
+func servedWire(t *testing.T, api humatest.TestAPI, path string) (schema, wire string) {
+	t.Helper()
 	doc := servedDoc(t, api)
 	var node any = doc
 	for _, k := range []string{"paths", path, "get", "responses", "200", "content", "application/json", "schema"} {

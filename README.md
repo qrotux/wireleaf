@@ -899,14 +899,18 @@ Known, deliberate limits — read these before porting an existing huma service.
   `Content-Type` of its own, while the document describes the base64 JSON
   string `encoding/json` would write. A named byte slice type is encoded as
   that string; see `docs/adapters-huma.md`.
-- **A struct body held by value whose write method needs a pointer panics.**
-  huma marshals a copy of a response body, so `encoding/json` never calls a
-  pointer-receiver write method on a `Body T`, a map value or an element of an
-  array held by value. A struct `T` written another way there (only
-  `(*T).MarshalText`: its fields, not its text) panics at registration,
-  acknowledged or not; use `Body *T` (or `map[K]*T`), which the reflector
-  describes once `Reflector.Marshalers` acknowledges `T`, or give the method a
-  value receiver.
+- **A response struct held by value whose write method needs a pointer
+  panics.** huma marshals a copy of the response body, so `encoding/json`
+  never calls a pointer-receiver write method on a `Body T`, a map value or an
+  element of an array held by value. `wfhuma.Register` panics on a struct `T`
+  written another way there (only `(*T).MarshalText`: its fields, not its
+  text), acknowledged or not; declare `Body *T`, hold map values as `*T` or
+  name a struct type holding the map as the body, with `T` acknowledged in
+  `Reflector.Marshalers`, or give the method a value receiver. The check reads
+  `T`'s own methods only, so a by-value field of `T` with a pointer write
+  method is still described in its addressable form; a request body, which
+  huma decodes into an addressable field, is not checked, and
+  `humav2.Register` directly does not check.
 - **An unnamed map body documents its values by their component.** A body of
   an unnamed map type (`map[string]T`) whose value type `T` holds by value a
   value with a pointer-receiver write method documents its values as `$ref T`,

@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/humatest"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -661,42 +662,116 @@ func TestTopLevelBodyPointerMethod(t *testing.T) {
 	}
 }
 
-// BodyPtrTextObj writes text only through a pointer receiver.
-type BodyPtrTextObj struct{ X int }
+// BodyPtrTextObj writes text only through a pointer receiver; BodyPtrJSONRT
+// and BodyPtrTextRT read and write only through pointer receivers.
+type (
+	BodyPtrTextObj struct{ X int }
+	BodyPtrJSONRT  struct{ X int }
+	BodyPtrTextRT  struct{ X int }
+	// BodyPtrTextList is a slice huma describes through SchemaTransformer,
+	// asking for its elements without a position.
+	BodyPtrTextList []BodyPtrTextObj
+)
 
 func (*BodyPtrTextObj) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (*BodyPtrJSONRT) MarshalJSON() ([]byte, error)  { return []byte(`"j"`), nil }
+func (r *BodyPtrJSONRT) UnmarshalJSON(b []byte) error {
+	type plain BodyPtrJSONRT
+	return json.Unmarshal(b, (*plain)(r))
+}
+func (*BodyPtrTextRT) MarshalText() ([]byte, error) { return []byte("t"), nil }
+func (r *BodyPtrTextRT) UnmarshalText(b []byte) error {
+	r.X = len(b)
+	return nil
+}
+func (BodyPtrTextList) TransformSchema(_ humav2.Registry, s *humav2.Schema) *humav2.Schema { return s }
 
-// TestByValueStructPointerWriterPanics pins that a struct whose write method
-// needs a pointer is refused where huma's path holds it by value, a response
-// body or a map value, whether or not the reflector acknowledges it: there
-// encoding/json writes its fields, not the text its component describes.
-// Behind a pointer it is the text.
+// ptrCodecAPI is a bridge API attached to a test router whose reflector
+// acknowledges the pointer-codec body types, or none.
+func ptrCodecAPI(t *testing.T, ack bool) (*API, humatest.TestAPI) {
+	t.Helper()
+	acks := map[reflect.Type]bool{}
+	if ack {
+		for _, typ := range []reflect.Type{reflect.TypeFor[BodyPtrTextObj](), reflect.TypeFor[BodyPtrJSONRT](), reflect.TypeFor[BodyPtrTextRT]()} {
+			acks[typ] = true
+		}
+	}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(&reflector.Reflector{Marshalers: acks})))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	return a, h
+}
+
+// registerGet registers GET path through the bridge's Register, answering v.
+func registerGet[B any](a *API, path string, v B) {
+	Register(a, humav2.Operation{OperationID: "get" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodGet, Path: path},
+		func(context.Context, *struct{}) (*struct{ Body B }, error) { return &struct{ Body B }{Body: v}, nil })
+}
+
+// TestByValueStructPointerWriterPanics pins that the bridge's Register refuses
+// a response body holding by value a struct whose write method needs a
+// pointer, directly, as a map value or as an array element, whether or not
+// the reflector acknowledges it: huma marshals a copy of the body, so
+// encoding/json writes the fields, not the text its schema describes. A
+// request body is decoded into an addressable field and registers; behind a
+// pointer the response is the text, and a SchemaTransformer slice, whose
+// elements huma asks for without a position, is not refused.
 func TestByValueStructPointerWriterPanics(t *testing.T) {
 	v := BodyPtrTextObj{X: 1}
 	for _, c := range []struct {
 		v    any
 		want string
-	}{{v, `{"X":1}`}, {map[string]BodyPtrTextObj{"a": v}, `{"a":{"X":1}}`}, {&v, `"t"`}} {
+	}{{v, `{"X":1}`}, {map[string]BodyPtrTextObj{"a": v}, `{"a":{"X":1}}`}, {[1]BodyPtrTextObj{v}, `[{"X":1}]`}, {&v, `"t"`}} {
 		if b, err := json.Marshal(c.v); err != nil || string(b) != c.want {
 			t.Errorf("encoding/json writes %s, %v for %T, want %s", b, err, c.v, c.want)
 		}
 	}
-	const msg = "adapters/huma: huma.BodyPtrTextObj is reached by value where encoding/json cannot take its address"
-	acked := map[reflect.Type]bool{reflect.TypeFor[BodyPtrTextObj](): true}
-	for _, acks := range []map[reflect.Type]bool{nil, acked} {
-		mk := func() humatest.TestAPI {
-			_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
-			return api
-		}
-		assertPanicsWith(t, msg, func() { getWire(t, mk(), "/b", v) })
-		assertPanicsWith(t, "hold it through a pointer (Body *BodyPtrTextObj, map[K]*BodyPtrTextObj, [N]*BodyPtrTextObj), "+
-			"which the reflector describes once Reflector.Marshalers acknowledges BodyPtrTextObj, or give the method a value receiver", func() { registerBody[BodyPtrTextObj](mk(), "post-b", "/b") })
-		assertPanicsWith(t, msg, func() { getWire(t, mk(), "/m", map[string]BodyPtrTextObj{"a": v}) })
+	const (
+		held   = "adapters/huma: huma.BodyPtrTextObj is held by value in the response body "
+		direct = "declare the field as Body *BodyPtrTextObj, which the reflector describes once Reflector.Marshalers acknowledges BodyPtrTextObj, " +
+			"or give the method a value receiver (a value-receiver MarshalJSON still needs that acknowledgement)"
+		nested = "hold it through a pointer in the body (map[K]*BodyPtrTextObj, [N]*BodyPtrTextObj), or make the body a named struct type holding the map"
+	)
+	for _, ack := range []bool{false, true} {
+		a, _ := ptrCodecAPI(t, ack)
+		assertPanicsWith(t, held+"huma.BodyPtrTextObj", func() { registerGet(a, "/b", v) })
+		assertPanicsWith(t, direct, func() { registerGet(a, "/b2", v) })
+		assertPanicsWith(t, nested, func() { registerGet(a, "/m", map[string]BodyPtrTextObj{"a": v}) })
+		assertPanicsWith(t, held+"[1]huma.BodyPtrTextObj", func() { registerGet(a, "/a", [1]BodyPtrTextObj{v}) })
+		assertPanicsWith(t, "huma.BodyPtrJSONRT is held by value", func() { registerGet(a, "/j", BodyPtrJSONRT{}) })
+		assertPanicsWith(t, "huma.BodyPtrTextRT is held by value", func() { registerGet(a, "/r", BodyPtrTextRT{}) })
 	}
-	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acked})))
-	schema, wire := getWire(t, api, "/p", &v)
-	comp := schemaJSON(t, servedDoc(t, api)["components"].(map[string]any)["schemas"].(map[string]any)["BodyPtrTextObj"])
+
+	a, h := ptrCodecAPI(t, true)
+	var gotJ BodyPtrJSONRT
+	var gotT BodyPtrTextRT
+	Register(a, humav2.Operation{OperationID: "post-j", Method: http.MethodPost, Path: "/j"},
+		func(_ context.Context, in *struct{ Body BodyPtrJSONRT }) (*struct{}, error) {
+			gotJ = in.Body
+			return nil, nil
+		})
+	Register(a, humav2.Operation{OperationID: "post-t", Method: http.MethodPost, Path: "/t"},
+		func(_ context.Context, in *struct{ Body BodyPtrTextRT }) (*struct{}, error) {
+			gotT = in.Body
+			return nil, nil
+		})
+	if r := h.Post("/j", strings.NewReader(`{"X":2}`)); !isSuccess(r.Code) || gotJ.X != 2 {
+		t.Errorf(`POST /j {"X":2} = %d, handler saw %v: %s`, r.Code, gotJ, r.Body.String())
+	}
+	if r := h.Post("/t", strings.NewReader(`"abc"`)); !isSuccess(r.Code) || gotT.X != 3 {
+		t.Errorf(`POST /t "abc" = %d, handler saw %v: %s`, r.Code, gotT, r.Body.String())
+	}
+
+	registerGet(a, "/p", &v)
+	schema, wire := servedWire(t, h, "/p")
+	comp := schemaJSON(t, servedDoc(t, h)["components"].(map[string]any)["schemas"].(map[string]any)["BodyPtrTextObj"])
 	if schema != `{"$ref":"#/components/schemas/BodyPtrTextObj"}` || comp != `{"type":"string"}` || wire != `"t"` {
 		t.Errorf("*BodyPtrTextObj body = %s (component %s) writing %s, want the text string", schema, comp, wire)
+	}
+	// huma serves the document it rendered first, so this is a fresh API.
+	a, h = ptrCodecAPI(t, true)
+	registerGet(a, "/x", BodyPtrTextList{v})
+	if _, wire := servedWire(t, h, "/x"); wire != `["t"]` {
+		t.Errorf("BodyPtrTextList body writes %s, want [\"t\"]", wire)
 	}
 }

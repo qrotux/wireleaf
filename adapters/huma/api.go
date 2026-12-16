@@ -13,6 +13,7 @@ import (
 	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/graph"
 	"github.com/qrotux/wireleaf/include"
+	"github.com/qrotux/wireleaf/jsonshape"
 )
 
 // API is the wiring object of a wireleaf-backed huma service: the compiled
@@ -311,9 +312,51 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			if err := b.checkParams(reflect.TypeFor[I]()); err != nil {
 				panic(err.Error())
 			}
+			b.checkResponseBody(reflect.TypeFor[O]())
 		}
 	}
 	humav2.Register(a.huma, Op(op, opts...), handler)
+}
+
+// checkResponseBody panics on a struct the Body field of out holds by value,
+// directly or as the value of a map or an array held by value, whose write
+// method needs a pointer. huma marshals a copy of the response body
+// (huma.go:1284), so encoding/json never calls that method and writes bytes
+// the struct's schema does not describe. A request body is decoded into an
+// addressable field and is not checked.
+func (b *Registry) checkResponseBody(out reflect.Type) {
+	if out.Kind() != reflect.Struct {
+		return
+	}
+	f, ok := out.FieldByName("Body")
+	if !ok {
+		return
+	}
+	t := f.Type
+	for t.Kind() == reflect.Map || t.Kind() == reflect.Array {
+		t = t.Elem()
+	}
+	// A SchemaProvider's schema and a substitute's As are the caller's own
+	// description of the bytes.
+	if t.Kind() != reflect.Struct || t.Implements(schemaProviderType) || reflect.PointerTo(t).Implements(schemaProviderType) {
+		return
+	}
+	if _, ok := b.substituteOf(t); ok {
+		return
+	}
+	if c := jsonshape.CodecOf(t); c.Writer(false) == c.Writer(true) {
+		return
+	}
+	fix := fmt.Sprintf("declare the field as Body *%s", t.Name())
+	if t != f.Type {
+		fix = fmt.Sprintf("hold it through a pointer in the body (map[K]*%[1]s, [N]*%[1]s), or make the body a named struct type holding the map", t.Name())
+	}
+	panic(fmt.Sprintf("adapters/huma: %v is held by value in the response body %v, where encoding/json cannot take its address "+
+		"(huma marshals a copy of the response body, and a map value or an element of an array held by value is not addressable), "+
+		"so its pointer-receiver write method is never called and the bytes are not the ones its schema describes; "+
+		"%s, which the reflector describes once Reflector.Marshalers acknowledges %s, "+
+		"or give the method a value receiver (a value-receiver MarshalJSON still needs that acknowledgement)",
+		t, f.Type, fix, t.Name()))
 }
 
 // checkBound walks t and panics on a Node[W] wrapper no Bind registered:
