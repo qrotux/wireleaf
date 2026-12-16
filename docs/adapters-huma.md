@@ -274,12 +274,13 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   `minProperties`/`maxProperties`, `items`, `minItems`/`maxItems`,
   `uniqueItems`) only under `"type":"object"` or `"type":"array"`, so it
   accepts any value there. Declare the `type` to have huma validate it.
-- **A keyword beside a `$ref` is not validated.** A declared
-  `{"$ref":…,"additionalProperties":false}`, a `component` or `ref` tag with
-  constraints kept beside its `$ref`, or any other keyword beside a `$ref`, is
-  served as declared, but huma's validator (`huma.Validate`) follows `s.Ref`
-  to the target and drops the sibling keywords, so a request is checked
-  against the target alone, while JSON Schema 2020-12 applies them. Move the
+- **A validation keyword beside a `$ref` is not checked.** A declared
+  `{"$ref":…,"maxProperties":3}`, a `ref` tag whose constraints stay beside
+  its `$ref`, or any other validation keyword beside a `$ref` is served as
+  declared, but huma's validator (`huma.Validate`) follows `s.Ref` to the
+  target and drops the sibling keywords, so a request is checked against the
+  target alone, while JSON Schema 2020-12 applies them. Only `readOnly` and
+  `writeOnly` beside a property's `$ref` are honoured. Move the
   keyword into an `allOf` arm beside the `$ref`, with the `type` it applies to
   (`{"allOf":[{"$ref":…},{"type":"object","minProperties":1}]}`), since huma
   validates every `allOf` arm and applies an object keyword only under
