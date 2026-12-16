@@ -470,16 +470,9 @@ Contracts and gotchas:
   `PageLeaf`) is owned and validated too. A same-named type the reflector
   inlines is not bound to it when a reached struct defines the name. When the
   reflector's answer is ambiguous, the component gets no owner and is served
-  opaque. The search stops at a type that declares its schema (`JSONSchema`,
-  `JSONSchemaBytes`) and at a substituted type, as the reflector does, but
-  not at one written through its text or JSON codec, whose fields the
-  reflector does not reach either. A same-named type the reflector refuses when
-  reflected alone, such as one held only by a `MarshalText` struct or a
-  Preparer that fails on a nil `Parent` as a root, stops registration with
-  `adapters/huma: reflecting <T> alone to find which reached type defines
-  component "<name>": <error>; rename <T> to a name no other reached type has
-  and the component set does not bind`. Binding one of the two types with
-  `RegisterType` does not avoid it: the search still reflects the other.
+  opaque. A same-named type the reflector never reaches, held only by a type
+  that declares its schema or is written through its text or JSON codec,
+  is not its owner, even when it fails reflected alone.
 - **A reached struct named like a bound component panics.** When the set binds a
   name to one type and a body reaches any other struct that the reflector defines
   as a component under that name (its `reflector.ComponentName`, the
