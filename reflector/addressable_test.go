@@ -269,3 +269,21 @@ func TestHeldValueLabels(t *testing.T) {
 		t.Errorf("%v", err)
 	}
 }
+
+// TestHeldValueForms pins the forms of the values adIfArm's templates hold:
+// a value an interface holds is not addressable, nor are its fields and map
+// values, so adPU is written as its fields at each of them.
+func TestHeldValueForms(t *testing.T) {
+	limitStack(t)
+	got := walkJSON(t, &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adPU](): true}}, reflect.TypeFor[adIfHolder]())
+	want := `{"adIfArm":{"oneOf":[` +
+		`{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adPU"},{"type":"null"}]}},"required":["v"]},` +
+		`{"type":"object","properties":{"v":{"anyOf":[{"$ref":"#/components/schemas/adInPU"},{"type":"null"}]}},"required":["v"]},` +
+		`{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adPU"}}},"required":["v"]}]},` +
+		`"adIfHolder":{"type":"object","properties":{"a":{"$ref":"#/components/schemas/adIfArm"}},"required":["a"]},` +
+		`"adInPU":{"type":"object","properties":{"P":{"$ref":"#/components/schemas/adPU"}},"required":["P"]},` +
+		`"adPU":` + adObjX + `}`
+	if got != want {
+		t.Errorf("\n got  %s\n want %s", got, want)
+	}
+}
