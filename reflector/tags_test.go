@@ -1148,7 +1148,8 @@ type (
 	tpTextMax struct {
 		V []**tpText `json:"v" items.maximum:"5"`
 	}
-	// tpArm's definition is its arms, which replace its Enum values.
+	// tpArm's definition, arms beside Enum values, is refused, but the element
+	// retried inline is its kind without either (see "Receivers").
 	tpArm    int
 	tpArmMax struct {
 		V []**tpArm `json:"v" items.maximum:"5"`
@@ -1185,7 +1186,7 @@ func TestTwoPointerElementKeepsEnum(t *testing.T) {
 		{"no tag keeps the reference", roots(reflect.TypeFor[tpBare]()),
 			`{"tpBare":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/tpE"},{"type":"null","enum":[null]}]}}},"required":["v"]},` +
 				`"tpE":{"type":"integer","enum":[1,2],"format":"int64"}}`, false},
-		{"arms replace the values", roots(reflect.TypeFor[tpArmMax]()),
+		{"arms and values give way to the kind", roots(reflect.TypeFor[tpArmMax]()),
 			prop("tpArmMax", `{"type":["array","null"],"items":{"type":["integer","null"],"maximum":5,"format":"int64"}}`), false},
 		{"a value the kind refuses", roots(reflect.TypeFor[tpTextMax]()),
 			`reflector: tpText: reflector_test.tpText.Enum value "x" is not an integer, the JSON type the type is written as; return values of that type`, true},
@@ -1196,10 +1197,11 @@ func TestTwoPointerElementKeepsEnum(t *testing.T) {
 // value, which walks the tagged embed there inline; without it the embed's own
 // definition refuses the items tag.
 type (
-	thE   int
-	thN   int
-	thArm int
-	thPT  struct{ X int }
+	thE       int
+	thN       int
+	thArm     int
+	thOnlyArm int
+	thPT      struct{ X int }
 
 	thSlice struct {
 		A []thE `json:"a" items.maximum:"5"`
@@ -1260,18 +1262,30 @@ type (
 		M map[string]thArmsOuter `json:"m"`
 		E thArm                  `json:"e"`
 	}
+
+	thOnlyArms struct {
+		A []thOnlyArm `json:"a" items.maximum:"5"`
+		P thPT        `json:"p"`
+	}
+	thOnlyArmsOuter struct {
+		thOnlyArms `json:"in"`
+	}
+	thOnlyArmsRoot struct {
+		M map[string]thOnlyArmsOuter `json:"m"`
+	}
 )
 
 func (thE) Enum() []any                    { return []any{1, 2} }
 func (thN) NamedEnum() ([]any, []string)   { return []any{1, 2}, []string{"a", "b"} }
 func (thArm) Enum() []any                  { return []any{1, 2} }
 func (thArm) JSONSchemaOneOf() []any       { return []any{"", 0} }
+func (thOnlyArm) JSONSchemaOneOf() []any   { return []any{"", 0} }
 func (*thPT) MarshalText() ([]byte, error) { return []byte("p"), nil }
 
 // TestHiddenEmbedElementKeepsEnum pins that an element retried inline inside a
 // tagged unexported embed reached through a map value keeps its type's Enum or
 // NamedEnum values, as behind two pointers; a type with sub-schema arms beside
-// them is refused.
+// them is refused, and one with arms alone is its kind there, without them.
 func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 	doc := func(root, elem, def, a string) string {
 		return `{"` + elem + `":` + def + `,"` + root + `":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
@@ -1294,5 +1308,9 @@ func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 			`{"type":["array","null"],"items":{"type":"integer","enum":[1,2],"maximum":5,"format":"int64","x-enum-names":["a","b"]}}`), false},
 		{"arms beside the values", roots(reflect.TypeFor[thArmsRoot]()),
 			`reflector: thArm: keyword "enum" from reflector_test.thArm.Enum is not representable on oneOf; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`, true},
+		{"arms alone", roots(reflect.TypeFor[thOnlyArmsRoot]()),
+			`{"thOnlyArmsRoot":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
+				`{"type":"object","properties":{"in":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"type":"integer","maximum":5,"format":"int64"}}` +
+				`,"p":{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]}},"required":["a","p"]}},"required":["in"]}}},"required":["m"]}}`, false},
 	})
 }
