@@ -1409,6 +1409,12 @@ type T464_examples_SNull_items struct {
 type T465_examples_MNull_additionalProperties struct {
 	V map[string]NullOnly `json:"v" additionalProperties.examples:"[null]"`
 }
+type T466_enum_SInt_array struct {
+	V []int `json:"v" enum:"[1,2]"`
+}
+type T467_enum_MInt_array struct {
+	V map[string]int `json:"v" enum:"[1,2]"`
+}
 
 // TagCase is one tag-matrix case: a struct whose field carries the tag under test.
 type TagCase struct {
@@ -1890,4 +1896,6 @@ var numberedTagCases = []TagCase{
 	{"T463_examples_Null_", reflect.TypeFor[T463_examples_Null_]()},
 	{"T464_examples_SNull_items", reflect.TypeFor[T464_examples_SNull_items]()},
 	{"T465_examples_MNull_additionalProperties", reflect.TypeFor[T465_examples_MNull_additionalProperties]()},
+	{"T466_enum_SInt_array", reflect.TypeFor[T466_enum_SInt_array]()},
+	{"T467_enum_MInt_array", reflect.TypeFor[T467_enum_MInt_array]()},
 }

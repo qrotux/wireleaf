@@ -393,7 +393,9 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 			return nil, pathErrorf(path, "tag %s lists no values", key)
 		}
 		if err := checkList(raw, out, types, t, key, path, nullable); err != nil {
-			return nil, err
+			return nil, elementHint(err, n, t, key, func(el []string, et reflect.Type) bool {
+				return checkList(raw, slices.Clone(out), el, et, key, path, slices.Contains(el, "null")) == nil
+			})
 		}
 		return out, distinct(out, key, path)
 	}
@@ -406,7 +408,10 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 		case !ok && kind != "":
 			return nil, rangeErr(path, key, s, kind)
 		case !ok:
-			return nil, enumHint(notOfType(path, key, strconv.Quote(s), types), n, t, s, key)
+			return nil, elementHint(notOfType(path, key, strconv.Quote(s), types), n, t, key, func(el []string, et reflect.Type) bool {
+				_, ok, _ := enumPart(s, checkedTypes(el), et)
+				return ok
+			})
 		}
 		out = append(out, v)
 	}
@@ -424,10 +429,11 @@ func paddedArray(raw, key, path string) error {
 	return nil
 }
 
-// enumHint is err of the comma list part s that the array or object n refuses,
-// pointing at the key that reaches n's elements when they read s. t is n's
-// dereferenced Go type, whose element sizes s by its kind.
-func enumHint(err error, n *apidoc.IRNode, t reflect.Type, s, key string) error {
+// elementHint is err of the enum list that the array or object n refuses,
+// pointing at the key that reaches n's elements when fits accepts the whole
+// list for an element's types and Go type. t is n's dereferenced Go type,
+// whose element sizes the values by its kind.
+func elementHint(err error, n *apidoc.IRNode, t reflect.Type, key string, fits func(types []string, et reflect.Type) bool) error {
 	if n == nil {
 		return err
 	}
@@ -440,10 +446,10 @@ func enumHint(err error, n *apidoc.IRNode, t reflect.Type, s, key string) error 
 		if el == nil {
 			continue
 		}
-		// A node with no type takes any part, and the enum it would be given
+		// A node with no type takes any value, and the enum it would be given
 		// is refused there.
-		if types := checkedTypes(el.Types); types != nil {
-			if _, ok, _ := enumPart(s, types, et); ok {
+		if checkedTypes(el.Types) != nil {
+			if fits(el.Types, et) {
 				return fmt.Errorf("%w; put the values on the elements with %s", err, strings.TrimSuffix(key, "enum")+e.prefix+"enum")
 			}
 		}

@@ -968,3 +968,40 @@ func TestNullOnlyField(t *testing.T) {
 			"reflector: ntDefinedNumber.v: tag default value 5 is not null, the JSON type the field is written as", true},
 	})
 }
+
+type (
+	aehInts struct {
+		V []int `json:"v" enum:"[1,2]"`
+	}
+	aehMap struct {
+		V map[string]int `json:"v" enum:"[1,2]"`
+	}
+	aehMixed struct {
+		V []int `json:"v" enum:"[1,\"x\"]"`
+	}
+	aehNested struct {
+		V [][]int `json:"v" items.enum:"[1,2]"`
+	}
+	aehNullables struct {
+		V []*int `json:"v" enum:"[1,null]"`
+	}
+)
+
+// TestArrayEnumElementHint pins that a JSON-array enum on a container points
+// at the element key when every listed value fits the element, and stays
+// without the hint when one value does not.
+func TestArrayEnumElementHint(t *testing.T) {
+	const tail = ", the JSON type the field is written as"
+	checkReaches(t, []reachCase{
+		{"array of integers", roots(reflect.TypeFor[aehInts]()),
+			"reflector: aehInts.v: tag enum value 1 is not an array" + tail + "; put the values on the elements with items.enum", true},
+		{"map of integers", roots(reflect.TypeFor[aehMap]()),
+			"reflector: aehMap.v: tag enum value 1 is not an object" + tail + "; put the values on the elements with additionalProperties.enum", true},
+		{"a value the element refuses", roots(reflect.TypeFor[aehMixed]()),
+			"reflector: aehMixed.v: tag enum value 1 is not an array" + tail, true},
+		{"array of arrays", roots(reflect.TypeFor[aehNested]()),
+			"reflector: aehNested.v: tag items.enum value 1 is not an array" + tail + "; put the values on the elements with items.items.enum", true},
+		{"null on a nullable element", roots(reflect.TypeFor[aehNullables]()),
+			"reflector: aehNullables.v: tag enum value 1 is not an array" + tail + "; put the values on the elements with items.enum", true},
+	})
+}
