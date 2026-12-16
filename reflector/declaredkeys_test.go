@@ -577,3 +577,29 @@ func TestArmsMethodRefusesEnum(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkNoValues      string
+	dkNoNamedValues int
+)
+
+func (dkNoValues) Enum() []any                       { return []any{} }
+func (dkNoNamedValues) NamedEnum() ([]any, []string) { return nil, nil }
+
+// TestEnumMethodWithoutValuesRefused pins that an Enum or NamedEnum returning
+// no values, which as an enum would admit none, is refused, not read as no enum.
+func TestEnumMethodWithoutValuesRefused(t *testing.T) {
+	const fix = ` returns no values, so it admits none; return the values it admits, or drop the method`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[drHold[dkNoValues]](), `dkNoValues: reflector_test.dkNoValues.Enum` + fix},
+		{reflect.TypeFor[drHold[dkNoNamedValues]](), `dkNoNamedValues: reflector_test.dkNoNamedValues.NamedEnum` + fix},
+	} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err == nil || err.Error() != "reflector: "+c.want {
+			t.Errorf("%v: err = %v, want reflector: %s", c.root, err, c.want)
+		}
+	}
+}

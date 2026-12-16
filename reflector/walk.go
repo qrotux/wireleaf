@@ -1257,6 +1257,12 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	if fail != nil {
 		return nil, fail
 	}
+	// An empty list as an enum admits no value, so it is not read as no enum.
+	for _, m := range []string{"Enum", "NamedEnum"} {
+		if len(vals) == 0 && (m == "Enum" && enumer(t) || m == "NamedEnum" && namedEnumer(t)) && !w.skipped(t, m) {
+			return nil, failed(m, pathErrorf(path, "%v.%s returns no values, so it admits none; return the values it admits, or drop the method", methodOwner(t, m), m))
+		}
+	}
 	// An enum beside arms is refused below and a Preparer settles the final
 	// schema, so the walked node judges the values only without either.
 	if len(armed) == 0 && (!preparer(t) || w.skipped(t, "PrepareJSONSchema")) {
