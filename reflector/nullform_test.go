@@ -30,9 +30,10 @@ func plainNullArms(v any, path string, out *[]string) {
 	}
 }
 
-// TestNoPlainNullArmReflector pins that no corpus root reflects to a bare
-// {"type":"null","enum":[null]} schema, which huma's validator would not enforce.
+// TestNoPlainNullArmReflector pins that no corpus root reflects to a
+// null-only schema without enum, which huma's validator would not enforce.
 func TestNoPlainNullArmReflector(t *testing.T) {
+	scanned := 0
 	check := func(name string, roots, marshalers []reflect.Type) {
 		ack := map[reflect.Type]bool{}
 		for _, m := range marshalers {
@@ -40,8 +41,9 @@ func TestNoPlainNullArmReflector(t *testing.T) {
 		}
 		comps, err := (&reflector.Reflector{Marshalers: ack}).ReflectComponents(roots, nil)
 		if err != nil {
-			return
+			return // roots that fail to reflect have no document to scan
 		}
+		scanned++
 		b, err := json.Marshal(comps)
 		if err != nil {
 			t.Fatalf("%s: marshal: %v", name, err)
@@ -65,5 +67,8 @@ func TestNoPlainNullArmReflector(t *testing.T) {
 	}
 	for _, c := range corpus.TagMatrix {
 		check(c.Name, []reflect.Type{c.T}, c.Marshalers())
+	}
+	if scanned < 10 {
+		t.Errorf("scanned %d corpus roots, want many more", scanned)
 	}
 }

@@ -931,8 +931,7 @@ Known, deliberate limits — read these before porting an existing huma service.
   huma output alike. It is an equivalent form of `{"type":"null"}` — the set of
   admitted values is unchanged — and it is there because huma's validator has no
   `"null"` type case: without the enum the arm would match *any* value and every
-  nullable reference in the document would go unenforced at runtime. A schema a
-  type declares itself is written as declared.
+  nullable reference in the document would go unenforced at runtime.
 
 Parallel edge loading preserves output bytes and error precedence when
 handlers do not depend on side effects from sibling edges. Before enabling

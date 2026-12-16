@@ -668,7 +668,7 @@ func AnyOfNull(inner Schema) Schema {
 	return Schema{n: newAnyOf(inner.n, newScalar("null"))}
 }
 
-// AnyOfNull rewrites each named property to anyOf[<current>, {type:null}] — the
+// AnyOfNull rewrites each named property to anyOf[<current>, {"type":"null","enum":[null]}] — the
 // form reflected enums, $refs and inline objects take in the committed document.
 func (s Schema) AnyOfNull(keys ...string) Schema {
 	for _, k := range keys {

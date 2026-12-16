@@ -41,7 +41,7 @@ func plainNullArms(v any, path string, out *[]string) {
 }
 
 // TestNoPlainNullArmHuma pins that the served document, components and
-// operation-level schemas alike, has no bare {"type":"null","enum":[null]} schema.
+// operation-level schemas alike, has no null-only schema without enum.
 func TestNoPlainNullArmHuma(t *testing.T) {
 	a, h := edgeAPI(t)
 	Register(a, humav2.Operation{OperationID: "put-items", Method: http.MethodPut, Path: "/items"},

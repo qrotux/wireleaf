@@ -21,7 +21,7 @@ type E2EBody struct {
 	Name string `json:"name"`
 	Aux  E2EAux `json:"aux"`
 	// A pointer WITHOUT omitempty is the nullable-reference case: the canonical
-	// IR is anyOf[$ref, {"type":"null","enum":[null]}].
+	// IR is anyOf[$ref, {"type":"null"}], served with "enum":[null] on the arm.
 	Maybe *E2EAux `json:"maybe"`
 }
 
