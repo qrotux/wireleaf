@@ -738,6 +738,9 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a type with `Enum()`/`NamedEnum()` beside a sub-schema arms method (`JSONSchemaOneOf`, `JSONSchemaAnyOf`, `JSONSchemaAllOf`), whose arms would drop the values | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf`, `<oneOf>` the arms method's keyword | drop the method, or return a type with the `Enum()` and a type with the arms from `JSONSchemaAllOf` |
 | a Preparer that leaves the `Enum()`/`NamedEnum()` values the walker hands it beside the arms or `$ref` it writes | `keyword "enum" from <pkg.Type>.<Enum> is not representable on <oneOf>; drop the method, or have PrepareJSONSchema drop it or list it with a type in an allOf arm of its own`, `<oneOf>` being `anyOf`, `oneOf`, `allOf` or `a $ref` | drop the method, or clear the enum in the Preparer or move it into an `allOf` arm with a `type` |
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
+| a declared schema or a Preparer's result with an empty `enum` (`{"type":"string","enum":[]}`), at any depth | `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it` | list the values, or drop the keyword |
+| a declared schema or a Preparer's result with an empty `anyOf`, `oneOf`, `allOf` or `type` list | `keyword "<anyOf>" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`, for `type` `keyword "type" lists no types, …` | list at least one, or drop the keyword |
+| a declared schema or a Preparer's result whose `type` lists another type beside `object` or `array`, `null` aside, on the node it picks (`{"type":["object","string"],"properties":{…}}`, `{"type":["string","array"],"items":{…}}`) | `keyword "type" lists another type beside "<object>", which one node cannot carry; declare "type":"<object>", or list each type in an anyOf arm of its own` | `"type":"object"` (or `["object","null"]`), or `{"anyOf":[{"type":"object","additionalProperties":{…}},{"type":"string"}]}` |
 | a declared schema or a Preparer's result with a `const` or `default` of `null` on a typed node (`{"type":["integer","null"],"const":null}`) | `keyword "<const>" value null is not supported: a null default or const cannot be written; drop it` | drop the keyword |
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
@@ -1095,10 +1098,17 @@ Also rejected, with the same philosophy:
   for `enum`, and for a `type` listing `"null"` beside a `$ref` the nullable
   reference `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since
   beside a `$ref` the `null` would still have to satisfy the target. A null, an
-  empty list and an empty object count as absent. A `$ref` a blank `_` field's
+  empty list and an empty object count as absent where they say nothing; an
+  empty `const`, `default`, `not` or `x-` value is kept, a typeless fragment's
+  included. A `$ref` a blank `_` field's
   `ref` tag gives a type beside its `Enum()`/`NamedEnum()` or sub-schema arms
   methods, and a `ref` tag on a node with properties, items, an enum or arms,
   are refused with the keyword and its source named (see "Errors");
+- an empty `enum`, which admits no value, and an empty `anyOf`, `oneOf`,
+  `allOf` or `type` list, which JSON Schema 2020-12 does not allow;
+- a `type` listing another type beside `object` or `array`, `null` aside, on
+  the object or array node it picks (`{"type":["object","string"]}`): the error
+  names `"type":"object"` or each type in an `anyOf` arm of its own;
 - a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
   a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
   `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, `#/definitions/a/b`, or a reference into

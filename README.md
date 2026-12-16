@@ -806,7 +806,11 @@ walked shape: beside its `JSONSchemaOneOf`/`AnyOf`/`AllOf` arms, or left by its
 Preparer beside the arms or `$ref` it writes, they are refused with the method
 named.
 `additionalProperties` is carried on every kind, a `$ref` included. A `null`
-`const` or `default` and `"items": false` on a typed node are refused. Any
+`const` or `default` and `"items": false` on a typed node are refused, as are
+an empty `enum`, which admits no value, an empty `anyOf`, `oneOf`, `allOf` or
+`type` list, which JSON Schema 2020-12 does not allow, and a `type` listing
+another type beside `object` or `array` on the node it picks, whose fix is
+each type in an `anyOf` arm of its own. Any
 other keyword the node cannot carry fails with
 `keyword "<k>" is not representable on <a $ref|anyOf|oneOf|allOf|an enum|an object|an array|a scalar>; drop it`
 and the fix: `, or list it in an allOf arm of its own`, for `enum`

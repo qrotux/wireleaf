@@ -556,3 +556,61 @@ func TestEnumBesideArmsFixOracle(t *testing.T) {
 		}
 	}
 }
+
+type (
+	dkNotNothing  struct{}
+	dkConstEmpty  struct{}
+	dkTypesAsArms map[string]string
+	dkEmptyOracle struct {
+		N *dkNotNothing `json:"n,omitempty"`
+		C *dkConstEmpty `json:"c,omitempty"`
+		T dkTypesAsArms `json:"t"`
+	}
+)
+
+func (dkNotNothing) JSONSchemaBytes() ([]byte, error) { return []byte(`{"not":{}}`), nil }
+func (dkConstEmpty) JSONSchemaBytes() ([]byte, error) { return []byte(`{"const":[]}`), nil }
+
+// dkTypesAsArms is the fix a refused "type":["object","string"] beside
+// additionalProperties names: each type in an anyOf arm of its own.
+func (dkTypesAsArms) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}`), nil
+}
+
+// TestEmptyKeywordOracle pins the validator's reading of the empty values a
+// declaration keeps: {"not":{}} admits no value and {"const":[]} only the
+// empty array, so dropping either would widen them; and the anyOf fix of a
+// multi-type object admits both types.
+func TestEmptyKeywordOracle(t *testing.T) {
+	root := reflect.TypeFor[dkEmptyOracle]()
+	for _, doc := range []string{`{"t":{"a":"x"}}`, `{"t":"s","c":[]}`} {
+		if err := validateDoc(nil, root, []byte(doc)); err != nil {
+			t.Errorf("%s: %v", doc, err)
+		}
+	}
+	for _, doc := range []string{`{"t":{"a":1}}`, `{"t":1}`, `{"t":"s","n":{}}`, `{"t":"s","n":"x"}`, `{"t":"s","c":[1]}`, `{"t":"s","c":{}}`} {
+		var invalid *oracle.ValidationError
+		if err := validateDoc(nil, root, []byte(doc)); !errors.As(err, &invalid) {
+			t.Errorf("%s: err = %v, want a validation error", doc, err)
+		}
+	}
+}
+
+// TestEmptyEnumAdmitsNothing pins the premise of refusing an empty enum: under
+// JSON Schema 2020-12 it is valid and admits no value, so reading it as
+// absent would widen the schema.
+func TestEmptyEnumAdmitsNothing(t *testing.T) {
+	c := oracle.NewCompiler()
+	c.DefaultDraft(oracle.Draft2020)
+	if err := c.AddResource("mem://enum", map[string]any{"type": "string", "enum": []any{}}); err != nil {
+		t.Fatal(err)
+	}
+	sch, err := c.Compile("mem://enum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var invalid *oracle.ValidationError
+	if err := sch.Validate("a"); !errors.As(err, &invalid) {
+		t.Errorf(`"a": err = %v, want a validation error`, err)
+	}
+}

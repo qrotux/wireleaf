@@ -67,6 +67,9 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	if err := checkShapes(m, path); err != nil {
 		return nil, err
 	}
+	if err := checkEmpty(m, path); err != nil {
+		return nil, err
+	}
 	if err := rejectKeywords(m, path); err != nil {
 		return nil, err
 	}
@@ -135,6 +138,12 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		kind = apidoc.KindScalar
 	default:
 		kind = apidoc.KindOpaque
+	}
+	if kind == apidoc.KindObject || kind == apidoc.KindArray {
+		own := map[apidoc.Kind]string{apidoc.KindObject: "object", apidoc.KindArray: "array"}[kind]
+		if slices.ContainsFunc(types, func(t string) bool { return t != own && t != "null" }) {
+			return nil, pathErrorf(path, `keyword "type" lists another type beside %q, which one node cannot carry; declare "type":%q, or list each type in an anyOf arm of its own`, own, own)
+		}
 	}
 	if kind == apidoc.KindEnum {
 		// The values of an enum on a node that is an array or an object alone
@@ -325,6 +334,26 @@ func checkShapes(m map[string]any, path string) error {
 		}
 		if want != "" {
 			return pathErrorf(path, "keyword %q is not %s", k, want)
+		}
+	}
+	return nil
+}
+
+// checkEmpty refuses an empty enum, which admits no value, and an empty arms
+// or type list, which JSON Schema 2020-12 does not allow. Other empty lists
+// and objects say nothing and read as absent.
+func checkEmpty(m map[string]any, path string) error {
+	for _, k := range []string{"allOf", "anyOf", "enum", "oneOf", "type"} {
+		if v, ok := m[k].([]any); !ok || len(v) > 0 {
+			continue
+		}
+		switch k {
+		case "enum":
+			return pathErrorf(path, `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it`)
+		case "type":
+			return pathErrorf(path, `keyword "type" lists no types, which JSON Schema 2020-12 does not allow; list at least one, or drop it`)
+		default:
+			return pathErrorf(path, "keyword %q lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it", k)
 		}
 	}
 	return nil
@@ -766,10 +795,15 @@ func typesOf(v any, path string) ([]string, error) {
 }
 
 // typelessKeys drops the keys swaggest's encoder leaves out: a null, a zero
-// lower bound, an empty list or map.
+// lower bound, an empty list or map. An empty const, default, not or x- value
+// says something, so it stays, as swaggest's encoder keeps it.
 func typelessKeys(m map[string]any) map[string]any {
 	out := make(map[string]any, len(m))
 	for k, v := range m {
+		if k == "const" || k == "default" || k == "not" || strings.HasPrefix(k, "x-") {
+			out[k] = v
+			continue
+		}
 		switch x := v.(type) {
 		case nil:
 			if k != "default" && k != "const" {

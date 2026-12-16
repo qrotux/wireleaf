@@ -32,8 +32,16 @@ func TestDeclaredKeyRefused(t *testing.T) {
 		strInt     = `[{"type":"string"},{"type":"integer"}]`
 		enumElems  = `enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum`
 		itemsFalse = `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element`
+		noValues   = `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it`
+		noTypes    = `keyword "type" lists no types, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
 	)
 	msg := func(k, on string) string { return `keyword "` + k + `" is not representable on ` + on }
+	noSchemas := func(k string) string {
+		return `keyword "` + k + `" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
+	}
+	multiType := func(kind string) string {
+		return `keyword "type" lists another type beside "` + kind + `", which one node cannot carry; declare "type":"` + kind + `", or list each type in an anyOf arm of its own`
+	}
 	t.Cleanup(func() { drSchema = "" })
 	for _, c := range []struct {
 		root   reflect.Type
@@ -66,6 +74,18 @@ func TestDeclaredKeyRefused(t *testing.T) {
 		{reflect.TypeFor[drDecl](), `{"type":["array","null"],"enum":["a"]}`, enumElems},
 		{reflect.TypeFor[drDecl](), `{"type":"object","enum":["a"]}`, enumElems},
 		{reflect.TypeFor[drDecl](), `{"allOf":[{"type":"array","items":{"type":"string"}},{"enum":["a"],"type":"array"}]}`, enumElems},
+		{reflect.TypeFor[drDecl](), `{"type":"string","enum":[]}`, noValues},
+		{reflect.TypeFor[drDecl](), `{"$ref":"#/definitions/X","enum":[]}`, noValues},
+		{reflect.TypeFor[drDecl](), `{"enum":[]}`, noValues},
+		{reflect.TypeFor[drDecl](), `{"type":"array","items":{"type":"string","enum":[]}}`, noValues},
+		{reflect.TypeFor[drDecl](), `{"type":"string","anyOf":[]}`, noSchemas("anyOf")},
+		{reflect.TypeFor[drDecl](), `{"oneOf":[]}`, noSchemas("oneOf")},
+		{reflect.TypeFor[drDecl](), `{"allOf":[],"not":{"type":"string"}}`, noSchemas("allOf")},
+		{reflect.TypeFor[drDecl](), `{"type":[]}`, noTypes},
+		{reflect.TypeFor[drDecl](), `{"type":["object","string"],"properties":{"a":{"type":"string"}}}`, multiType("object")},
+		{reflect.TypeFor[drDecl](), `{"type":["object","array"]}`, multiType("object")},
+		{reflect.TypeFor[drDecl](), `{"type":["string","array","null"],"items":{"type":"string"}}`, multiType("array")},
+		{reflect.TypeFor[drHold[dkMap]](), `{"type":["object","string"],"additionalProperties":{"type":"string"}}`, multiType("object")},
 	} {
 		drSchema = c.schema
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
@@ -97,8 +117,13 @@ func TestDeclaredKeyKept(t *testing.T) {
 			held(`{"$ref":"#/components/schemas/X","additionalProperties":false}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"$ref":"#/definitions/X","additionalProperties":{"$ref":"#/definitions/Y"}}`,
 			held(`{"$ref":"#/components/schemas/X","additionalProperties":{"$ref":"#/components/schemas/Y"}}`)},
-		{reflect.TypeFor[drHold[drDecl]](), `{"$ref":"#/definitions/X","required":[],"properties":{},"type":null,"enum":[]}`,
+		{reflect.TypeFor[drHold[drDecl]](), `{"$ref":"#/definitions/X","required":[],"properties":{},"type":null,"enum":null}`,
 			held(`{"$ref":"#/components/schemas/X"}`)},
+		{reflect.TypeFor[drHold[drDecl]](), `{"not":{},"const":[],"default":{},"x-a":[],"required":[],"examples":[]}`,
+			component(`{"const":[],"default":{},"not":{},"x-a":[]}`)},
+		{reflect.TypeFor[drHold[dkMap]](), `{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}`,
+			`{"DrHoldDkMap":{"type":"object","properties":{"f":{"anyOf":[{"$ref":"#/components/schemas/dkMap"},{"type":"null","enum":[null]}]}},"required":["f"]},` +
+				`"dkMap":{"anyOf":[{"type":"object","additionalProperties":{"type":"string"}},{"type":"string"}]}}`},
 		{reflect.TypeFor[drHold[drDecl]](), `{"type":"array","items":{"type":"string"},"additionalProperties":false}`,
 			component(`{"type":"array","items":{"type":"string"},"additionalProperties":false}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"anyOf":` + strInt + `,"additionalProperties":false}`,
