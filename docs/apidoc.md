@@ -250,7 +250,8 @@ so an implementation need not reimplement the widening rules, and
 `reflectortest.Run` (below) is the executable contract.
 
 Helpers on this seam: `DerefType(t reflect.Type) reflect.Type` strips pointer
-indirections; `RefPrefix` is the shared `#/components/schemas/` constant.
+indirections and panics on a pointer type that reaches itself (`type P *P`),
+which has no type to strip to; `RefPrefix` is the shared `#/components/schemas/` constant.
 
 The canonical `reflector` implementation also accepts a `doc` struct tag as an
 alias of `description` (see docs/reflector.md), so wire types, bodies and
