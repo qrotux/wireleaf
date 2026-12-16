@@ -218,8 +218,9 @@ makes a definition keeps it, and its references are not wrapped; a null declared
 definition. Two references are not wrapped: one written inside a type's own
 declared schema, which belongs to that declaration (spell
 `{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
-a combinator that already has an inline `{"type":"null"}` arm (a `$ref` arm to
-a null-only definition does not count). A type reached only as a root, and any
+a combinator that already has a null arm, which would then match null twice:
+an inline `{"type":"null"}` arm in either spelling, or a `$ref` arm to a
+null-only definition. A type reached only as a root, and any
 reference to the component from outside the reflector, see the definition
 without null. The declaration is read on a zero value, so a schema method that
 cannot run on one (it panics or fails there) gets no reference-level null. A

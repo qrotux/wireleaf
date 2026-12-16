@@ -228,7 +228,7 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 	// The $ref admits null by the element rule, or where the replaced node
 	// declares one, as it does for an array's elements inside a map value,
 	// which are not addressable.
-	if sub, _ := w.substituteOf(ft.Elem()); nilElement(ft.Elem(), ft.Kind() != reflect.Map) || sub.Null || admitsNull(target) {
+	if sub, _ := w.substituteOf(ft.Elem()); nilElement(ft.Elem(), ft.Kind() != reflect.Map) || sub.Null || admitsNull(target, w.isNullArm) {
 		repl = apidoc.Nullable(repl)
 	}
 	c := *n
@@ -240,7 +240,7 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 	return &c, nil
 }
 
-func admitsNull(n *apidoc.IRNode) bool {
+func admitsNull(n *apidoc.IRNode, isNullArm func(*apidoc.IRNode) bool) bool {
 	if slices.Contains(n.Types, "null") {
 		return true
 	}

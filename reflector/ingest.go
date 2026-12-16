@@ -437,7 +437,7 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 // armsNull widens the arms that reference a definition admitting null,
 // unless an arm admits null already, which would then match twice.
 func (w *walker) armsNull(arms []*apidoc.IRNode, in ingestion) []*apidoc.IRNode {
-	if in.declared || slices.ContainsFunc(arms, isNullArm) {
+	if in.declared || slices.ContainsFunc(arms, w.isNullArm) {
 		return arms
 	}
 	for i := range arms {

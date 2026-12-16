@@ -504,13 +504,18 @@ func (dnNullDef) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"null","maxLength":1}`), nil
 }
 
-type dnArmNullEnum struct{}
+type (
+	dnArmNullEnum struct{}
+	dnArmNullDef  struct{}
+)
 
 func (dnArmNullEnum) JSONSchemaOneOf() []any { return []any{dnCode(""), dnNullOnly("")} }
+func (dnArmNullDef) JSONSchemaOneOf() []any  { return []any{dnCode(""), dnNullDef{}} }
 
 type (
 	dnPrepArmNull     string
 	dnPrepArmNullEnum string
+	dnPrepArmNullDef  string
 )
 
 func (dnPrepArmNull) PrepareJSONSchema(s *jsonschema.Schema) error {
@@ -518,6 +523,9 @@ func (dnPrepArmNull) PrepareJSONSchema(s *jsonschema.Schema) error {
 }
 func (dnPrepArmNullEnum) PrepareJSONSchema(s *jsonschema.Schema) error {
 	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"type":"null","enum":[null]}]}`), s)
+}
+func (dnPrepArmNullDef) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnCode"},{"$ref":"#/definitions/dnNullDef"}]}`), s)
 }
 
 // dnArmHold reaches dnCode and dnNullDef before the combinator, so a
@@ -529,10 +537,13 @@ type dnArmHold[T any] struct {
 }
 
 // TestNullArmOneOfValid pins that a oneOf with a null arm, inline in either
-// spelling, leaves its other reference unwrapped, so null matches exactly
-// one arm.
+// spelling or a reference to a null-only definition, leaves its other
+// reference unwrapped, so null matches exactly one arm.
 func TestNullArmOneOfValid(t *testing.T) {
-	const null = `{"type":"null","enum":[null]}`
+	const (
+		null    = `{"type":"null","enum":[null]}`
+		nullDef = `{"$ref":"#/components/schemas/dnNullDef"}`
+	)
 	for _, c := range []struct {
 		root reflect.Type
 		name string
@@ -540,8 +551,10 @@ func TestNullArmOneOfValid(t *testing.T) {
 	}{
 		{reflect.TypeFor[dnArmHold[dnArmNull]](), "dnArmNull", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
 		{reflect.TypeFor[dnArmHold[dnArmNullEnum]](), "dnArmNullEnum", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
+		{reflect.TypeFor[dnArmHold[dnArmNullDef]](), "dnArmNullDef", `{"oneOf":[` + dnCodeRef + `,` + nullDef + `]}`},
 		{reflect.TypeFor[dnArmHold[dnPrepArmNull]](), "dnPrepArmNull", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
 		{reflect.TypeFor[dnArmHold[dnPrepArmNullEnum]](), "dnPrepArmNullEnum", `{"oneOf":[` + dnCodeRef + `,` + null + `]}`},
+		{reflect.TypeFor[dnArmHold[dnPrepArmNullDef]](), "dnPrepArmNullDef", `{"oneOf":[` + dnCodeRef + `,` + nullDef + `]}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out := reflectInOrders(t, c.root)

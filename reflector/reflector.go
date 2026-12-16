@@ -117,7 +117,21 @@ func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
 	return &c
 }
 
-func isNullArm(n *apidoc.IRNode) bool {
+// isNullArm reports an arm that admits null alone: the null-only node, or a
+// reference to a definition that is one, read back by its component name.
+func (w *walker) isNullArm(n *apidoc.IRNode) bool {
+	if n.Kind != apidoc.KindRef {
+		return nullOnly(n)
+	}
+	for t, d := range w.defs {
+		if w.name(t) == n.Ref && d.fail == nil && d.own != nil && nullOnly(d.own) {
+			return true
+		}
+	}
+	return false
+}
+
+func nullOnly(n *apidoc.IRNode) bool {
 	return n.Kind == apidoc.KindScalar && slices.Equal(n.Types, []string{"null"})
 }
 
