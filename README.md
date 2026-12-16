@@ -796,8 +796,12 @@ the trail from that root. See
 
 A declared schema (`JSONSchema`, `JSONSchemaBytes`, a Preparer's result) is
 read into one IR node, and every keyword it writes is carried by that node or
-refused; none is dropped. `additionalProperties` is carried on every kind, a
-`$ref` included. Any other keyword the node cannot carry fails with
+refused, with two exceptions: a struct's properties and `required` come from
+its fields and the policy, and a key the walker wrote into a Preparer's input
+that the Preparer left unchanged gives way to the kind its result picks.
+`additionalProperties` is carried on every kind, a `$ref` included. A `null`
+`const` or `default` and `"items": false` on a typed node are refused. Any
+other keyword the node cannot carry fails with
 `keyword "<k>" is not representable on <a $ref|anyOf|oneOf|allOf|an enum|an object|an array|a scalar>; drop it`
 and the fix: `, or list it in an allOf arm of its own`, for `enum`
 `, or list it with a type in an allOf arm of its own`, for a `type` listing
