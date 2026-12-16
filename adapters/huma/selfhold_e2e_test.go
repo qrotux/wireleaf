@@ -78,6 +78,11 @@ type (
 	FormEmb struct {
 		FormSelfL
 	}
+	// SelfAlias is answered as SelfW through RegisterTypeAlias.
+	SelfAlias   struct{}
+	FormAliased struct {
+		X SelfAlias
+	}
 )
 
 // SelfHintL and SelfHintSP ask for a self-holding type with an empty name
@@ -506,9 +511,12 @@ func TestRegisterNonStructOutputSelfHeld(t *testing.T) {
 // request rule where huma asks for that type's schema, with a reason naming the
 // output type, also when huma asks for no response body first; one huma never
 // asks about, hidden or written through String, registers.
+// The test runs in a child process, where a hang inside huma fails it.
 func TestRegisterHeaderSelfHeld(t *testing.T) {
-	prev := debug.SetMaxStack(64 << 20)
-	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
 	const field = "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL " +
 		"again through pointers, slices, arrays or maps with no struct between, " +
 		"which the bridge refuses by the request rule where huma asks for it as the schema of a response header of "
@@ -576,10 +584,10 @@ func TestRegisterHeaderSelfHeld(t *testing.T) {
 	}
 }
 
-// registerForm registers a POST /f taking the multipart form F and answering
-// O through the bridge's Register; the handler stores the form it gets in got.
-func registerForm[F, O any](op humav2.Operation, got *F) func(*API) {
-	return func(a *API) {
+// registerForm registers op taking the multipart form F and answering O
+// through the bridge's Register; the handler stores the form it gets in got.
+func registerForm[F, O any](got *F) func(*API, humav2.Operation) {
+	return func(a *API, op humav2.Operation) {
 		Register(a, op, func(_ context.Context, in *struct{ RawBody humav2.MultipartFormFiles[F] }) (*O, error) {
 			*got = *in.RawBody.Data()
 			return new(O), nil
@@ -615,29 +623,34 @@ func TestRegisterFormSelfHeld(t *testing.T) {
 		fix = "; wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
 	)
 	for name, c := range map[string]struct {
-		register func(*API)
+		register func(*API, humav2.Operation)
 		want     string
 	}{
-		"field":                  {registerForm[FormSelfL, struct{ Body int }](post, nil), "huma.SelfL" + self + "FormSelfL"},
-		"element":                {registerForm[FormSelfLs, struct{ Body int }](post, nil), "huma.SelfL, reached from []huma.SelfL," + self + "FormSelfLs"},
-		"struct field":           {registerForm[FormSelfW, struct{ Body int }](post, nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
-		"field, no body":         {registerForm[FormSelfL, struct{}](post, nil), "huma.SelfL" + self + "FormSelfL"},
-		"struct field, no body":  {registerForm[FormSelfW, struct{}](post, nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
-		"struct field, a header": {registerForm[FormSelfW, struct{ H string }](post, nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+		"field":                  {registerForm[FormSelfL, struct{ Body int }](nil), "huma.SelfL" + self + "FormSelfL"},
+		"element":                {registerForm[FormSelfLs, struct{ Body int }](nil), "huma.SelfL, reached from []huma.SelfL," + self + "FormSelfLs"},
+		"struct field":           {registerForm[FormSelfW, struct{ Body int }](nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+		"field, no body":         {registerForm[FormSelfL, struct{}](nil), "huma.SelfL" + self + "FormSelfL"},
+		"struct field, no body":  {registerForm[FormSelfW, struct{}](nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+		"struct field, a header": {registerForm[FormSelfW, struct{ H string }](nil), "field L of huma.SelfW, of type huma.SelfL," + self + "FormSelfW"},
+		// The alias is described inside the form field's ask, which gives the reason.
+		"aliased field": {func(a *API, op humav2.Operation) {
+			BridgeOf(a.huma.OpenAPI()).RegisterTypeAlias(reflect.TypeFor[SelfAlias](), reflect.TypeFor[SelfW]())
+			registerForm[FormAliased, struct{ Body int }](nil)(a, op)
+		}, "field L of huma.SelfW, of type huma.SelfL," + self + "FormAliased"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := paramTagAPI(t)
-			assertPanicsExactly(t, "adapters/huma: "+c.want+fix, func() { c.register(a) })
+			assertPanicsExactly(t, "adapters/huma: "+c.want+fix, func() { c.register(a, post) })
 		})
 	}
-	for name, register := range map[string]func(*API, *FormOK){
-		"body":    func(a *API, got *FormOK) { registerForm[FormOK, struct{ Body int }](post, got)(a) },
-		"no body": func(a *API, got *FormOK) { registerForm[FormOK, struct{}](post, got)(a) },
+	for name, register := range map[string]func(*FormOK) func(*API, humav2.Operation){
+		"body":    registerForm[FormOK, struct{ Body int }],
+		"no body": registerForm[FormOK, struct{}],
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, h := paramTagAPI(t)
 			var got FormOK
-			register(a, &got)
+			register(&got)(a, post)
 			postForm(t, h)
 			if got.Name != "bob" || got.File.Filename != "a.txt" {
 				t.Errorf("the handler got name %q and file %q, want bob and a.txt", got.Name, got.File.Filename)
@@ -647,58 +660,97 @@ func TestRegisterFormSelfHeld(t *testing.T) {
 }
 
 // huma does not ask for the fields of a multipart form whose schema the
-// operation already declares, or whose raw body has another content type, but
-// still searches it for parameters, which follows a self-holding field without
-// end, so Register refuses such a field first, naming it. A field of a struct
-// type, which that search does not enter, and a form without one register,
-// and the form is served. The test runs in a child process, where a hang
+// operation or a multipart Body field already declares, or whose raw body has
+// another content type, but still searches it for parameters, which follows a
+// self-holding field, or a self-holding non-struct form, without end, so
+// Register refuses it first, naming it. A field of a struct type, which that
+// search does not enter, and a form without one register, and the form is
+// served. The test runs in a child process, where a hang
 // inside huma fails it.
 func TestRegisterDeclaredFormSelfHeld(t *testing.T) {
 	if !inChild(t, 60*time.Second) {
 		return
 	}
 	debug.SetMaxStack(64 << 20)
-	post := humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f", RequestBody: &humav2.RequestBody{
-		Content: map[string]*humav2.MediaType{"multipart/form-data": {
-			Schema:   &humav2.Schema{Type: humav2.TypeObject},
-			Encoding: map[string]*humav2.Encoding{"file": {ContentType: "text/plain"}},
-		}},
-	}}
+	// huma writes into the operation's RequestBody, so each registration gets its own.
+	declared := func() humav2.Operation {
+		return humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f", RequestBody: &humav2.RequestBody{
+			Content: map[string]*humav2.MediaType{"multipart/form-data": {
+				Schema:   &humav2.Schema{Type: humav2.TypeObject},
+				Encoding: map[string]*humav2.Encoding{"file": {ContentType: "text/plain"}},
+			}},
+		}}
+	}
+	post := humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f"}
 	const (
-		self = " holds itself: its elements reach huma.SelfL again through pointers, slices, arrays or maps with no struct between, " +
-			"which huma's search of a multipart form's fields for parameters never leaves; " +
-			"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+		reach = " holds itself: its elements reach huma.SelfL again through pointers, slices, arrays or maps with no struct between, "
+		fix   = "; wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+		self  = reach + "which huma's search of a multipart form's fields for parameters never leaves" + fix
+	)
+	type (
+		octet struct {
+			RawBody humav2.MultipartFormFiles[FormSelfL] `contentType:"application/octet-stream"`
+		}
+		bodyForm struct {
+			Body    string `contentType:"multipart/form-data"`
+			RawBody humav2.MultipartFormFiles[FormSelfL]
+		}
+		heldForm struct {
+			RawBody humav2.MultipartFormFiles[SelfL]
+		}
 	)
 	for name, c := range map[string]struct {
 		register func(*API)
 		want     string
 	}{
-		"field":    {registerForm[FormSelfL, struct{ Body int }](post, nil), "field X of huma.FormSelfL, of type huma.SelfL,"},
-		"element":  {registerForm[FormSelfLs, struct{ Body int }](post, nil), "huma.SelfL, reached from field X of huma.FormSelfLs, of type []huma.SelfL,"},
-		"tagged":   {registerForm[FormTagged, struct{ Body int }](post, nil), "field X of huma.FormTagged, of type huma.SelfL,"},
-		"embedded": {registerForm[FormEmb, struct{ Body int }](post, nil), "field X of huma.FormSelfL, of type huma.SelfL,"},
-		"content type": {func(a *API) {
-			Register(a, humav2.Operation{OperationID: "post-form", Method: http.MethodPost, Path: "/f"},
-				func(context.Context, *struct {
-					RawBody humav2.MultipartFormFiles[FormSelfL] `contentType:"application/octet-stream"`
-				}) (*struct{}, error) {
-					return &struct{}{}, nil
-				})
-		}, "field X of huma.FormSelfL, of type huma.SelfL,"},
+		"field":          {func(a *API) { registerForm[FormSelfL, struct{ Body int }](nil)(a, declared()) }, "field X of huma.FormSelfL, of type huma.SelfL," + self},
+		"element":        {func(a *API) { registerForm[FormSelfLs, struct{ Body int }](nil)(a, declared()) }, "huma.SelfL, reached from field X of huma.FormSelfLs, of type []huma.SelfL," + self},
+		"tagged":         {func(a *API) { registerForm[FormTagged, struct{ Body int }](nil)(a, declared()) }, "field X of huma.FormTagged, of type huma.SelfL," + self},
+		"embedded":       {func(a *API) { registerForm[FormEmb, struct{ Body int }](nil)(a, declared()) }, "field X of huma.FormSelfL, of type huma.SelfL," + self},
+		"content type":   {registerInput[octet](post), "field X of huma.FormSelfL, of type huma.SelfL," + self},
+		"multipart body": {registerInput[bodyForm](post), "field X of huma.FormSelfL, of type huma.SelfL," + self},
+		"non-struct form": {func(a *API) { registerInput[heldForm](declared())(a) },
+			"the form type of field RawBody of " + reflect.TypeFor[heldForm]().String() + ", of type huma.SelfL," + reach +
+				"which huma's search of a multipart form for parameters never leaves" + fix},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := paramTagAPI(t)
-			assertPanicsExactly(t, "adapters/huma: "+c.want+self, func() { c.register(a) })
+			assertPanicsExactly(t, "adapters/huma: "+c.want, func() { c.register(a) })
 		})
 	}
-	t.Run("struct field", func(t *testing.T) {
+	// A non-struct form that does not hold itself keeps huma's answer: one it
+	// does not describe registers, one it describes panics in huma.
+	for name, register := range map[string]func(*API){
+		"struct field": func(a *API) { registerForm[FormSelfW, struct{ Body int }](new(FormSelfW))(a, declared()) },
+		"slice form": func(a *API) {
+			registerInput[struct {
+				RawBody humav2.MultipartFormFiles[[]int]
+			}](declared())(a)
+		},
+		"int form": func(a *API) {
+			registerInput[struct {
+				RawBody humav2.MultipartFormFiles[int]
+			}](declared())(a)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			register(a)
+		})
+	}
+	t.Run("described slice form", func(t *testing.T) {
 		a, _ := paramTagAPI(t)
-		registerForm[FormSelfW, struct{ Body int }](post, new(FormSelfW))(a)
+		assertPanicsWith(t, "reflect: NumField of non-struct type []int",
+			func() {
+				registerInput[struct {
+					RawBody humav2.MultipartFormFiles[[]int]
+				}](post)(a)
+			})
 	})
 	t.Run("served", func(t *testing.T) {
 		a, h := paramTagAPI(t)
 		var got FormOK
-		registerForm[FormOK, struct{ Body int }](post, &got)(a)
+		registerForm[FormOK, struct{ Body int }](&got)(a, declared())
 		postForm(t, h)
 		if got.Name != "bob" || got.File.Filename != "a.txt" {
 			t.Errorf("the handler got name %q and file %q, want bob and a.txt", got.Name, got.File.Filename)

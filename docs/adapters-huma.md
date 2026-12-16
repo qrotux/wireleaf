@@ -612,10 +612,10 @@ Contracts and gotchas:
   `wfhuma.Register` with the bridge registry refuses it naming the field, and
   `humav2.Register` directly stays unprotected. huma does not enter a named
   header field's struct (`struct{ X W; Body int }`), but asks the registry for
-  the schema of each header it documents (a slice field's element; not a
-  `hidden:"true"` field nor one it writes through `String`), which the bridge
-  answers by the request rule, so a self-holding field of that struct panics
-  there; under `wfhuma.Register`, which tells the bridge that huma asks for the
+  the schema of each header it documents (the element type for a slice field,
+  `string` for a field it writes through `String`, nothing for a
+  `hidden:"true"` field), which the bridge answers by the request rule, so a
+  self-holding field of that struct panics there; under `wfhuma.Register`, which tells the bridge that huma asks for the
   headers after the response body, the panic says the type is asked for as a
   response header's schema and names the output type. huma asks for a field of
   `T` in a `MultipartFormFiles[T]` raw body the same way, under its form name,
@@ -623,12 +623,14 @@ Contracts and gotchas:
   self-holding form field there (`struct{ X L }`, `struct{ X []L }`,
   `struct{ X W }` as `T`); under `wfhuma.Register` the panic says the type is
   asked for as a multipart form field's schema and names `T`. Where the
-  operation already declares a `multipart/form-data` schema, or the raw body's
+  operation, or a `Body` field with `contentType:"multipart/form-data"`,
+  already declares a `multipart/form-data` schema, or the raw body's
   `contentType` is another, huma asks for none of them but still searches `T`
   for parameters, which follows a field whose own type holds itself
-  (`struct{ X L }`, embedded too) without end: `wfhuma.Register` refuses it
-  first, naming the field, and `humav2.Register` directly hangs. In the response
-  body of an operation `wfhuma.Register` registers, a named slice, array or map
+  (`struct{ X L }`, embedded too), or a `T` that holds itself
+  (`MultipartFormFiles[L]`), without end: `wfhuma.Register` refuses it first,
+  naming the field or `RawBody`, and `humav2.Register` directly hangs. In the
+  response body of an operation `wfhuma.Register` registers, a named slice, array or map
   on such a cycle is described by the component the reflector defines for it
   when a struct field holds it, whose `$ref` ends the recursion huma's inline
   schema never would, with the null a nil value writes: `Body L` is `L`'s

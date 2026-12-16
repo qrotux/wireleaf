@@ -320,6 +320,10 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			// describes it, and asks for its fields first only when it does.
 			form, asked := formType(reflect.TypeFor[I](), hop)
 			if form != nil && !asked {
+				if again, ok := selfHeld(form); ok {
+					panic(selfHeldPanic(selfHeldWhat(form, again, fmt.Sprintf("the form type of field RawBody of %v", reflect.TypeFor[I]())), again,
+						"which huma's search of a multipart form for parameters never leaves"))
+				}
 				checkSearch(form, "which huma's search of a multipart form's fields for parameters never leaves", "Body")
 			}
 			// huma applies a parameter field's tags after Registry.Schema, which
@@ -333,7 +337,7 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 			// registry is told which is which for this operation.
 			b.reqBody, b.respBody = requestBodyType(reflect.TypeFor[I](), hop), responseBodyType(reflect.TypeFor[O]())
 			b.out = reflect.TypeFor[O]()
-			if asked {
+			if asked && form.Kind() == reflect.Struct {
 				b.form = form
 			}
 			defer func() { b.reqBody, b.respBody, b.out, b.form = nil, nil, nil, nil }()
@@ -362,10 +366,11 @@ func responseBodyType(out reflect.Type) reflect.Type {
 	return nil
 }
 
-// formType is the struct T of in's RawBody MultipartFormFiles[T], or nil, and
+// formType is the T of in's RawBody MultipartFormFiles[T], or nil, and
 // whether huma asks for T's fields: huma takes a RawBody whose type is named
 // MultipartFormFiles for one, and asks for its fields unless the field's
-// content type is another or op already holds a multipart/form-data schema.
+// content type is another or a multipart/form-data schema is already there,
+// from op or from a Body field of that content type, which huma reads first.
 func formType(in reflect.Type, op humav2.Operation) (reflect.Type, bool) {
 	if in.Kind() != reflect.Struct {
 		return nil, false
@@ -375,10 +380,13 @@ func formType(in reflect.Type, op humav2.Operation) (reflect.Type, bool) {
 		return nil, false
 	}
 	data, ok := f.Type.FieldByName("data")
-	if !ok || data.Type.Kind() != reflect.Pointer || data.Type.Elem().Kind() != reflect.Struct {
+	if !ok || data.Type.Kind() != reflect.Pointer {
 		return nil, false
 	}
 	if c := f.Tag.Get("contentType"); c != "" && c != "multipart/form-data" {
+		return data.Type.Elem(), false
+	}
+	if body, ok := in.FieldByName("Body"); ok && body.Tag.Get("contentType") == "multipart/form-data" {
 		return data.Type.Elem(), false
 	}
 	return data.Type.Elem(), op.RequestBody == nil || op.RequestBody.Content["multipart/form-data"] == nil

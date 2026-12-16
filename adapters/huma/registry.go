@@ -127,6 +127,12 @@ type Registry struct {
 	// form the multipart form type huma asks for the fields of, nil outside
 	// it; see askWhy. UNGUARDED: registration-time only.
 	out, form reflect.Type
+	// asking is set while Schema answers huma's outermost ask, and why holds
+	// askWhy for it, which the asks nested in it inherit: an alias, an As or
+	// a SchemaProvider's ask is refused for the outer ask's reason.
+	// UNGUARDED: registration-time only.
+	asking bool
+	why    string
 }
 
 // heldSide is a type cleared by assertNotSelfHeld for a request or a response.
@@ -225,6 +231,10 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 		b.response = true
 		defer func() { b.response = false }()
 	}
+	if !b.asking {
+		b.asking, b.why = true, b.askWhy(t, p)
+		defer func() { b.asking, b.why = false, "" }()
+	}
 	return b.schema(t, allowRef, hint, true, p)
 }
 
@@ -275,7 +285,7 @@ type pos struct{ addressable, param, request bool }
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
 	if t != nil {
-		b.assertNotSelfHeld(t, b.response, b.askWhy(t, p))
+		b.assertNotSelfHeld(t, b.response, b.why)
 	}
 	orig := t
 	t = apidoc.DerefType(t)
