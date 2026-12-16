@@ -284,7 +284,7 @@ func TestFlipClassTags(t *testing.T) {
 			`{"fcItemsWords":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":"string","enum":["low","high"]}}},"required":["v"]}}`, false},
 		// Examples that are no JSON list are the dialect's error.
 		{"examples that do not parse", roots(reflect.TypeFor[fcExamplesLevel]()),
-			"reflector: reflecting reflector_test.fcExamplesLevel: failed to parse examples in field V: invalid character 'x' looking for beginning of value", true},
+			"reflector: fcExamplesLevel.v: failed to parse examples in field V: invalid character 'x' looking for beginning of value", true},
 		{"enum on a byte slice", roots(reflect.TypeFor[fcBytesEnum]()),
 			`{"fcBytesEnum":{"type":"object","properties":{"v":{"type":["string","null"],"enum":["1","2",null],"contentEncoding":"base64"}},"required":["v"]}}`, false},
 		{"default of the new type", roots(reflect.TypeFor[fcDefaultLevel]()),

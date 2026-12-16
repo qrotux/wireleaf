@@ -709,7 +709,7 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 		if prefix != "" {
 			field = w.trailPath(field)
 		}
-		return nil, w.dialectErr(fmt.Errorf("failed to parse %sexamples in field %s: %w", prefix, field, err))
+		return nil, pathErrorf(path, "failed to parse %sexamples in field %s: %w", prefix, field, err)
 	}
 	// A null would decode to no examples and drop the tag unseen.
 	more, ok := parsed.([]any)
@@ -1012,7 +1012,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 			if raw, ok := f.Tag.Lookup("additionalProperties"); ok {
 				v, err := strconv.ParseBool(raw)
 				if err != nil {
-					return w.dialectErr(fmt.Errorf("failed to parse bool value %s in tag additionalProperties: %w", raw, err))
+					return pathErrorf(path+"."+f.Name, "failed to parse bool value %s in tag additionalProperties: %w", raw, err)
 				}
 				n.AdditionalProperties = v
 			}

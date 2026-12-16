@@ -45,6 +45,17 @@ type (
 	peParseJSON struct {
 		V any `json:"v" default:"x"`
 	}
+	peBlankBool struct {
+		_ struct{} `additionalProperties:"nope"`
+		V int      `json:"v"`
+	}
+	peBlankFloat struct {
+		_ struct{} `minimum:"x"`
+		V int      `json:"v"`
+	}
+	peExamples struct {
+		V int `json:"v" examples:"[1"`
+	}
 )
 
 func (pePanic) Enum() []any { panic("no values") }
@@ -89,6 +100,12 @@ func TestPathError(t *testing.T) {
 			`failed to parse int value abc in tag maxLength: strconv.ParseInt: parsing "abc": invalid syntax`, nil},
 		{"tag that is no JSON", reflect.TypeFor[peParseJSON](), "peParseJSON.v",
 			"parsing default as JSON: invalid character 'x' looking for beginning of value", nil},
+		{"blank field tag that does not parse", reflect.TypeFor[peBlankBool](), "peBlankBool._",
+			`failed to parse bool value nope in tag additionalProperties: strconv.ParseBool: parsing "nope": invalid syntax`, nil},
+		{"blank field keyword that does not parse", reflect.TypeFor[peBlankFloat](), "peBlankFloat._",
+			`failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax`, nil},
+		{"examples that are no JSON", reflect.TypeFor[peExamples](), "peExamples.v",
+			"failed to parse examples in field V: unexpected end of JSON input", nil},
 		{"non-struct root", reflect.TypeFor[peScalar](), "reflector_test.peScalar",
 			"only struct types can be reflected into components", nil},
 	} {

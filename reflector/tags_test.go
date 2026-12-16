@@ -132,7 +132,7 @@ type (
 
 // TestTagDialectErrors pins the wording for a tag the dialect cannot read: a
 // keyword or value that does not parse is refused at the field's path, and an
-// examples tag that is no JSON names the reflected root and the field.
+// examples tag that is no JSON also names the field in its text.
 func TestTagDialectErrors(t *testing.T) {
 	var junk []any
 	examplesErr := json.Unmarshal([]byte("[1"), &junk)
@@ -144,10 +144,10 @@ func TestTagDialectErrors(t *testing.T) {
 	}{
 		{reflect.TypeFor[tdBadNumber](), `reflector: tdBadNumber.v: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
 		{reflect.TypeFor[tdBadBool](), `reflector: tdBadBool.v: failed to parse bool value maybe in tag readOnly: strconv.ParseBool: parsing "maybe": invalid syntax`},
-		{reflect.TypeFor[tdBadExamples](), `reflector: reflecting reflector_test.tdBadExamples: failed to parse examples in field V: ` + examplesErr.Error()},
+		{reflect.TypeFor[tdBadExamples](), `reflector: tdBadExamples.v: failed to parse examples in field V: ` + examplesErr.Error()},
 		{reflect.TypeFor[tdBadItems](), `reflector: tdBadItems.v: failed to parse float value x in tag items.minimum: strconv.ParseFloat: parsing "x": invalid syntax`},
 		{reflect.TypeFor[tdDocConflict](), `reflector: reflecting reflector_test.tdDocConflict: reflector: v: doc and description tags disagree ("a" vs "b")`},
-		{reflect.TypeFor[tdBlankBad](), `reflector: reflecting reflector_test.tdBlankBad: failed to parse bool value nope in tag additionalProperties: strconv.ParseBool: parsing "nope": invalid syntax`},
+		{reflect.TypeFor[tdBlankBad](), `reflector: tdBlankBad._: failed to parse bool value nope in tag additionalProperties: strconv.ParseBool: parsing "nope": invalid syntax`},
 		{reflect.TypeFor[tdHolder](), `reflector: tdBadNumber.v: failed to parse float value x in tag minimum: strconv.ParseFloat: parsing "x": invalid syntax, failed to parse int value y in tag maxLength: strconv.ParseInt: parsing "y": invalid syntax`},
 		// A value no JSON type of the node reads is named by that type.
 		{reflect.TypeFor[tdDefaultHolder](), `reflector: tdBadDefault.v: tag default value "x" is not an array, the JSON type the field is written as`},
@@ -760,12 +760,12 @@ func TestElementValueTags(t *testing.T) {
 			prop("evDeepLevels", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","default":1}}`), false},
 		{"items default the inline element refuses", roots(reflect.TypeFor[evDeepLevelsText]()),
 			`reflector: evDeepLevelsText.v: tag items.default value "x" is not an integer, the JSON type the field is written as`, true},
-		// A value that is no JSON is refused at the field; examples that are
-		// no JSON name the element on the trail.
+		// A value or examples that are no JSON are refused at the field; the
+		// examples error also names the element on the trail.
 		{"items default on an element with no type", roots(reflect.TypeFor[evAnyDefault]()),
 			"reflector: evAnyDefault.v: parsing items.default as JSON: invalid character 'x' looking for beginning of value", true},
 		{"items examples that are no JSON", roots(reflect.TypeFor[evBadExamples]()),
-			"reflector: reflecting reflector_test.evBadExamples: failed to parse items.examples in field v.[]: unexpected end of JSON input", true},
+			"reflector: evBadExamples.v: failed to parse items.examples in field v.[]: unexpected end of JSON input", true},
 		{"items default on a string", roots(reflect.TypeFor[evNoItems]()),
 			"reflector: evNoItems.v: tag items.default does not apply to a string, the JSON type the field is written as", true},
 		{"values const on an array", roots(reflect.TypeFor[evNoValues]()),
