@@ -1044,3 +1044,122 @@ func TestTemplateValueBesideMapValues(t *testing.T) {
 	}
 	checkWireAgrees(t, out["adCB"], adCB{A: adCA{M: map[string]adCB{"k": {}}}})
 }
+
+type (
+	// adAEItem is a map value of adAEMap, where its field f holds adAEOwner
+	// by value, and an element of adAEItems, which is addressable: there
+	// adAEOwner's s is written by its pointer MarshalText.
+	adAEItem struct {
+		F adAEOwner `json:"f"`
+	}
+	adAEOwner struct {
+		Z []adAEMap `json:"z"`
+		S adAEItems `json:"s"`
+	}
+	adAEMap struct {
+		F map[string]adAEItem `json:"f"`
+	}
+	adAEItems []adAEItem
+)
+
+func (*adAEItems) MarshalText() ([]byte, error) { return []byte("x"), nil }
+
+// TestAddressableElementOfMapForm pins that a type met as a map value and as
+// an element of a named slice written as its elements there takes its
+// addressable form as its component, which the element refers to, with its
+// map-value form inline in every root order.
+func TestAddressableElementOfMapForm(t *testing.T) {
+	limitStack(t)
+	elem := adAEItem{F: adAEOwner{S: adAEItems{}}}
+	v := adAEMap{F: map[string]adAEItem{"a": {F: adAEOwner{S: adAEItems{elem}}}}}
+	wire, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"f":{"a":{"f":{"z":null,"s":[{"f":{"z":null,"s":"x"}}]}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adAEItems](): true}}
+	owner, holder := reflect.TypeFor[adAEOwner](), reflect.TypeFor[adAEMap]()
+	want := `{"adAEItem":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/adAEOwner"}},"required":["f"]},` +
+		`"adAEItems":{"type":"array","items":{"$ref":"#/components/schemas/adAEItem"}},` +
+		`"adAEMap":{"type":"object","properties":{"f":{"type":["object","null"],"additionalProperties":{"type":"object","properties":{"f":` +
+		`{"type":"object","properties":{"z":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adAEMap"}},"s":{"anyOf":[{"$ref":"#/components/schemas/adAEItems"},{"type":"null"}]}},"required":["z","s"]}},` +
+		`"required":["f"]}}},"required":["f"]},` +
+		`"adAEOwner":{"type":"object","properties":{"z":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adAEMap"}},"s":{"type":"string"}},"required":["z","s"]}}`
+	check := func(t *testing.T, roots []reflect.Type) {
+		t.Helper()
+		out, err := reflectWith(t, r, roots...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonOf(t, out); got != want {
+			t.Errorf("%v:\n got  %s\n want %s", roots, got, want)
+		}
+		checkWireAgrees(t, out["adAEItem"], elem)
+	}
+	for _, roots := range append(permutations([]reflect.Type{owner, holder}), []reflect.Type{owner}) {
+		check(t, roots)
+	}
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		for _, roots := range permutations([]reflect.Type{owner, holder}) {
+			check(t, roots)
+		}
+	})
+}
+
+type (
+	// adSNNode's s is a string where adSNNode is addressable and, inside
+	// adSNKids' values, the array of adSNInner elements, each addressable
+	// and so a string: adSNInner's elements are never written.
+	adSNNode struct {
+		S adSNOuter           `json:"s"`
+		M map[string]adSNKids `json:"m"`
+	}
+	adSNOuter []adSNInner
+	adSNInner []adSNNode
+	adSNKids  map[string]adSNNode
+)
+
+func (*adSNOuter) MarshalText() ([]byte, error) { return []byte("x"), nil }
+func (*adSNInner) MarshalText() ([]byte, error) { return []byte("x"), nil }
+func (*adSNKids) MarshalText() ([]byte, error)  { return []byte("x"), nil }
+
+// TestNamedSliceWrittenOnlyAsText pins the document of a named slice met only
+// where it is addressable, inside a map-value form met only inside its own
+// type's definition: it is a string at every reach and has no component.
+func TestNamedSliceWrittenOnlyAsText(t *testing.T) {
+	limitStack(t)
+	v := adSNNode{S: adSNOuter{nil}, M: map[string]adSNKids{"k": {"a": {S: adSNOuter{nil}}}}}
+	wire, err := json.Marshal(&v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"s":"x","m":{"k":{"a":{"s":["x"],"m":null}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[adSNOuter](): true, reflect.TypeFor[adSNInner](): true, reflect.TypeFor[adSNKids](): true,
+	}}
+	want := `{"adSNKids":{"type":"object","additionalProperties":{"type":"object","properties":{"s":{"anyOf":[{"$ref":"#/components/schemas/adSNOuter"},{"type":"null"}]},` +
+		`"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/adSNKids"},{"type":"null"}]}}},"required":["s","m"]}},` +
+		`"adSNNode":{"type":"object","properties":{"s":{"type":"string"},"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/adSNKids"},{"type":"null"}]}}},"required":["s","m"]},` +
+		`"adSNOuter":{"type":"array","items":{"type":"string"}}}`
+	check := func(t *testing.T) {
+		t.Helper()
+		out, err := reflectWith(t, r, reflect.TypeFor[adSNNode]())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonOf(t, out); got != want {
+			t.Errorf("got  %s\n want %s", got, want)
+		}
+		checkWireAgrees(t, out["adSNNode"], &v)
+	}
+	check(t)
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		check(t)
+	})
+}
