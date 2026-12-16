@@ -227,6 +227,9 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 		}
 		return wireNull(orig, s, p)
 	}
+	if !p.addressable && !p.param && componentWorthy(t) {
+		hiddenPointerWriter(t)
+	}
 	if name, ok := b.c.NodeComponent(t); ok {
 		return b.answer(name, allowRef)
 	}
@@ -247,6 +250,23 @@ func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute
 		return s
 	}
 	return b.answer(b.reflectAndRegister(t, hint), allowRef)
+}
+
+// hiddenPointerWriter panics for a struct reached by value where encoding/json
+// cannot take its address, a top-level body, a map value or such an array's
+// element, when the write method called there is not the one called through a
+// pointer. Its component describes the addressable form, so the document
+// would promise bytes the value never writes.
+func hiddenPointerWriter(t reflect.Type) {
+	c := jsonshape.CodecOf(t)
+	if c.Writer(false) == c.Writer(true) {
+		return
+	}
+	panic(fmt.Sprintf("adapters/huma: %v is reached by value where encoding/json cannot take its address "+
+		"(huma marshals a copy of a response body, and map values and the elements of an array held by value are not addressable), "+
+		"so its pointer-receiver write method is never called and the value is written another way than its component describes; "+
+		"hold it through a pointer (Body *%[2]s, map[K]*%[2]s, [N]*%[2]s), which the reflector describes once "+
+		"Reflector.Marshalers acknowledges %[2]s, or give the method a value receiver", t, t.Name()))
 }
 
 // SchemaFromRef resolves a "#/components/schemas/X" reference. It is on huma's

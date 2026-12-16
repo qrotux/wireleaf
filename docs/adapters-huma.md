@@ -529,15 +529,28 @@ Contracts and gotchas:
   There `Loose int8` tagged `maximum:"1000"` is documented with
   `maximum: 1000`, and `default:"300"` on an `int8` documents `44`, the value
   huma converts it to, and answers every request that omits it with a 422.
+- **A struct held by value whose write method needs a pointer panics.** huma
+  marshals a response body from a copy of the output field, so a `Body T`
+  is not addressable, and neither is a map value or the element of an array
+  held by value. When the write method `encoding/json` calls for a struct `T`
+  there differs from the one it calls through a pointer (`T` with only
+  `(*T).MarshalText` is written from its fields, not as the text its component
+  describes), registration panics with
+  `adapters/huma: <T> is reached by value where encoding/json cannot take its address …`,
+  whether or not `Reflector.Marshalers` acknowledges `T`. Hold it through a
+  pointer (`Body *T`, `map[K]*T`, `[N]*T`), which the reflector describes once
+  `Marshalers` acknowledges `T`, or give the method a value receiver. The
+  check reads `T`'s own methods only, and huma's request body takes the same
+  answer as its response body.
 - **An unnamed map body documents its values by their component.** huma
   inlines a body of an unnamed map type (`map[string]T`) and asks the bridge
   for `T`, which answers `T`'s component `$ref`, the form `T` has where it is
-  addressable. When `T` has a pointer-receiver write method, on itself or on a
-  value it holds by value, `encoding/json` writes the map's values from their
-  fields instead, so the document and the validation describe another form
-  than the wire. Name the body type, a struct holding the map, whose map value
-  the reflector describes as `encoding/json` writes it, or use `map[K]*T`,
-  whose values are addressable.
+  addressable. When a value `T` holds by value has a pointer-receiver write
+  method, `encoding/json` writes it from its fields inside the map's values
+  instead, so the document and the validation describe another form than the
+  wire. Name the body type, a struct holding the map, whose map value the
+  reflector describes as `encoding/json` writes it, or use `map[K]*T`, whose
+  values are addressable. A write method on `T` itself panics (see above).
 - **Node wrappers must never reach the reflector.** A transitive walk guards the
   reflection path: a wrapper (or an envelope struct nested inside a plain
   struct) found on the way panics at wiring time, because the reflector would
@@ -957,7 +970,7 @@ does not, which is one more reason it is the shipped path.
 ## Build-time panics vs request-time behavior
 
 Panics (at wiring/startup time, except a component conversion error, below): nil `Components`/`Reflector`, reflection or
-registration failure (a component name two types claim, or one outside the OpenAPI key alphabet, included), anonymous body structs and named types whose declared schema is a `$ref`, a reached struct named like a component the set binds to another type, node wrappers reaching the
+registration failure (a component name two types claim, or one outside the OpenAPI key alphabet, included), anonymous body structs and named types whose declared schema is a `$ref`, a struct held by value (a body, a map value, an array element) whose write method needs a pointer, a reached struct named like a component the set binds to another type, node wrappers reaching the
 reflector, unregistered `Node[W]`, a parameter tag the reflector refuses (through `Register`), `BridgeOf`/`operationAt` on a wrong document,
 library-component name conflicts. Errors (returned): `BuildInto`'s verify,
 clash, and wiring checks; `toHuma` on an unrepresentable type array (surfaced as a

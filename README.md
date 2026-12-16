@@ -899,13 +899,20 @@ Known, deliberate limits — read these before porting an existing huma service.
   `Content-Type` of its own, while the document describes the base64 JSON
   string `encoding/json` would write. A named byte slice type is encoded as
   that string; see `docs/adapters-huma.md`.
+- **A struct body held by value whose write method needs a pointer panics.**
+  huma marshals a copy of a response body, so `encoding/json` never calls a
+  pointer-receiver write method on a `Body T`, a map value or an element of an
+  array held by value. A struct `T` written another way there (only
+  `(*T).MarshalText`: its fields, not its text) panics at registration,
+  acknowledged or not; use `Body *T` (or `map[K]*T`), which the reflector
+  describes once `Reflector.Marshalers` acknowledges `T`, or give the method a
+  value receiver.
 - **An unnamed map body documents its values by their component.** A body of
-  an unnamed map type (`map[string]T`) whose value type `T` has a
-  pointer-receiver write method, on itself or on a value it holds by value,
-  documents its values as `$ref T`, the form `T` has where it is addressable,
-  while `encoding/json` writes them from their fields. Name the body type, a
-  struct holding the map, whose map value is described as `encoding/json`
-  writes it, or use `map[K]*T`; see
+  an unnamed map type (`map[string]T`) whose value type `T` holds by value a
+  value with a pointer-receiver write method documents its values as `$ref T`,
+  the form `T` has where it is addressable, while `encoding/json` writes that
+  value from its fields. Name the body type, a struct holding the map, whose
+  map value is described as `encoding/json` writes it, or use `map[K]*T`; see
   [`docs/adapters-huma.md` → The Registry bridge](docs/adapters-huma.md#the-registry-bridge-registrygo).
 - **Components not bound to a struct type are served opaque — and unvalidated.**
   A component whose Go wire type is unknown or is not a struct (a map alias, a

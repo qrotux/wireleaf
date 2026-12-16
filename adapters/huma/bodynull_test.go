@@ -660,3 +660,43 @@ func TestTopLevelBodyPointerMethod(t *testing.T) {
 		}
 	}
 }
+
+// BodyPtrTextObj writes text only through a pointer receiver.
+type BodyPtrTextObj struct{ X int }
+
+func (*BodyPtrTextObj) MarshalText() ([]byte, error) { return []byte("t"), nil }
+
+// TestByValueStructPointerWriterPanics pins that a struct whose write method
+// needs a pointer is refused where huma's path holds it by value, a response
+// body or a map value, whether or not the reflector acknowledges it: there
+// encoding/json writes its fields, not the text its component describes.
+// Behind a pointer it is the text.
+func TestByValueStructPointerWriterPanics(t *testing.T) {
+	v := BodyPtrTextObj{X: 1}
+	for _, c := range []struct {
+		v    any
+		want string
+	}{{v, `{"X":1}`}, {map[string]BodyPtrTextObj{"a": v}, `{"a":{"X":1}}`}, {&v, `"t"`}} {
+		if b, err := json.Marshal(c.v); err != nil || string(b) != c.want {
+			t.Errorf("encoding/json writes %s, %v for %T, want %s", b, err, c.v, c.want)
+		}
+	}
+	const msg = "adapters/huma: huma.BodyPtrTextObj is reached by value where encoding/json cannot take its address"
+	acked := map[reflect.Type]bool{reflect.TypeFor[BodyPtrTextObj](): true}
+	for _, acks := range []map[reflect.Type]bool{nil, acked} {
+		mk := func() humatest.TestAPI {
+			_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
+			return api
+		}
+		assertPanicsWith(t, msg, func() { getWire(t, mk(), "/b", v) })
+		assertPanicsWith(t, "hold it through a pointer (Body *BodyPtrTextObj, map[K]*BodyPtrTextObj, [N]*BodyPtrTextObj), "+
+			"which the reflector describes once Reflector.Marshalers acknowledges BodyPtrTextObj, or give the method a value receiver", func() { registerBody[BodyPtrTextObj](mk(), "post-b", "/b") })
+		assertPanicsWith(t, msg, func() { getWire(t, mk(), "/m", map[string]BodyPtrTextObj{"a": v}) })
+	}
+	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acked})))
+	schema, wire := getWire(t, api, "/p", &v)
+	comp := schemaJSON(t, servedDoc(t, api)["components"].(map[string]any)["schemas"].(map[string]any)["BodyPtrTextObj"])
+	if schema != `{"$ref":"#/components/schemas/BodyPtrTextObj"}` || comp != `{"type":"string"}` || wire != `"t"` {
+		t.Errorf("*BodyPtrTextObj body = %s (component %s) writing %s, want the text string", schema, comp, wire)
+	}
+}
