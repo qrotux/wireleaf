@@ -31,8 +31,17 @@ type (
 	}
 )
 
-const selfHeldFix = " again through pointers, slices, arrays or maps with no struct between, which huma's walk of a request's input type never leaves; " +
-	"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+// selfHeldFix is the end of the panic for a registration through entry: only
+// the bridge's Register tells the bridge which body huma asks for, so only
+// its response body gets the response reason.
+func selfHeldFix(entry string) string {
+	reason := "which huma's walk of a request's input type never leaves; "
+	if entry == "Register response" {
+		reason = "which huma describes inline in a response body, with no $ref to end it; "
+	}
+	return " again through pointers, slices, arrays or maps with no struct between, " + reason +
+		"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element"
+}
 
 // selfHeldRegistrations registers B as the request body and as the response
 // body, each through the bridge's Register and through humav2.Register.
@@ -50,9 +59,10 @@ func selfHeldRegistrations[B any]() map[string]func(*testing.T) {
 }
 
 // A body that holds itself through containers or pointers alone, directly or
-// as a struct field, is refused at registration with the fix, on both entry
-// points and both sides, instead of recursing without end: huma's own walk of
-// a request's input type would overflow the stack on it.
+// as a struct field encoding/json writes, is refused at registration with the
+// fix, on both entry points and both sides, instead of recursing without end:
+// huma's own walk of a request's input type would overflow the stack on it,
+// and so would its inline schema of a response body.
 func TestSelfHeldBodyPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
@@ -72,7 +82,7 @@ func TestSelfHeldBodyPanics(t *testing.T) {
 			"adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"},
 	} {
 		for entry, register := range c.regs {
-			t.Run(name+"/"+entry, func(t *testing.T) { assertPanicsWith(t, c.want+selfHeldFix, func() { register(t) }) })
+			t.Run(name+"/"+entry, func(t *testing.T) { assertPanicsWith(t, c.want+selfHeldFix(entry), func() { register(t) }) })
 		}
 	}
 }
@@ -88,7 +98,7 @@ func TestSelfHeldBoundStructPanics(t *testing.T) {
 	c.Add("SelfW", apidoc.RawFragment(map[string]any{"type": "object"}))
 	c.RegisterType(reflect.TypeFor[SelfW](), "SelfW")
 	_, api := humatest.New(t, cfg)
-	const want = "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL" + selfHeldFix
+	want := "adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL" + selfHeldFix("Register request")
 	put := humav2.Operation{OperationID: "put", Method: http.MethodPut, Path: "/b"}
 	in := func(context.Context, *struct{ Body SelfW }) (*struct{}, error) { return &struct{}{}, nil }
 	assertPanicsWith(t, want, func() { humav2.Register(api, put, in) })
@@ -111,16 +121,41 @@ func TestSelfHeldThroughStructRegisters(t *testing.T) {
 	}
 }
 
-// An exported field encoding/json skips (json:"-") is still refused: huma's
-// walk of a request's input type reads every exported field whatever its tag
-// and overflows on it, though the field is never on the wire.
+// An exported field encoding/json skips (json:"-") is refused in a request
+// body, which huma's walk of a request's input type reads whatever its tag,
+// and is not followed in a response body registered through Register, which
+// is described from the fields encoding/json writes. humav2.Register does not
+// tell the bridge which body huma asks for, so there both bodies get the
+// request rule.
 func TestSelfHeldSkippedFieldPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
 	for entry, register := range selfHeldRegistrations[SelfHidden]() {
 		t.Run(entry, func(t *testing.T) {
-			assertPanicsWith(t, "adapters/huma: field L of huma.SelfHidden, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix,
+			if entry == "Register response" {
+				register(t)
+				return
+			}
+			assertPanicsWith(t, "adapters/huma: field L of huma.SelfHidden, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix(entry),
 				func() { register(t) })
 		})
+	}
+}
+
+// The self-holding check clears a type per side: a type registered as a
+// response body is still refused as the request body of a later operation,
+// and the response serves the bytes encoding/json writes.
+func TestSelfHeldClearedPerSide(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	a, h := ptrCodecAPI(t, false)
+	registerGet(a, "/h", SelfHidden{L: SelfL{nil}, N: 1})
+	assertPanicsWith(t, "adapters/huma: field L of huma.SelfHidden, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix("Register request"),
+		func() {
+			Register(a, humav2.Operation{OperationID: "put-h", Method: http.MethodPut, Path: "/h"},
+				func(context.Context, *struct{ Body SelfHidden }) (*struct{}, error) { return &struct{}{}, nil })
+		})
+	if schema, wire := servedWire(t, h, "/h"); schema != `{"$ref":"#/components/schemas/SelfHidden"}` || wire != `{"n":1}` {
+		t.Errorf("SelfHidden response body = %s writing %s, want its component writing {\"n\":1}", schema, wire)
 	}
 }

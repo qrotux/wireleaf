@@ -910,10 +910,13 @@ Known, deliberate limits — read these before porting an existing huma service.
   struct between (`type L []L`, `type S []*S`), as a body or as a field of a
   struct a body reaches, panics at registration through `wfhuma.Register` and
   `humav2.Register` alike. huma's own walk of a request's input type never
-  ends on such a type, so the bridge refuses it on both sides rather than
-  documenting it; wrap the recursive part in a named struct type
-  (`type T struct{ Items []T }`) or use a named struct as the recursive
-  element.
+  ends on such a type, nor does its inline schema of a response body, so the
+  bridge refuses it on both sides rather than documenting it; wrap the
+  recursive part in a named struct type (`type T struct{ Items []T }`) or use
+  a named struct as the recursive element. A request body counts every
+  exported field, as huma's walk does, `json:"-"` included; the response body
+  of an operation `wfhuma.Register` registers counts only the fields
+  `encoding/json` writes (see `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
   `Content-Type` of its own, while the document describes the base64 JSON

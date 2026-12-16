@@ -537,17 +537,23 @@ Contracts and gotchas:
   struct between (`type L []L`, `type M map[string]M`, `type S []*S`,
   `type P *P`), as a request or response body, as its element (`[]L`), or
   held by an exported field of a struct a body reaches
-  (`type W struct{ L L }`; a struct the set binds and a field tagged
-  `json:"-"` included, while an unexported field or an interface is not
-  followed), panics at registration through `Register` and
-  `humav2.Register` alike, naming the type (and the field) and the fix:
-  wrap the recursive part in a named struct type
+  (`type W struct{ L L }`; a struct the set binds included, while an
+  unexported field or an interface is not followed), panics at registration
+  through `Register` and `humav2.Register` alike, naming the type (and the
+  field) and the fix: wrap the recursive part in a named struct type
   (`type T struct{ Items []T }`) or use a named struct as the recursive
   element, which the reflector serves as a component that refers to itself.
-  The reflector could describe such a type, but huma's own walk of a request's
-  input type, which looks for resolvers, follows a container's element without
-  remembering where it has been, so it never ends on one; the bridge refuses
-  the type on both sides so a body is accepted or refused whatever its side.
+  huma's own walk of a request's input type, which looks for resolvers,
+  follows a container's element without remembering where it has been, so it
+  never ends on one, and it reads every exported field, so in a request body
+  a field tagged `json:"-"` is followed too. The response body of an
+  operation `wfhuma.Register` registers is described from the fields
+  `encoding/json` writes, and huma describes a container inline with no
+  `$ref` to end it, so there only those fields are followed: a
+  ``struct{ L L `json:"-"`; N int }`` registers as that response body and is
+  refused as a request body, and the panic gives the reason of its side.
+  `humav2.Register` does not tell the bridge which body huma asks for, so
+  through it both bodies get the request rule.
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
   its elements) from huma, both with `minItems` and `maxItems` `N`, a

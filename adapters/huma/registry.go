@@ -107,12 +107,23 @@ type Registry struct {
 	// inlining holds the substituted types being described by their As.
 	// UNGUARDED: registration-time only.
 	inlining map[reflect.Type]bool
-	// notSelfHeld holds the types assertNotSelfHeld has cleared, with every
-	// struct each reaches. UNGUARDED: registration-time only.
-	notSelfHeld map[reflect.Type]bool
-	// reqBody is the request Body type of the operation Register is
+	// notSelfHeld holds the types assertNotSelfHeld has cleared on each side,
+	// with every struct each reaches: a type whose self-holding field
+	// encoding/json skips is cleared for a response only. UNGUARDED:
+	// registration-time only.
+	notSelfHeld map[heldSide]bool
+	// reqBody and respBody are the Body types of the operation Register is
 	// registering, nil outside it; see Schema. UNGUARDED: registration-time only.
-	reqBody reflect.Type
+	reqBody, respBody reflect.Type
+	// response is set while Schema answers respBody, nested asks included.
+	// UNGUARDED: registration-time only.
+	response bool
+}
+
+// heldSide is a type cleared by assertNotSelfHeld for a request or a response.
+type heldSide struct {
+	t        reflect.Type
+	response bool
 }
 
 var (
@@ -135,7 +146,7 @@ func NewRegistry(c *apidoc.Components, r apidoc.Reflector) humav2.Registry {
 		aliases:     map[reflect.Type]reflect.Type{},
 		converted:   map[string]*humav2.Schema{},
 		inlining:    map[reflect.Type]bool{},
-		notSelfHeld: map[reflect.Type]bool{},
+		notSelfHeld: map[heldSide]bool{},
 	}
 }
 
@@ -169,7 +180,10 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //
 // The request body of an operation Register registers is met where
 // encoding/json reads it, addressable at every depth (see pos); anywhere else
-// a top-level body is met as huma writes a response body. huma stores an
+// a top-level body is met as huma writes a response body. Only the response
+// body of such an operation is checked for holding itself by the fields
+// encoding/json writes; anywhere else every exported field counts, as in
+// huma's walk of a request's input type. huma stores an
 // operation's request and response schemas apart, so one type as both bodies
 // is served in both forms.
 //
@@ -195,6 +209,10 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 	if !p.param && t != nil && t == b.reqBody {
 		b.reqBody = nil
 		p.addressable, p.request = true, true
+	} else if !p.param && t != nil && t == b.respBody {
+		b.respBody = nil
+		b.response = true
+		defer func() { b.response = false }()
 	}
 	return b.schema(t, allowRef, hint, true, p)
 }
@@ -222,7 +240,7 @@ type pos struct{ addressable, param, request bool }
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
 	if t != nil {
-		b.assertNotSelfHeld(t)
+		b.assertNotSelfHeld(t, b.response)
 	}
 	orig := t
 	t = apidoc.DerefType(t)
@@ -516,13 +534,20 @@ func selfHeld(t reflect.Type) (reflect.Type, bool) {
 	return nil, false
 }
 
-// assertNotSelfHeld panics on t, or an exported field of a struct t reaches,
-// that selfHeld finds. huma's walk of a request's input type follows such a
-// chain without end, so it is refused in request and response bodies alike,
-// bound structs included.
-func (b *Registry) assertNotSelfHeld(t reflect.Type) {
-	if b.notSelfHeld[t] {
+// assertNotSelfHeld panics on t, or a field of a struct t reaches, that
+// selfHeld finds. For a request, or a body whose side is unknown, every
+// exported field counts: huma's walk of a request's input type reads them
+// all, json:"-" or embedded too, and follows such a chain without end. For a
+// response only the fields encoding/json writes count, since the body is
+// described from them, and huma describes a container inline with nothing to
+// end the chain.
+func (b *Registry) assertNotSelfHeld(t reflect.Type, response bool) {
+	if b.notSelfHeld[heldSide{t, response}] {
 		return
+	}
+	reason := "which huma's walk of a request's input type never leaves"
+	if response {
+		reason = "which huma describes inline in a response body, with no $ref to end it"
 	}
 	seen := map[reflect.Type]bool{}
 	var walk func(cur reflect.Type, field string)
@@ -536,28 +561,32 @@ func (b *Registry) assertNotSelfHeld(t reflect.Type) {
 				what = fmt.Sprintf("%v, reached from %s", again, strings.TrimSuffix(what, ",")+",")
 			}
 			panic(fmt.Sprintf("adapters/huma: %s holds itself: its elements reach %v again through pointers, slices, arrays or maps "+
-				"with no struct between, which huma's walk of a request's input type never leaves; "+
-				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again))
+				"with no struct between, %s; "+
+				"wrap the recursive part in a named struct type (type T struct{ Items []T }) or use a named struct as the recursive element", what, again, reason))
 		}
 		for k := cur.Kind(); k == reflect.Pointer || k == reflect.Slice || k == reflect.Array || k == reflect.Map; k = cur.Kind() {
 			cur = cur.Elem()
 		}
-		if cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[cur] {
+		if cur.Kind() != reflect.Struct || seen[cur] || b.notSelfHeld[heldSide{cur, response}] {
 			return
 		}
 		seen[cur] = true
+		if response {
+			for _, f := range jsonshape.Fields(cur) {
+				walk(f.Type, fmt.Sprintf("field %s of %v", cur.FieldByIndex(f.Index).Name, cur))
+			}
+			return
+		}
 		for i := range cur.NumField() {
-			// huma's walk reads every exported field, embedded or tagged
-			// json:"-" too, so a field encoding/json skips is still refused.
 			if f := cur.Field(i); f.IsExported() {
 				walk(f.Type, fmt.Sprintf("field %s of %v", f.Name, cur))
 			}
 		}
 	}
 	walk(t, "")
-	b.notSelfHeld[t] = true
+	b.notSelfHeld[heldSide{t, response}] = true
 	for s := range seen {
-		b.notSelfHeld[s] = true
+		b.notSelfHeld[heldSide{s, response}] = true
 	}
 }
 
