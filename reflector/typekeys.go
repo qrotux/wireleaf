@@ -423,19 +423,10 @@ func kindSkeleton(t reflect.Type) *apidoc.IRNode {
 }
 
 // elementKey reports a key below an element prefix that the dialect reads
-// there: a scalar keyword or enum.
+// there: a scalar keyword or a value key.
 func elementKey(rel string) bool {
 	i := strings.LastIndexByte(rel, '.')
-	if i < 0 {
-		return false
-	}
-	last := rel[i+1:]
-	return last == "enum" || slices.ContainsFunc(dialectKeys, func(d struct {
-		key  string
-		kind byte
-	}) bool {
-		return d.key == last
-	})
+	return i >= 0 && schemaKey(rel[i+1:])
 }
 
 // unreadKey refuses a required or nullable key below any chain of items. and
@@ -468,6 +459,13 @@ func unreadKey(tag reflect.StructTag, path string) error {
 // valueKeys are the tag keys besides the dialect's scalar keywords that the
 // walk reads onto a node.
 var valueKeys = []string{"enum", "default", "const", "example", "examples", "doc"}
+
+// valueKeyAt reports the value key k under prefix in tag; an empty enum lists
+// nothing and is not read.
+func valueKeyAt(tag reflect.StructTag, prefix, k string) bool {
+	raw, ok := tag.Lookup(prefix + k)
+	return ok && (k != "enum" || raw != "")
+}
 
 // embedKey refuses a key of the ,embed field at path that names no node: the
 // field has none of its own and no items, and a json.RawMessage, raw, has no

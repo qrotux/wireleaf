@@ -652,3 +652,111 @@ func TestRefTag(t *testing.T) {
 		}
 	}
 }
+
+type (
+	evDefault struct {
+		V []int `json:"v" items.default:"5"`
+	}
+	evInt8Default struct {
+		V []int8 `json:"v" items.default:"300"`
+	}
+	evPtrExample struct {
+		V []*int `json:"v" items.example:"null"`
+	}
+	evIntExample struct {
+		V []int `json:"v" items.example:"null"`
+	}
+	evValueDoc struct {
+		V map[string]string `json:"v" additionalProperties.doc:"d"`
+	}
+	evDocConflict struct {
+		V []string `json:"v" items.doc:"a" items.description:"b"`
+	}
+	evDocAgrees struct {
+		V []string `json:"v" items.doc:"a" items.description:"a"`
+	}
+	evConstExamples struct {
+		V []string `json:"v" items.const:"a" items.examples:"[\"a\"]"`
+	}
+	evShared struct {
+		V []Leaf `json:"v" items.default:"{}"`
+	}
+	evLevel      int
+	evDeepLevels struct {
+		V []**evLevel `json:"v" items.default:"1"`
+	}
+	evDeepLevelsText struct {
+		V []**evLevel `json:"v" items.default:"x"`
+	}
+	evAnyDefault struct {
+		V []any `json:"v" items.default:"x"`
+	}
+	evBadExamples struct {
+		V []int `json:"v" items.examples:"[1"`
+	}
+	evNoItems struct {
+		V string `json:"v" items.default:"x"`
+	}
+	evNoValues struct {
+		V []int `json:"v" additionalProperties.const:"1"`
+	}
+	evNested struct {
+		V [][]int `json:"v" items.items.default:"1"`
+	}
+	evEmbedDefault struct {
+		X int            `json:"x"`
+		M map[string]int `json:",embed" additionalProperties.default:"1"`
+	}
+)
+
+func (evLevel) Enum() []any { return []any{1, 2} }
+
+// TestElementValueTags pins that default, const, example, examples and doc
+// below items. or additionalProperties. reach an inline element as a field's
+// own reach the field, judged by the element's types, kind and null rule.
+func TestElementValueTags(t *testing.T) {
+	prop := func(holder, node string) string {
+		return `{"` + holder + `":{"type":"object","properties":{"v":` + node + `},"required":["v"]}}`
+	}
+	cases := []reachCase{
+		{"items default", roots(reflect.TypeFor[evDefault]()),
+			prop("evDefault", `{"type":["array","null"],"items":{"type":"integer","format":"int64","default":5}}`), false},
+		{"items default out of range", roots(reflect.TypeFor[evInt8Default]()),
+			"reflector: evInt8Default.v: tag items.default value 300 is out of range for int8", true},
+		{"null example on a nullable element", roots(reflect.TypeFor[evPtrExample]()),
+			prop("evPtrExample", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","examples":[null]}}`), false},
+		{"null example on a plain element", roots(reflect.TypeFor[evIntExample]()),
+			"reflector: evIntExample.v: tag items.example value null is not an integer, the JSON type the field is written as", true},
+		{"value doc", roots(reflect.TypeFor[evValueDoc]()),
+			prop("evValueDoc", `{"type":["object","null"],"additionalProperties":{"type":"string","description":"d"}}`), false},
+		{"items doc against description", roots(reflect.TypeFor[evDocConflict]()),
+			`reflector: reflecting reflector_test.evDocConflict: reflector: evDocConflict.v: items.doc and items.description tags disagree ("a" vs "b")`, true},
+		{"items doc beside the same description", roots(reflect.TypeFor[evDocAgrees]()),
+			prop("evDocAgrees", `{"type":["array","null"],"items":{"type":"string","description":"a"}}`), false},
+		{"items const and examples", roots(reflect.TypeFor[evConstExamples]()),
+			prop("evConstExamples", `{"type":["array","null"],"items":{"type":"string","const":"a","examples":["a"]}}`), false},
+		{"items default on a shared definition", roots(reflect.TypeFor[evShared]()),
+			"reflector: evShared.v: tag items.default would constrain the shared definition Leaf; put the constraint on Leaf itself", true},
+		// Behind two pointers the element is retried inline without Enum.
+		{"items default behind two pointers", roots(reflect.TypeFor[evDeepLevels]()),
+			prop("evDeepLevels", `{"type":["array","null"],"items":{"type":["integer","null"],"format":"int64","default":1}}`), false},
+		{"items default the inline element refuses", roots(reflect.TypeFor[evDeepLevelsText]()),
+			`reflector: evDeepLevelsText.v: tag items.default value "x" is not an integer, the JSON type the field is written as`, true},
+		// The dialect's parse errors name the element on the trail.
+		{"items default on an element with no type", roots(reflect.TypeFor[evAnyDefault]()),
+			"reflector: reflecting reflector_test.evAnyDefault: v.[]: parsing items.default as JSON: invalid character 'x' looking for beginning of value", true},
+		{"items examples that are no JSON", roots(reflect.TypeFor[evBadExamples]()),
+			"reflector: reflecting reflector_test.evBadExamples: failed to parse items.examples in field v.[]: unexpected end of JSON input", true},
+		{"items default on a string", roots(reflect.TypeFor[evNoItems]()),
+			"reflector: evNoItems.v: tag items.default does not apply to a string, the JSON type the field is written as", true},
+		{"values const on an array", roots(reflect.TypeFor[evNoValues]()),
+			"reflector: evNoValues.v: tag additionalProperties.const does not apply to an array, the JSON type the field is written as", true},
+		{"nested items default", roots(reflect.TypeFor[evNested]()),
+			prop("evNested", `{"type":["array","null"],"items":{"type":["array","null"],"items":{"type":"integer","format":"int64","default":1}}}`), false},
+	}
+	if jsonshape.V2() {
+		cases = append(cases, reachCase{"embed values default", roots(reflect.TypeFor[evEmbedDefault]()),
+			`{"evEmbedDefault":{"type":"object","properties":{"x":{"type":"integer","format":"int64"}},"required":["x"],"additionalProperties":{"type":"integer","format":"int64","default":1}}}`, false})
+	}
+	checkReaches(t, cases)
+}

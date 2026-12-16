@@ -403,7 +403,7 @@ func (w *walker) withoutMethods(t reflect.Type, path string, site *tagSite, at r
 // prefixedKeys reports a tag key under site's prefix that the dialect reads
 // on an inline element only.
 func prefixedKeys(site *tagSite) bool {
-	if site.tag.Get(site.prefix+"enum") != "" {
+	if slices.ContainsFunc(valueKeys, func(k string) bool { return valueKeyAt(site.tag, site.prefix, k) }) {
 		return true
 	}
 	return slices.ContainsFunc(dialectKeys, func(d struct {

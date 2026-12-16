@@ -485,7 +485,14 @@ error (see "Errors"): that nested map value has no component to refer to.
   dangling-ref check sees it); a non-`x-` unmatched key is an error.
   `doc:"…"` is accepted as an alias of `description:"…"` (huma's dialect), so
   wire types, bodies and input structs share one tag; both present with
-  different text is a reflection error.
+  different text is a reflection error, at any prefix (`items.doc` beside
+  `items.description`). Under `items.` or `additionalProperties.`, at any
+  depth, `default`, `const`, `example`, `examples` and `doc` apply to the
+  element as a field's apply to the field, in the same order, judged by the
+  element's JSON types, its Go kind's range and whether it admits null:
+  `items.default:"5"` on a `[]int` gives
+  `"items":{"type":"integer","format":"int64","default":5}`, and
+  `items.example:"null"` is written on a `[]*int` and refused on a `[]int`.
 
 A `required` or `nullable` tag is refused at any prefix (`items.nullable`,
 `additionalProperties.required`) and with any value, on every field whose tags
@@ -520,7 +527,7 @@ property itself. `json.RawMessage` and `[]byte` reflect without
 
 **What survives** is the target's metadata: `title`, `description` (`doc`
 included), `deprecated`, `readOnly`, `writeOnly`, `default` and `examples` move
-onto the `$ref` (`items.description` onto an element's `$ref`). On a property,
+onto the `$ref` (`items.description`, `items.doc`, `items.default`, `items.example` and `items.examples` onto an element's `$ref`). On a property,
 `required` and null stay the policy's verdict, and a nullable reference carries
 its annotations on the `anyOf` wrapper (see "Nullability"). No verdict reaches
 an element or a map value: one that admits null by the element rule (a
@@ -570,20 +577,20 @@ of these is `reflector: <path>: …`, with its caller fix:
 
 | Input | Error | Fix |
 | --- | --- | --- |
-| an `items.*` or `additionalProperties.*` tag on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
+| an `items.*` or `additionalProperties.*` tag, a value tag such as `items.default` or `items.doc` included, on a field whose type is a named slice or map that becomes a definition (`type Tags []string`), or whose element or value is one (`[]Leaf`, `map[string]Leaf`, `Leaf` a struct); behind two pointers the element is retried inline as a field is, also when its type has `Description()` beside `Enum()`, and a tag the inline node refuses reports that error instead (`[]**E` with `items.maxLength:"3"`, `E` a named integer type, gives the "does not apply to an integer" error) | `tag <k> would constrain the shared definition <Name>; put the constraint on <Name> itself` | constrain `<Name>` itself |
 | a validation tag on a `,string` field | `tag <k> cannot constrain a ,string field: the value is written as a JSON string` | drop the tag or the option |
 | a json tag name the legacy `encoding/json` rejects (`json:"it's"`), on any field `encoding/json` considers, embeds included | `json tag name "<name>" is not portable across encoding/json implementations; rename the field's tag` | a valid tag name |
 | swaggest's `jsonschema.Struct`, plain or embedded | `jsonschema.Struct is not supported; declare a named Go type` | a named Go type |
 | an embed reference: an untagged embedded struct with `refer:"true"`, or whose type has `ReferEmbedded()` | `embed references (refer) are not supported` | drop the marker |
 | a map key `encoding/json` cannot encode (`bool`, `float64`) | `map key type <K> is not encodable by encoding/json` | a string or integer key, or a key type with `MarshalText` |
 | a `,embed` field the legacy `encoding/json` would nest (see "What Go maps to what") | `option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option` | build with Go 1.27, or drop the option |
-| a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` on a `string`); on an array or map whose elements take the keyword (`pattern` on a `[]string`, `maxLength` on a `map[string]string`) the error ends with `; put it on the elements with items.<k>` or `additionalProperties.<k>`, the prefix as written before it | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
-| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; a text with surrounding whitespace on a node that writes no string (`default:" 5"` on an `int`, `example:" true"` on a `bool`); a JSON `null` where the field or element admits none: `default:"null"` or `example:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`, a `null` in `examples:"[1,null]"` or `enum:"[1,null]"` on an `int`, in `items.enum:"[1,null]"` on a `[]int` or in `additionalProperties.enum` on a `map[string]int`, the element admitting null as it would be written (`[]*int`, an element under a `Null` substitute); an `enum` part `x` on an `int`; a comma list on an array or map, whose error, when the elements read the refused part (`enum:"1"` on a `[]int`, not `enum:"x"` on a `[]bool`), ends with `; put the values on the elements with items.enum` or `additionalProperties.enum`, the prefix as written before it (`items.items.enum` for an `items.enum` on a `[][]int`) | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
+| a constraint tag of a JSON type the node is not written as (see "Flipped nodes"): `maxLength` on an `int`, `minimum` on a text marshaler written as a string, `minimum` on a blank `_` field configuring an object; or a key under `items.`/`additionalProperties.` where the node has no such element (`items.pattern` or `items.default` on a `string`); on an array or map whose elements take the keyword (`pattern` on a `[]string`, `maxLength` on a `map[string]string`) the error ends with `; put it on the elements with items.<k>` or `additionalProperties.<k>`, the prefix as written before it | `tag <k> does not apply to <an integer>, the JSON type the field is written as` | drop the tag, or constrain what the field writes |
+| a `default`, `const`, `example`, `examples` or `enum` value of another JSON type than the node is written as, or a text no type of the node reads: `default:"5.5"` or `default:"abc"` on an `int`, `default:"NaN"` on a `float64`, also with the `,string` option, whose value is read by the kind before it is quoted; a text with surrounding whitespace on a node that writes no string (`default:" 5"` on an `int`, `example:" true"` on a `bool`); a JSON `null` where the field or element admits none: `default:"null"` or `example:"null"` on an `int`, or on a `*int` under a policy returning `VerdictPlain`, `items.example:"null"` on a `[]int`, a `null` in `examples:"[1,null]"` or `enum:"[1,null]"` on an `int`, in `items.enum:"[1,null]"` on a `[]int` or in `additionalProperties.enum` on a `map[string]int`, the element admitting null as it would be written (`[]*int`, an element under a `Null` substitute); an `enum` part `x` on an `int`; a comma list on an array or map, whose error, when the elements read the refused part (`enum:"1"` on a `[]int`, not `enum:"x"` on a `[]bool`), ends with `; put the values on the elements with items.enum` or `additionalProperties.enum`, the prefix as written before it (`items.items.enum` for an `items.enum` on a `[][]int`) | `tag <k> value <v> is not <an integer>, the JSON type the field is written as` | a value of that type, or the values on the elements |
 | a `minItems` or `maxItems` tag other than `N` on a Go array `[N]T`, the field's own or under an element prefix (`maxItems:"5"` on a `[3]int` or on a field of `type Arr [3]int`, `items.minItems:"1"` on a `[][3]int`); `encoding/json` writes every element | `tag <k> <v> contradicts the fixed length <N> of <[3]int>` | drop the tag, or a tag equal to `N` |
 | a `default` or `const` that reads as JSON `null` on a typed field whose verdict admits null (`*int` with `default:"null"`, a field under a `Null` substitute), or on a node with no type (`any`, `json.RawMessage`) | `tag <k> value null is not supported: a null default or const cannot be written; drop the tag` | drop the tag; `example:"null"` there is written as `"examples":[null]` |
 | on an `,embed` field (Go 1.27), a dialect keyword or `enum`, `default`, `const`, `example`, `examples` or `doc` that names no node: without a prefix (`minProperties`, `description`), under `items.`, or on a `json.RawMessage` under `additionalProperties.` | `tag <k> reaches no schema: encoding/json writes an ,embed field's members in place of the field` | a map's values take `additionalProperties.<k>`; otherwise drop the tag |
 | on a blank `_` field, `default`, `const`, `enum`, `doc` or any key under `items.` or `additionalProperties.` | `tag <k> is not read on a blank _ field, which sets the object's own keywords` | drop the tag, or put it on the field it constrains |
-| an integer value outside the range of the field's sized Go integer kind (`default:"300"` on an `int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
+| an integer value outside the range of the field's or element's sized Go integer kind (`default:"300"` on an `int8`, `items.default:"300"` on a `[]int8`, `enum:"1,-2"` on a `uint8`), or a number beyond a `float32` (`default:"1e39"`, `enum:"1e39"`) or a `float64` (`default:"1e400"`, named by the field's float kind) | `tag <k> value <v> is out of range for <int8>` | a value in range |
 | an `enum` tag, at any prefix, comma list or JSON array, listing two values JSON writes alike (`enum:"1,true"` on a `*bool`, `enum:"1,01"` on an `int`, `enum:"1,1.0"` or `enum:"0,-0"` on a `float64`, `items.enum:"t,true"` on a `[]bool`) | `tag <k> lists <v> twice`, `<v>` the value as JSON text, `-0` written as `0` | list each value once |
 | an `enum` tag, at any prefix, that is an empty JSON array or JSON `null` (`enum:"[]"`, `enum:"null"`, `items.enum:"[]"`) | `tag <k> lists no values` | list at least one value, or drop the tag |
 | a `minLength`, `maxLength`, `minItems`, `maxItems`, `minProperties` or `maxProperties` tag at any prefix below zero (`minLength:"-1"`, `items.minLength:"-1"` on a `[]string`); a `minItems` or `maxItems` on a Go array takes the fixed length error instead | `tag <k> value <v> is negative; a count takes a non-negative integer`, `<v>` the tag's text | a count of zero or more |
@@ -680,8 +687,9 @@ A constraint keyword applies only to the JSON types it constrains:
 the value keys (`default`, `const`, `example`, `examples`, `enum`) apply to
 every type.
 
-A dialect key or `enum` under an `items.` or `additionalProperties.` prefix
-needs that element on the node where the prefix stops: `items.` an array,
+A dialect key or a value key (`enum`, `default`, `const`, `example`,
+`examples`, `doc`) under an `items.` or `additionalProperties.` prefix needs
+that element on the node where the prefix stops: `items.` an array,
 `additionalProperties.` an object with `additionalProperties` (a map). On any
 other typed node the key does not apply either (`items.minimum` on a
 `[]MyByte` written as a string, `additionalProperties.minimum` on a struct).
@@ -709,9 +717,10 @@ string node takes the tag's text as written, so `Level` with `default:"1"`
 gives `"default":"1"` and with `enum:"1,2"` gives `"enum":["1","2"]`. A
 `default`, `const` or `example` that reads as JSON `null` on any other typed
 node is a value of another type on a field whose verdict admits no null
-(`int`, or `*int` under a policy returning `VerdictPlain`); so is a `null` in
-`examples` or in a JSON-array `enum`, on the field, or under `items.` or
-`additionalProperties.` on an element that admits no null as it is written.
+(`int`, or `*int` under a policy returning `VerdictPlain`), and under `items.`
+or `additionalProperties.` on an element that admits no null as it is
+written; so is a `null` in `examples` or in a JSON-array `enum`, on the field
+or on such an element.
 Where null is admitted (`*int`, a field under a `Null` substitute), and on a
 node with no type (`any`, `json.RawMessage`), which admits any value, an
 `example:"null"` is written as `"examples":[null]` and a `null` in a list is

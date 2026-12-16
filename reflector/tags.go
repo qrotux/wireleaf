@@ -318,7 +318,7 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 		if checked := checkedTypes(types); checked != nil && !nullable {
 			return nil, false, notOfType(path, key, "null", checked)
 		}
-		if key == "example" {
+		if key[strings.LastIndexByte(key, '.')+1:] == "example" {
 			return nil, true, nil
 		}
 		// The IR reads a nil default or const as absent, so a null cannot be
@@ -572,7 +572,7 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 			return nil, none, err
 		}
 	}
-	if n, err = w.examples(n, types, t, f.Tag, f.Name, path, nullable, nil); err != nil {
+	if n, err = w.examples(n, types, t, f.Tag, "", f.Name, path, nullable, nil); err != nil {
 		return nil, none, err
 	}
 	// An inline node takes its type's own enum again, which a declared schema
@@ -637,34 +637,38 @@ func (w *walker) reachEnum(n *apidoc.IRNode, t reflect.Type, tag reflect.StructT
 	return vals, names, nil
 }
 
-// examples applies the example tag, which replaces the examples, then the
-// examples tag, a JSON array appended to them, each value checked against
-// types and t's range. encode, when set, rewrites each value.
-func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, field, path string, nullable bool, encode func(any) any) (*apidoc.IRNode, error) {
+// examples applies the example tag under prefix, which replaces the
+// examples, then the examples tag, a JSON array appended to them, each value
+// checked against types and t's range. encode, when set, rewrites each value.
+func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag reflect.StructTag, prefix, field, path string, nullable bool, encode func(any) any) (*apidoc.IRNode, error) {
 	if encode == nil {
 		encode = func(v any) any { return v }
 	}
-	v, ok, err := w.inlineValue(n, types, t, tag, "example", field, path, nullable)
+	v, ok, err := w.inlineValue(n, types, t, tag, prefix+"example", field, path, nullable)
 	if err != nil {
 		return nil, err
 	}
 	if ok {
-		if err = checkValue(types, t, "example", v, tag.Get("example"), path); err != nil {
+		if err = checkValue(types, t, prefix+"example", v, tag.Get(prefix+"example"), path); err != nil {
 			return nil, err
 		}
 		if n, err = setKeywords(n, map[string]any{"examples": []any{encode(v)}}); err != nil {
 			return nil, err
 		}
 	}
-	raw, ok := tag.Lookup("examples")
+	raw, ok := tag.Lookup(prefix + "examples")
 	if !ok {
 		return n, nil
 	}
 	var more []any
 	if err := json.Unmarshal([]byte(raw), &more); err != nil {
-		return nil, w.dialectErr(fmt.Errorf("failed to parse examples in field %s: %w", field, err))
+		// An element's field is its trail step, named as inlineValue names it.
+		if prefix != "" {
+			field = w.trailPath(field)
+		}
+		return nil, w.dialectErr(fmt.Errorf("failed to parse %sexamples in field %s: %w", prefix, field, err))
 	}
-	if err := checkList(raw, more, types, t, "examples", path, nullable); err != nil {
+	if err := checkList(raw, more, types, t, prefix+"examples", path, nullable); err != nil {
 		return nil, err
 	}
 	for i := range more {
@@ -674,9 +678,11 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 }
 
 // elementTags applies a field's prefixed tags to the element node n of type
-// et, as swaggest does for an element that is not a reference, and et's own
-// enum, also where no field's tags reach. nullable is whether the element
-// admits null, which an enum tag may then list.
+// et, as swaggest does for an element that is not a reference, in a field's
+// order with doc after the examples, and et's own enum, also where no field's
+// tags reach.
+// nullable is whether the element admits null, which a value tag may then
+// hold.
 func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path string, val reflect.Value, nullable bool) (*apidoc.IRNode, error) {
 	if s != nil {
 		if err := w.checkElements(n, et, s.tag, s.prefix, s.path); err != nil {
@@ -696,12 +702,48 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		err       error
 	)
 	if s != nil {
-		if n, c, err = w.applyTags(n, n.Types, apidoc.DerefType(et), s.tag, s.prefix, s.path); err != nil {
+		tag, pre, site = s.tag, s.prefix, s.path
+		t := apidoc.DerefType(et)
+		// The dialect's parse errors name the element by the trail step
+		// element() gives it.
+		step := "{}"
+		if strings.HasSuffix(pre, "items.") {
+			step = "[]"
+		}
+		set := map[string]any{}
+		for _, k := range []string{"default", "const"} {
+			v, ok, err := w.inlineValue(n, n.Types, t, tag, pre+k, step, site, nullable)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			if err = checkValue(n.Types, t, pre+k, v, tag.Get(pre+k), site); err != nil {
+				return nil, err
+			}
+			set[k] = v
+			if n, err = setKeywords(n, map[string]any{k: v}); err != nil {
+				return nil, err
+			}
+		}
+		if n, c, err = w.applyTags(n, n.Types, t, tag, pre, site); err != nil {
 			return nil, err
 		}
-		tag, pre, site = s.tag, s.prefix, s.path
+		maps.Copy(c.tagged, set)
 		if c.ref != "" && tag.Get(pre+"enum") != "" {
 			return nil, &refEnumError{path: site, key: pre + "enum", name: refTagName(c.ref)}
+		}
+		if n, err = w.examples(n, n.Types, t, tag, pre, step, site, nullable, nil); err != nil {
+			return nil, err
+		}
+		if doc, ok := tag.Lookup(pre + "doc"); ok {
+			if d := description(n); d != "" && d != doc {
+				return nil, w.dialectErr(fmt.Errorf("reflector: %s: %sdoc and %sdescription tags disagree (%q vs %q)", site, pre, pre, doc, d))
+			}
+			if n, err = setKeywords(n, map[string]any{"description": doc}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if c.enum, c.names, err = w.reachEnum(n, et, tag, pre, val, n.Types, site, nullable); err != nil {
@@ -735,7 +777,7 @@ func (e *sharedTagsError) Error() string {
 }
 
 // constrainedKeys lists the tag's keys swaggest applies at prefix within t:
-// the dialect keys and enum there when self is set, then its element's.
+// the dialect keys and value keys there when self is set, then its element's.
 // swaggest gives []byte, json.RawMessage, a text type and a declared schema
 // no element.
 func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self bool, seen map[reflect.Type]bool) []string {
@@ -746,8 +788,10 @@ func constrainedKeys(tag reflect.StructTag, t reflect.Type, prefix string, self 
 				out = append(out, prefix+d.key)
 			}
 		}
-		if tag.Get(prefix+"enum") != "" {
-			out = append(out, prefix+"enum")
+		for _, k := range valueKeys {
+			if valueKeyAt(tag, prefix, k) {
+				out = append(out, prefix+k)
+			}
 		}
 	}
 	t = apidoc.DerefType(t)
@@ -817,7 +861,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	if err = w.checkElements(n, f.Type, f.Tag, "", path); err != nil {
 		return nil, none, err
 	}
-	if n, err = w.examples(n, kind.Types, t, f.Tag, f.Name, path, nullable, quoted); err != nil {
+	if n, err = w.examples(n, kind.Types, t, f.Tag, "", f.Name, path, nullable, quoted); err != nil {
 		return nil, none, err
 	}
 	if c.ref != "" {
@@ -936,7 +980,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 				}
 				n.AdditionalProperties = v
 			}
-			if n, err = w.examples(n, n.Types, st, f.Tag, f.Name, path+"."+f.Name, false, nil); err != nil {
+			if n, err = w.examples(n, n.Types, st, f.Tag, "", f.Name, path+"."+f.Name, false, nil); err != nil {
 				return err
 			}
 		}
