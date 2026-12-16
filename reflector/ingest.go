@@ -208,8 +208,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 			}
 			n.Items = w.elementNull(el, dt, in)
 		default:
-			// The boolean form admits anything, which the IR spells as the empty
-			// Opaque fragment.
+			// An Opaque false is no JSON object, which the huma bridge needs;
+			// true admits anything, which the IR spells as the empty fragment.
+			if v == false {
+				return nil, pathErrorf(path, `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element`)
+			}
 			n.Items = emptyOpaque()
 		}
 
@@ -666,6 +669,12 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 	n.Pattern, n.Format = text("pattern"), text("format")
 	n.Description, n.Title = text("description"), text("title")
 	n.ContentEncoding, n.ContentMediaType = text("contentEncoding"), text("contentMediaType")
+	for _, k := range []string{"const", "default"} {
+		// The IR reads a nil default or const as absent.
+		if v, ok := m[k]; ok && v == nil {
+			return pathErrorf(path, "keyword %q value null is not supported: a null default or const cannot be written; drop it", k)
+		}
+	}
 	n.Const, n.Default = m["const"], m["default"]
 	if ex, _ := m["examples"].([]any); len(ex) > 0 {
 		n.Examples = slices.Clone(ex)

@@ -25,10 +25,11 @@ type dkPtrHold struct {
 // reference's anyOf, and none for properties.
 func TestDeclaredKeyRefused(t *testing.T) {
 	const (
-		arm      = `; drop it, or list it in an allOf arm of its own`
-		typedArm = `; drop it, or list it with a type in an allOf arm of its own`
-		nullable = `; drop it, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`
-		strInt   = `[{"type":"string"},{"type":"integer"}]`
+		arm        = `; drop it, or list it in an allOf arm of its own`
+		typedArm   = `; drop it, or list it with a type in an allOf arm of its own`
+		nullable   = `; drop it, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`
+		strInt     = `[{"type":"string"},{"type":"integer"}]`
+		itemsFalse = `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element`
 	)
 	msg := func(k, on string) string { return `keyword "` + k + `" is not representable on ` + on }
 	t.Cleanup(func() { drSchema = "" })
@@ -55,6 +56,10 @@ func TestDeclaredKeyRefused(t *testing.T) {
 		{reflect.TypeFor[drDecl](), `{"type":"array","items":{"type":"string"},"required":["a"]}`, msg("required", "an array") + arm},
 		{reflect.TypeFor[drHold[dkMap]](), `{"type":"object","additionalProperties":{"type":"string"},"required":["a"]}`, msg("required", "an object") + arm},
 		{reflect.TypeFor[drDecl](), `{"additionalProperties":{"type":"string"},"items":{"type":"string"}}`, msg("items", "an object") + arm},
+		{reflect.TypeFor[drDecl](), `{"type":["integer","null"],"const":null}`, `keyword "const" value null is not supported: a null default or const cannot be written; drop it`},
+		{reflect.TypeFor[drDecl](), `{"type":"string","default":null}`, `keyword "default" value null is not supported: a null default or const cannot be written; drop it`},
+		{reflect.TypeFor[drDecl](), `{"type":"array","items":false}`, itemsFalse},
+		{reflect.TypeFor[drDecl](), `{"items":false}`, itemsFalse},
 	} {
 		drSchema = c.schema
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
@@ -93,6 +98,8 @@ func TestDeclaredKeyKept(t *testing.T) {
 			component(`{"anyOf":` + strInt + `,"additionalProperties":false}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"enum":[{"a":1}],"type":"object","additionalProperties":false}`,
 			component(`{"type":"object","enum":[{"a":1}],"additionalProperties":false}`)},
+		{reflect.TypeFor[drHold[drDecl]](), `{"type":"array","items":true}`,
+			component(`{"type":"array","items":{}}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"type":"string","additionalProperties":false}`,
 			held(`{"type":"string","additionalProperties":false}`)},
 		{reflect.TypeFor[drHold[drDecl]](), `{"enum":["a"],"type":"string","additionalProperties":false}`,

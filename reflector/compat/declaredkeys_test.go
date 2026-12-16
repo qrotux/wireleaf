@@ -13,10 +13,14 @@ type (
 	dkOpen        struct{}
 	dkClosedRef   struct{}
 	dkRequiredRef struct{}
+	dkItemsTrue   struct{}
+	dkNoItems     struct{}
 	dkOracle      struct {
 		O dkOpen        `json:"o"`
 		C dkClosedRef   `json:"c"`
 		R dkRequiredRef `json:"r"`
+		T dkItemsTrue   `json:"t"`
+		Z dkNoItems     `json:"z"`
 	}
 )
 
@@ -27,22 +31,32 @@ func (dkClosedRef) JSONSchemaBytes() ([]byte, error) {
 func (dkRequiredRef) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"allOf":[{"$ref":"#/definitions/dkOpen"},{"required":["a"]}]}`), nil
 }
+func (dkItemsTrue) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"array","items":true}`), nil
+}
+
+// dkNoItems is the fix a refused "items": false names.
+func (dkNoItems) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"array","maxItems":0}`), nil
+}
 
 // TestDeclaredKeyOracle pins the validator's reading of what a declared
 // keyword beside a $ref keeps: additionalProperties beside the $ref of an
-// open object closes it, and required in an allOf arm of its own applies.
+// open object closes it, and required in an allOf arm of its own applies; an
+// items true admits any element, and maxItems 0 none.
 func TestDeclaredKeyOracle(t *testing.T) {
 	root := reflect.TypeFor[dkOracle]()
 	for _, doc := range []string{
-		`{"o":{"a":1},"c":{},"r":{"a":1}}`,
+		`{"o":{"a":1},"c":{},"r":{"a":1},"t":[1,"x"],"z":[]}`,
 	} {
 		if err := validateDoc(nil, root, []byte(doc)); err != nil {
 			t.Errorf("%s: %v", doc, err)
 		}
 	}
 	for _, doc := range []string{
-		`{"o":{},"c":{"a":1},"r":{"a":1}}`,
-		`{"o":{},"c":{},"r":{}}`,
+		`{"o":{},"c":{"a":1},"r":{"a":1},"t":[],"z":[]}`,
+		`{"o":{},"c":{},"r":{},"t":[],"z":[]}`,
+		`{"o":{},"c":{},"r":{"a":1},"t":[],"z":[1]}`,
 	} {
 		var invalid *oracle.ValidationError
 		if err := validateDoc(nil, root, []byte(doc)); !errors.As(err, &invalid) {
