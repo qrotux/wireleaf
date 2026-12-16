@@ -416,8 +416,9 @@ Contracts and gotchas:
   and one with an unacknowledged `MarshalJSON` panics at registration.
 - **huma writes a `[]byte` response body raw.** When a response `Body` holds
   a value of type `[]byte` exactly, huma writes its bytes as they are, not
-  through the JSON format, and sets no `Content-Type`, so `net/http` sniffs one
-  from the bytes (`application/octet-stream` for `{1,2,'h','i'}`,
+  through the JSON format, and sets no `Content-Type` of its own, so unless an
+  output `header:"Content-Type"` field sets one, `net/http` sniffs one from
+  the bytes (`application/octet-stream` for `{1,2,'h','i'}`,
   `text/plain; charset=utf-8` for `hi`); a nil slice is an empty body. The
   document still describes it as `application/json` with
   `{"type":["string","null"],"contentEncoding":"base64"}`, the JSON string
@@ -571,10 +572,13 @@ loudly:
   bridge's reflector as a one-field struct, and panics with
   `adapters/huma: parameter <name>: reflector: …` when the reflector refuses
   its tags. The field is reflected as the type the bridge describes the
-  parameter as: its kind for a scalar, whatever its codec methods, a string
-  for a text unmarshaler, and `[]byte` for a byte slice or array; the type of
-  a `SchemaProvider` or `SchemaTransformer` is not checked. huma's own tags are
-  left out, and the tags huma puts on an array parameter's items (`format`,
+  parameter as: a type the component set binds as itself, so its tags are
+  checked beside its `$ref` as on a struct field, its kind for a scalar,
+  whatever its codec methods, a string for a text unmarshaler (a
+  `[16]byte` UUID with `UnmarshalText` included), and `[]byte` for another
+  byte slice or array; the type of a `SchemaProvider` or `SchemaTransformer`
+  is not checked. huma's own tags are left out, and the tags huma puts on an
+  array parameter's items (`format`,
   `enum`, the bounds, `multipleOf`, `minLength`, `maxLength`, `pattern`) are
   checked as `items.` tags. So `X int8` tagged `query:"x" default:"300"`
   panics, as `[3]int` tagged `maxItems:"5"` does, and

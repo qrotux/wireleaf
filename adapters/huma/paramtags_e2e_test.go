@@ -12,6 +12,7 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -90,6 +91,25 @@ func TestParamTagsChecked(t *testing.T) {
 			X []int8 `json:"x" items.enum:"1,300"`
 		}](t, "tag items.enum value 300 is out of range for int8")
 	})
+	t.Run("embedded struct", func(t *testing.T) {
+		checkParamTag[struct{ ParamTagsEmbed }, struct {
+			X int8 `json:"x" default:"300"`
+		}](t, "tag default value 300 is out of range for int8")
+	})
+	t.Run("cookie", func(t *testing.T) {
+		checkParamTag[struct {
+			X int8 `cookie:"x" default:"300"`
+		}, struct {
+			X int8 `json:"x" default:"300"`
+		}](t, "tag default value 300 is out of range for int8")
+	})
+	t.Run("form", func(t *testing.T) {
+		checkParamTag[struct {
+			X int8 `form:"x" default:"300"`
+		}, struct {
+			X int8 `json:"x" default:"300"`
+		}](t, "tag default value 300 is out of range for int8")
+	})
 	// The reflector accepts these today; the bridge follows whatever it says.
 	t.Run("maximum beyond the kind", func(t *testing.T) {
 		checkParamTag[struct {
@@ -165,4 +185,75 @@ func TestParamTagsValid(t *testing.T) {
 	if resp := api.Get("/v/ab?q=11&ids=1"); resp.Code != http.StatusUnprocessableEntity {
 		t.Errorf("GET /v/ab?q=11&ids=1 = %d, want 422: %s", resp.Code, resp.Body.String())
 	}
+}
+
+// ParamTagsEmbed is embedded in an input struct, where huma finds its
+// parameters as the input's own.
+type ParamTagsEmbed struct {
+	X int8 `query:"x" default:"300"`
+}
+
+// ParamTagsUUID is a byte array huma describes as a string for its
+// UnmarshalText; ParamTagsSP describes itself; ParamTagsIDs is bound to a
+// component.
+type (
+	ParamTagsUUID [16]byte
+	ParamTagsSP   int
+	ParamTagsIDs  []int8
+)
+
+func (u *ParamTagsUUID) UnmarshalText(b []byte) error { copy(u[:], b); return nil }
+func (ParamTagsSP) Schema(humav2.Registry) *humav2.Schema {
+	return &humav2.Schema{Type: humav2.TypeString}
+}
+
+// TestParamTagsDescribedType pins that a parameter is checked as the type the
+// bridge describes it as: a text-unmarshaling byte array as a string, a bound
+// type as itself beside its $ref, and a SchemaProvider type not at all.
+func TestParamTagsDescribedType(t *testing.T) {
+	a, api := paramTagAPI(t)
+	b := BridgeOf(a.Config().OpenAPI)
+	if s, ok := b.paramShape(reflect.TypeFor[ParamTagsUUID](), map[reflect.Type]bool{}); !ok || s != reflect.TypeFor[string]() {
+		t.Errorf("shape of ParamTagsUUID = %v, %v, want string", s, ok)
+	}
+	if _, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[struct {
+		X int `json:"x" minLength:"1"`
+	}]()}, nil); err == nil {
+		t.Fatal("the reflector accepts minLength on an int, want it refused")
+	}
+	Register(a, humav2.Operation{OperationID: "get-d", Method: http.MethodGet, Path: "/d"},
+		func(context.Context, *struct {
+			U  ParamTagsUUID `query:"u" maxLength:"36"`
+			SP ParamTagsSP   `query:"sp" minLength:"1"`
+		}) (*struct{}, error) {
+			return nil, nil
+		})
+	op := docOp(t, api, "/d", "get")
+	for name, want := range map[string]string{
+		"u":  `{"maxLength":36,"type":"string"}`,
+		"sp": `{"minLength":1,"type":"string"}`,
+	} {
+		if got := schemaJSON(t, paramSchema(t, op, "query", name)); got != want {
+			t.Errorf("query %s = %s, want %s", name, got, want)
+		}
+	}
+
+	a, _ = paramTagAPI(t)
+	a.Components().Add("ParamTagsIDs", apidoc.RawFragment(map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}))
+	a.Components().RegisterType(reflect.TypeFor[ParamTagsIDs](), "ParamTagsIDs")
+	_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[struct {
+		X ParamTagsIDs `json:"x" maximum:"10"`
+	}]()}, a.Components().TypeNames())
+	if err == nil {
+		t.Fatal("the reflector accepts maximum beside the bound ParamTagsIDs, want it refused")
+	}
+	_, tail, _ := strings.Cut(err.Error(), ".x: ")
+	assertPanicsWith(t, ": "+tail, func() {
+		Register(a, humav2.Operation{OperationID: "get-x", Method: http.MethodGet, Path: "/x"},
+			func(context.Context, *struct {
+				IDs ParamTagsIDs `query:"x" maximum:"10"`
+			}) (*struct{}, error) {
+				return nil, nil
+			})
+	})
 }

@@ -67,7 +67,9 @@ func (b *Registry) checkParam(f reflect.StructField, name string) {
 		return
 	}
 	d := apidoc.DerefType(shape)
-	array := (d.Kind() == reflect.Slice || d.Kind() == reflect.Array) && d.Elem().Kind() != reflect.Uint8
+	// huma puts no keyword on the items of a bound type's $ref.
+	_, bound := b.c.TypeName(d)
+	array := (d.Kind() == reflect.Slice || d.Kind() == reflect.Array) && d.Elem().Kind() != reflect.Uint8 && !bound
 	var tag strings.Builder
 	add := func(key, as string) {
 		if v := f.Tag.Get(key); v != "" {
@@ -95,15 +97,18 @@ func (b *Registry) checkParam(f reflect.StructField, name string) {
 		return
 	}
 	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: shape, Tag: reflect.StructTag(`json:"v"` + tag.String())}})
-	if _, err := b.r.ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: d.Name() + "Hold"}); err != nil {
+	overrides := b.c.TypeNames()
+	overrides[hold] = d.Name() + "Hold"
+	if _, err := b.r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
 		panic(fmt.Sprintf("adapters/huma: parameter %s: %v", name, err))
 	}
 }
 
 // paramShape is the type the bridge describes the parameter type t as (see
-// kindOf): a scalar's kind, a byte slice or array as []byte, a text
-// unmarshaler as a string, a container of such elements. ok is false for a
-// type that keeps huma's answer.
+// Schema and kindOf): a bound type itself, which the holder reaches as its
+// $ref, a scalar's kind, a text unmarshaler as a string, a byte slice or
+// array as []byte, a container of such elements. ok is false for a type that
+// keeps huma's answer.
 func (b *Registry) paramShape(t reflect.Type, seen map[reflect.Type]bool) (reflect.Type, bool) {
 	d := apidoc.DerefType(t)
 	if seen[d] {
@@ -123,6 +128,13 @@ func (b *Registry) paramShape(t reflect.Type, seen map[reflect.Type]bool) (refle
 	if sub, ok := b.substituteOf(d); ok {
 		return ptr(b.paramShape(sub.As, seen))
 	}
+	if name, ok := b.c.NodeComponent(d); ok {
+		w, ok := b.c.TypeOf(name)
+		return ptr(w, ok)
+	}
+	if _, ok := b.c.TypeName(d); ok {
+		return ptr(d, true)
+	}
 	pd := reflect.PointerTo(d)
 	for _, iface := range []reflect.Type{schemaProviderType, schemaTransformerType} {
 		if d.Implements(iface) || pd.Implements(iface) {
@@ -132,10 +144,10 @@ func (b *Registry) paramShape(t reflect.Type, seen map[reflect.Type]bool) (refle
 	switch k := d.Kind(); {
 	case bareKinds[k] != nil:
 		return ptr(bareKinds[k], true)
-	case (k == reflect.Slice || k == reflect.Array) && d.Elem().Kind() == reflect.Uint8:
-		return ptr(reflect.TypeFor[[]byte](), true)
 	case d.Implements(textUnmarshalerType) || pd.Implements(textUnmarshalerType):
 		return ptr(reflect.TypeFor[string](), true)
+	case (k == reflect.Slice || k == reflect.Array) && d.Elem().Kind() == reflect.Uint8:
+		return ptr(reflect.TypeFor[[]byte](), true)
 	case k == reflect.Slice || k == reflect.Array || k == reflect.Map:
 		e, ok := b.paramShape(d.Elem(), seen)
 		switch {
