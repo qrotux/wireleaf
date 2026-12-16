@@ -1112,7 +1112,9 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   reaches the named type, so the holder can reflect differently in two calls,
   which the huma bridge refuses as a re-registration.
 - **A schema method that recurses forever** ends the process with a `stack
-  overflow`, which no `recover` can catch.
+  overflow`, which no `recover` can catch. So does a cycle made only of
+  sub-schema exposer templates, such as a `JSONSchemaOneOf` returning a value
+  whose `JSONSchemaAnyOf` returns one holding the first type again.
 - **A dense group of pointer-codec types as map values.** Types whose write
   method has a pointer receiver, named or `InlineJSONSchema()`, are written by
   their fields as map values, and that form is built once per reach. A group of
