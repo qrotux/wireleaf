@@ -160,6 +160,10 @@ func (w *walker) reset() {
 	w.cycles = map[reflect.Type]bool{}
 }
 
+// sortRoots is turned off only by tests, to see an order dependence the sort
+// hides.
+var sortRoots = true
+
 // walkComponents is ReflectComponents: a census pass, then a second pass
 // when a type's placement depends on what the census met. A census that finds
 // InlineJSONSchema types on a cycle of inline types is walked again with them
@@ -173,7 +177,9 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 		keys[t] = rootKey(t)
 	}
 	types = slices.Clone(types)
-	slices.SortStableFunc(types, func(a, b reflect.Type) int { return cmp.Compare(keys[a], keys[b]) })
+	if sortRoots {
+		slices.SortStableFunc(types, func(a, b reflect.Type) int { return cmp.Compare(keys[a], keys[b]) })
+	}
 	subs, err := r.substitutes()
 	if err != nil {
 		return nil, err

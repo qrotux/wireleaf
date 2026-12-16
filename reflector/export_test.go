@@ -32,3 +32,11 @@ func AddTableRow(t interface{ Cleanup(func()) }, key string, s Substitute) {
 		}
 	})
 }
+
+// DisableRootSort walks the roots in the caller's order until the test ends;
+// the switch is package state, so its test must not run in parallel.
+func DisableRootSort(t interface{ Cleanup(func()) }) {
+	prev := sortRoots
+	sortRoots = false
+	t.Cleanup(func() { sortRoots = prev })
+}
