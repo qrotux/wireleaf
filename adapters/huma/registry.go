@@ -550,21 +550,25 @@ var bareKinds = map[reflect.Kind]reflect.Type{
 
 // scalar is the schema of the scalar-kind orig at p. A parameter is its kind
 // (see kindOf), and so is a value whose write methods encoding/json does not
-// call at p; a visible write method makes it what visibleWriter says, and a
-// type with none keeps huma's answer, with the integer rule when it has no
-// codec method at all (see sizedInteger).
+// call at p; a text writer makes it a string, and a type with no write method
+// on any build keeps huma's answer, with the integer rule when it has no codec
+// method at all (see sizedInteger).
 func (b *Registry) scalar(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
-	switch {
+	switch c := jsonshape.CodecOf(t); {
 	case p.param:
-	case !writes(jsonshape.CodecOf(t)):
+	case c == readMethods(c):
 		return sizedInteger(t, humav2.SchemaFromType(b, orig))
-	default:
-		if _, text := b.visibleWriter(orig, p); text {
-			return textSchema(humav2.SchemaFromType(b, orig))
-		}
+	case b.visibleWriter(orig, p) == jsonshape.TextWriter:
+		return textSchema(humav2.SchemaFromType(b, orig))
 	}
 	return b.kindOf(orig)
+}
+
+// readMethods is c without its write methods. A codec equal to it has none on
+// either receiver, whether or not the linked encoding/json would call them.
+func readMethods(c jsonshape.Codec) jsonshape.Codec {
+	return jsonshape.Codec{UnmarshalJSON: c.UnmarshalJSON, UnmarshalText: c.UnmarshalText, UnmarshalJSONFrom: c.UnmarshalJSONFrom}
 }
 
 // kindOf is huma's answer for orig's kind alone, with the integer rule: what
@@ -579,25 +583,21 @@ func (b *Registry) kindOf(orig reflect.Type) *humav2.Schema {
 	return sizedInteger(bare, humav2.SchemaFromType(b, at))
 }
 
-// visibleWriter is orig's codec with only the write methods encoding/json
-// calls at p (see visible), and whether they write it as a text marshaler's
-// plain string. A visible JSON marshaler is first reflected as a field, so one
-// the reflector refuses panics with its error; one it accepts it describes by
-// the Go shape, which the caller writes.
-func (b *Registry) visibleWriter(orig reflect.Type, p pos) (v jsonshape.Codec, text bool) {
+// visibleWriter is the write method encoding/json calls for orig at p. A JSON
+// writer is first reflected as a field, so one the reflector refuses panics
+// with its error; one it accepts it describes by the Go shape, which the
+// caller writes.
+func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 	t := apidoc.DerefType(orig)
-	v = visible(jsonshape.CodecOf(t), p.addressable)
-	switch {
-	case v.MarshalJSON != jsonshape.NoMethod || v.MarshalJSONTo != jsonshape.NoMethod:
+	w := jsonshape.CodecOf(t).Writer(p.addressable)
+	if w == jsonshape.JSONWriter {
 		// The holder's name differs from t's, the only other name it reflects.
 		hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: orig, Tag: `json:"v"`}})
 		if _, err := b.r.ReflectComponents([]reflect.Type{hold}, map[reflect.Type]string{hold: t.Name() + "Hold"}); err != nil {
 			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 		}
-	case v.MarshalText != jsonshape.NoMethod || v.AppendText != jsonshape.NoMethod:
-		return v, true
 	}
-	return v, false
+	return w
 }
 
 // textSchema is s, huma's answer, as the plain string a text marshaler
@@ -652,9 +652,7 @@ func nilElement(t reflect.Type, addressable bool) bool {
 	if addressable || t.Kind() != reflect.Slice && t.Kind() != reflect.Map {
 		return false
 	}
-	c := jsonshape.CodecOf(t)
-	return c.MarshalJSON != jsonshape.ValueMethod && c.MarshalText != jsonshape.ValueMethod &&
-		c.AppendText != jsonshape.ValueMethod && c.MarshalJSONTo != jsonshape.ValueMethod
+	return jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter
 }
 
 // sizedInteger is s, huma's answer for t, with the format and range the
@@ -692,19 +690,19 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 	if s == nil || p.param || s.Type != humav2.TypeString || s.ContentEncoding != "base64" {
 		return s
 	}
-	if c := jsonshape.CodecOf(t); !writes(c) && c != (jsonshape.Codec{}) {
+	if c := jsonshape.CodecOf(t); c == readMethods(c) && c != (jsonshape.Codec{}) {
 		return s
 	}
-	v, text := b.visibleWriter(orig, p)
-	if text {
+	w := b.visibleWriter(orig, p)
+	if w == jsonshape.TextWriter {
 		return textSchema(s)
 	}
-	called := writes(v)
+	called := w != jsonshape.NoWriter
 	if t.Kind() == reflect.Slice {
 		// encoding/json writes base64 only when no element method, on either
 		// receiver, writes the element itself, and a nil slice as null unless
 		// an outer method writes it.
-		if !writesItself(jsonshape.CodecOf(t.Elem()), true) {
+		if jsonshape.CodecOf(t.Elem()).Writer(true) == jsonshape.NoWriter {
 			return s
 		}
 		out := &humav2.Schema{
@@ -729,8 +727,8 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 // wireNull is s, huma's answer for t at p, admitting null as encoding/json
 // writes it whatever huma.DefaultArrayNullable says: a slice or map admits
 // null by nilElement, an array only through a pointer. A SchemaProvider's
-// schema, which may be shared, and an array that writes itself at p (see
-// writesItself) keep huma's answer.
+// schema, which may be shared, and an array with a writer encoding/json calls
+// at p keep huma's answer.
 func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
 	t = apidoc.DerefType(t)
@@ -743,7 +741,7 @@ func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 			return nullable(s)
 		}
 	case reflect.Array:
-		if writesItself(jsonshape.CodecOf(t), p.addressable) {
+		if jsonshape.CodecOf(t).Writer(p.addressable) != jsonshape.NoWriter {
 			return s
 		}
 		if ptr && !s.Nullable {
@@ -757,35 +755,6 @@ func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	}
 	return s
 }
-
-// visible is c without the write methods the linked encoding/json does not
-// call at a position, as the reflector's visibleCodec: a pointer-receiver one
-// where the value is not addressable, and AppendText and MarshalJSONTo unless
-// encoding/json is backed by encoding/json/v2.
-func visible(c jsonshape.Codec, addressable bool) jsonshape.Codec {
-	call := func(m jsonshape.Method) jsonshape.Method {
-		if m == jsonshape.PointerMethod && !addressable {
-			return jsonshape.NoMethod
-		}
-		return m
-	}
-	c.MarshalJSON, c.MarshalText = call(c.MarshalJSON), call(c.MarshalText)
-	c.AppendText, c.MarshalJSONTo = call(c.AppendText), call(c.MarshalJSONTo)
-	if !jsonshape.V2() {
-		c.AppendText, c.MarshalJSONTo = jsonshape.NoMethod, jsonshape.NoMethod
-	}
-	return c
-}
-
-// writes reports a write method in c.
-func writes(c jsonshape.Codec) bool {
-	return c.MarshalJSON != jsonshape.NoMethod || c.MarshalText != jsonshape.NoMethod ||
-		c.AppendText != jsonshape.NoMethod || c.MarshalJSONTo != jsonshape.NoMethod
-}
-
-// writesItself reports whether the linked encoding/json writes a value with c
-// through one of its methods, at a position addressable or not.
-func writesItself(c jsonshape.Codec, addressable bool) bool { return writes(visible(c, addressable)) }
 
 // nullable is e admitting null; the null arm of a $ref carries "enum":[null]
 // for the reason convert.go gives.
