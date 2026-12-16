@@ -47,6 +47,12 @@ type (
 	SelfST      []SelfST
 )
 
+type SelfResolved struct {
+	L SelfL
+}
+
+func (*SelfResolved) Resolve(humav2.Context) []error { return nil }
+
 func (SelfText) MarshalText() ([]byte, error)     { return []byte("t"), nil }
 func (*SelfPtrText) MarshalText() ([]byte, error) { return []byte("t"), nil }
 func (*SelfPtrMap) MarshalText() ([]byte, error)  { return []byte("t"), nil }
@@ -95,36 +101,46 @@ func selfHeldRegistrations[B any]() map[string]func(*testing.T) {
 
 // A body that holds itself through containers or pointers alone is refused at
 // registration with the fix, instead of recursing without end: huma's own
-// walk of a request's input type would overflow the stack on it. The response
-// body of Register is refused only where no named slice, array or map closes
-// the cycle (see TestSelfHeldResponseBodyRegisters), and a struct field
-// holding one there likewise (see TestSelfHeldClearedPerSide).
+// walk of a request's input type would overflow the stack on it. The bridge's
+// Register checks the whole input type, so its request refusal names the Body
+// field (in, where set). The response body of Register is refused only where
+// no named slice, array or map closes the cycle (see
+// TestSelfHeldResponseBodyRegisters), and a struct field holding one there
+// likewise (see TestSelfHeldClearedPerSide).
 func TestSelfHeldBodyPanics(t *testing.T) {
 	prev := debug.SetMaxStack(64 << 20)
 	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	const reach = " holds itself: its elements reach huma."
 	for name, c := range map[string]struct {
-		regs map[string]func(*testing.T)
-		want string
+		regs     map[string]func(*testing.T)
+		want, in string
 	}{
-		"slice":           {selfHeldRegistrations[SelfL](), "adapters/huma: huma.SelfL holds itself: its elements reach huma.SelfL"},
-		"map":             {selfHeldRegistrations[SelfM](), "adapters/huma: huma.SelfM holds itself: its elements reach huma.SelfM"},
-		"pointer element": {selfHeldRegistrations[SelfS](), "adapters/huma: huma.SelfS holds itself: its elements reach huma.SelfS"},
-		"pointer":         {selfHeldRegistrations[SelfP](), "adapters/huma: huma.SelfP holds itself: its elements reach huma.SelfP"},
-		"unnamed slice": {selfHeldRegistrations[[]SelfL](),
-			"adapters/huma: huma.SelfL, reached from []huma.SelfL, holds itself: its elements reach huma.SelfL"},
-		"unnamed map": {selfHeldRegistrations[map[string]SelfL](),
-			"adapters/huma: huma.SelfL, reached from map[string]huma.SelfL, holds itself: its elements reach huma.SelfL"},
-		"struct field": {selfHeldRegistrations[SelfW](),
-			"adapters/huma: field L of huma.SelfW, of type huma.SelfL, holds itself: its elements reach huma.SelfL"},
-		"named pointer": {selfHeldRegistrations[SelfPL](), "adapters/huma: huma.SelfPL holds itself: its elements reach huma.SelfPL"},
-		"named pointer field": {selfHeldRegistrations[SelfPLW](),
-			"adapters/huma: field F of huma.SelfPLW, of type huma.SelfPL, holds itself: its elements reach huma.SelfPL"},
+		"slice": {selfHeldRegistrations[SelfL](), "adapters/huma: huma.SelfL" + reach + "SelfL",
+			"adapters/huma: field Body of struct { Body huma.SelfL }, of type huma.SelfL," + reach + "SelfL"},
+		"map": {selfHeldRegistrations[SelfM](), "adapters/huma: huma.SelfM" + reach + "SelfM",
+			"adapters/huma: field Body of struct { Body huma.SelfM }, of type huma.SelfM," + reach + "SelfM"},
+		"pointer element": {selfHeldRegistrations[SelfS](), "adapters/huma: huma.SelfS" + reach + "SelfS",
+			"adapters/huma: field Body of struct { Body huma.SelfS }, of type huma.SelfS," + reach + "SelfS"},
+		"pointer": {selfHeldRegistrations[SelfP](), "adapters/huma: huma.SelfP" + reach + "SelfP",
+			"adapters/huma: field Body of struct { Body huma.SelfP }, of type huma.SelfP," + reach + "SelfP"},
+		"unnamed slice": {selfHeldRegistrations[[]SelfL](), "adapters/huma: huma.SelfL, reached from []huma.SelfL," + reach + "SelfL",
+			"adapters/huma: huma.SelfL, reached from field Body of struct { Body []huma.SelfL }, of type []huma.SelfL," + reach + "SelfL"},
+		"unnamed map": {selfHeldRegistrations[map[string]SelfL](), "adapters/huma: huma.SelfL, reached from map[string]huma.SelfL," + reach + "SelfL",
+			"adapters/huma: huma.SelfL, reached from field Body of struct { Body map[string]huma.SelfL }, of type map[string]huma.SelfL," + reach + "SelfL"},
+		"struct field": {selfHeldRegistrations[SelfW](), "adapters/huma: field L of huma.SelfW, of type huma.SelfL," + reach + "SelfL", ""},
+		"named pointer": {selfHeldRegistrations[SelfPL](), "adapters/huma: huma.SelfPL" + reach + "SelfPL",
+			"adapters/huma: field Body of struct { Body huma.SelfPL }, of type huma.SelfPL," + reach + "SelfPL"},
+		"named pointer field": {selfHeldRegistrations[SelfPLW](), "adapters/huma: field F of huma.SelfPLW, of type huma.SelfPL," + reach + "SelfPL", ""},
 	} {
 		for entry, register := range c.regs {
 			if entry == "Register response" && name != "pointer" && name != "named pointer" && name != "named pointer field" {
 				continue
 			}
-			t.Run(name+"/"+entry, func(t *testing.T) { assertPanicsWith(t, c.want+selfHeldFix(entry), func() { register(t) }) })
+			want := c.want
+			if entry == "Register request" && c.in != "" {
+				want = c.in
+			}
+			t.Run(name+"/"+entry, func(t *testing.T) { assertPanicsWith(t, want+selfHeldFix(entry), func() { register(t) }) })
 		}
 	}
 }
@@ -225,6 +241,104 @@ func TestSelfHeldPointerFieldPanics(t *testing.T) {
 	}
 }
 
+// registerInput registers op with input I through the bridge's Register.
+func registerInput[I any](op humav2.Operation) func(*API) {
+	return func(a *API) {
+		Register(a, op, func(context.Context, *I) (*struct{}, error) { return &struct{}{}, nil })
+	}
+}
+
+// An input field that is neither a parameter nor a body huma asks the
+// registry for reaches no Registry call before huma's walk of the input type
+// follows it without end, so Register refuses a self-holding one anywhere in
+// the input before calling huma: without that check each refused shape here
+// hangs. huma follows a Resolver's fields too. What huma does not walk, an
+// unexported field or an interface, and a recursion a struct ends, register.
+func TestRegisterInputSelfHeld(t *testing.T) {
+	prev := debug.SetMaxStack(64 << 20)
+	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	put := humav2.Operation{OperationID: "put", Method: http.MethodPut, Path: "/b/{id}"}
+	preset := put
+	preset.RequestBody = &humav2.RequestBody{Content: map[string]*humav2.MediaType{
+		"application/json": {Schema: &humav2.Schema{Type: humav2.TypeArray}},
+	}}
+	type id struct {
+		ID string `path:"id"`
+	}
+	const reach = " holds itself: its elements reach huma."
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"field": {registerInput[struct {
+			id
+			X    SelfL
+			Body int
+		}](put), "field X of struct { huma.id; X huma.SelfL; Body int }, of type huma.SelfL," + reach + "SelfL"},
+		"element": {registerInput[struct {
+			id
+			X []SelfL
+		}](put), "huma.SelfL, reached from field X of struct { huma.id; X []huma.SelfL }, of type []huma.SelfL," + reach + "SelfL"},
+		"struct field": {registerInput[struct {
+			id
+			X SelfW
+		}](put), "field L of huma.SelfW, of type huma.SelfL," + reach + "SelfL"},
+		"embedded": {registerInput[struct {
+			id
+			SelfW
+		}](put), "field L of huma.SelfW, of type huma.SelfL," + reach + "SelfL"},
+		"skipped field": {registerInput[struct {
+			id
+			X SelfL `json:"-"`
+		}](put), `field X of struct { huma.id; X huma.SelfL "json:\"-\"" }, of type huma.SelfL,` + reach + "SelfL"},
+		"pointer": {registerInput[struct {
+			id
+			X SelfP
+		}](put), "field X of struct { huma.id; X huma.SelfP }, of type huma.SelfP," + reach + "SelfP"},
+		"resolver": {registerInput[struct {
+			id
+			X SelfResolved
+		}](put), "field L of huma.SelfResolved, of type huma.SelfL," + reach + "SelfL"},
+		"declared body": {registerInput[struct {
+			id
+			Body SelfL
+		}](preset), "field Body of struct { huma.id; Body huma.SelfL }, of type huma.SelfL," + reach + "SelfL"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			assertPanicsWith(t, "adapters/huma: "+c.want+selfHeldFix("Register request"), func() { c.register(a) })
+		})
+	}
+	for name, register := range map[string]func(*API){
+		"unexported": registerInput[struct {
+			id
+			x    SelfL
+			Body int
+		}](put),
+		"interface": registerInput[struct {
+			id
+			X    any
+			Body int
+		}](put),
+		"tree": registerInput[struct {
+			id
+			Kids []SelfTree
+			Body int
+		}](put),
+		"params and body": registerInput[struct {
+			id
+			Q    int    `query:"q"`
+			H    string `header:"h"`
+			Body SelfTree
+		}](put),
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := paramTagAPI(t)
+			register(a)
+		})
+	}
+}
+
 // selfHeldAPI is an attached API whose reflector acknowledges acks.
 func selfHeldAPI(t *testing.T, acks ...reflect.Type) (*API, humatest.TestAPI) {
 	t.Helper()
@@ -267,7 +381,7 @@ func TestSelfHeldResponseBodyRegisters(t *testing.T) {
 	registerGet(a, "/ls", []SelfL{nil, {}})
 	registerGet(a, "/ml", map[string]SelfL{"a": nil, "b": {{}}})
 	registerGet(a, "/pl", &SelfL{{}})
-	assertPanicsWith(t, "adapters/huma: huma.SelfL holds itself: its elements reach huma.SelfL"+selfHeldFix("Register request"), func() {
+	assertPanicsWith(t, "adapters/huma: field Body of struct { Body huma.SelfL }, of type huma.SelfL, holds itself: its elements reach huma.SelfL"+selfHeldFix("Register request"), func() {
 		Register(a, humav2.Operation{OperationID: "put-l", Method: http.MethodPut, Path: "/l"},
 			func(context.Context, *struct{ Body SelfL }) (*struct{}, error) { return &struct{}{}, nil })
 	})

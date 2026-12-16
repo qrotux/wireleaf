@@ -595,6 +595,15 @@ Contracts and gotchas:
   interface is not followed): huma's own walk of a request's input type, which
   looks for resolvers, reads every exported field and follows a container's
   element without remembering where it has been, so it never ends on one.
+  `wfhuma.Register` applies that rule to the whole input type before it
+  calls huma, so a field that is neither the body nor a parameter
+  (`struct{ X L; Body int }`, ``struct{ X L `json:"-"` }``, an embedded
+  struct holding one, a `Resolver`'s field) or a body the operation already
+  declares a schema for panics too, naming the field (`field Body of
+  struct { Body L }` for the body itself). huma walks such a field in its
+  parameter search and its resolver search without asking the registry
+  about it, so an operation registered through `humav2.Register` directly
+  cannot be protected there: it hangs inside huma.
   In the response body of an operation `wfhuma.Register` registers, a named
   slice, array or map on such a cycle is described by the component the
   reflector defines for it when a struct field holds it, whose `$ref` ends the
@@ -1151,7 +1160,7 @@ body structs and named types whose declared schema is a `$ref`, a response
 struct held by value (a body, a map value, an array element) whose write method
 needs a pointer (through `Register`), a reached struct named like a component
 the set binds to another type, node wrappers reaching the reflector,
-unregistered `Node[W]`, a body or struct field that holds itself through
+unregistered `Node[W]`, a body, input field or struct field that holds itself through
 slices, arrays, maps or pointers alone (in a response body through `Register`
 only where the reflector does not describe it: a pointer cycle, a
 pointer-receiver write method met by value, a `SchemaTransformer`, a component

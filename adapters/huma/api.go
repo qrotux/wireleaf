@@ -310,6 +310,11 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 	// only the type, so they are checked here, before huma serves them.
 	if c := a.huma.OpenAPI().Components; c != nil {
 		if b, ok := c.Schemas.(*Registry); ok {
+			// huma's walk of the input type follows every exported field, and
+			// asks the registry first only for a parameter and a body it
+			// describes, so a self-holding field elsewhere hangs it before
+			// Schema could refuse it.
+			b.assertNotSelfHeld(reflect.TypeFor[I](), false)
 			if err := b.checkParams(reflect.TypeFor[I]()); err != nil {
 				panic(err.Error())
 			}

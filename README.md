@@ -927,8 +927,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   recursive element. In a request body, and in any body registered through
   `humav2.Register`, it panics as the body or as any exported field of a
   struct the body reaches, `json:"-"` included, because huma's own walk of a
-  request's input type never ends on it. In the response body of an operation
-  `wfhuma.Register` registers, a named slice, array or map on such a cycle is
+  request's input type never ends on it. `wfhuma.Register` applies this rule
+  to the whole input type before calling huma, so a field that is neither
+  the body nor a parameter (`struct{ X L; Body int }`) panics too, naming the
+  field; through `humav2.Register` directly huma hangs on such a field before
+  it asks the bridge anything, so that path cannot be protected. In the
+  response body of an operation `wfhuma.Register` registers, a named slice, array or map on such a cycle is
   described by the component the reflector defines for it, whose `$ref` ends
   the recursion, and struct fields are left to the reflector, which describes
   them with a component that refers to itself. It panics there only where
