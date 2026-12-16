@@ -2,6 +2,7 @@ package huma
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/apidoc/crosscheck"
 	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -43,18 +46,23 @@ func (ByteAppendSlice) AppendText(b []byte) ([]byte, error) {
 // build.
 var byteJSONToAcks []reflect.Type
 
-// byteCodecAPI is a test API whose reflector acknowledges the JSON codec
-// byte types.
-func byteCodecAPI(t *testing.T) humatest.TestAPI {
-	t.Helper()
+// byteCodecAcks acknowledges the JSON codec byte types.
+func byteCodecAcks() map[reflect.Type]bool {
 	acks := map[reflect.Type]bool{
 		reflect.TypeFor[ByteJSONArr](): true, reflect.TypeFor[ByteJSONSlice](): true, reflect.TypeFor[OuterJSON](): true,
-		reflect.TypeFor[ElemJSON](): true,
+		reflect.TypeFor[ElemJSON](): true, reflect.TypeFor[ElemJSONP](): true,
 	}
 	for _, typ := range byteJSONToAcks {
 		acks[typ] = true
 	}
-	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: acks})))
+	return acks
+}
+
+// byteCodecAPI is a test API whose reflector acknowledges the JSON codec
+// byte types.
+func byteCodecAPI(t *testing.T) humatest.TestAPI {
+	t.Helper()
+	_, api := humatest.New(t, NewConfig("t", "1", WithReflector(&reflector.Reflector{Marshalers: byteCodecAcks()})))
 	return api
 }
 
@@ -276,5 +284,153 @@ func TestElemCodecSliceReachesHandler(t *testing.T) {
 	}
 	if resp := api.Post("/j", strings.NewReader(`{"k":[2,3]}`)); !isSuccess(resp.Code) || !reflect.DeepEqual(js["k"], []ElemJSON{1, 2}) {
 		t.Errorf(`POST /j {"k":[2,3]} = %d, handler saw %v, want 2xx and [1 2]: %s`, resp.Code, js, resp.Body.String())
+	}
+}
+
+// getWire registers GET path returning v as its response body, checks the
+// bytes huma writes against the response schema the document serves, and
+// returns that schema and those bytes.
+func getWire[B any](t *testing.T, api humatest.TestAPI, path string, v B) (schema, wire string) {
+	t.Helper()
+	humav2.Register(api, humav2.Operation{OperationID: "get" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodGet, Path: path},
+		func(context.Context, *struct{}) (*struct{ Body B }, error) { return &struct{ Body B }{Body: v}, nil })
+	doc := servedDoc(t, api)
+	var node any = doc
+	for _, k := range []string{"paths", path, "get", "responses", "200", "content", "application/json", "schema"} {
+		m, ok := node.(map[string]any)
+		if !ok {
+			t.Fatalf("served document has no %q on the way to the %s response schema", k, path)
+		}
+		node = m[k]
+	}
+	schema = schemaJSON(t, node)
+	comps := map[string]apidoc.Schema{}
+	all, _ := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	for n, s := range all {
+		comps[n] = opaque(t, schemaJSON(t, s))
+	}
+	const root = "ServedResponse"
+	comps[root] = opaque(t, schema)
+	val, err := crosscheck.Compile(comps, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := api.Get(path)
+	if !isSuccess(resp.Code) {
+		t.Fatalf("GET %s = %d: %s", path, resp.Code, resp.Body.String())
+	}
+	if err := val.Validate(resp.Body.Bytes()); err != nil {
+		t.Errorf("GET %s writes %s, which its schema %s refuses: %v", path, resp.Body.String(), schema, err)
+	}
+	return schema, resp.Body.String()
+}
+
+func opaque(t *testing.T, raw string) apidoc.Schema {
+	t.Helper()
+	s, err := apidoc.OpaqueFragment(json.RawMessage(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// reflectorElem is the reflector's items or additionalProperties for a field
+// of type C, with sorted keys as schemaJSON writes them. ElemTextP is
+// acknowledged too: in a map value it is written from its kind and read by its
+// UnmarshalText, which the reflector reports.
+func reflectorElem[C any](t *testing.T) string {
+	t.Helper()
+	ft := reflect.TypeFor[bodyNullField[C]]()
+	acks := byteCodecAcks()
+	acks[reflect.TypeFor[ElemTextP]()] = true
+	out, err := (&reflector.Reflector{Marshalers: acks}).ReflectComponents([]reflect.Type{ft}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range out[reflector.ComponentName(ft)].Props {
+		if p.Name == "v" {
+			b, err := p.Schema.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return schemaJSON(t, elementOf(t, b))
+		}
+	}
+	t.Fatalf("%v: no property v", ft)
+	return ""
+}
+
+// ElemJSONP is a byte-kind element whose JSON comes from a pointer receiver.
+type ElemJSONP uint8
+
+func (e *ElemJSONP) MarshalJSON() ([]byte, error) { return []byte(strconv.Itoa(int(*e) + 1)), nil }
+
+// checkElemItems pins the bridge's element for an S body against the
+// reflector's for an S field at the same reach, and the bytes encoding/json
+// writes for v against the served schema.
+func checkElemItems[S any](t *testing.T, v S, wire string) {
+	t.Helper()
+	schema, got := getWire(t, byteCodecAPI(t), "/e", v)
+	if got != wire {
+		t.Errorf("%v body writes %s, want %s", reflect.TypeFor[S](), got, wire)
+	}
+	if b, r := schemaJSON(t, elementOf(t, []byte(schema))), reflectorElem[S](t); b != r {
+		t.Errorf("%v element: bridge %s, reflector %s", reflect.TypeFor[S](), b, r)
+	}
+}
+
+// TestCodecElementItemsFollowReflector pins that the element of a slice or map
+// body whose element type has its own codec is the reflector's schema for that
+// element at the same reach, not huma's integer answer: an acknowledged JSON
+// marshaler is its Go shape with the integer rule, a text writer a string
+// where encoding/json calls it, on both builds.
+func TestCodecElementItemsFollowReflector(t *testing.T) {
+	if schema, _ := getWire(t, byteCodecAPI(t), "/id", []ElemJSON{1}); schemaJSON(t, elementOf(t, []byte(schema))) != uint8Rule {
+		t.Errorf("[]ElemJSON items = %s, want %s", schema, uint8Rule)
+	}
+	checkElemItems(t, []ElemJSON{1, 2}, `[2,3]`)
+	checkElemItems(t, map[string]ElemJSON{"a": 1}, `{"a":2}`)
+	checkElemItems(t, []ElemJSONP{1, 2}, `[2,3]`)
+	checkElemItems(t, map[string]ElemJSONP{"a": 1}, `{"a":1}`)
+	checkElemItems(t, []ElemTextP{1, 2}, `["b","c"]`)
+	checkElemItems(t, map[string]ElemTextP{"a": 1}, `{"a":1}`)
+	checkElemItems(t, []ElemTextV{1, 2}, `["b","c"]`)
+	checkElemItems(t, map[string]ElemTextV{"a": 1}, `{"a":"b"}`)
+	if jsonshape.V2() {
+		checkElemItems(t, []ElemAppend{1, 2}, `["b","c"]`)
+		checkElemItems(t, map[string]ElemAppend{"a": 1}, `{"a":"b"}`)
+	} else {
+		checkElemItems(t, map[string]ElemAppend{"a": 1}, `{"a":1}`)
+	}
+}
+
+// ArrTextP is a fixed array whose element writes text only through a pointer.
+type ArrTextP [2]ElemTextP
+
+// TestArrayPointerTextElementNonAddressable pins that the elements of a
+// fixed-array body passed by value are not addressable, so a pointer-receiver
+// MarshalText is not called and they are the integers encoding/json writes,
+// as the reflector's array elements in a map value; behind a pointer they are
+// the text.
+func TestArrayPointerTextElementNonAddressable(t *testing.T) {
+	want := `{"items":` + uint8Rule + `,"maxItems":2,"minItems":2,"type":"array"}`
+	for _, c := range []struct {
+		path   string
+		get    func(humatest.TestAPI) (string, string)
+		schema string
+		wire   string
+	}{
+		{"[2]ElemTextP", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/a", [2]ElemTextP{1, 2}) }, want, `[1,2]`},
+		{"ArrTextP", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/n", ArrTextP{1, 2}) }, want, `[1,2]`},
+		{"*[2]ElemTextP", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/p", &[2]ElemTextP{1, 2}) },
+			`{"items":{"type":"string"},"maxItems":2,"minItems":2,"type":["array","null"]}`, `["b","c"]`},
+	} {
+		schema, wire := c.get(byteCodecAPI(t))
+		if schema != c.schema || wire != c.wire {
+			t.Errorf("%s body = %s writing %s, want %s writing %s", c.path, schema, wire, c.schema, c.wire)
+		}
+	}
+	if r := reflectorElem[map[string][2]ElemTextP](t); r != want {
+		t.Errorf("reflector's map[string][2]ElemTextP value = %s, want %s", r, want)
 	}
 }
