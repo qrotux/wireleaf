@@ -869,7 +869,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   plain string there, and one with `MarshalJSON`, or `MarshalJSONTo` on that
   default, is the shape of the same type without the method, with the integer
   rule, once the reflector accepts it and panics at registration otherwise; a
-  slice of a byte kind whose element writes itself is an array of that element.
+  slice of a byte kind whose element writes itself is an array of that element,
+  whatever read methods the slice has.
   As in the reflector, a pointer-receiver method counts only where
   `encoding/json` can take the value's address (a slice element, a value behind
   a pointer, an array element where its array can), never in a top-level body

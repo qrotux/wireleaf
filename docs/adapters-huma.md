@@ -375,14 +375,15 @@ array of `N` integers `encoding/json` writes (`[3]uint8` is
 a `[]byte` stays base64, and a `[]E` of a byte kind whose element has
 `MarshalJSON` or `MarshalText` on either receiver, or `AppendText` or
 `MarshalJSONTo` on Go 1.27's default `encoding/json`, is the array of `E`
-`encoding/json` writes), while a scalar or a byte array or slice with a write
-method is what `encoding/json` writes, as the reflector describes it:
-`{"type":"string"}` for `MarshalText`, or `AppendText` on Go 1.27's default
-`encoding/json`, and otherwise the shape of the same type without the method,
-with the integer rule, a JSON marshaler (`MarshalJSON`, or `MarshalJSONTo` on
-Go 1.27's default `encoding/json`) only once the reflector accepts it (an
-unmarshal-only codec, `SchemaProvider` or `SchemaTransformer` type keeps huma's
-answer). A pointer-receiver method counts only where `encoding/json` can take
+`encoding/json` writes; a `[N]byte` or `[]E` with only a read method of its
+own, such as `UnmarshalJSON`, is that array too), while a scalar or a byte
+array or slice with a write method is what `encoding/json` writes, as the
+reflector describes it: `{"type":"string"}` for `MarshalText`, or `AppendText`
+on Go 1.27's default `encoding/json`, and otherwise the shape of the same type
+without the method, with the integer rule, a JSON marshaler (`MarshalJSON`, or
+`MarshalJSONTo` on Go 1.27's default `encoding/json`) only once the reflector
+accepts it (an unmarshal-only codec scalar, `SchemaProvider` or
+`SchemaTransformer` type keeps huma's answer). A pointer-receiver method counts only where `encoding/json` can take
 the value's address, as in the reflector: in a slice element, behind a
 pointer, and in an array element where its array can, never in a top-level
 body or a map value, so a `type PE uint8` with `(*PE).MarshalText` is

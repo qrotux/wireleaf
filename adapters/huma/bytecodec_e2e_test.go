@@ -434,3 +434,51 @@ func TestArrayPointerTextElementNonAddressable(t *testing.T) {
 		t.Errorf("reflector's map[string][2]ElemTextP value = %s, want %s", r, want)
 	}
 }
+
+// Byte-kind slices and arrays whose only method of their own reads JSON.
+type (
+	ReadTextElems []ElemTextV
+	ReadJSONElems []ElemJSON
+	ReadBytes     []byte
+	ReadByteArr   [2]byte
+)
+
+func (r *ReadTextElems) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, (*[]ElemTextV)(r)) }
+func (r *ReadJSONElems) UnmarshalJSON(b []byte) error { return json.Unmarshal(b, (*[]ElemJSON)(r)) }
+func (r *ReadBytes) UnmarshalJSON(b []byte) error     { return json.Unmarshal(b, (*[]byte)(r)) }
+func (r *ReadByteArr) UnmarshalJSON(b []byte) error   { return json.Unmarshal(b, (*[2]byte)(r)) }
+
+// TestUnmarshalOnlyOuterCodecElement pins that a read method on a byte-kind
+// slice or array leaves what encoding/json writes to the write rule: a slice
+// whose element writes itself is the array of that element, null when nil,
+// a [N]byte the array of its integers, and a plain byte slice huma's base64
+// string.
+func TestUnmarshalOnlyOuterCodecElement(t *testing.T) {
+	for _, c := range []struct {
+		name         string
+		get          func(humatest.TestAPI) (string, string)
+		schema, wire string
+	}{
+		{"ReadTextElems", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/t", ReadTextElems{1, 2}) },
+			`{"items":{"type":"string"},"type":["array","null"]}`, `["b","c"]`},
+		{"nil ReadTextElems", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/n", ReadTextElems(nil)) },
+			`{"items":{"type":"string"},"type":["array","null"]}`, `null`},
+		{"ReadJSONElems", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/j", ReadJSONElems{1, 2}) },
+			`{"items":` + uint8Rule + `,"type":["array","null"]}`, `[2,3]`},
+		{"map[string]ReadTextElems", func(api humatest.TestAPI) (string, string) {
+			return getWire(t, api, "/m", map[string]ReadTextElems{"a": {1}})
+		}, `{"additionalProperties":{"items":{"type":"string"},"type":["array","null"]},"type":["object","null"]}`, `{"a":["b"]}`},
+		{"ReadByteArr", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/a", ReadByteArr{1, 2}) },
+			`{"items":` + uint8Rule + `,"maxItems":2,"minItems":2,"type":"array"}`, `[1,2]`},
+		{"ReadBytes", func(api humatest.TestAPI) (string, string) { return getWire(t, api, "/b", ReadBytes{1, 2}) },
+			`{"contentEncoding":"base64","type":["string","null"]}`, `"AQI="`},
+	} {
+		schema, wire := c.get(byteCodecAPI(t))
+		if schema != c.schema || wire != c.wire {
+			t.Errorf("%s body = %s writing %s, want %s writing %s", c.name, schema, wire, c.schema, c.wire)
+		}
+	}
+	if got := postBody[ReadTextElems](t, func() humatest.TestAPI { return byteCodecAPI(t) }, "/post-t", `["b","c"]`); !reflect.DeepEqual(got, ReadTextElems{1, 2}) {
+		t.Errorf(`ReadTextElems from ["b","c"] = %v, want [1 2]`, got)
+	}
+}

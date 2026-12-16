@@ -27,7 +27,7 @@ package huma
 // huma's DefaultArrayNullable is INERT against the bridge for those and for a
 // substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
 // kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
-// codec type keeps huma's answer.
+// codec scalar keeps huma's answer.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -683,14 +683,12 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 // encoding/json writes it where huma writes a base64 string for every uint8
 // element kind: a write method visible at p makes it what visibleWriter
 // says, and otherwise a [N]byte, and a []E whose element writes itself, is the
-// array of its elements. An unmarshal-only codec type, and a parameter, keep
-// huma's answer.
+// array of its elements, whatever read methods the type has. A parameter keeps
+// huma's answer, as does a text unmarshaler, which huma describes as a plain
+// string.
 func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	if s == nil || p.param || s.Type != humav2.TypeString || s.ContentEncoding != "base64" {
-		return s
-	}
-	if c := jsonshape.CodecOf(t); c == readMethods(c) && c != (jsonshape.Codec{}) {
 		return s
 	}
 	w := b.visibleWriter(orig, p)
