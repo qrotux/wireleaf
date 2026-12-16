@@ -103,7 +103,7 @@ func (nsRefPlain) JSONSchemaBytes() ([]byte, error) {
 // TestNullTypeBesideRefIsRefused pins that a null type next to a $ref is
 // refused with the nullable-reference fix, in the enum spelling and the plain one.
 func TestNullTypeBesideRefIsRefused(t *testing.T) {
-	const want = `$ref combined with a structural keyword is not representable: "type"; drop it, or list the $ref and "type" as allOf arms; for a nullable reference write anyOf [{"$ref":...},{"type":"null"}]`
+	const want = `keyword "type" is not representable on a $ref; drop it, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`
 	for _, root := range []reflect.Type{reflect.TypeFor[nsRefEnum](), reflect.TypeFor[nsRefPlain]()} {
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{root}, nil)
 		if err == nil || !strings.HasSuffix(err.Error(), want) {

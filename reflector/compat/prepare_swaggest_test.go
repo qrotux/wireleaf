@@ -88,7 +88,7 @@ func TestPreparerDeclaredNullIsOrderIndependent(t *testing.T) {
 
 type (
 	// pfFlip is written as text through a value MarshalText, and its Preparer
-	// adds a property, which only the object of its fields takes.
+	// adds a property, which the string it is written as does not carry.
 	pfFlip struct {
 		N int `json:"n"`
 	}
@@ -117,10 +117,10 @@ func (pfFormat) PrepareJSONSchema(s *jsonschema.Schema) error {
 
 // TestPreparerOnFlippedNode pins a completed Preparer on a node written as a
 // string where the Go type is a struct, at a field and as a root: its result
-// is read as written, so a property added to the string is read by the
-// struct's fields and fails, and a string keyword works.
+// is read as written, so a property added to the string is refused, and a
+// string keyword works.
 func TestPreparerOnFlippedNode(t *testing.T) {
-	want := `reflector: pfFlip: field N (property "n") produced no schema`
+	want := `reflector: pfFlip: keyword "properties" is not representable on a scalar; drop it`
 	for _, root := range []reflect.Type{reflect.TypeFor[pfFlipField](), reflect.TypeFor[pfFlip]()} {
 		if _, err := reflectWith(t, nil, root); err == nil || err.Error() != want {
 			t.Errorf("%v: error %v, want %s", root, err, want)

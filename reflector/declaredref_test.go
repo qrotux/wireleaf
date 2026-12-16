@@ -42,24 +42,18 @@ func (drAllOf) JSONSchemaBytes() ([]byte, error) {
 }
 
 // TestStructuralKeywordBesideDeclaredRef pins that a declared $ref beside a
-// structural keyword is refused with the keyword named, while annotations
-// and constraint keywords beside it are kept and the allOf fix reflects.
+// structural keyword is refused with the keyword named, while annotations,
+// constraint keywords and additionalProperties beside it are kept and the
+// allOf fix reflects.
 func TestStructuralKeywordBesideDeclaredRef(t *testing.T) {
-	const (
-		prefix   = `$ref combined with a structural keyword is not representable: `
-		nullable = `; for a nullable reference write anyOf [{"$ref":...},{"type":"null"}]`
-	)
-	fix := func(k string) string {
-		return prefix + `"` + k + `"; drop it, or list the $ref and "` + k + `" as allOf arms`
-	}
+	const prefix = `is not representable on a $ref; drop it`
 	for _, c := range []struct {
 		root reflect.Type
 		want string
 	}{
-		{reflect.TypeFor[drHold[drType]](), fix("type")},
-		{reflect.TypeFor[drHold[drNullable]](), fix("type") + nullable},
-		{reflect.TypeFor[drHold[drClosed]](), fix("additionalProperties")},
-		{reflect.TypeFor[drHold[drProps]](), fix("properties")},
+		{reflect.TypeFor[drHold[drType]](), `keyword "type" ` + prefix + `, or list it in an allOf arm of its own`},
+		{reflect.TypeFor[drHold[drNullable]](), `keyword "type" ` + prefix + `, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`},
+		{reflect.TypeFor[drHold[drProps]](), `keyword "properties" ` + prefix},
 	} {
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
 		if err == nil || !strings.HasSuffix(err.Error(), c.want) {
@@ -71,6 +65,7 @@ func TestStructuralKeywordBesideDeclaredRef(t *testing.T) {
 		root reflect.Type
 		want string
 	}{
+		{reflect.TypeFor[drHold[drClosed]](), `{"DrHoldDrClosed":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","additionalProperties":false}},"required":["f"]}}`},
 		{reflect.TypeFor[drHold[drAnnotations]](), `{"DrHoldDrAnnotations":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","maxLength":3,"description":"d"}},"required":["f"]}}`},
 		{reflect.TypeFor[drHold[drAllOf]](), `{"DrHoldDrAllOf":{"type":"object","properties":{"f":{"$ref":"#/components/schemas/drAllOf"}},"required":["f"]},"drAllOf":{"allOf":[{"$ref":"#/components/schemas/X"},{"type":"object"}]}}`},
 	} {

@@ -726,6 +726,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a type reached at a root, a field, a slice element (inside a map-value form too, such as an element of a named slice whose pointer `MarshalText` rule 5 hides there), a pointer or a template value that holds it addressably (see "Positions and rules") whose form inside a map value, where rule 5 hides a pointer-receiver write method on it or on a value it holds by value, holds itself there again other than through a reference to another type's component: through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), an array or a struct field held by value (`type Q struct{ P PT; M map[string]Q }`, `PT` with a pointer `MarshalText`), a slice of maps, or another type's form inline inside it | `<pkg.Type> has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*<Type>` | hold the type as `map[K]*T`, where its method is visible, or reach it only inside map values |
 | a template value that holds a type again inside the type's own form, directly or through another type, where the inner value writes another form than the type's component: it is not addressable (held by value in an interface, or a map value) while the component is the form at an addressable reach (a root, a field, a template value held through a pointer), or the reverse; the own form is a template value of the type, or the type's definition when an `InlineJSONSchema()` arm's template holds it; `JSONSchemaOneOf` returning `tpl{V: A{X: A{}}}` or `tpl{V: A{X: B{}}}` with `type B struct{ A A }`, with `A` holding a type with a pointer `MarshalText` by value and also a field of type `A` elsewhere; the path is the inner value | `<pkg.Type> is held here inside its own form in a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, so it has another form than its component, the form it has where it is addressable, and the value has no component to refer to; make it addressable here: hold it, or the value that holds it here by value, through a pointer`, or, when its component is the form it has where it is not addressable, `<pkg.Type> is held here inside its own form in a template value, where it is addressable and encoding/json calls pointer-receiver write methods on it or on what it holds by value, so it has another form than its component, the form it has where it is not addressable, and the value has no component to refer to; hold it by value, with no pointer or slice element between it and the interface that holds it` | through a pointer to the inner value or to the value that holds it by value (`tpl{V: A{X: &A{}}}`, `tpl{V: A{X: &B{}}}`) when the component is the addressable form; by value, with no pointer between it and the interface (`tpl{V: A{X: A{}}}`, `tpl{V: A{X: B{}}}`), otherwise |
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
+| a keyword in a declared schema or a Preparer's result that the node it is read into does not carry (see "Rejected constructs"): `required` beside a `$ref`, `type` beside `anyOf`, `required` on a string, an array or a map, `items` on a string, `properties` beside a `$ref` | `keyword "<k>" is not representable on <kind>; drop it, or list it in an allOf arm of its own`, `<kind>` one of `a $ref`, `anyOf`, `oneOf`, `allOf`, `an enum`, `an object`, `an array`, `a scalar`; for `enum` the fix is `, or list it with a type in an allOf arm of its own`, for a `type` listing `"null"` beside a `$ref` it is `, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`, and `properties` gives none | drop the keyword, or move it into an `allOf` arm of its own (`{"allOf":[{"$ref":"#/definitions/X"},{"required":["a"]}]}`) |
 
 In the tag errors `<path>` is the field's path (`<Type>._` for a blank
 field, `<Type>.<Field>` with the Go name for an embed field), `<k>` the key as
@@ -958,7 +959,11 @@ A Preparer receives `T`'s own schema, with no `required` list and references at
 schema positions as `#/definitions/<component name>` (a `$ref` inside data such
 as an `x-` value is handed over as declared); its result is read back by `T`'s fields, so a
 property it adds that matches no field is dropped and `required` stays the
-policy's. On an integer kind that input already holds the kind's `format` and,
+policy's. Beside arms the input also holds the walked shape they replace, as
+swaggest builds both: a top-level key the walker wrote into the input and the
+Preparer left unchanged gives way to the result's arms or `$ref`, while one
+the Preparer adds or changes there is refused like a declared one (see
+"Rejected constructs"). On an integer kind that input already holds the kind's `format` and,
 for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
 result no longer admits `integer` (`type: string`), those keys are removed; a
 value the Preparer sets that differs from the kind's (`maximum: 100` on an
@@ -1020,18 +1025,29 @@ fails with an error naming the keyword for: `$id`, `$schema`, `$comment`,
 Also rejected, with the same philosophy:
 
 - **tuple-form `items`** (an array of schemas) — explicitly not representable;
-- `$ref` combined with a structural keyword: `properties`, `items`,
-  `additionalProperties` (its boolean form too), `type`, `enum`, `anyOf`/`oneOf`/`allOf`.
-  When they sit in a declared schema beside its own `$ref`, the error names the
-  first of them in that order and the fix, listing the `$ref` and the keyword
-  as `allOf` arms (`{"allOf":[{"$ref":"#/definitions/X"},{"type":"object"}]}`);
-  when the `type` lists `"null"` the error also gives the nullable reference,
-  `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since beside a `$ref`
-  the `null` would still have to satisfy the target. A declared `$ref` beside
-  the type's `Enum()`/`NamedEnum()` or sub-schema arms methods, and a `ref` tag
-  on a node with properties, items, an enum or arms, give the bare
-  `$ref combined with a structural keyword is not representable`. Annotations
-  and constraint keywords beside a `$ref` (`description`, `maxLength`) are kept;
+- a keyword the node it is read into does not carry. A declared schema is
+  read into one node, whose kind the keywords pick in this order: `$ref`, then
+  `anyOf`/`oneOf`/`allOf`, `enum`, an object, an array, a scalar `type`, and
+  else the typeless fragment (see "Opaque fallback"). `properties` or
+  `additionalProperties` make an object, and `items` an array, only when no
+  `type` is declared. Every node carries the annotations, the validation
+  keywords, `not`, `x-` extensions and `additionalProperties`, which JSON Schema
+  2020-12 applies beside a `$ref` and to a value of any type
+  (`{"$ref":"#/definitions/X","additionalProperties":false}` closes `X`). A
+  `$ref` adds `$ref`, a combinator its arms, an enum `type` and `enum`, an
+  object `type` and `properties`, and `required` for a struct type only, whose
+  fields and the policy decide it; an array adds `type` and `items`, a scalar
+  `type`. Any other keyword present is refused, the first in sorted order, with
+  `keyword "<k>" is not representable on <kind>; drop it` and the fix (see
+  "Errors"): an `allOf` arm of its own
+  (`{"allOf":[{"$ref":"#/definitions/X"},{"required":["a"]}]}`), with a type
+  for `enum`, and for a `type` listing `"null"` beside a `$ref` the nullable
+  reference `{"anyOf":[{"$ref":"#/definitions/X"},{"type":"null"}]}`, since
+  beside a `$ref` the `null` would still have to satisfy the target. A null, an
+  empty list and an empty object count as absent. A declared `$ref` beside the
+  type's `Enum()`/`NamedEnum()` or sub-schema arms methods, and a `ref` tag on a
+  node with properties, items, an enum or arms, give
+  `$ref combined with a structural keyword is not representable`;
 - a `$ref` that names no component: anything but `#/definitions/<Name>`, or in
   a Preparer's result `#/components/schemas/<Name>`, with `<Name>` matching
   `^[a-zA-Z0-9._-]+$` (`#/$defs/X`, a bare `X`, an absolute URI, another

@@ -46,6 +46,10 @@ type ingestion struct {
 	// owner: the type whose method returned the schema, which a refused $ref
 	// names.
 	owner reflect.Type
+	// walked: the Preparer's input, at the top level of its result only. A
+	// keyword the walker wrote there and the Preparer left unchanged is not a
+	// declaration: it gives way to the kind the result picks, unrefused.
+	walked map[string]any
 }
 
 // ingest reads a schema's JSON into IR under the typed-ingress rules: a
@@ -66,6 +70,8 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	if err := rejectKeywords(m, path); err != nil {
 		return nil, err
 	}
+	walked := in.walked
+	in.walked = nil
 	ext := map[string]any{}
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		switch {
@@ -93,21 +99,43 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	enum, _ := m["enum"].([]any)
 	// An enum of nulls on a null-only type restates the type: it reads as the
 	// plain null node, which the serializer writes back with "enum":[null].
-	// A $ref keeps the enum so the structural-keyword refusal below still applies.
-	if m["$ref"] == nil && slices.Equal(types, []string{"null"}) && !slices.ContainsFunc(enum, func(v any) bool { return v != nil }) {
+	if slices.Equal(types, []string{"null"}) && !slices.ContainsFunc(enum, func(v any) bool { return v != nil }) {
 		enum = nil
+	}
+	// A keyword that implies a kind picks it only when no type is declared;
+	// beside a declared type it is accounted for like any other keyword.
+	isObject := slices.Contains(types, "object") || len(types) == 0 && (hasProps || ap != nil)
+	isArray := slices.Contains(types, "array") || len(types) == 0 && items != nil
+
+	var kind apidoc.Kind
+	switch {
+	case m["$ref"] != nil:
+		kind = apidoc.KindRef
+	case declaresArms(m):
+		kind = apidoc.KindCombinator
+	case len(enum) > 0:
+		kind = apidoc.KindEnum
+	case isObject:
+		kind = apidoc.KindObject
+	case isArray:
+		kind = apidoc.KindArray
+	case len(types) > 0:
+		kind = apidoc.KindScalar
+	default:
+		kind = apidoc.KindOpaque
+	}
+	if kind != apidoc.KindOpaque {
+		carries := consumed(kind, dt != nil && dt.Kind() == reflect.Struct)
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			if !carries(k) && (k != "enum" || len(enum) > 0) && present(m[k]) && !reflect.DeepEqual(m[k], walked[k]) {
+				return nil, unrepresentable(kind, m, k, types, path)
+			}
+		}
 	}
 
 	var n *apidoc.IRNode
-	switch {
-	case m["$ref"] != nil:
-		if k := besideRef(m, props, enum); k != "" {
-			hint := ""
-			if k == "type" && slices.Contains(types, "null") {
-				hint = `; for a nullable reference write anyOf [{"$ref":...},{"type":"null"}]`
-			}
-			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable: %q; drop it, or list the $ref and %q as allOf arms%s", k, k, hint)
-		}
+	switch kind {
+	case apidoc.KindRef:
 		ref, _ := m["$ref"].(string)
 		name, ok := w.refName(ref, in)
 		if !ok {
@@ -115,17 +143,17 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		}
 		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: name}
 
-	case declaresArms(m):
+	case apidoc.KindCombinator:
 		if n, err = w.ingestArms(m, path, in); err != nil {
 			return nil, err
 		}
 
-	case len(enum) > 0:
+	case apidoc.KindEnum:
 		open := byte(0)
 		switch {
-		case items != nil:
+		case items != nil && isArray:
 			open = '['
-		case len(props) > 0 || ap != nil:
+		case (len(props) > 0 || ap != nil) && isObject:
 			open = '{'
 		}
 		for _, v := range enum {
@@ -138,12 +166,12 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		}
 		n = &apidoc.IRNode{Kind: apidoc.KindEnum, Types: types, Enum: slices.Clone(enum)}
 
-	case slices.Contains(types, "object") || hasProps || ap != nil:
-		if n, err = w.ingestObject(props, ap, dt, types, path, in); err != nil {
+	case apidoc.KindObject:
+		if n, err = w.ingestObject(props, dt, types, path, in); err != nil {
 			return nil, err
 		}
 
-	case slices.Contains(types, "array") || items != nil:
+	case apidoc.KindArray:
 		n = &apidoc.IRNode{Kind: apidoc.KindArray, Types: types}
 		if len(n.Types) == 0 {
 			n.Types = []string{"array"}
@@ -174,7 +202,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 			n.Items = emptyOpaque()
 		}
 
-	case len(types) > 0:
+	case apidoc.KindScalar:
 		n = &apidoc.IRNode{Kind: apidoc.KindScalar, Types: types}
 
 	default:
@@ -196,6 +224,9 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		return frag.IR(), nil
 	}
 
+	if err := w.ingestAdditional(n, ap, dt, path, in); err != nil {
+		return nil, err
+	}
 	if err := w.ingestAnnotations(n, m, path, in); err != nil {
 		return nil, err
 	}
@@ -318,28 +349,86 @@ func declaresArms(m map[string]any) bool {
 	return false
 }
 
-// besideRef is the first structural keyword set beside a $ref, or "". The
-// IR's reference node carries no types, properties or arms, so each would be
-// dropped; additionalProperties counts in its boolean form too.
-func besideRef(m, props map[string]any, enum []any) string {
-	switch {
-	case len(props) > 0:
-		return "properties"
-	case m["items"] != nil:
-		return "items"
-	case m["additionalProperties"] != nil:
-		return "additionalProperties"
-	case m["type"] != nil:
-		return "type"
-	case len(enum) > 0:
-		return "enum"
+// anyKind are the keywords a node of every kind carries: those
+// ingestAnnotations reads, not, and additionalProperties, which JSON Schema
+// 2020-12 applies beside a $ref and to a value of any type.
+var anyKind = map[string]bool{
+	"additionalProperties": true, "const": true, "contentEncoding": true, "contentMediaType": true,
+	"default": true, "deprecated": true, "description": true, "examples": true, "exclusiveMaximum": true,
+	"exclusiveMinimum": true, "format": true, "maxItems": true, "maxLength": true, "maxProperties": true,
+	"maximum": true, "minItems": true, "minLength": true, "minProperties": true, "minimum": true,
+	"multipleOf": true, "not": true, "pattern": true, "readOnly": true, "title": true, "uniqueItems": true,
+	"writeOnly": true,
+}
+
+// consumed reports whether a node of kind carries a keyword. An object
+// carries required only for a struct type, whose fields and the policy own
+// required-ness.
+func consumed(kind apidoc.Kind, structType bool) func(keyword string) bool {
+	var own []string
+	switch kind {
+	case apidoc.KindRef:
+		own = []string{"$ref"}
+	case apidoc.KindCombinator:
+		own = []string{"anyOf", "oneOf", "allOf"}
+	case apidoc.KindEnum:
+		own = []string{"type", "enum"}
+	case apidoc.KindObject:
+		own = []string{"type", "properties"}
+		if structType {
+			own = append(own, "required")
+		}
+	case apidoc.KindArray:
+		own = []string{"type", "items"}
+	case apidoc.KindScalar:
+		own = []string{"type"}
 	}
-	for _, k := range []string{"anyOf", "oneOf", "allOf"} {
-		if a, _ := m[k].([]any); len(a) > 0 {
-			return k
+	return func(k string) bool {
+		return anyKind[k] || strings.HasPrefix(k, "x-") || slices.Contains(own, k)
+	}
+}
+
+// present reports a keyword value that says something: a null, an empty list
+// and an empty object read as absent.
+func present(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case []any:
+		return len(x) > 0
+	case map[string]any:
+		return len(x) > 0
+	}
+	return true
+}
+
+// unrepresentable refuses keyword k of m, which a node of kind does not
+// carry, with the fix that keeps it.
+func unrepresentable(kind apidoc.Kind, m map[string]any, k string, types []string, path string) error {
+	on := map[apidoc.Kind]string{
+		apidoc.KindRef: "a $ref", apidoc.KindEnum: "an enum", apidoc.KindObject: "an object",
+		apidoc.KindArray: "an array", apidoc.KindScalar: "a scalar",
+	}[kind]
+	if kind == apidoc.KindCombinator {
+		for _, a := range []string{"anyOf", "oneOf", "allOf"} {
+			if present(m[a]) {
+				on = a
+				break
+			}
 		}
 	}
-	return ""
+	hint := ", or list it in an allOf arm of its own"
+	switch {
+	case k == "type" && kind == apidoc.KindRef && slices.Contains(types, "null"):
+		// Beside a $ref the null would still have to satisfy the target.
+		hint = `, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`
+	case k == "properties":
+		// An arm of properties alone has no struct type to order them by.
+		hint = ""
+	case k == "enum":
+		hint = ", or list it with a type in an allOf arm of its own"
+	}
+	return pathErrorf(path, "keyword %q is not representable on %s; drop it%s", k, on, hint)
 }
 
 // ingestArms is an anyOf, oneOf or allOf node.
@@ -386,7 +475,7 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 // its order, each from the schema of its name, with its required-ness and
 // null from the policy, lifted by a Null entry and by an embedded pointer it
 // is promoted through; a property no field writes is dropped.
-func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, types []string, path string, in ingestion) (*apidoc.IRNode, error) {
+func (w *walker) ingestObject(props map[string]any, dt reflect.Type, types []string, path string, in ingestion) (*apidoc.IRNode, error) {
 	n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: types, Props: []apidoc.Prop{}}
 	if len(n.Types) == 0 {
 		n.Types = []string{"object"}
@@ -433,25 +522,33 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 	} else if len(props) > 0 {
 		return nil, pathErrorf(path, "properties without a struct type to order them by")
 	}
+	return n, nil
+}
+
+// ingestAdditional reads additionalProperties onto a node of any kind. Only
+// an object's subschema describes the values of dt, so on another kind it is
+// read with no Go type.
+func (w *walker) ingestAdditional(n *apidoc.IRNode, ap any, dt reflect.Type, path string, in ingestion) error {
 	switch v := ap.(type) {
 	case bool:
 		n.AdditionalProperties = v
 	case map[string]any:
-		var vt reflect.Type
-		if dt != nil && dt.Kind() == reflect.Map {
-			vt, _, _, _ = w.substituted(dt.Elem(), reflect.Value{})
+		if n.Kind != apidoc.KindObject {
+			dt = nil
 		}
+		var vt reflect.Type
 		sub := in
 		if dt != nil && dt.Kind() == reflect.Map {
+			vt, _, _, _ = w.substituted(dt.Elem(), reflect.Value{})
 			sub.hidden = true
 		}
 		el, err := w.ingestMap(v, vt, path+".additionalProperties", sub)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		n.AdditionalProperties = w.elementNull(el, dt, in)
 	}
-	return n, nil
+	return nil
 }
 
 // elementNull widens an element of the container type ct as the walk does: a

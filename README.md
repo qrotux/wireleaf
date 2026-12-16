@@ -794,6 +794,18 @@ own wrappers; inside the `reflector: reflecting <Root>: …` wrapper, `Path` is
 the trail from that root. See
 [`docs/reflector.md` → Errors](docs/reflector.md#errors).
 
+A declared schema (`JSONSchema`, `JSONSchemaBytes`, a Preparer's result) is
+read into one IR node, and every keyword it writes is carried by that node or
+refused; none is dropped. `additionalProperties` is carried on every kind, a
+`$ref` included. Any other keyword the node cannot carry fails with
+`keyword "<k>" is not representable on <a $ref|anyOf|oneOf|allOf|an enum|an object|an array|a scalar>; drop it`
+and the fix: `, or list it in an allOf arm of its own`, for `enum`
+`, or list it with a type in an allOf arm of its own`, for a `type` listing
+`"null"` beside a `$ref`
+`, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`,
+and none for `properties`. See
+[`docs/reflector.md` → Rejected constructs](docs/reflector.md#rejected-constructs).
+
 ## Boundaries
 
 Known, deliberate limits — read these before porting an existing huma service.

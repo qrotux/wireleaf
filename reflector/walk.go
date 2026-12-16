@@ -1398,7 +1398,11 @@ func (w *walker) prepareRaw(raw []byte, t reflect.Type, path string, at reach) (
 	if fail != nil {
 		return nil, fail
 	}
-	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable, owner: methodOwner(t, "PrepareJSONSchema")})
+	var walked map[string]any
+	if err := json.Unmarshal(raw, &walked); err != nil {
+		return nil, pathErrorf(path, "%w", err)
+	}
+	n, err := w.ingest(out, t, path, ingestion{prepared: true, hidden: !at.addressable, owner: methodOwner(t, "PrepareJSONSchema"), walked: walked})
 	if err != nil {
 		return nil, &methodFailure{t: t, method: "PrepareJSONSchema", err: err}
 	}
