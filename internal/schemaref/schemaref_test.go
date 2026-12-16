@@ -1,0 +1,123 @@
+package schemaref
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func ref(s string) map[string]any { return map[string]any{"$ref": s} }
+
+func TestRewriteSchemaPositions(t *testing.T) {
+	t.Parallel()
+	single := []string{"not", "if", "then", "else", "items", "contains", "additionalProperties",
+		"propertyNames", "unevaluatedItems", "unevaluatedProperties", "contentSchema", "additionalItems"}
+	maps := []string{"properties", "patternProperties", "$defs", "dependentSchemas", "definitions", "dependencies"}
+	arrays := []string{"allOf", "anyOf", "oneOf", "prefixItems", "items"}
+
+	type row struct {
+		name string
+		in   any
+		want any
+	}
+	var rows []row
+	for _, kw := range single {
+		rows = append(rows, row{kw, map[string]any{kw: ref("a")}, map[string]any{kw: ref("A")}})
+	}
+	for _, kw := range maps {
+		rows = append(rows, row{kw, map[string]any{kw: map[string]any{"n": ref("a")}}, map[string]any{kw: map[string]any{"n": ref("A")}}})
+	}
+	for _, kw := range arrays {
+		rows = append(rows, row{kw + "[]", map[string]any{kw: []any{ref("a")}}, map[string]any{kw: []any{ref("A")}}})
+	}
+	rows = append(rows, row{"dependencies array is data",
+		map[string]any{"dependencies": map[string]any{"n": []any{"$ref"}}},
+		map[string]any{"dependencies": map[string]any{"n": []any{"$ref"}}}})
+	rows = append(rows, row{"nested", map[string]any{"properties": map[string]any{"p": map[string]any{"items": ref("a")}}},
+		map[string]any{"properties": map[string]any{"p": map[string]any{"items": ref("A")}}}})
+
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Rewrite(r.in, strings.ToUpper); !reflect.DeepEqual(got, r.want) {
+				t.Fatalf("got %v, want %v", got, r.want)
+			}
+		})
+	}
+}
+
+func TestRewriteLeavesData(t *testing.T) {
+	t.Parallel()
+	for _, kw := range []string{"const", "enum", "default", "examples", "example", "required",
+		"dependentRequired", "discriminator", "xml", "externalDocs", "x-links", "unknownKw"} {
+		for name, val := range map[string]any{
+			"object": map[string]any{"$ref": "a"},
+			"array":  []any{"$ref"},
+			"nested": []any{map[string]any{"$ref": "a"}},
+		} {
+			t.Run(kw+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				in := map[string]any{kw: val}
+				if got := Rewrite(in, strings.ToUpper); !reflect.DeepEqual(got, in) {
+					t.Fatalf("got %v, want %v", got, in)
+				}
+			})
+		}
+	}
+}
+
+func TestRewriteIgnoresNonStringRef(t *testing.T) {
+	t.Parallel()
+	in := map[string]any{"$ref": 1.0, "not": map[string]any{"$ref": nil}}
+	if got := Rewrite(in, strings.ToUpper); !reflect.DeepEqual(got, in) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestPropertyNamedRef(t *testing.T) {
+	t.Parallel()
+	in := map[string]any{"properties": map[string]any{"$ref": ref("a")}}
+	want := map[string]any{"properties": map[string]any{"$ref": ref("A")}}
+	if got := Rewrite(in, strings.ToUpper); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if got := Refs(in); !reflect.DeepEqual(got, []string{"a"}) {
+		t.Fatalf("Refs = %v", got)
+	}
+}
+
+func TestRefsOrder(t *testing.T) {
+	t.Parallel()
+	a := map[string]any{"anyOf": []any{ref("b"), ref("a"), ref("b")}}
+	if got := Refs(a); !reflect.DeepEqual(got, []string{"b", "a"}) {
+		t.Fatalf("Refs = %v", got)
+	}
+	p := map[string]any{"properties": map[string]any{"z": ref("z"), "a": ref("a")}}
+	if got := Refs(p); !reflect.DeepEqual(got, []string{"a", "z"}) {
+		t.Fatalf("Refs = %v", got)
+	}
+}
+
+func TestRewriteDoesNotMutate(t *testing.T) {
+	t.Parallel()
+	in := map[string]any{
+		"$ref":       "a",
+		"properties": map[string]any{"p": ref("b")},
+		"allOf":      []any{ref("c")},
+		"const":      map[string]any{"$ref": "d"},
+	}
+	snapshot := map[string]any{
+		"$ref":       "a",
+		"properties": map[string]any{"p": ref("b")},
+		"allOf":      []any{ref("c")},
+		"const":      map[string]any{"$ref": "d"},
+	}
+	out := Rewrite(in, strings.ToUpper).(map[string]any)
+	if !reflect.DeepEqual(in, snapshot) {
+		t.Fatalf("input mutated: %v", in)
+	}
+	out["const"].(map[string]any)["x"] = 1
+	if !reflect.DeepEqual(in, snapshot) {
+		t.Fatalf("output aliases input: %v", in)
+	}
+}
