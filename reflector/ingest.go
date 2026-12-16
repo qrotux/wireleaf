@@ -89,7 +89,8 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	enum, _ := m["enum"].([]any)
 	// An enum of nulls on a null-only type restates the type: it reads as the
 	// plain null node, which the serializer writes back with "enum":[null].
-	if slices.Equal(types, []string{"null"}) && !slices.ContainsFunc(enum, func(v any) bool { return v != nil }) {
+	// A $ref keeps the enum so the structural-keyword refusal below still applies.
+	if m["$ref"] == nil && slices.Equal(types, []string{"null"}) && !slices.ContainsFunc(enum, func(v any) bool { return v != nil }) {
 		enum = nil
 	}
 
