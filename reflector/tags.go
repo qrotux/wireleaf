@@ -86,11 +86,11 @@ type conversion struct {
 // replaces the node, else an enum lists its values.
 func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error) {
 	if c.exotic != "" {
-		return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, c.exotic)
+		return nil, pathErrorf(path, "keyword %q is outside the typed IR", c.exotic)
 	}
 	if c.ref != "" {
 		if len(c.enum) > 0 {
-			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable")
 		}
 		return toRef(n, c.ref, c.tagged, path)
 	}
@@ -102,7 +102,7 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 		return n, err
 	}
 	if n, err = withExtension(n, "x-enum-names", c.names); err != nil {
-		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		return nil, pathErrorf(path, "%w", err)
 	}
 	return n, nil
 }
@@ -224,7 +224,7 @@ func refTagCheck(ref, key, path string) error {
 		return nil
 	}
 	if err := apidoc.ValidateComponentName(refTagName(ref)); err != nil {
-		return fmt.Errorf("reflector: %s: tag %s: %w", path, key, err)
+		return pathErrorf(path, "tag %s: %w", key, err)
 	}
 	return nil
 }
@@ -233,7 +233,7 @@ func refTagCheck(ref, key, path string) error {
 // an Opaque node read from its bytes, and the keywords tagged.
 func toRef(n *apidoc.IRNode, ref string, tagged map[string]any, path string) (*apidoc.IRNode, error) {
 	if len(n.Props) > 0 || n.Items != nil || len(n.Enum) > 0 || len(n.AnyOf) > 0 || len(n.OneOf) > 0 || len(n.AllOf) > 0 {
-		return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+		return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable")
 	}
 	meta := n
 	if n.Kind == apidoc.KindOpaque {
@@ -343,7 +343,7 @@ func (w *walker) inlineValue(n *apidoc.IRNode, types []string, t reflect.Type, t
 		}
 		// The IR reads a nil default or const as absent, so a null cannot be
 		// written.
-		return nil, false, fmt.Errorf("reflector: %s: tag %s value null is not supported: a null default or const cannot be written; drop the tag", path, key)
+		return nil, false, pathErrorf(path, "tag %s value null is not supported: a null default or const cannot be written; drop the tag", key)
 	}
 	if err == nil {
 		return v, true, nil
@@ -386,7 +386,7 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 	// a node with no type finds no values in it.
 	if checked := checkedTypes(types); array && out == nil && checked != nil {
 		if !slices.Contains(checked, "string") {
-			return nil, fmt.Errorf("reflector: %s: tag %s value null is a bare null, not a list; write the values as a JSON array or a comma list", path, key)
+			return nil, pathErrorf(path, "tag %s value null is a bare null, not a list; write the values as a JSON array or a comma list", key)
 		}
 		array = false
 	}
@@ -394,7 +394,7 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 		// An empty enum, or a null on a node with no type, admits no value;
 		// JSON Schema expects at least one.
 		if len(out) == 0 {
-			return nil, fmt.Errorf("reflector: %s: tag %s lists no values", path, key)
+			return nil, pathErrorf(path, "tag %s lists no values", key)
 		}
 		if err := checkList(raw, out, types, t, key, path, nullable); err != nil {
 			return nil, err
@@ -423,7 +423,7 @@ func enumValues(raw string, n *apidoc.IRNode, types []string, t reflect.Type, ke
 // the text no JSON array.
 func paddedArray(raw, key, path string) error {
 	if trimmed := strings.Trim(raw, " \t\r\n"); trimmed != raw && strings.HasPrefix(trimmed, "[") && json.Valid([]byte(trimmed)) {
-		return fmt.Errorf("reflector: %s: tag %s value %q has surrounding spaces; write the list without them", path, key, raw)
+		return pathErrorf(path, "tag %s value %q has surrounding spaces; write the list without them", key, raw)
 	}
 	return nil
 }
@@ -466,7 +466,7 @@ func distinct(vals []any, key, path string) error {
 		}
 		b, _ := json.Marshal(v)
 		if seen[string(b)] {
-			return fmt.Errorf("reflector: %s: tag %s lists %s twice", path, key, b)
+			return pathErrorf(path, "tag %s lists %s twice", key, b)
 		}
 		seen[string(b)] = true
 	}
@@ -561,12 +561,12 @@ func enumify(n *apidoc.IRNode, vals []any, path string) (*apidoc.IRNode, error) 
 				continue
 			}
 			if b, err := json.Marshal(v); err == nil && len(b) > 0 && b[0] != open {
-				return nil, fmt.Errorf("reflector: %s: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", path)
+				return nil, pathErrorf(path, "enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum")
 			}
 		}
 	}
 	if len(n.Types) == 0 {
-		return nil, fmt.Errorf("reflector: %s: enum without a type is not canonical", path)
+		return nil, pathErrorf(path, "enum without a type is not canonical")
 	}
 	c := *n
 	c.Kind, c.Enum = apidoc.KindEnum, slices.Clone(vals)
@@ -626,11 +626,11 @@ func (w *walker) fieldTags(n *apidoc.IRNode, f reflect.StructField, path string,
 	case tagged && f.Tag.Get("enum") != "":
 	case c.ref != "":
 		if f.Tag.Get("enum") != "" {
-			return nil, none, &refEnumError{path: path, key: "enum", name: refTagName(c.ref)}
+			return nil, none, &PathError{Path: path, Err: &refEnumError{key: "enum", name: refTagName(c.ref)}}
 		}
 	case n.Kind == apidoc.KindRef:
 		if f.Tag.Get("enum") != "" {
-			return nil, none, &refEnumError{path: path, key: "enum", name: n.Ref}
+			return nil, none, &PathError{Path: path, Err: &refEnumError{key: "enum", name: n.Ref}}
 		}
 	default:
 		if c.enum, c.names, err = w.reachEnum(n, f.Type, f.Tag, "", val, types, path, nullable); err != nil {
@@ -649,10 +649,10 @@ func refTagName(ref string) string {
 // refEnumError refuses an enum tag on a field or element written as a $ref.
 // A new reach's hooks take it as the tags a reference drops, not as a tag
 // the node refuses.
-type refEnumError struct{ path, key, name string }
+type refEnumError struct{ key, name string }
 
 func (e *refEnumError) Error() string {
-	return fmt.Sprintf("reflector: %s: tag %s cannot constrain a $ref to %s; put the constraint on %s itself", e.path, e.key, e.name, e.name)
+	return fmt.Sprintf("tag %s cannot constrain a $ref to %s; put the constraint on %s itself", e.key, e.name, e.name)
 }
 
 // reachEnum is the enum of the inline node n of type t under prefix, whose
@@ -718,10 +718,10 @@ func (w *walker) examples(n *apidoc.IRNode, types []string, t reflect.Type, tag 
 	// A null would decode to no examples and drop the tag unseen.
 	more, ok := parsed.([]any)
 	if !ok {
-		return nil, fmt.Errorf("reflector: %s: tag %sexamples value %s is not a JSON array; examples takes a JSON array of values", path, prefix, raw)
+		return nil, pathErrorf(path, "tag %sexamples value %s is not a JSON array; examples takes a JSON array of values", prefix, raw)
 	}
 	if len(more) == 0 {
-		return nil, fmt.Errorf("reflector: %s: tag %sexamples lists no values", path, prefix)
+		return nil, pathErrorf(path, "tag %sexamples lists no values", prefix)
 	}
 	if err := checkList(raw, more, types, t, prefix+"examples", path, nullable); err != nil {
 		return nil, err
@@ -746,7 +746,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 	}
 	if n.Kind == apidoc.KindRef {
 		if s != nil && s.tag.Get(s.prefix+"enum") != "" {
-			return nil, &refEnumError{path: s.path, key: s.prefix + "enum", name: n.Ref}
+			return nil, &PathError{Path: s.path, Err: &refEnumError{key: s.prefix + "enum", name: n.Ref}}
 		}
 		return n, nil
 	}
@@ -781,7 +781,7 @@ func (w *walker) elementTags(n *apidoc.IRNode, et reflect.Type, s *tagSite, path
 		}
 		maps.Copy(c.tagged, set)
 		if c.ref != "" && tag.Get(pre+"enum") != "" {
-			return nil, &refEnumError{path: site, key: pre + "enum", name: refTagName(c.ref)}
+			return nil, &PathError{Path: site, Err: &refEnumError{key: pre + "enum", name: refTagName(c.ref)}}
 		}
 		if n, err = w.examples(n, n.Types, t, tag, pre, step, site, nullable, nil); err != nil {
 			return nil, err
@@ -808,16 +808,16 @@ func (w *walker) sharedTags(t reflect.Type, s *tagSite) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	return &sharedTagsError{path: s.path, key: keys[0], name: w.name(apidoc.DerefType(t))}
+	return &PathError{Path: s.path, Err: &sharedTagsError{key: keys[0], name: w.name(apidoc.DerefType(t))}}
 }
 
 // sharedTagsError refuses the element tags a $ref would carry into its shared
 // definition. A new reach that retries the node inline reports the retry's
 // error instead.
-type sharedTagsError struct{ path, key, name string }
+type sharedTagsError struct{ key, name string }
 
 func (e *sharedTagsError) Error() string {
-	return fmt.Sprintf("reflector: %s: tag %s would constrain the shared definition %s; put the constraint on %s itself", e.path, e.key, e.name, e.name)
+	return fmt.Sprintf("tag %s would constrain the shared definition %s; put the constraint on %s itself", e.key, e.name, e.name)
 }
 
 // constrainedKeys lists the tag's keys swaggest applies at prefix within t:
@@ -865,7 +865,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	var none conversion
 	for _, k := range tagKeys(f.Tag) {
 		if slices.Contains(stringOptionRefused, k) {
-			return nil, none, fmt.Errorf("reflector: %s: tag %s cannot constrain a ,string field: the value is written as a JSON string", path, k)
+			return nil, none, pathErrorf(path, "tag %s cannot constrain a ,string field: the value is written as a JSON string", k)
 		}
 	}
 	t := apidoc.DerefType(f.Type)
@@ -910,7 +910,7 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 	}
 	if c.ref != "" {
 		if f.Tag.Get("enum") != "" {
-			return nil, none, &refEnumError{path: path, key: "enum", name: refTagName(c.ref)}
+			return nil, none, &PathError{Path: path, Err: &refEnumError{key: "enum", name: refTagName(c.ref)}}
 		}
 		return n, c, nil
 	}
@@ -1071,7 +1071,7 @@ func portableNames(st reflect.Type, path string) error {
 			}
 			name, _, _ := strings.Cut(tag, ",")
 			if name != "" && !legacyValidTag(name) {
-				return fmt.Errorf("reflector: %s.%s: json tag name %q is not portable across encoding/json implementations; rename the field's tag", path, f.Name, name)
+				return pathErrorf(path+"."+f.Name, "json tag name %q is not portable across encoding/json implementations; rename the field's tag", name)
 			}
 			if name == "" && f.Anonymous && ft.Kind() == reflect.Struct {
 				if err := walk(ft, path+"."+f.Name); err != nil {

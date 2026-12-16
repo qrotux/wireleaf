@@ -261,7 +261,7 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 	for _, t := range types {
 		st := apidoc.DerefType(t)
 		if st == nil || st.Kind() != reflect.Struct {
-			return nil, fmt.Errorf("reflector: %v: only struct types can be reflected into components", t), true
+			return nil, pathErrorf(fmt.Sprint(t), "only struct types can be reflected into components"), true
 		}
 		w.root = st
 		at := reach{kind: reachRoot, addressable: true, assumed: true, typ: st}
@@ -369,7 +369,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 	}
 	visible := at.addressable
 	if swaggestStruct(t) {
-		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
+		return nil, pathErrorf(path, "jsonschema.Struct is not supported; declare a named Go type")
 	}
 	w.report(t, k, at)
 	def := w.definable(t)
@@ -524,7 +524,7 @@ func (w *walker) build(t reflect.Type, path string, site *tagSite, at reach) (*a
 	case declares(t) && !none:
 		return w.declared(t, path, at.val)
 	case swaggestStruct(t):
-		return nil, fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", path)
+		return nil, pathErrorf(path, "jsonschema.Struct is not supported; declare a named Go type")
 	}
 	if n := fixedSchema(t); n != nil {
 		return n, nil
@@ -571,7 +571,7 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 		return w.array(t, path, site, reach{kind: reachElem, addressable: at.addressable, assumed: at.assumed, held: at.held, val: liveItem(at.val)})
 	case reflect.Map:
 		if !encodableKey(t.Key()) {
-			return nil, fmt.Errorf("reflector: %s: map key type %v is not encodable by encoding/json", path, t.Key())
+			return nil, pathErrorf(path, "map key type %v is not encodable by encoding/json", t.Key())
 		}
 		n := &apidoc.IRNode{Kind: apidoc.KindObject, Types: []string{"object"}, Props: []apidoc.Prop{}}
 		ap, err := w.element(t.Elem(), path+".additionalProperties", site.elem("additionalProperties."), "{}",
@@ -593,7 +593,7 @@ func (w *walker) shape(t reflect.Type, path string, site *tagSite, at reach) (*a
 	}
 	// uintptr is refused although encoding/json writes it as a number, as
 	// swaggest refuses it.
-	return nil, fmt.Errorf("reflector: %s: type %v is not supported by encoding/json", path, t)
+	return nil, pathErrorf(path, "type %v is not supported by encoding/json", t)
 }
 
 // integerSchema is an integer kind's schema, its OpenAPI Format Registry
@@ -877,7 +877,7 @@ func (w *walker) docTag(n *apidoc.IRNode, tag reflect.StructTag, prefix, path st
 		return n, nil
 	}
 	if d := description(n); d != "" && d != doc {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: %sdoc and %sdescription tags disagree (%q vs %q)", path, prefix, prefix, doc, d))
+		return nil, w.dialectErr(pathErrorf(path, "%sdoc and %sdescription tags disagree (%q vs %q)", prefix, prefix, doc, d))
 	}
 	return setKeywords(n, map[string]any{"description": doc})
 }
@@ -1042,7 +1042,7 @@ func legacyEmbed(st reflect.Type, path string) error {
 			name, opts, _ := strings.Cut(tag, ",")
 			if name == "" && f.IsExported() && slices.Contains(strings.Split(opts, ","), "embed") &&
 				embedTakes(f.Type) && (!f.Anonymous || !embeddedAlike(f.Type)) {
-				return fmt.Errorf("reflector: %s.%s: option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option", path, f.Name)
+				return pathErrorf(path+"."+f.Name, "option ,embed is not supported by this encoding/json; build with Go 1.27 or drop the option")
 			}
 			ft := f.Type
 			if ft.Name() == "" && ft.Kind() == reflect.Pointer {
@@ -1165,7 +1165,7 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	}
 	for _, k := range []string{"If", "Then", "Else"} {
 		if valueExposer(t, "JSONSchema"+k) && !w.skipped(t, "JSONSchema"+k) {
-			return nil, failed("JSONSchema"+k, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, strings.ToLower(k)))
+			return nil, failed("JSONSchema"+k, pathErrorf(path, "keyword %q is outside the typed IR", strings.ToLower(k)))
 		}
 	}
 	vals, names, fail := w.typeEnum(t, recv)
@@ -1185,10 +1185,10 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 		if len(armed) > 0 {
 			method = armed[0]
 		}
-		return nil, failed(method, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path))
+		return nil, failed(method, pathErrorf(path, "$ref combined with a structural keyword is not representable"))
 	}
 	if len(armed) > 1 {
-		return nil, failed(armed[1], fmt.Errorf("reflector: %s: more than one of anyOf/oneOf/allOf is not representable", path))
+		return nil, failed(armed[1], pathErrorf(path, "more than one of anyOf/oneOf/allOf is not representable"))
 	}
 
 	walked := n
@@ -1221,7 +1221,7 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	}
 	if len(vals) > 0 && len(names) > 0 {
 		if n, err = withExtension(n, "x-enum-names", names); err != nil {
-			return nil, failed("NamedEnum", fmt.Errorf("reflector: %s: %w", path, err))
+			return nil, failed("NamedEnum", pathErrorf(path, "%w", err))
 		}
 	}
 	if not != nil {
@@ -1275,12 +1275,12 @@ func (w *walker) arm(v any, path string, parent *apidoc.IRNode) (*apidoc.IRNode,
 func (w *walker) prepare(n, walked *apidoc.IRNode, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
 	m, err := swaggestJSON(n)
 	if err != nil {
-		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		return nil, pathErrorf(path, "%w", err)
 	}
 	if walked != nil {
 		wm, err := swaggestJSON(walked)
 		if err != nil {
-			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+			return nil, pathErrorf(path, "%w", err)
 		}
 		for k, v := range wm.(map[string]any) {
 			if _, ok := m.(map[string]any)[k]; !ok {
@@ -1290,7 +1290,7 @@ func (w *walker) prepare(n, walked *apidoc.IRNode, t reflect.Type, path string, 
 	}
 	raw, err := json.Marshal(m)
 	if err != nil {
-		return nil, fmt.Errorf("reflector: %s: %w", path, err)
+		return nil, pathErrorf(path, "%w", err)
 	}
 	if w.canonical(t, at) {
 		w.pre[t] = raw
@@ -1412,9 +1412,9 @@ func embedReferences(st reflect.Type, path string) error {
 			p := path + "." + f.Name
 			switch refer := f.Tag.Get("refer"); {
 			case swaggestStruct(et):
-				return fmt.Errorf("reflector: %s: jsonschema.Struct is not supported; declare a named Go type", p)
+				return pathErrorf(p, "jsonschema.Struct is not supported; declare a named Go type")
 			case refer == "true" || refer == "" && embedReferencer(f.Type):
-				return fmt.Errorf("reflector: %s: embed references (refer) are not supported", p)
+				return pathErrorf(p, "embed references (refer) are not supported")
 			}
 			if err := walk(et, p); err != nil {
 				return err

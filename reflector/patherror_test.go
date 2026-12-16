@@ -1,0 +1,102 @@
+package reflector_test
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/reflector"
+)
+
+type (
+	peTag struct {
+		X int8 `maximum:"1000"`
+	}
+	peChan struct {
+		C chan int `json:"c"`
+	}
+	peMapKey struct {
+		M map[bool]string `json:"m"`
+	}
+	pePanic       int
+	pePanicHolder struct {
+		V pePanic `json:"v"`
+	}
+	peMixed       int
+	peMixedHolder struct {
+		V peMixed `json:"v"`
+	}
+	peIfDecl       struct{ A int }
+	peIfDeclHolder struct {
+		V peIfDecl `json:"v"`
+	}
+	peRef struct {
+		V string `json:"v" ref:"bad name"`
+	}
+	peDoc struct {
+		A string `json:"a" doc:"one" description:"two"`
+	}
+	peScalar int
+)
+
+func (pePanic) Enum() []any { panic("no values") }
+
+func (peMixed) Enum() []any { return []any{"one"} }
+
+func (peIfDecl) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"type":"object","if":{"type":"object"}}`), nil
+}
+
+// TestPathError pins that a reflection error at a location is a
+// *reflector.PathError found through every wrapper the walk adds, with the
+// location as Path and the rest of the message as Err.
+func TestPathError(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		root reflect.Type
+		path string
+		msg  string
+		is   error
+	}{
+		{"tag", reflect.TypeFor[peTag](), "peTag.X",
+			"tag maximum value 1000 is out of range for int8", nil},
+		{"unsupported type", reflect.TypeFor[peChan](), "peChan.c",
+			"type chan int is not supported by encoding/json", nil},
+		{"unencodable map key", reflect.TypeFor[peMapKey](), "peMapKey.m",
+			"map key type bool is not encodable by encoding/json", nil},
+		{"zero receiver panic", reflect.TypeFor[pePanicHolder](), "pePanicHolder.v",
+			"reflector_test.pePanic.Enum panicked on a zero receiver: no values; a schema method must not depend on field values", nil},
+		{"enum value of another type", reflect.TypeFor[peMixedHolder](), "peMixed",
+			`reflector_test.peMixed.Enum value "one" is not an integer, the JSON type the type is written as; return values of that type`, nil},
+		// The declaration's refusal is carried by the method's failure.
+		{"declared keyword", reflect.TypeFor[peIfDeclHolder](), "peIfDecl",
+			`keyword "if" is outside the typed IR`, nil},
+		{"invalid ref name", reflect.TypeFor[peRef](), "peRef.v",
+			`tag ref: apidoc: invalid component name "bad name": want ^[a-zA-Z0-9._-]+$`, apidoc.ErrInvalidComponentName},
+		// The disagreement is wrapped in "reflecting <root>", which names no
+		// location of its own.
+		{"doc and description", reflect.TypeFor[peDoc](), "a",
+			`doc and description tags disagree ("one" vs "two")`, nil},
+		{"non-struct root", reflect.TypeFor[peScalar](), "reflector_test.peScalar",
+			"only struct types can be reflected into components", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+			var pe *reflector.PathError
+			if !errors.As(err, &pe) {
+				t.Fatalf("err = %v, want a *reflector.PathError", err)
+			}
+			if pe.Path != c.path || pe.Err.Error() != c.msg {
+				t.Errorf("Path, Err = %q, %q\nwant         %q, %q", pe.Path, pe.Err, c.path, c.msg)
+			}
+			if !strings.HasSuffix(err.Error(), pe.Error()) {
+				t.Errorf("err %q does not end with the PathError's %q", err, pe)
+			}
+			if c.is != nil && !errors.Is(err, c.is) {
+				t.Errorf("err %v does not wrap %v", err, c.is)
+			}
+		})
+	}
+}

@@ -3,7 +3,6 @@ package reflector
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"reflect"
 	"slices"
@@ -130,8 +129,8 @@ func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, pa
 	}
 	method := enumMethod(t)
 	refused := func(b []byte) error {
-		return fmt.Errorf("reflector: %s: %v.%s value %s is not %s, the JSON type the type is written as; return values of that type",
-			path, methodOwner(t, method), method, b, article(typ))
+		return pathErrorf(path, "%v.%s value %s is not %s, the JSON type the type is written as; return values of that type",
+			methodOwner(t, method), method, b, article(typ))
 	}
 	if marshaler {
 		var kinds []string
@@ -173,8 +172,8 @@ func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, pa
 				}
 				names[i] = article(k)
 			}
-			return fmt.Errorf("reflector: %s: %v.%s values are of several JSON types (%s); a type with MarshalJSON takes its JSON type from its Enum values only when they share one",
-				path, methodOwner(t, method), method, strings.Join(names, ", "))
+			return pathErrorf(path, "%v.%s values are of several JSON types (%s); a type with MarshalJSON takes its JSON type from its Enum values only when they share one",
+				methodOwner(t, method), method, strings.Join(names, ", "))
 		}
 		if nested != nil {
 			return refused(nested)
@@ -194,8 +193,8 @@ func scalarEnum(t reflect.Type, n *apidoc.IRNode, vals []any, marshaler bool, pa
 			wide = errors.Is(err, strconv.ErrRange)
 		}
 		if wide {
-			return fmt.Errorf("reflector: %s: %v.%s value %s is out of range for %s; return values in range",
-				path, methodOwner(t, method), method, b, t.Kind())
+			return pathErrorf(path, "%v.%s value %s is out of range for %s; return values in range",
+				methodOwner(t, method), method, b, t.Kind())
 		}
 	}
 	return nil

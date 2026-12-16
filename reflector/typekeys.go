@@ -70,19 +70,19 @@ func (w *walker) checkKeys(n *apidoc.IRNode, types []string, tag reflect.StructT
 // notApplied is the error of the tag key that applies to none of types, named
 // by the first.
 func notApplied(path, key string, types []string) error {
-	return fmt.Errorf("reflector: %s: tag %s does not apply to %s, the JSON type the field is written as", path, key, article(types[0]))
+	return pathErrorf(path, "tag %s does not apply to %s, the JSON type the field is written as", key, article(types[0]))
 }
 
 // notOfType is the error of the value text v of the tag key that has none of
 // types, named by the first.
 func notOfType(path, key, v string, types []string) error {
-	return fmt.Errorf("reflector: %s: tag %s value %s is not %s, the JSON type the field is written as", path, key, v, article(types[0]))
+	return pathErrorf(path, "tag %s value %s is not %s, the JSON type the field is written as", key, v, article(types[0]))
 }
 
 // rangeErr is the error of the value text v of the tag key that lies outside
 // the range of the Go kind.
 func rangeErr(path, key, v, kind string) error {
-	return fmt.Errorf("reflector: %s: tag %s value %s is out of range for %s", path, key, v, kind)
+	return pathErrorf(path, "tag %s value %s is out of range for %s", key, v, kind)
 }
 
 // fixedLength refuses a minItems or maxItems tag under prefix on n, the node
@@ -100,7 +100,7 @@ func fixedLength(n *apidoc.IRNode, t reflect.Type, tag reflect.StructTag, prefix
 			continue
 		}
 		if v, err := strconv.ParseInt(raw, 10, 64); err == nil && v != int64(t.Len()) {
-			return fmt.Errorf("reflector: %s: tag %s %d contradicts the fixed length %d of %v", path, prefix+key, v, t.Len(), t)
+			return pathErrorf(path, "tag %s %d contradicts the fixed length %d of %v", prefix+key, v, t.Len(), t)
 		}
 	}
 	return nil
@@ -303,14 +303,14 @@ func keywordValues(tag reflect.StructTag, kw map[string]any, prefix, path string
 		switch v := kw[d.key].(type) {
 		case int:
 			if v < 0 {
-				return fmt.Errorf("reflector: %s: tag %s value %s is negative; a count takes a non-negative integer", path, name, tag.Get(name))
+				return pathErrorf(path, "tag %s value %s is negative; a count takes a non-negative integer", name, tag.Get(name))
 			}
 		case float64:
 			if math.IsNaN(v) || math.IsInf(v, 0) {
-				return fmt.Errorf("reflector: %s: tag %s value %s is not a finite number", path, name, tag.Get(name))
+				return pathErrorf(path, "tag %s value %s is not a finite number", name, tag.Get(name))
 			}
 			if d.key == "multipleOf" && !(v > 0) {
-				return fmt.Errorf("reflector: %s: tag %s value %s is not positive", path, name, tag.Get(name))
+				return pathErrorf(path, "tag %s value %s is not positive", name, tag.Get(name))
 			}
 		}
 	}
@@ -372,7 +372,7 @@ func kindFormat(t reflect.Type, types []string, tag reflect.StructTag, prefix, p
 	if len(formats) > 1 {
 		use = strings.Join(formats[:len(formats)-1], ", ") + " or " + use
 	}
-	return fmt.Errorf("reflector: %s: tag %s value %q is not an integer format within the range of %s; use %s", path, prefix+"format", raw, t.Kind(), use)
+	return pathErrorf(path, "tag %s value %q is not an integer format within the range of %s; use %s", prefix+"format", raw, t.Kind(), use)
 }
 
 // tagFormat is the integer format a format tag under prefix names, one
@@ -549,9 +549,9 @@ func unreadKey(tag reflect.StructTag, path string) error {
 		}
 		switch rest {
 		case "required":
-			return fmt.Errorf("reflector: %s: tag %s is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option", path, k)
+			return pathErrorf(path, "tag %s is not read: a property is required unless encoding/json may omit it; use the json omitempty or omitzero option", k)
 		case "nullable":
-			return fmt.Errorf("reflector: %s: tag %s is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy", path, k)
+			return pathErrorf(path, "tag %s is not read: null comes from the Go type and the nullability policy; use a pointer or set the policy", k)
 		}
 	}
 	return nil
@@ -583,8 +583,8 @@ func embedKey(tag reflect.StructTag, raw bool, path string) error {
 			continue
 		}
 		if schemaKey(k[strings.LastIndexByte(k, '.')+1:]) {
-			return fmt.Errorf("reflector: %s: tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field; "+
-				"constrain the values with additionalProperties. keys, or the object with a blank _ field", path, k)
+			return pathErrorf(path, "tag %s reaches no schema: encoding/json writes an ,embed field's members in place of the field; "+
+				"constrain the values with additionalProperties. keys, or the object with a blank _ field", k)
 		}
 	}
 	return nil
@@ -618,7 +618,7 @@ func blankKey(tag reflect.StructTag, path string) error {
 		default:
 			continue
 		}
-		return fmt.Errorf("reflector: %s: tag %s is not read on a blank _ field, which sets the object's own keywords; %s", path, k, fix)
+		return pathErrorf(path, "tag %s is not read on a blank _ field, which sets the object's own keywords; %s", k, fix)
 	}
 	return nil
 }

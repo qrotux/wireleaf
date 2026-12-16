@@ -636,6 +636,13 @@ The dialect's own `ref` tag is not this mechanism; see "Known boundaries".
 
 ## Errors
 
+Every error that names its location, `reflector: <path>: …` or
+`reflector: <pkg.Type>: …` for a root type, is a `*reflector.PathError` with
+that location as `Path` and the rest of the message as the wrapped `Err`.
+`errors.As` finds it inside the `reflector: reflecting <Root>: …` wrapper too,
+and `errors.Is` reaches what `Err` wraps, such as
+`apidoc.ErrInvalidComponentName`.
+
 Besides the `component` tag's errors and the rejected constructs below, each
 of these is `reflector: <path>: …`, with its caller fix:
 

@@ -166,7 +166,7 @@ func checkFlattenedComponentTags(st reflect.Type, path string) error {
 			// The embed has no property name; its Go field name stands in.
 			fpath := path + "." + f.Name
 			if _, ok := f.Tag.Lookup("component"); ok {
-				return fmt.Errorf("reflector: %s: component tag on an embedded struct that is flattened; tag its fields instead", fpath)
+				return pathErrorf(fpath, "component tag on an embedded struct that is flattened; tag its fields instead")
 			}
 			if err := walk(et, fpath); err != nil {
 				return err
@@ -184,7 +184,7 @@ func checkFlattenedComponentTags(st reflect.Type, path string) error {
 func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, propPath string) (*apidoc.IRNode, error) {
 	name := f.Tag.Get("component")
 	if err := apidoc.ValidateComponentName(name); err != nil {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag: %w", propPath, err))
+		return nil, w.dialectErr(pathErrorf(propPath, "component tag: %w", err))
 	}
 	// Only a slice, an array or a map field targets its items or values: a
 	// struct's embed-option map is not the field's own, so the whole struct
@@ -202,14 +202,14 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 		}
 	}
 	if conflicts := componentConflicts(f.Tag, prefix); len(conflicts) > 0 {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag cannot combine with %s: the $ref replaces the value they constrain", propPath, strings.Join(conflicts, ", ")))
+		return nil, w.dialectErr(pathErrorf(propPath, "component tag cannot combine with %s: the $ref replaces the value they constrain", strings.Join(conflicts, ", ")))
 	}
 	found, err := firstRef(target)
 	if err != nil {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: %w", propPath, err))
+		return nil, w.dialectErr(pathErrorf(propPath, "%w", err))
 	}
 	if found != "" {
-		return nil, w.dialectErr(fmt.Errorf("reflector: %s: component tag on a value that reflects to component %q; the tag replaces plain values only", propPath, strings.TrimPrefix(found, apidoc.RefPrefix)))
+		return nil, w.dialectErr(pathErrorf(propPath, "component tag on a value that reflects to component %q; the tag replaces plain values only", strings.TrimPrefix(found, apidoc.RefPrefix)))
 	}
 	meta := target
 	if target.Kind == apidoc.KindOpaque {

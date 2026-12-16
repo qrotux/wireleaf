@@ -69,7 +69,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		case strings.HasPrefix(k, "x-"):
 			ext[k] = refsInDocument(m[k], in)
 		default:
-			return nil, fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, k)
+			return nil, pathErrorf(path, "keyword %q is outside the typed IR", k)
 		}
 	}
 	dt := apidoc.DerefType(t)
@@ -92,7 +92,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	switch {
 	case m["$ref"] != nil:
 		if len(props) > 0 || items != nil || len(enum) > 0 || declaresArms(m) {
-			return nil, fmt.Errorf("reflector: %s: $ref combined with a structural keyword is not representable", path)
+			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable")
 		}
 		ref, _ := m["$ref"].(string)
 		n = &apidoc.IRNode{Kind: apidoc.KindRef, Ref: refName(ref, in)}
@@ -112,11 +112,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		}
 		for _, v := range enum {
 			if b, err := json.Marshal(v); err == nil && v != nil && open != 0 && len(b) > 0 && b[0] != open {
-				return nil, fmt.Errorf("reflector: %s: enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum", path)
+				return nil, pathErrorf(path, "enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum")
 			}
 		}
 		if len(types) == 0 {
-			return nil, fmt.Errorf("reflector: %s: enum without a type is not canonical", path)
+			return nil, pathErrorf(path, "enum without a type is not canonical")
 		}
 		n = &apidoc.IRNode{Kind: apidoc.KindEnum, Types: types, Enum: slices.Clone(enum)}
 
@@ -137,7 +137,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		switch v := items.(type) {
 		case []any:
 			if len(v) > 0 {
-				return nil, fmt.Errorf("reflector: %s: tuple-form %q is not representable", path, "items")
+				return nil, pathErrorf(path, "tuple-form %q is not representable", "items")
 			}
 			n.Items = emptyOpaque()
 		case map[string]any:
@@ -165,11 +165,11 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		// and empty lists left out.
 		raw, err := json.Marshal(refsInDocument(typelessKeys(m), in))
 		if err != nil {
-			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+			return nil, pathErrorf(path, "%w", err)
 		}
 		frag, err := apidoc.OpaqueFragment(raw)
 		if err != nil {
-			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+			return nil, pathErrorf(path, "%w", err)
 		}
 		return frag.IR(), nil
 	}
@@ -179,7 +179,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	}
 	for _, k := range slices.Sorted(maps.Keys(ext)) {
 		if err := n.SetExtension(k, ext[k]); err != nil {
-			return nil, fmt.Errorf("reflector: %s: %w", path, err)
+			return nil, pathErrorf(path, "%w", err)
 		}
 	}
 	return n, nil
@@ -244,7 +244,7 @@ func checkShapes(m map[string]any, path string) error {
 			}
 		}
 		if want != "" {
-			return fmt.Errorf("reflector: %s: keyword %q is not %s", path, k, want)
+			return pathErrorf(path, "keyword %q is not %s", k, want)
 		}
 	}
 	return nil
@@ -276,7 +276,7 @@ func rejectKeywords(m map[string]any, path string) error {
 		{"definitions", nonEmpty("definitions")},
 	} {
 		if k.set {
-			return fmt.Errorf("reflector: %s: keyword %q is outside the typed IR", path, k.name)
+			return pathErrorf(path, "keyword %q is outside the typed IR", k.name)
 		}
 	}
 	return nil
@@ -310,7 +310,7 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 		}
 	}
 	if nonEmpty > 1 {
-		return nil, fmt.Errorf("reflector: %s: more than one of anyOf/oneOf/allOf is not representable", path)
+		return nil, pathErrorf(path, "more than one of anyOf/oneOf/allOf is not representable")
 	}
 	for _, g := range groups {
 		arms, _ := m[g.label].([]any)
@@ -321,9 +321,9 @@ func (w *walker) ingestArms(m map[string]any, path string, in ingestion) (*apido
 		for i, a := range arms {
 			am, ok := a.(map[string]any)
 			if _, isBool := a.(bool); isBool {
-				return nil, fmt.Errorf("reflector: %s: boolean %s arm is not representable", path, g.label)
+				return nil, pathErrorf(path, "boolean %s arm is not representable", g.label)
 			} else if !ok {
-				return nil, fmt.Errorf("reflector: %s: keyword %q lists a value that is not a schema", path, g.label)
+				return nil, pathErrorf(path, "keyword %q lists a value that is not a schema", g.label)
 			}
 			arm, err := w.ingestMap(am, nil, fmt.Sprintf("%s.%s[%d]", path, g.label, i), in)
 			if err != nil {
@@ -356,7 +356,7 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			sf := dt.FieldByIndex(f.Index)
 			sub, ok := props[f.Name].(map[string]any)
 			if !ok {
-				return nil, fmt.Errorf("reflector: %s: field %s (property %q) produced no schema", path, sf.Name, f.Name)
+				return nil, pathErrorf(path, "field %s (property %q) produced no schema", sf.Name, f.Name)
 			}
 			// The walk built a substituted field as As, so the result reads by As.
 			ft, _, _, _ := w.substituted(sf.Type, reflect.Value{})
@@ -385,7 +385,7 @@ func (w *walker) ingestObject(props map[string]any, ap any, dt reflect.Type, typ
 			n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull})
 		}
 	} else if len(props) > 0 {
-		return nil, fmt.Errorf("reflector: %s: properties without a struct type to order them by", path)
+		return nil, pathErrorf(path, "properties without a struct type to order them by")
 	}
 	switch v := ap.(type) {
 	case bool:
@@ -518,7 +518,7 @@ func (w *walker) ingestAnnotations(n *apidoc.IRNode, m map[string]any, path stri
 	}
 	n.ReadOnly, n.WriteOnly, n.Deprecated = flag("readOnly"), flag("writeOnly"), flag("deprecated")
 	if len(errs) > 0 {
-		return fmt.Errorf("reflector: %s: %s", path, strings.Join(errs, ", "))
+		return pathErrorf(path, "%s", strings.Join(errs, ", "))
 	}
 	if not, ok := m["not"].(map[string]any); ok {
 		sub, err := w.ingestMap(not, nil, path+".not", in)
@@ -546,7 +546,7 @@ func typesOf(v any, path string) ([]string, error) {
 		for _, x := range t {
 			s, ok := x.(string)
 			if !ok {
-				return nil, fmt.Errorf("reflector: %s: type %v is not a string", path, x)
+				return nil, pathErrorf(path, "type %v is not a string", x)
 			}
 			if s == "null" {
 				null = true
@@ -559,7 +559,7 @@ func typesOf(v any, path string) ([]string, error) {
 		}
 		return out, nil
 	}
-	return nil, fmt.Errorf("reflector: %s: type keyword %v is not a string or an array", path, v)
+	return nil, pathErrorf(path, "type keyword %v is not a string or an array", v)
 }
 
 // typelessKeys drops the keys swaggest's encoder leaves out: a null, a zero

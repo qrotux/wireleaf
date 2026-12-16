@@ -34,6 +34,10 @@ func (f *methodFailure) Error() string {
 	return f.err.Error()
 }
 
+// Unwrap keeps a *PathError the failure carries visible to errors.As where
+// the failure itself is returned.
+func (f *methodFailure) Unwrap() error { return f.err }
+
 // reported is the error a failure is reported with at path: a panic is named
 // with the receiver it ran on, any other failure is reported as it is.
 func (f *methodFailure) reported(path string, zero bool) error {
@@ -41,10 +45,10 @@ func (f *methodFailure) reported(path string, zero bool) error {
 		return f.err
 	}
 	if zero {
-		return fmt.Errorf("reflector: %s: %s.%s panicked on a zero receiver: %v; a schema method must not depend on field values",
-			path, methodOwner(f.t, f.method), f.method, f.value)
+		return pathErrorf(path, "%s.%s panicked on a zero receiver: %v; a schema method must not depend on field values",
+			methodOwner(f.t, f.method), f.method, f.value)
 	}
-	return fmt.Errorf("reflector: %s: %s.%s panicked on the template value: %v", path, methodOwner(f.t, f.method), f.method, f.value)
+	return pathErrorf(path, "%s.%s panicked on the template value: %v", methodOwner(f.t, f.method), f.method, f.value)
 }
 
 // shortCircuited reports a method swaggest's walk skips at every reach
@@ -381,7 +385,7 @@ func rejectedHook(t reflect.Type, err error) *methodFailure {
 		has[m] = armsExposer(t, m)
 	}
 	if err == nil {
-		err = fmt.Errorf("reflector: %v: the result drops the field's tags", t)
+		err = pathErrorf(t.String(), "the result drops the field's tags")
 	}
 	for _, m := range methods {
 		if has[m] {
@@ -842,8 +846,8 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 func (w *walker) zeroFailure(t reflect.Type, path string, at reach, d *definition, fail *methodFailure) error {
 	if fail.panicked && fail == d.fail && fail.method == "PrepareJSONSchema" && at.parent == nil && d.pre != nil {
 		if _, err := w.prepareRaw(d.pre, t, path, reach{addressable: at.addressable, typ: at.typ, parent: emptyOpaque()}); err == nil {
-			return fmt.Errorf("reflector: %s: %s.%s panicked on a nil Parent: %v; a root has no parent schema",
-				path, methodOwner(t, fail.method), fail.method, fail.value)
+			return pathErrorf(path, "%s.%s panicked on a nil Parent: %v; a root has no parent schema",
+				methodOwner(t, fail.method), fail.method, fail.value)
 		}
 	}
 	return fail.reported(path, true)
@@ -1153,11 +1157,11 @@ func mapFormOf(ctx reflect.Type) reflect.Type {
 // nestedMapFormError refuses a map value of t whose form, written where t is
 // not addressable, holds t again there while t's component is another form.
 func nestedMapFormError(t reflect.Type, path string) error {
-	return fmt.Errorf("reflector: %s: %s has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
+	return pathErrorf(path, "%s has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
 		"and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, "+
 		"so the nested value has no component to refer to; "+
 		"hold it through a pointer inside map values, such as map[K]*%s",
-		path, t, t.Name())
+		t, t.Name())
 }
 
 // apartForm is t's definition built apart while t's definition is in
