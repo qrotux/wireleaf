@@ -229,7 +229,7 @@ func TestPointerReceiverCodecPositions(t *testing.T) {
 	// there leaves base64, null when nil, which is the acknowledged marshaler's
 	// Go shape too: the value refers to the definition. walkJSON fails on a
 	// report.
-	if got, want := walkJSON(t, nil, reflect.TypeFor[posMap[prBytes]]()), `{"PosMapPrBytes":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/prBytes"},{"type":"null"}]}}},"required":["m"]},"prBytes":{"type":"string","contentEncoding":"base64"}}`; got != want {
+	if got, want := walkJSON(t, nil, reflect.TypeFor[posMap[prBytes]]()), `{"PosMapPrBytes":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":{"anyOf":[{"$ref":"#/components/schemas/prBytes"},{"type":"null","enum":[null]}]}}},"required":["m"]},"prBytes":{"type":"string","contentEncoding":"base64"}}`; got != want {
 		t.Errorf("prBytes map value:\n got  %s\n want %s", got, want)
 	}
 
@@ -758,7 +758,7 @@ func (atQuad) AppendText(b []byte) ([]byte, error) { return append(b, "q"...), n
 // a slice included; one it does not call leaves the Go shape and its null.
 func TestAppendTextAddressable(t *testing.T) {
 	root := reflect.TypeFor[posElem[atList]]()
-	want, wire := `{"PosElemAtList":{"type":"object","properties":{"s":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/atList"},{"type":"null"}]}}},"required":["s"]},`+
+	want, wire := `{"PosElemAtList":{"type":"object","properties":{"s":{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/atList"},{"type":"null","enum":[null]}]}}},"required":["s"]},`+
 		`"atList":{"type":"array","items":{"type":"integer","format":"int64"}}}`, `{"s":[null,[1]]}`
 	if jsonshape.V2() {
 		want, wire = `{"PosElemAtList":{"type":"object","properties":{"s":{"type":["array","null"],"items":{"type":"string"}}},"required":["s"]}}`, `{"s":["at","at"]}`
