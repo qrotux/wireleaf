@@ -70,7 +70,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		switch {
 		case decodedKeys[k] || !in.raw && (k == "writeOnly" || k == "deprecated"):
 		case strings.HasPrefix(k, "x-"):
-			v, err := refsInDocument(m[k], path, in)
+			v, err := w.refsInDocument(m[k], path, in)
 			if err != nil {
 				return nil, err
 			}
@@ -112,7 +112,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 			return nil, pathErrorf(path, "$ref combined with a structural keyword is not representable: %q; drop it, or list the $ref and %q as allOf arms%s", k, k, hint)
 		}
 		ref, _ := m["$ref"].(string)
-		name, ok := refName(ref, in)
+		name, ok := w.refName(ref, in)
 		if !ok {
 			return nil, refErr(ref, path, in)
 		}
@@ -184,7 +184,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		// A typeless schema is any value; its keywords fold into the Opaque
 		// bytes, written as swaggest writes them: keys sorted, zero lower bounds
 		// and empty lists left out.
-		v, err := refsInDocument(typelessKeys(m), path, in)
+		v, err := w.refsInDocument(typelessKeys(m), path, in)
 		if err != nil {
 			return nil, err
 		}
@@ -642,13 +642,31 @@ func typelessKeys(m map[string]any) map[string]any {
 // refName is the component name a $ref names, and false when it names none.
 // A declaration writes swaggest's definitions prefix; a Preparer may also
 // write the document's. apidoc resolves component names only, so any other
-// form, a name outside the component alphabet included, can never resolve.
-func refName(ref string, in ingestion) (string, bool) {
+// form, a name outside the component alphabet included, can never resolve,
+// except in a Preparer's result a name this walk gives a type: the walk wrote
+// it into the Preparer's input, and checkNames refuses it for that type.
+func (w *walker) refName(ref string, in ingestion) (string, bool) {
 	name, ok := strings.CutPrefix(ref, defPrefix)
 	if !ok && in.prepared {
 		name, ok = strings.CutPrefix(ref, apidoc.RefPrefix)
 	}
-	return name, ok && apidoc.ValidateComponentName(name) == nil
+	return name, ok && (apidoc.ValidateComponentName(name) == nil || in.prepared && w.claimed(name))
+}
+
+// claimed reports whether this walk gives name to a type: a defined type's
+// component name or a reached type's override.
+func (w *walker) claimed(name string) bool {
+	for t := range w.defs {
+		if w.name(t) == name {
+			return true
+		}
+	}
+	for t := range w.reached {
+		if w.overrides[t] == name {
+			return true
+		}
+	}
+	return false
 }
 
 // refErr refuses a declared $ref that names no component.
@@ -664,10 +682,10 @@ func refErr(ref, path string, in ingestion) error {
 // refsInDocument moves every "$ref" of a decoded JSON value into the
 // document's form, refusing the first, in sorted order, that names no
 // component.
-func refsInDocument(v any, path string, in ingestion) (any, error) {
+func (w *walker) refsInDocument(v any, path string, in ingestion) (any, error) {
 	var bad []string
 	out := refsIn(v, func(ref string) string {
-		name, ok := refName(ref, in)
+		name, ok := w.refName(ref, in)
 		if !ok {
 			bad = append(bad, ref)
 		}

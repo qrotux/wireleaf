@@ -1026,7 +1026,11 @@ Also rejected, with the same philosophy:
   on a typed schema are data and are not read. The error is
   `<pkg.Type> declares $ref "<ref>", which names no component; write "#/definitions/<Name>" with <Name> matching ^[a-zA-Z0-9._-]+$, and list a schema owned outside the document with Components.ExternalRefs`,
   naming the type whose method declared it, and in a Preparer's result
-  `, or "#/components/schemas/<Name>" in a Preparer's result,` after the first form;
+  `, or "#/components/schemas/<Name>" in a Preparer's result,` after the first form.
+  A Preparer's result may keep a reference to a name the call gives a type,
+  which the walk itself writes into the Preparer's input; a name outside the
+  pattern there is refused for the type that claims it (see "Naming and
+  collisions"), not for the Preparer;
 - more than one of `anyOf`/`oneOf`/`allOf` on one schema, and boolean arms;
 - properties on a schema with no struct type to order them by.
 

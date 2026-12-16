@@ -499,3 +499,39 @@ func TestPreparerRefForms(t *testing.T) {
 		t.Errorf("prDefsRef: err = %v, want it to end with %q", err, refused)
 	}
 }
+
+type (
+	Café struct {
+		A int `json:"a"`
+	}
+	prBadName struct {
+		C Café `json:"c"`
+	}
+	prBadOverride struct {
+		L prLeaf `json:"l"`
+	}
+)
+
+func (prBadName) PrepareJSONSchema(*jsonschema.Schema) error     { return nil }
+func (prBadOverride) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+
+// TestPreparerKeepsReflectorRefToBadName pins that the reference the walk
+// itself writes into a Preparer's input, to a type whose component name is
+// outside the alphabet, is reported as that type's name, not as a $ref the
+// Preparer declares.
+func TestPreparerKeepsReflectorRefToBadName(t *testing.T) {
+	for _, c := range []struct {
+		root      reflect.Type
+		overrides map[reflect.Type]string
+		name      string
+	}{
+		{reflect.TypeFor[prBadName](), nil, "Café"},
+		{reflect.TypeFor[prBadOverride](), map[reflect.Type]string{reflect.TypeFor[prLeaf](): "My Leaf"}, "My Leaf"},
+	} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, c.overrides)
+		if err == nil || !strings.Contains(err.Error(), `invalid component name "`+c.name+`"`) ||
+			!strings.Contains(err.Error(), "give the type a valid component name") || strings.Contains(err.Error(), "declares $ref") {
+			t.Errorf("%v: err = %v, want the invalid component name %q refused for the type", c.root, err, c.name)
+		}
+	}
+}
