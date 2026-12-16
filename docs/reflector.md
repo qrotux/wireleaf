@@ -367,10 +367,12 @@ fields, arrays, slices of maps or another type's inline form, is an error
 "Schema methods").
 
 A field's tags are judged against the form written where the field is: a
-struct met only inside map values is checked in that form, so a
+struct met only where it is not addressable (map values, or values an
+interface holds by value in a template) is checked in that form, so a
 `minItems` tag on a field of such a slice type applies, while its
-definition, which no reach takes, does not fail the call. A struct that also
-has another reach is checked in both forms.
+definition, which no reach takes, does not fail the call, whatever fails it
+there (a tag, an `Enum`, a schema method). A struct that also has an
+addressable reach is checked in both forms.
 
 ## What Go maps to what
 

@@ -695,6 +695,9 @@ func (w *walker) settle(t reflect.Type, path string, site *tagSite, at reach, n 
 // still being built is returned as it is: a reach met inside it takes its
 // reference.
 func (w *walker) decide(t reflect.Type) (*definition, error) {
+	if d := w.defs[t]; d != nil && d.placeErr != nil {
+		return nil, d.placeErr
+	}
 	if d := w.defs[t]; d != nil && (d.decided || d.building) {
 		return d, nil
 	}
@@ -718,6 +721,8 @@ func (w *walker) decide(t reflect.Type) (*definition, error) {
 	}
 	n, err := w.formOf(t, r)
 	if err != nil {
+		d.placeErr = err
+		w.placeFails++
 		return nil, err
 	}
 	if kind == fromValues {

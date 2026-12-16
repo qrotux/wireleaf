@@ -68,6 +68,9 @@ type walker struct {
 	// apart counts the definitions being built apart, whose map-value reaches
 	// take a reference in place of a form and so hold no form to judge by.
 	apart int
+	// placeFails counts the failed placements from value reaches, so that a
+	// definition tells its own failure from one a placement inside it raised.
+	placeFails int
 	// skip holds, per type, the user methods a fallback build leaves out; "*"
 	// leaves out all of them.
 	skip map[reflect.Type]map[string]bool
@@ -438,7 +441,7 @@ func (w *walker) node(t reflect.Type, path string, site *tagSite, at reach) (*ap
 		// A map value whose form holds t again takes that form when no reach
 		// takes the zero receiver's definition, whose failure then fails none.
 		if !at.addressable && k == 0 && jsonshape.CodecOf(t).Writer(false) == jsonshape.NoWriter &&
-			w.formDiffers(t, false) && w.mapRecursive(t) && w.zeroUnused(t, w.defs[t]) {
+			w.formDiffers(t, false) && w.mapRecursive(t) && !w.defs[t].errPlaced && w.zeroUnused(t, w.defs[t]) {
 			return w.mapFormReach(t, path, site, at, w.defs[t], met)
 		}
 		// A reach whose own form may differ is built on its own, so that the

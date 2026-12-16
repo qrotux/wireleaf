@@ -1985,3 +1985,97 @@ func TestNestedFormOfAddressableValuePlacedType(t *testing.T) {
 		}
 	})
 }
+
+type (
+	// adGM is placed from the template's value, where an interface holds it
+	// by value and its x holds adGM again by value; adGU's map values hold
+	// adGM in map values too.
+	adGM struct {
+		C    adHNS           `json:"c"`
+		X    any             `json:"x"`
+		Kids map[string]adGM `json:"kids"`
+	}
+	adGArm struct {
+		V any `json:"v"`
+	}
+	adGTpl struct {
+		V any `json:"v"`
+	}
+	adGU struct {
+		P adP             `json:"p"`
+		N map[string]adGM `json:"n"`
+		M map[string]adGU `json:"m"`
+	}
+	adGBoth struct {
+		U map[string]adGU `json:"u"`
+		A adGArm          `json:"a"`
+	}
+	// adSBS's inline arm holds a pointer to adSBS, where it is addressable,
+	// while the template holds it by value.
+	adSBS struct {
+		P adP              `json:"p"`
+		K adSBArmIn        `json:"k"`
+		M map[string]adSBS `json:"m"`
+	}
+	adSBArmIn struct {
+		V any `json:"v"`
+	}
+	adSBArmV struct {
+		V any `json:"v"`
+	}
+	adSBU struct {
+		P adP              `json:"p"`
+		N map[string]adSBS `json:"n"`
+		M map[string]adSBU `json:"m"`
+	}
+	adSBBoth struct {
+		U map[string]adSBU `json:"u"`
+		A adSBArmV         `json:"a"`
+	}
+)
+
+func (adGArm) JSONSchemaOneOf() []any { return []any{adGTpl{V: adGM{X: adGM{}}}} }
+func (adSBArmIn) InlineJSONSchema()   {}
+func (adSBArmIn) JSONSchemaOneOf() []any {
+	return []any{struct {
+		V any `json:"v"`
+	}{V: &adSBS{}}}
+}
+func (adSBArmV) JSONSchemaOneOf() []any { return []any{adGTpl{V: adSBS{}}} }
+
+// TestPlacementFailureInsideAnotherDefinition pins the nested map value error
+// of a type whose placement from its template value fails while another
+// type's definition is built: that definition fails with it, not as one no
+// reach takes, and the failure stays for every later reach, in both sort
+// modes. adSBS writes p as an object by value and as a string through the
+// inline arm's pointer.
+func TestPlacementFailureInsideAnotherDefinition(t *testing.T) {
+	limitStack(t)
+	wire, err := json.Marshal(adGTpl{V: adSBS{K: adSBArmIn{V: &adSBS{}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"v":{"p":{"X":0},"k":{"v":{"p":"p","k":{"v":null},"m":null}},"m":null}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true, reflect.TypeFor[adHNS](): true}}
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[adGBoth](), nestedMapFormWant("adGArm.oneOf[0].v.kids.additionalProperties", "reflector_test.adGM", "adGM")},
+		{reflect.TypeFor[adSBBoth](), nestedMapFormWant("adSBArmV.oneOf[0].v.m.additionalProperties", "reflector_test.adSBS", "adSBS")},
+	} {
+		check := func(t *testing.T) {
+			t.Helper()
+			if _, err := reflectWith(t, r, c.root); err == nil || err.Error() != c.want {
+				t.Errorf("%v:\n got  %v\n want %s", c.root, err, c.want)
+			}
+		}
+		check(t)
+		t.Run(c.root.Name()+" in caller order", func(t *testing.T) {
+			reflector.DisableRootSort(t)
+			check(t)
+		})
+	}
+}
