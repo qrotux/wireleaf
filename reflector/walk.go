@@ -54,12 +54,12 @@ type walker struct {
 	// prev holds the census's facts, nil in the census itself, and facts
 	// those this walk records.
 	prev, facts *facts
-	// misCuts counts the references taken inside a type's own form in
-	// progress that stand for a definition of another form than the reach
-	// writes: a map-value form holding one is not written inline. A
+	// misCuts counts, per type, the references of the type taken inside its
+	// own form in progress that stand for a definition of another form than
+	// the reach writes: a form holding one is not written inline. A
 	// definition starts its own count, since which reach builds it first
 	// depends on the root order.
-	misCuts int
+	misCuts map[reflect.Type]int
 	// forming and mapForming count, per type, its own reach form and its form
 	// as a map value without a usable write method being built: a reach of
 	// the type met inside one takes its reference instead of building the
@@ -162,6 +162,7 @@ func (w *walker) reset() {
 	w.uses = map[reflect.Type]map[reflect.Type]bool{}
 	w.facts = newFacts()
 	w.forming, w.mapForming = map[reflect.Type]int{}, map[reflect.Type]int{}
+	w.misCuts = map[reflect.Type]int{}
 	w.skip = map[reflect.Type]map[string]bool{}
 	w.pre = map[reflect.Type][]byte{}
 	w.mapRec = map[reflect.Type]bool{}

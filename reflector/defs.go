@@ -253,7 +253,7 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	ctx, untracked, bare, hidden, kids := w.ctx, w.untracked, w.bare, w.hidden, w.kids
 	forming, mapForming, apart, misCuts := w.forming, w.mapForming, w.apart, w.misCuts
 	w.ctx, w.untracked, w.bare, w.hidden, w.kids = t, 0, false, w.hiddenOnly(t), nil
-	w.forming, w.mapForming, w.apart, w.misCuts = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0, 0
+	w.forming, w.mapForming, w.apart, w.misCuts = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0, map[reflect.Type]int{}
 	at := reach{addressable: true, typ: t}
 	if w.prev != nil && w.prev.rejects[t] != nil {
 		// The census met new reaches whose tags reject a method's result:

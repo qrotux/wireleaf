@@ -926,7 +926,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 		return nil, err
 	}
 	// The form is compared with definitions, which have their nulls.
-	bare := w.bare
+	bare, misCuts := w.bare, w.misCuts[t]
 	w.bare = false
 	w.forming[t]++
 	own, err := w.build(t, path, nil, at)
@@ -937,6 +937,11 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	}
 	if err != nil {
 		return nil, err
+	}
+	if w.misCuts[t] > misCuts {
+		// The form holds t again where t's reference stands for another form.
+		addressable, _ := w.placedAddressable(t)
+		return nil, heldFormError(t, path, addressable)
 	}
 	node := d.node
 	if d.building {
@@ -961,7 +966,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 // in progress when it stands for a definition of another form.
 func (w *walker) noteCut(t reflect.Type, at reach) {
 	if w.otherForm(t, at.addressable) {
-		w.misCuts++
+		w.misCuts[t]++
 	}
 }
 
@@ -973,13 +978,20 @@ func (w *walker) otherForm(t reflect.Type, addressable bool) bool {
 	if w.census() || !w.formDiffers(t, false) {
 		return false
 	}
-	switch kind, r, ok := w.prev.placement(t); {
+	placed, ok := w.placedAddressable(t)
+	return ok && placed != addressable
+}
+
+// placedAddressable reports whether the reach the census places t's
+// definition from is addressable; ok is false when t has no component.
+func (w *walker) placedAddressable(t reflect.Type) (addressable, ok bool) {
+	switch kind, r, found := w.prev.placement(t); {
 	case kind == fromZero:
-		return !addressable
-	case kind == fromValues && ok:
-		return r.at.addressable != addressable
+		return true, true
+	case kind == fromValues && found:
+		return r.at.addressable, true
 	}
-	return false
+	return false, false
 }
 
 // placedForm is the form t's component stands for, built apart from the
@@ -1127,7 +1139,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	w.mapForming[t]++
 	defer func() { w.mapForming[t]-- }()
-	bare, cut, misCuts := w.bare, d.mapCut, w.misCuts
+	bare, cut, misCuts := w.bare, d.mapCut, maps.Clone(w.misCuts)
 	w.bare, d.mapCut = false, false
 	own, err := w.build(t, path, nil, at)
 	nested := d.mapCut
@@ -1138,7 +1150,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	if err != nil {
 		return nil, err
 	}
-	if w.misCuts > misCuts {
+	if !maps.Equal(w.misCuts, misCuts) {
 		// The form holds a reference that stands for another form than the
 		// one written here, so only a definition of this form describes it.
 		w.misCuts = misCuts
@@ -1244,6 +1256,22 @@ func nestedMapFormError(t reflect.Type, path string) error {
 		"and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, "+
 		"so the nested value has no component to refer to; "+
 		"hold it through a pointer inside map values, such as map[K]*%s",
+		t, t.Name())
+}
+
+// heldFormError refuses a template value of t whose form holds t again where
+// t's addressability is the opposite of the reach its component is placed
+// from, given by placed.
+func heldFormError(t reflect.Type, path string, placed bool) error {
+	if placed {
+		return pathErrorf(path, "%s has another form inside a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, "+
+			"and that form holds it again; its component is the form it has where it is addressable, so the nested value has no component to refer to; "+
+			"hold it through a pointer inside the template value, such as &%s{}",
+			t, t.Name())
+	}
+	return pathErrorf(path, "%s has another form inside a template value, where it is addressable and encoding/json calls its pointer-receiver write methods, "+
+		"and that form holds it again; its component is the form it has where it is not addressable, so the nested value has no component to refer to; "+
+		"hold it by value inside the template value, such as %s{} in an interface",
 		t, t.Name())
 }
 
