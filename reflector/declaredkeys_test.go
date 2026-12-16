@@ -216,6 +216,13 @@ type (
 	dkBlankRefEnum struct {
 		_ struct{} `ref:"X"`
 	}
+	dkRefOnMap struct {
+		F map[string]int `json:"f" ref:"X"`
+	}
+	// dkBlankClosedRef's blank field writes a $ref and closes it.
+	dkBlankClosedRef struct {
+		_ struct{} `ref:"#/definitions/X" additionalProperties:"false" minProperties:"1" description:"d"`
+	}
 	dkBlankRefArms struct {
 		_ struct{} `ref:"X"`
 	}
@@ -237,6 +244,7 @@ func TestRefCannotCarryKeyword(t *testing.T) {
 		{reflect.TypeFor[dkRefOnEnum](), `dkRefOnEnum.f: keyword "enum" of the schema tag ref replaces is not representable on its $ref; drop the tag`},
 		{reflect.TypeFor[dkRefOnItems](), `dkRefOnItems.f: keyword "items" of the schema tag ref replaces is not representable on its $ref; drop the tag`},
 		{reflect.TypeFor[dkRefOnProps](), `dkRefOnProps.f: keyword "properties" of the schema tag ref replaces is not representable on its $ref; drop the tag`},
+		{reflect.TypeFor[dkRefOnMap](), `dkRefOnMap.f: keyword "additionalProperties" of the schema tag ref replaces is not representable on its $ref; drop the tag`},
 		{reflect.TypeFor[dkItemsRefOnEnum](), `dkItemsRefOnEnum.f.items: keyword "enum" from reflector_test.dkInlineEnum.Enum is not representable on the $ref of tag items.ref; drop the tag or the method`},
 		{reflect.TypeFor[dkBlankRefEnum](), `dkBlankRefEnum: keyword "enum" from reflector_test.dkBlankRefEnum.Enum is not representable on a $ref; drop the method or the ref tag`},
 		{reflect.TypeFor[dkBlankRefArms](), `dkBlankRefArms: keyword "oneOf" from reflector_test.dkBlankRefArms.JSONSchemaOneOf is not representable on a $ref; drop the method or the ref tag`},
@@ -245,5 +253,16 @@ func TestRefCannotCarryKeyword(t *testing.T) {
 		if err == nil || err.Error() != "reflector: "+c.want {
 			t.Errorf("%v: err = %v, want reflector: %s", c.root, err, c.want)
 		}
+	}
+
+	// A blank field's additionalProperties tag is kept beside the $ref its ref
+	// tag writes, with the other keywords tagged there.
+	out, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drHold[dkBlankClosedRef]]()}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"type":"object","properties":{"f":{"$ref":"#/components/schemas/X","minProperties":1,"additionalProperties":false,"description":"d"}},"required":["f"]}`
+	if got := componentJSON(t, out, "DrHoldDkBlankClosedRef"); got != want {
+		t.Errorf("DrHoldDkBlankClosedRef:\n got  %s\n want %s", got, want)
 	}
 }

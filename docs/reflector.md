@@ -728,7 +728,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 | a keyword in a declared schema or a Preparer's result that the node it is read into does not carry (see "Rejected constructs"): `required` beside a `$ref`, `type` beside `anyOf`, `required` on a string, an array or a map, `items` on a string, `properties` beside a `$ref` | `keyword "<k>" is not representable on <kind>; drop it, or list it in an allOf arm of its own`, `<kind>` one of `a $ref`, `anyOf`, `oneOf`, `allOf`, `an enum`, `an object`, `an array`, `a scalar`; for `enum` the fix is `, or list it with a type in an allOf arm of its own`, for a `type` listing `"null"` beside a `$ref` it is `, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`, and `properties` gives none | drop the keyword, or move it into an `allOf` arm of its own (`{"allOf":[{"$ref":"#/definitions/X"},{"required":["a"]}]}`) |
 | a declared schema or a Preparer's result whose `enum` sits on a node typed `array` or `object` alone, null aside, or on an untyped one with `items`, `properties` or `additionalProperties`, and lists a value of another JSON type (`{"type":"array","items":{"type":"string"},"enum":["a"]}`), judged before the keywords the enum does not carry; likewise an `Enum()`/`NamedEnum()` or `enum` tag value on a node written as an array or an object (`struct{}` with `Enum()` returning `"a"`) | `enum on an array or object lists values of another JSON type; put the enum on its elements with items.enum or additionalProperties.enum` | put the enum on the elements |
-| a `ref` tag (`ref`, `items.ref`, `additionalProperties.ref`) on a node whose own schema has properties, items, an enum or arms: an inline struct, a slice (`[]string` with `ref:"X"`), an inline type with `Enum()` | `keyword "<items>" of the schema tag <ref> replaces is not representable on its $ref; drop the tag`, the first of `properties`, `items`, `enum`, `anyOf`, `oneOf`, `allOf` | drop the tag |
+| a `ref` tag (`ref`, `items.ref`, `additionalProperties.ref`) on a node whose own schema has properties, items, `additionalProperties` other than a blank `_` field's tag, an enum or arms: an inline struct, a slice (`[]string` with `ref:"X"`), a map (`map[string]int` with `ref:"X"`), an inline type with `Enum()` | `keyword "<items>" of the schema tag <ref> replaces is not representable on its $ref; drop the tag`, the first of `properties`, `items`, `additionalProperties`, `enum`, `anyOf`, `oneOf`, `allOf` | drop the tag |
 | an `items.ref` or `additionalProperties.ref` tag on elements of an inline type with `Enum()`/`NamedEnum()`, which the element keeps | `keyword "enum" from <pkg.Type>.Enum is not representable on the $ref of tag <items.ref>; drop the tag or the method` | drop the tag or the method |
 | a type whose blank `_` field's `ref` tag makes it a `$ref`, with `Enum()`/`NamedEnum()` or a sub-schema arms method | `keyword "<enum>" from <pkg.Type>.<Enum> is not representable on a $ref; drop the method or the ref tag`, `<enum>` being `oneOf`, `anyOf` or `allOf` for an arms method | drop the method or the `ref` tag |
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
@@ -971,7 +971,7 @@ Preparer left unchanged, an equal value counting as unchanged, is not a
 declaration: one the result's kind does not carry gives way to it, and when the
 result is a `$ref` or arms, the shape keywords `type`, `properties`,
 `required`, `items` and `additionalProperties` give way even where that kind
-carries them. A key the Preparer adds or changes is refused like a declared one
+carries them, unless the input is a `$ref` too, whose own keywords they are. A key the Preparer adds or changes is refused like a declared one
 (see "Rejected constructs"); validation and annotation keywords are read as the
 result writes them. On an integer kind that input already holds the kind's `format` and,
 for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
@@ -1434,7 +1434,9 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   There is no conflict check beyond an `enum` tag beside it, no guard
   against a value that already reflects to a component. Like `component`,
   the `$ref` keeps the field's annotations; unlike it, it also keeps the
-  keywords the field's tags set. What the replaced type derives (an integer
+  keywords the field's tags set, and on a blank `_` field the
+  `additionalProperties` tag (`{"$ref":…,"additionalProperties":false}`, which
+  under JSON Schema 2020-12 admits no property at all). What the replaced type derives (an integer
   kind's format and bounds, a byte slice's base64 `contentEncoding`,
   `time.Time`'s `date-time`) goes: `ref:"X"` on an `int8` is a bare `$ref`,
   while `maximum:"5"` or `format:"int8"` beside it stays. The supported way

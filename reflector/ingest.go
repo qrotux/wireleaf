@@ -74,8 +74,9 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 	in.walked = nil
 	// The walked shape in a Preparer's input, merged beside arms or left beside
 	// the $ref or arms the Preparer writes, gives way to them unchanged, even
-	// where they carry the keyword.
-	if walked != nil && (m["$ref"] != nil || declaresArms(m)) {
+	// where they carry the keyword; beside the walker's own $ref the keywords
+	// are that $ref's.
+	if walked != nil && (m["$ref"] != nil && walked["$ref"] == nil || declaresArms(m)) {
 		m = maps.Clone(m)
 		for _, k := range shapeKeywords {
 			if reflect.DeepEqual(m[k], walked[k]) {

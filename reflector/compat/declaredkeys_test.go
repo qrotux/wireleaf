@@ -3,6 +3,7 @@ package compat
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	oracle "github.com/santhosh-tekuri/jsonschema/v6"
@@ -225,6 +226,67 @@ func TestPreparerWalkedShapeGivesWay(t *testing.T) {
 	} {
 		if _, err := reflectWith(t, nil, c.root); err == nil || err.Error() != c.want {
 			t.Errorf("%v: err = %v, want %s", c.root, err, c.want)
+		}
+	}
+}
+
+type (
+	// dkBlankClosedRef and dkBlankClosedRefNoop write a $ref to dkTarget with a
+	// blank field and close it there; dkBlankOpenRef writes it alone.
+	dkBlankClosedRef struct {
+		_ struct{} `ref:"#/definitions/dkTarget" additionalProperties:"false"`
+	}
+	dkBlankClosedRefNoop struct {
+		_ struct{} `ref:"#/definitions/dkTarget" additionalProperties:"false"`
+	}
+	dkBlankOpenRef struct {
+		_ struct{} `ref:"#/definitions/dkTarget"`
+	}
+	dkBlankRefHold struct {
+		C  dkBlankClosedRef     `json:"c"`
+		CN dkBlankClosedRefNoop `json:"cn"`
+		O  dkBlankOpenRef       `json:"o"`
+		T  dkTarget             `json:"t"`
+	}
+)
+
+func (dkBlankClosedRefNoop) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+
+// TestBlankRefKeepsAdditionalProperties pins that a blank field's
+// additionalProperties tag stays beside the $ref its ref tag writes, with a
+// Preparer or without, and that under JSON Schema 2020-12 it alone refuses a
+// property the target admits.
+func TestBlankRefKeepsAdditionalProperties(t *testing.T) {
+	const (
+		closed = `{"$ref":"#/components/schemas/dkTarget","additionalProperties":false}`
+		open   = `{"$ref":"#/components/schemas/dkTarget"}`
+	)
+	root := reflect.TypeFor[dkBlankRefHold]()
+	out, err := reflectWith(t, nil, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"object","properties":{"c":` + closed + `,"cn":` + closed + `,"o":` + open +
+		`,"t":{"$ref":"#/components/schemas/dkTarget"}},"required":["c","cn","o","t"]}`
+	wantComponent(t, out, "dkBlankRefHold", want)
+
+	// B satisfies dkTarget, so only the sibling additionalProperties refuses it
+	// at c and cn, while o admits it.
+	const doc = `{"c":{"B":"x"},"cn":{"B":"x"},"o":{"B":"x"},"t":{"B":"x"}}`
+	var invalid *oracle.ValidationError
+	err = validateDoc(nil, root, []byte(doc))
+	if !errors.As(err, &invalid) {
+		t.Fatalf("%s: err = %v, want a validation error", doc, err)
+	}
+	msg := err.Error()
+	for _, want := range []string{"at '/c': additional properties 'B' not allowed", "at '/cn': additional properties 'B' not allowed"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("%s: %v, want it to contain %q", doc, err, want)
+		}
+	}
+	for _, not := range []string{"'/o'", "'/t'", "missing property"} {
+		if strings.Contains(msg, not) {
+			t.Errorf("%s: %v, want nothing at %s", doc, err, not)
 		}
 	}
 }

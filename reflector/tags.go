@@ -84,6 +84,8 @@ type conversion struct {
 	// enumFrom is the method that listed an element's enum, which a ref tag
 	// cannot carry.
 	enumFrom string
+	// ap is a blank field's additionalProperties tag, which a ref keeps.
+	ap any
 }
 
 // finish applies c to n: an exotic keyword is refused first, then a ref
@@ -96,7 +98,7 @@ func finish(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error)
 		if len(c.enum) > 0 {
 			return nil, pathErrorf(path, `keyword "enum" from %s is not representable on the $ref of tag %s; drop the tag or the method`, c.enumFrom, c.refKey)
 		}
-		return toRef(n, c.ref, c.refKey, c.tagged, path)
+		return toRef(n, c, path)
 	}
 	if len(c.enum) == 0 {
 		return n, nil
@@ -234,18 +236,20 @@ func refTagCheck(ref, key, path string) error {
 	return nil
 }
 
-// toRef turns n into a reference to ref, keeping its annotations, those of
-// an Opaque node read from its bytes, and the keywords tagged.
-func toRef(n *apidoc.IRNode, ref, key string, tagged map[string]any, path string) (*apidoc.IRNode, error) {
+// toRef turns n into the reference c's ref tag writes, keeping its
+// annotations, those of an Opaque node read from its bytes, the keywords
+// tagged and a blank field's additionalProperties.
+func toRef(n *apidoc.IRNode, c conversion, path string) (*apidoc.IRNode, error) {
 	for _, k := range []struct {
 		name string
 		set  bool
 	}{
-		{"properties", len(n.Props) > 0}, {"items", n.Items != nil}, {"enum", len(n.Enum) > 0},
-		{"anyOf", len(n.AnyOf) > 0}, {"oneOf", len(n.OneOf) > 0}, {"allOf", len(n.AllOf) > 0},
+		{"properties", len(n.Props) > 0}, {"items", n.Items != nil},
+		{"additionalProperties", n.AdditionalProperties != nil && n.AdditionalProperties != c.ap},
+		{"enum", len(n.Enum) > 0}, {"anyOf", len(n.AnyOf) > 0}, {"oneOf", len(n.OneOf) > 0}, {"allOf", len(n.AllOf) > 0},
 	} {
 		if k.set {
-			return nil, pathErrorf(path, "keyword %q of the schema tag %s replaces is not representable on its $ref; drop the tag", k.name, key)
+			return nil, pathErrorf(path, "keyword %q of the schema tag %s replaces is not representable on its $ref; drop the tag", k.name, c.refKey)
 		}
 	}
 	meta := n
@@ -259,12 +263,13 @@ func toRef(n *apidoc.IRNode, ref, key string, tagged map[string]any, path string
 	// (a kind's format and bounds, base64, date-time) describes that node, not
 	// the target.
 	r := &apidoc.IRNode{
-		Kind: apidoc.KindRef, Ref: refTagName(ref),
+		Kind: apidoc.KindRef, Ref: refTagName(c.ref),
 		Title: meta.Title, Description: meta.Description, Deprecated: meta.Deprecated,
 		ReadOnly: meta.ReadOnly, WriteOnly: meta.WriteOnly, Default: meta.Default, Examples: meta.Examples,
+		AdditionalProperties: n.AdditionalProperties,
 	}
-	for _, k := range slices.Sorted(maps.Keys(tagged)) {
-		setKeyword(r, k, tagged[k])
+	for _, k := range slices.Sorted(maps.Keys(c.tagged)) {
+		setKeyword(r, k, c.tagged[k])
 	}
 	return r, nil
 }
@@ -1097,7 +1102,7 @@ func (w *walker) blankTags(n *apidoc.IRNode, st reflect.Type, path string) (*api
 				if err != nil {
 					return pathErrorf(path+"."+f.Name, "failed to parse bool value %s in tag additionalProperties: %w", raw, err)
 				}
-				n.AdditionalProperties = v
+				n.AdditionalProperties, conv.ap = v, v
 			}
 			if n, err = w.examples(n, n.Types, st, f.Tag, "", path+"."+f.Name, false, nil); err != nil {
 				return err
