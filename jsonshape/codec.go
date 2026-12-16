@@ -99,3 +99,50 @@ var v2 = sync.OnceValue(func() bool {
 // V2 reports whether the linked encoding/json is backed by encoding/json/v2,
 // and so also calls AppendText, MarshalJSONTo and UnmarshalJSONFrom.
 func V2() bool { return v2() }
+
+// Writer says which kind of write method encoding/json calls for a value.
+type Writer uint8
+
+const (
+	NoWriter   Writer = iota // the kind's own encoding
+	JSONWriter               // MarshalJSONTo or MarshalJSON
+	TextWriter               // AppendText or MarshalText
+)
+
+// Called returns c without the write methods the linked encoding/json does not
+// call at a position, leaving the read methods as they are.
+func (c Codec) Called(addressable bool) Codec {
+	if !addressable {
+		c.MarshalJSON = visibleValue(c.MarshalJSON)
+		c.MarshalText = visibleValue(c.MarshalText)
+		c.AppendText = visibleValue(c.AppendText)
+		c.MarshalJSONTo = visibleValue(c.MarshalJSONTo)
+	}
+	if !V2() {
+		c.AppendText = NoMethod
+		c.MarshalJSONTo = NoMethod
+	}
+	return c
+}
+
+// visibleValue drops a pointer-receiver method: a non-addressable value cannot
+// call it, and encoding/json then falls through to the next write method.
+func visibleValue(m Method) Method {
+	if m == PointerMethod {
+		return NoMethod
+	}
+	return m
+}
+
+// Writer returns the write method encoding/json calls at a position, by the
+// precedence MarshalJSONTo, MarshalJSON, AppendText, MarshalText.
+func (c Codec) Writer(addressable bool) Writer {
+	c = c.Called(addressable)
+	switch {
+	case c.MarshalJSONTo != NoMethod, c.MarshalJSON != NoMethod:
+		return JSONWriter
+	case c.AppendText != NoMethod, c.MarshalText != NoMethod:
+		return TextWriter
+	}
+	return NoWriter
+}

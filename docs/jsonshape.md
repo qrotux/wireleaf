@@ -38,7 +38,17 @@ type Codec struct {
 	UnmarshalJSONFrom Method // UnmarshalJSONFrom(*jsontext.Decoder) error
 }
 
+type Writer uint8
+
+const (
+	NoWriter   Writer = iota // the kind's own encoding
+	JSONWriter               // MarshalJSONTo or MarshalJSON
+	TextWriter               // AppendText or MarshalText
+)
+
 func CodecOf(t reflect.Type) Codec
+func (c Codec) Called(addressable bool) Codec
+func (c Codec) Writer(addressable bool) Writer
 func V2() bool
 ```
 
@@ -168,6 +178,18 @@ instead.
   and one `error` result, and the parameter's element type must live in the
   package `encoding/json/jsontext`. `jsonshape` does not import that package:
   it builds only under `goexperiment.jsonv2`.
+
+- `Called(addressable)` is the same `Codec` without the write methods the linked
+  `encoding/json` does not call: `MarshalJSON`, `MarshalText`, `AppendText` and
+  `MarshalJSONTo` declared on `*T` when the position is not addressable, and
+  `AppendText` and `MarshalJSONTo` always when not `V2()`. The read methods are
+  left as they are.
+- `Writer(addressable)` is the write method `encoding/json` calls on
+  `Called(addressable)`, by the precedence `MarshalJSONTo`, `MarshalJSON`,
+  `AppendText`, `MarshalText`: `JSONWriter` or `TextWriter`, else `NoWriter`.
+  A pointer-receiver method at a non-addressable position is skipped and the
+  next one down wins, so the answer can be `TextWriter` for a type whose
+  `MarshalJSON` is on `*T`.
 
 One `Method` per interface keeps both the direction and the receiver of each
 method. A type with a pointer-receiver `MarshalJSON` and a value-receiver

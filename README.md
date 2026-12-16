@@ -379,7 +379,7 @@ needs.
 | Module | Path | Depends on | What it holds |
 | --- | --- | --- | --- |
 | core | `.` | **nothing** | `include` (the engine) and `include/filters` (the two shipped filter syntaxes), `graph` (the typed builder, `Compile`), `loader` (the request-scoped batch loader), `apidoc` (the doc core and IR), `jsonsplice`, plus the `graph/loadertest` and `apidoc/reflectortest` harnesses. |
-| jsonshape | `jsonshape` | **nothing** (standard library) | `jsonshape.Fields`, `jsonshape.CodecOf` and `jsonshape.V2`: the struct fields `encoding/json` writes and reads, where a type declares its `encoding/json` codec methods, and whether the linked `encoding/json` also calls the `encoding/json/v2` ones. |
+| jsonshape | `jsonshape` | **nothing** (standard library) | `jsonshape.Fields`, `jsonshape.CodecOf` (with `Called` and `Writer`) and `jsonshape.V2`: the struct fields `encoding/json` writes and reads, where a type declares its `encoding/json` codec methods, which write method it calls at a position, and whether the linked `encoding/json` also calls the `encoding/json/v2` ones. |
 | reflector | `reflector` | `jsonshape` | `*reflector.Reflector` — the canonical `apidoc.Reflector`: Go struct → wireleaf IR, with the nullability policy, naming, and constraint mapping the whole stack agrees on; `reflector.ComponentName`, the component name a type is emitted under (a generic instantiation's name sanitised, `Page[pkg.Leaf]` as `PageLeaf`, `Page[*pkg.Leaf]` as `PagePtrLeaf`, `Page[[]pkg.Leaf]` as `PageListLeaf`); a name outside the OpenAPI key alphabet (`type Ünit`) is a reflection error wrapping `apidoc.ErrInvalidComponentName`, fixed through an `overrides` entry. |
 | compat | `reflector/compat` | `jsonschema-go`, `santhosh-tekuri/jsonschema/v6`, the library types of the reflector's built-in table (pgx v5, `google/uuid`, `gofrs/uuid`, `shopspring/decimal`, gorm, gorm `datatypes`, guregu `null`), `reflector` (tests only) | Test-only and untagged; no module requires it. It holds the tests that need swaggest's own types or a library type, so that it is the only module that requires `jsonschema-go` or those libraries; among them, the oracle tests of every built-in substitute row. |
 | crosscheck | `apidoc/crosscheck` | `santhosh-tekuri/jsonschema/v6`, `reflector` (tests only) | Test-only: compiles an emitted component set with a real draft-2020-12 validator and validates instances against it. |
@@ -402,7 +402,7 @@ rules; on the v2-backed implementation that includes the `embed` option, which
 promotes a struct's fields or marks a map or `json.RawMessage` written in place
 with `Embed`.
 `CodecOf(t)` returns, for each of seven codec methods, whether `T`, only `*T`,
-or neither declares it. `V2()` says whether the linked `encoding/json` is
+or neither declares it; `Writer(addressable)` names the write method (`JSONWriter`, `TextWriter` or `NoWriter`) the linked `encoding/json` calls at a position. `V2()` says whether the linked `encoding/json` is
 backed by `encoding/json/v2`. Go 1.27's default `encoding/json` is backed by it.
 Go 1.26's default is not, and neither is any toolchain under
 `GOEXPERIMENT=nojsonv2`. See [docs/jsonshape.md](docs/jsonshape.md).
