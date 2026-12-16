@@ -800,7 +800,7 @@ refused, with two exceptions: a struct's properties and `required` come from
 its fields and the policy, and a key the walker wrote into a Preparer's input
 that the Preparer left unchanged gives way to the kind its result picks; when
 that is a `$ref` or arms, so do the walked `type`, `properties`, `required`,
-`items` and `additionalProperties`, unless the input is a `$ref` too.
+`items` and `additionalProperties`, unless the input is itself a `$ref`.
 `additionalProperties` is carried on every kind, a `$ref` included. A `null`
 `const` or `default` and `"items": false` on a typed node are refused. Any
 other keyword the node cannot carry fails with
@@ -1008,9 +1008,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   to a struct type are served opaque — and unvalidated": the served document
   carries the enum, but huma's runtime validation does not enforce it.
 - **The tag dialect's `ref` tag passes through.** `ref:"X"` (and `items.ref`,
-  `additionalProperties.ref`) still yields a `$ref` silently, with none of the
+  `additionalProperties.ref`) still yields a `$ref`, with none of the
   `component` tag's checks besides a valid component name; the target may
-  carry a `#/definitions/` or `#/components/schemas/` prefix. The supported path is `component`; see
+  carry a `#/definitions/` or `#/components/schemas/` prefix. The properties,
+  items, a map's `additionalProperties`, an enum or arms of an inline type it
+  replaces are refused, and only what a replaced scalar derives (format,
+  bounds) gives way. The supported path is `component`; see
   [`docs/reflector.md` → Known boundaries](docs/reflector.md#known-boundaries).
 - **`component` replaces plain values only.** A value that already reflects to
   a component of its own (a named struct, a named slice or map, `[]Inner`) is a

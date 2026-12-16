@@ -971,11 +971,13 @@ Preparer left unchanged, an equal value counting as unchanged, is not a
 declaration: one the result's kind does not carry gives way to it, and when the
 result is a `$ref` or arms, the shape keywords `type`, `properties`,
 `required`, `items` and `additionalProperties` give way even where that kind
-carries them, unless the input is a `$ref` too, whose own keywords they are. A key the Preparer adds or changes is refused like a declared one
-(see "Rejected constructs"); validation and annotation keywords are read as the
-result writes them. On an integer kind that input already holds the kind's `format` and,
-for an 8-, 16- or 32-bit kind, its `minimum`/`maximum`. When the Preparer's
-result no longer admits `integer` (`type: string`), those keys are removed; a
+carries them, unless the input is itself a `$ref`, whose keywords they are,
+whatever `$ref` the result writes. A key the Preparer adds or changes is
+refused like a declared one (see "Rejected constructs"); validation and
+annotation keywords are read as the result writes them. On an integer kind
+that input already holds the kind's `format` and, for an 8-, 16- or 32-bit
+kind, its `minimum`/`maximum`. When the Preparer's result no longer admits
+`integer` (`type: string`), those keys are removed; a
 value the Preparer sets that differs from the kind's (`maximum: 100` on an
 `int8`) is its own and stays. A result that still admits `integer` keeps them.
 An array `[N]T` likewise hands over its `minItems`/`maxItems`, which are
@@ -1425,26 +1427,28 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
 ## Known boundaries
 
 - **The dialect's `ref` tag passes through.** `ref:"X"` on a field (and
-  `items.ref`, `additionalProperties.ref`) yields a `$ref` to `X` silently,
-  the target read with or without a `#/definitions/` or
-  `#/components/schemas/` prefix, with none of the `component` tag's checks
-  besides the name: a target that is not a valid component name is refused
-  at the field (`reflector: <path>: tag ref: apidoc: invalid component name
-  "bad name": …`, wrapping `apidoc.ErrInvalidComponentName`, see "Errors").
-  There is no conflict check beyond an `enum` tag beside it, no guard
-  against a value that already reflects to a component. Like `component`,
-  the `$ref` keeps the field's annotations; unlike it, it also keeps the
-  keywords the field's tags set, and on a blank `_` field the
-  `additionalProperties` tag (`{"$ref":…,"additionalProperties":false}`, which
-  under JSON Schema 2020-12 admits no property at all). What the replaced type derives (an integer
-  kind's format and bounds, a byte slice's base64 `contentEncoding`,
-  `time.Time`'s `date-time`) goes: `ref:"X"` on an `int8` is a bare `$ref`,
-  while `maximum:"5"` or `format:"int8"` beside it stays. The supported way
-  to point a field at a named component is `component`; combining both on
-  one field is an error. A `$ref` the reflector does not produce itself (this tag,
-  or one a Preparer writes) is wrapped as nullable only when the same call also
-  reaches the named type, so the holder can reflect differently in two calls,
-  which the huma bridge refuses as a re-registration.
+  `items.ref`, `additionalProperties.ref`) yields a `$ref` to `X`, the target
+  read with or without a `#/definitions/` or `#/components/schemas/` prefix,
+  with none of the `component` tag's checks besides the name: a target that is
+  not a valid component name is refused at the field (`reflector: <path>: tag
+  ref: apidoc: invalid component name "bad name": …`, wrapping
+  `apidoc.ErrInvalidComponentName`, see "Errors"). There is no guard against a
+  value that already reflects to a component. An `enum` tag beside it, and the
+  properties, items, a map's `additionalProperties`, an enum or arms of an
+  inline type it replaces, are refused (see "Errors"). Like `component`, the
+  `$ref` keeps the field's annotations; unlike it, it also keeps the keywords
+  the field's tags set, and on a blank `_` field the `additionalProperties`
+  tag (`{"$ref":…,"additionalProperties":false}`, which under JSON Schema
+  2020-12 admits no property at all). Only the keywords a replaced scalar
+  derives give way (an integer kind's format and bounds, a byte slice's base64
+  `contentEncoding`, `time.Time`'s `date-time`): `ref:"X"` on an `int8` is a
+  bare `$ref`, while `maximum:"5"` or `format:"int8"` beside it stays. The
+  supported way to point a field at a named component is `component`;
+  combining both on one field is an error. A `$ref` the reflector does not
+  produce itself (this tag, or one a Preparer writes) is wrapped as nullable
+  only when the same call also reaches the named type, so the holder can
+  reflect differently in two calls, which the huma bridge refuses as a
+  re-registration.
 - **A null `default` or `const` cannot be written.** The IR reads a nil
   `Default` or `Const` as absent, so `default:"null"` and `const:"null"` are
   refused even where null is admitted (`*int`, an element that admits null, a

@@ -242,20 +242,30 @@ type (
 	dkBlankOpenRef struct {
 		_ struct{} `ref:"#/definitions/dkTarget"`
 	}
+	// dkBlankClosedRetarget's Preparer points the closed $ref elsewhere.
+	dkBlankClosedRetarget struct {
+		_ struct{} `ref:"#/definitions/dkTarget" additionalProperties:"false"`
+	}
 	dkBlankRefHold struct {
-		C  dkBlankClosedRef     `json:"c"`
-		CN dkBlankClosedRefNoop `json:"cn"`
-		O  dkBlankOpenRef       `json:"o"`
-		T  dkTarget             `json:"t"`
+		C  dkBlankClosedRef      `json:"c"`
+		CN dkBlankClosedRefNoop  `json:"cn"`
+		O  dkBlankOpenRef        `json:"o"`
+		R  dkBlankClosedRetarget `json:"r"`
+		T  dkTarget              `json:"t"`
+		P  dkOpen                `json:"p"`
 	}
 )
 
 func (dkBlankClosedRefNoop) PrepareJSONSchema(*jsonschema.Schema) error { return nil }
+func (dkBlankClosedRetarget) PrepareJSONSchema(s *jsonschema.Schema) error {
+	s.WithRef("#/definitions/dkOpen")
+	return nil
+}
 
 // TestBlankRefKeepsAdditionalProperties pins that a blank field's
 // additionalProperties tag stays beside the $ref its ref tag writes, with a
-// Preparer or without, and that under JSON Schema 2020-12 it alone refuses a
-// property the target admits.
+// Preparer or without, a Preparer that retargets the $ref included, and that
+// under JSON Schema 2020-12 it alone refuses a property the target admits.
 func TestBlankRefKeepsAdditionalProperties(t *testing.T) {
 	const (
 		closed = `{"$ref":"#/components/schemas/dkTarget","additionalProperties":false}`
@@ -267,12 +277,13 @@ func TestBlankRefKeepsAdditionalProperties(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"type":"object","properties":{"c":` + closed + `,"cn":` + closed + `,"o":` + open +
-		`,"t":{"$ref":"#/components/schemas/dkTarget"}},"required":["c","cn","o","t"]}`
+		`,"r":{"$ref":"#/components/schemas/dkOpen","additionalProperties":false}` +
+		`,"t":{"$ref":"#/components/schemas/dkTarget"},"p":{"$ref":"#/components/schemas/dkOpen"}},"required":["c","cn","o","r","t","p"]}`
 	wantComponent(t, out, "dkBlankRefHold", want)
 
 	// B satisfies dkTarget, so only the sibling additionalProperties refuses it
 	// at c and cn, while o admits it.
-	const doc = `{"c":{"B":"x"},"cn":{"B":"x"},"o":{"B":"x"},"t":{"B":"x"}}`
+	const doc = `{"c":{"B":"x"},"cn":{"B":"x"},"o":{"B":"x"},"r":{},"t":{"B":"x"},"p":{}}`
 	var invalid *oracle.ValidationError
 	err = validateDoc(nil, root, []byte(doc))
 	if !errors.As(err, &invalid) {
@@ -284,7 +295,7 @@ func TestBlankRefKeepsAdditionalProperties(t *testing.T) {
 			t.Errorf("%s: %v, want it to contain %q", doc, err, want)
 		}
 	}
-	for _, not := range []string{"'/o'", "'/t'", "missing property"} {
+	for _, not := range []string{"'/o'", "'/r'", "'/t'", "'/p'", "missing property"} {
 		if strings.Contains(msg, not) {
 			t.Errorf("%s: %v, want nothing at %s", doc, err, not)
 		}
