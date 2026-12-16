@@ -911,6 +911,7 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	ref := &apidoc.IRNode{Kind: apidoc.KindRef, Ref: w.name(t)}
 	if w.forming[t] > 0 {
 		w.facts.cut[t] = true
+		w.noteCut(t, at)
 		if w.kids != nil {
 			*w.kids = append(*w.kids, "^"+ref.Ref)
 		}
@@ -954,6 +955,31 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	w.forming[t]++
 	defer func() { w.forming[t]-- }()
 	return w.build(t, path, site, at)
+}
+
+// noteCut counts a reference of t taken at the reach at inside t's own form
+// in progress when it stands for a definition of another form.
+func (w *walker) noteCut(t reflect.Type, at reach) {
+	if w.otherForm(t, at.addressable) {
+		w.misCuts++
+	}
+}
+
+// otherForm reports that t's reference stands for another form than t has
+// where it is addressable as given: t's form depends on that, and the census
+// places t's definition from a reach of the other kind. The census writes no
+// form that is kept, so it never reports one.
+func (w *walker) otherForm(t reflect.Type, addressable bool) bool {
+	if w.census() || !w.formDiffers(t, false) {
+		return false
+	}
+	switch kind, r, ok := w.prev.placement(t); {
+	case kind == fromZero:
+		return !addressable
+	case kind == fromValues && ok:
+		return r.at.addressable != addressable
+	}
+	return false
 }
 
 // placedForm is the form t's component stands for, built apart from the
@@ -1099,7 +1125,7 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	w.mapForming[t]++
 	defer func() { w.mapForming[t]-- }()
-	bare, cut := w.bare, d.mapCut
+	bare, cut, misCuts := w.bare, d.mapCut, w.misCuts
 	w.bare, d.mapCut = false, false
 	own, err := w.build(t, path, nil, at)
 	nested := d.mapCut
@@ -1109,6 +1135,15 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	}
 	if err != nil {
 		return nil, err
+	}
+	if w.misCuts > misCuts {
+		// The form holds a reference that stands for another form than the
+		// one written here, so only a definition of this form describes it.
+		w.misCuts = misCuts
+		if d.node == nil || w.otherForm(t, false) {
+			return nil, nestedMapFormError(t, path)
+		}
+		return w.usualRef(t, d, at, site)
 	}
 	switch {
 	case d.building && nested:

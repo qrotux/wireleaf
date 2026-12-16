@@ -503,3 +503,80 @@ func TestNamedErrors(t *testing.T) {
 		{"preparer that targets the string", types(reflect.TypeFor[acLvPrepField]()), `{"acLvPrep":{"type":"string","enum":["low","high"]},"acLvPrepField":{"type":"object","properties":{"v":{"$ref":"#/components/schemas/acLvPrep"}},"required":["v"]}}`, false},
 	})
 }
+
+// acTP writes text only through a pointer, so acTA's p is a string at a field
+// and an object where acTA is not addressable.
+type acTP struct{ X int }
+
+func (*acTP) MarshalText() ([]byte, error) { return []byte("p"), nil }
+
+type (
+	acTA struct {
+		P acTP            `json:"p"`
+		M map[string]acTB `json:"m"`
+	}
+	acTB struct {
+		A acTA `json:"a"`
+	}
+	// acTArmA and acTArmB write what their templates hold: an interface holds
+	// acTA or acTB by value, where neither is addressable.
+	acTArmA struct {
+		V any `json:"v"`
+	}
+	acTArmB struct {
+		V any `json:"v"`
+	}
+	acTTpl struct {
+		V any `json:"v"`
+	}
+	acTHold struct {
+		A acTA    `json:"a"`
+		K acTArmB `json:"k"`
+		G acTArmA `json:"g"`
+	}
+)
+
+func (acTArmA) JSONSchemaOneOf() []any { return []any{acTTpl{V: acTA{}}} }
+func (acTArmB) JSONSchemaOneOf() []any { return []any{acTTpl{V: acTB{}}} }
+
+// TestTemplateValueBesideFieldWire pins a type with a field reach whose
+// template value, which an interface holds by value, holds a map of another
+// template-held type: the map values inside that template are written where
+// nothing is addressable, so the document must admit an object p there, the
+// template values and the holder alike.
+func TestTemplateValueBesideFieldWire(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[acTP](): true}}
+	root := reflect.TypeFor[acTHold]()
+	marshal := func(v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	// Each template value sits at its arm in a holder whose other arm is nil.
+	atG := func(v string) string { return `{"a":{"p":"p","m":null},"k":{"v":null},"g":` + v + `}` }
+	atK := func(v string) string { return `{"a":{"p":"p","m":null},"k":` + v + `,"g":{"v":null}}` }
+	full := acTA{M: map[string]acTB{"k": {}}}
+	for _, c := range []struct {
+		name, got, wire string
+		doc             func(string) string
+	}{
+		{"template of acTA", marshal(acTArmA{}.JSONSchemaOneOf()[0]), `{"v":{"p":{"X":0},"m":null}}`, atG},
+		{"template of acTB", marshal(acTArmB{}.JSONSchemaOneOf()[0]), `{"v":{"a":{"p":{"X":0},"m":null}}}`, atK},
+		{"acTA with map values", marshal(acTTpl{V: full}), `{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`, atG},
+		{"acTB with map values", marshal(acTTpl{V: acTB{A: full}}), `{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}`, atK},
+		{"holder", marshal(&acTHold{A: full, K: acTArmB{V: acTB{A: full}}, G: acTArmA{V: full}}),
+			`{"a":{"p":"p","m":{"k":{"a":{"p":{"X":0},"m":null}}}},"k":{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}},"g":{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}`,
+			func(v string) string { return v }},
+	} {
+		if c.got != c.wire {
+			t.Errorf("%s wire:\n got  %s\n want %s", c.name, c.got, c.wire)
+		}
+		if err := validateDoc(r, root, []byte(c.doc(c.got))); err != nil {
+			t.Errorf("%s %s: %v", c.name, c.doc(c.got), err)
+		}
+	}
+}

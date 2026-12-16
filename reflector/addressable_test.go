@@ -1226,3 +1226,49 @@ func TestNestedFormBuiltApart(t *testing.T) {
 		}
 	})
 }
+
+// TestTemplateValueBesideFieldReach pins adCA held at a root, where it is
+// addressable, and by value in templates of both adCA and adCB: inside
+// adCA's template the map values of adCB are written where nothing is
+// addressable, so they refer to adCB's component, the form its template
+// gives, never to adCA's string form, in every root order.
+func TestTemplateValueBesideFieldReach(t *testing.T) {
+	limitStack(t)
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true}}
+	for _, c := range []struct {
+		v    any
+		want string
+	}{
+		{adCVAArm{}.JSONSchemaOneOf()[0], `{"v":{"p":{"X":0},"m":null}}`},
+		{adCVValZArm{}.JSONSchemaOneOf()[0], `{"v":{"a":{"p":{"X":0},"m":null}}}`},
+		{adCVTpl{V: adCA{M: map[string]adCB{"k": {}}}}, `{"v":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`},
+	} {
+		if got := jsonOf(t, c.v); got != c.want {
+			t.Errorf("wire:\n got  %s\n want %s", got, c.want)
+		}
+	}
+	ref := func(name string) string { return `{"$ref":"#/components/schemas/` + name + `"}` }
+	nonAddr := `{"p":` + adObjX + `,"m":{"type":["object","null"],"additionalProperties":` + ref("adCB") + `}},"required":["p","m"]}`
+	want := `{` + adCAField + `,"adCB":{"type":"object","properties":{"a":{"type":"object","properties":` + nonAddr + `},"required":["a"]},` +
+		`"adCVAArm":{"oneOf":[{"type":"object","properties":{"v":{"type":["object","null"],"properties":` + nonAddr + `},"required":["v"]}]},` +
+		`"adCVValZArm":{"oneOf":[{"type":"object","properties":{"v":{"anyOf":[` + ref("adCB") + `,{"type":"null","enum":[null]}]}},"required":["v"]}]}}`
+	set := []reflect.Type{reflect.TypeFor[adCA](), reflect.TypeFor[adCVAArm](), reflect.TypeFor[adCVValZArm]()}
+	check := func(t *testing.T) {
+		t.Helper()
+		for _, rs := range permutations(set) {
+			out, err := reflectWith(t, r, rs...)
+			if err != nil {
+				t.Errorf("%v: %v", rs, err)
+				continue
+			}
+			if got := jsonOf(t, out); got != want {
+				t.Errorf("%v:\n got  %s\n want %s", rs, got, want)
+			}
+		}
+	}
+	check(t)
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		check(t)
+	})
+}
