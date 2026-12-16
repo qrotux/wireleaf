@@ -498,3 +498,83 @@ func TestDecoderRefusedValuesAre422(t *testing.T) {
 		}
 	}
 }
+
+// TestMapValueArrayElementsAreNotAddressable pins that an array held at a map
+// value, and an array nested in it, has non-addressable elements: a
+// BodyNullPtrCodec there is not asked for its JSON, so a nil one is null.
+// It sets huma.DefaultArrayNullable, so it is not parallel.
+func TestMapValueArrayElementsAreNotAddressable(t *testing.T) {
+	prev := humav2.DefaultArrayNullable
+	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
+	const codec = `{"items":{"format":"int64","type":"integer"},"type":["array","null"]}`
+	for _, arrayNullable := range []bool{true, false} {
+		humav2.DefaultArrayNullable = arrayNullable
+		t.Run(fmt.Sprintf("DefaultArrayNullable=%v", arrayNullable), func(t *testing.T) {
+			checkBodyNull[map[string][2]BodyNullPtrCodec](t,
+				`{"additionalProperties":{"items":`+codec+`,"maxItems":2,"minItems":2,"type":"array"},"type":["object","null"]}`,
+				"")
+			checkBodyNull[map[string][1][2]BodyNullPtrCodec](t,
+				`{"additionalProperties":{"items":{"items":`+codec+`,"maxItems":2,"minItems":2,"type":"array"},"maxItems":1,"minItems":1,"type":"array"},"type":["object","null"]}`,
+				"")
+		})
+	}
+
+	humav2.DefaultArrayNullable = false
+	if !reflectorMapValueItemsNull[map[string][2]BodyNullPtrCodec](t) {
+		t.Error("map[string][2]BodyNullPtrCodec: the reflector's array element admits no null")
+	}
+
+	_, api := humatest.New(t, NewConfig("t", "1"))
+	registerBody[map[string][2]BodyNullPtrCodec](api, "post-arr", "/arr")
+	registerBody[map[string][1][2]BodyNullPtrCodec](api, "post-arr2", "/arr2")
+	for _, c := range []struct {
+		path string
+		v    any
+		want string
+	}{
+		{"/arr", map[string][2]BodyNullPtrCodec{"a": {}}, `{"a":[null,null]}`},
+		{"/arr2", map[string][1][2]BodyNullPtrCodec{"a": {}}, `{"a":[[null,null]]}`},
+	} {
+		b, err := json.Marshal(c.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != c.want {
+			t.Errorf("encoding/json writes %s, want %s", b, c.want)
+		}
+		if r := api.Post(c.path, strings.NewReader(string(b))); r.Code >= 300 {
+			t.Errorf("POST %s %s = %d: %s", c.path, b, r.Code, r.Body.String())
+		}
+	}
+}
+
+// reflectorMapValueItemsNull is whether the reflector's property for a field
+// of type C admits null in the items of its additionalProperties.
+func reflectorMapValueItemsNull[C any](t *testing.T) bool {
+	t.Helper()
+	ft := reflect.TypeFor[bodyNullField[C]]()
+	acks := map[reflect.Type]bool{reflect.TypeFor[BodyNullPtrCodec](): true}
+	out, err := (&reflector.Reflector{Marshalers: acks}).ReflectComponents([]reflect.Type{ft}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range out[reflector.ComponentName(ft)].Props {
+		if p.Name == "v" {
+			b, err := p.Schema.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var m struct {
+				AdditionalProperties struct {
+					Items any `json:"items"`
+				} `json:"additionalProperties"`
+			}
+			if err := json.Unmarshal(b, &m); err != nil {
+				t.Fatal(err)
+			}
+			return elemAdmitsNull(m.AdditionalProperties.Items)
+		}
+	}
+	t.Fatalf("%v: no property v", ft)
+	return false
+}
