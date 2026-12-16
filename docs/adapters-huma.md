@@ -386,11 +386,24 @@ accepts it (an unmarshal-only codec scalar, `SchemaProvider` or
 `SchemaTransformer` type keeps huma's answer). A pointer-receiver method counts
 only where `encoding/json` can take the value's address, as in the reflector: in
 a slice element, behind a pointer, and in an array element where its array can,
-never in a top-level body or a map value, so a `type PE uint8` with
+never in a top-level response body or a map value, so a `type PE uint8` with
 `(*PE).MarshalText` is `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but
-the integer rule as a body, a map value and the items of a body `[2]PE`; without
-an `UnmarshalText` such a type cannot be sent in a request body where it is a
-string, because `encoding/json` reads only a number into it. A parameter keeps
+the integer rule as a response body, a map value and the items of a response
+body `[2]PE`; without an `UnmarshalText` such a type cannot be sent in a request
+body where it is a string, because `encoding/json` reads only a number into it.
+The request body of an operation `wfhuma.Register` registers is addressable at
+every depth: huma decodes it into an addressable field, and `encoding/json`
+decodes a map value into an addressable temporary. huma's `Registry.Schema`
+call does not say which body it asks for, so `Register` tells the bridge `I`'s
+and `O`'s `Body` types for the duration of the registration: a request
+`Body PE` with `(*PE).UnmarshalText` is `{"type":"string"}` and accepts
+`"eee"`, as do the values of a `Body map[string]PE`, while a response
+`Body PE` is the integer rule. When one type is both the request and the
+response body of an operation and the two forms differ, `Register` panics with
+`adapters/huma: <T> is both the request and the response body of the operation, …`;
+declare one of the two fields as `Body *T`, or give the methods value
+receivers. A request body registered through `humav2.Register` directly is met
+as a response body is (see the parameter tag bullet below). A parameter keeps
 its kind with the integer rule whatever its methods, since huma parses it by
 kind and `encoding/json` never reads it, and an `http.Cookie` parameter is
 `{"type":"string"}`, the cookie value huma parses it from, where huma
@@ -524,8 +537,10 @@ Contracts and gotchas:
   holds a struct by value (see below). An operation registered through
   `humav2.Register` directly is checked only by calling
   `BridgeOf(api.OpenAPI()).CheckParams` on its input type (see
-  [Without a graph](#without-a-graph)), and its response body is not
-  checked. Still applied unchecked: the tags of a parameter of such an
+  [Without a graph](#without-a-graph)), its response body is not
+  checked, and its request body is described as a response body is, not
+  addressable at its top level or in its map values. Still applied
+  unchecked: the tags of a parameter of such an
   operation without that call, of a request or response `Body` field itself,
   of a response header field and of a multipart form field, and the tags huma
   reads that the dialect does not (`doc`, `encoding`, `nullable`,
@@ -642,6 +657,11 @@ loudly:
   map value or an array element held by value, whose write method needs a
   pointer (see the Registry bridge's "`Register` refuses a response struct
   held by value" note).
+- `Register` tells the bridge the `Body` types of `I` and `O` while huma
+  registers the operation, so `I`'s body is described where `encoding/json`
+  reads it, addressable at every depth, and panics when one type is both
+  bodies and the two forms differ (see step 6 of the Registry bridge's
+  resolution order).
 - `Register` reflects each parameter field of `I` (a `path`, `query`,
   `header`, `form` or `cookie` tag, found as huma finds them) through the
   bridge's reflector as a one-field struct, and panics with

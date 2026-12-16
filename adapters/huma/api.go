@@ -313,9 +313,24 @@ func Register[I, O any](a *API, op humav2.Operation, handler func(context.Contex
 				panic(err.Error())
 			}
 			b.checkResponseBody(reflect.TypeFor[O]())
+			// huma's Schema call cannot tell a request body from a response
+			// body, so the registry is told which is which for this operation.
+			b.reqBody, b.respBody = bodyType(reflect.TypeFor[I]()), bodyType(reflect.TypeFor[O]())
+			defer func() { b.reqBody, b.respBody = nil, nil }()
 		}
 	}
 	humav2.Register(a.huma, Op(op, opts...), handler)
+}
+
+// bodyType is the type of t's Body field as huma finds it, or nil.
+func bodyType(t reflect.Type) reflect.Type {
+	if t.Kind() != reflect.Struct {
+		return nil
+	}
+	if f, ok := t.FieldByName("Body"); ok {
+		return f.Type
+	}
+	return nil
 }
 
 // checkResponseBody panics on a struct the Body field of out holds by value,

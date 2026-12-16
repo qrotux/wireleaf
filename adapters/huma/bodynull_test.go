@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/humatest"
 
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/apidoc/crosscheck"
 	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -659,6 +660,117 @@ func TestTopLevelBodyPointerMethod(t *testing.T) {
 		if schema != c.schema || wire != c.wire {
 			t.Errorf("%s body = %s writing %s, want %s writing %s", c.name, schema, wire, c.schema, c.wire)
 		}
+	}
+}
+
+// servedRequest checks body against the request schema the document serves
+// for POST path and returns that schema.
+func servedRequest(t *testing.T, api humatest.TestAPI, path, body string) string {
+	t.Helper()
+	doc := servedDoc(t, api)
+	var node any = doc
+	for _, k := range []string{"paths", path, "post", "requestBody", "content", "application/json", "schema"} {
+		m, ok := node.(map[string]any)
+		if !ok {
+			t.Fatalf("served document has no %q on the way to the %s request schema", k, path)
+		}
+		node = m[k]
+	}
+	schema := schemaJSON(t, node)
+	comps := map[string]apidoc.Schema{}
+	all, _ := doc["components"].(map[string]any)["schemas"].(map[string]any)
+	for n, s := range all {
+		comps[n] = opaque(t, schemaJSON(t, s))
+	}
+	const root = "ServedRequest"
+	comps[root] = opaque(t, schema)
+	val, err := crosscheck.Compile(comps, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := val.Validate([]byte(body)); err != nil {
+		t.Errorf("POST %s schema %s refuses %s: %v", path, schema, body, err)
+	}
+	return schema
+}
+
+// TestRequestBodyPointerMethod pins that Register describes a request body as
+// encoding/json reads it: huma decodes it into an addressable field, so a
+// pointer-receiver method counts at its top level and in its map values, while
+// the same type as a response body, which huma writes from a copy, is its kind.
+func TestRequestBodyPointerMethod(t *testing.T) {
+	a, h := ptrCodecAPI(t, false)
+	var got CodecPE
+	var gotMap map[string]CodecPE
+	Register(a, humav2.Operation{OperationID: "post-e", Method: http.MethodPost, Path: "/e"},
+		func(_ context.Context, in *struct{ Body CodecPE }) (*struct{}, error) {
+			got = in.Body
+			return nil, nil
+		})
+	Register(a, humav2.Operation{OperationID: "post-m", Method: http.MethodPost, Path: "/m"},
+		func(_ context.Context, in *struct{ Body map[string]CodecPE }) (*struct{}, error) {
+			gotMap = in.Body
+			return nil, nil
+		})
+	registerGet(a, "/r", CodecPE(3))
+	// Value receivers read and write the same form, so one type serves both.
+	Register(a, humav2.Operation{OperationID: "post-v", Method: http.MethodPost, Path: "/v"},
+		func(_ context.Context, in *struct{ Body CodecVE }) (*struct{ Body CodecVE }, error) {
+			return &struct{ Body CodecVE }{Body: in.Body}, nil
+		})
+
+	if r := h.Post("/e", strings.NewReader(`"eee"`)); !isSuccess(r.Code) || got != 3 {
+		t.Errorf(`POST /e "eee" = %d, handler saw %d, want 2xx and 3: %s`, r.Code, got, r.Body.String())
+	}
+	if r := h.Post("/e", strings.NewReader(`3`)); r.Code != http.StatusUnprocessableEntity {
+		t.Errorf(`POST /e 3 = %d, want 422: %s`, r.Code, r.Body.String())
+	}
+	if r := h.Post("/m", strings.NewReader(`{"k":"eee"}`)); !isSuccess(r.Code) || gotMap["k"] != 3 {
+		t.Errorf(`POST /m {"k":"eee"} = %d, handler saw %v, want 2xx and k: 3: %s`, r.Code, gotMap, r.Body.String())
+	}
+	if r := h.Post("/v", strings.NewReader(`"ee"`)); !isSuccess(r.Code) || r.Body.String() != `"ee"` {
+		t.Errorf(`POST /v "ee" = %d writing %s, want 2xx writing "ee"`, r.Code, r.Body.String())
+	}
+	if s := servedRequest(t, h, "/e", `"eee"`); s != `{"type":"string"}` {
+		t.Errorf("CodecPE request body = %s, want the text string", s)
+	}
+	if s := servedRequest(t, h, "/m", `{"k":"eee"}`); s != `{"additionalProperties":{"type":"string"},"type":["object","null"]}` {
+		t.Errorf("map[string]CodecPE request body = %s, want text values", s)
+	}
+	if schema, wire := servedWire(t, h, "/r"); schema != uint8Rule || wire != `3` {
+		t.Errorf("CodecPE response body = %s writing %s, want %s writing 3", schema, wire, uint8Rule)
+	}
+}
+
+// TestSharedBodyPointerMethodPanics pins that Register refuses one type as
+// both the request and the response body when encoding/json reads the one and
+// writes the other in different forms, and that the request body rule ends
+// with the registration, panicking or not: a body registered through
+// humav2.Register afterwards keeps the non-addressable rule.
+func TestSharedBodyPointerMethodPanics(t *testing.T) {
+	a, h := ptrCodecAPI(t, false)
+	assertPanicsWith(t, "adapters/huma: huma.CodecPE is both the request and the response body", func() {
+		Register(a, humav2.Operation{OperationID: "post-b", Method: http.MethodPost, Path: "/b"},
+			func(_ context.Context, in *struct{ Body CodecPE }) (*struct{ Body CodecPE }, error) {
+				return &struct{ Body CodecPE }{Body: in.Body}, nil
+			})
+	})
+	assertPanicsWith(t, "declare one of the two fields as Body *CodecPE, or give the methods value receivers", func() {
+		Register(a, humav2.Operation{OperationID: "post-b2", Method: http.MethodPost, Path: "/b2"},
+			func(_ context.Context, in *struct{ Body CodecPE }) (*struct{ Body CodecPE }, error) {
+				return &struct{ Body CodecPE }{Body: in.Body}, nil
+			})
+	})
+	assertPanicsWith(t, "declare one of the two fields as Body *map[string]huma.CodecPE", func() {
+		Register(a, humav2.Operation{OperationID: "post-bm", Method: http.MethodPost, Path: "/bm"},
+			func(_ context.Context, in *struct{ Body map[string]CodecPE }) (*struct{ Body map[string]CodecPE }, error) {
+				return &struct{ Body map[string]CodecPE }{Body: in.Body}, nil
+			})
+	})
+	humav2.Register(h, humav2.Operation{OperationID: "post-d", Method: http.MethodPost, Path: "/d"},
+		func(context.Context, *struct{ Body CodecPE }) (*struct{}, error) { return nil, nil })
+	if s := servedRequest(t, h, "/d", `3`); s != uint8Rule {
+		t.Errorf("CodecPE request body through humav2.Register = %s, want %s", s, uint8Rule)
 	}
 }
 
