@@ -861,9 +861,9 @@ func TestRootOrderOfLocalTypes(t *testing.T) {
 }
 
 type (
-	// adSEItem's map-value form holds adSEOwner's, whose items field holds
-	// adSEItem as an addressable slice element: two forms of adSEItem, an
-	// object p in map values and a string p in the slice.
+	// adSEItem's map-value form holds adSEOwner's, whose field s, of type
+	// adSEItems, holds adSEItem as an addressable slice element: two forms of
+	// adSEItem, an object p in map values and a string p in the slice.
 	adSEItem struct {
 		P adP                  `json:"p"`
 		Y map[string]adSEOwner `json:"y"`
@@ -881,11 +881,10 @@ type (
 func (*adSEItems) MarshalText() ([]byte, error) { return []byte("s"), nil }
 
 // TestNestedFormMetInsideItsOwnDefinition pins the nested map value error in
-// every root order, also when the census meets adSEOwner's map-value form only
-// inside adSEOwner's own definition: the slice element reach of adSEItem
-// inside that form gives adSEItem a component of another form than its
-// map-value one, which holds itself again. The error a walk meets first
-// depends on the order the roots are walked in.
+// every root order, also when adSEOwner's map-value form, which holds
+// adSEItem's slice element reach, is met only inside adSEOwner's own
+// definition. Which of the two errors a walk meets first depends on the order
+// the roots are walked in.
 func TestNestedFormMetInsideItsOwnDefinition(t *testing.T) {
 	limitStack(t)
 	wire, err := json.Marshal(adSEHolder{V: map[string]adSEItem{"a": {Y: map[string]adSEOwner{"b": {S: adSEItems{{}}}}}}})
