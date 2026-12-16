@@ -93,8 +93,9 @@ func (r *Reflector) policy() apidoc.NullabilityPolicy {
 // Callers that require a named component must therefore name the type.
 //
 // The result is independent of the order of types: the roots are walked
-// sorted by package path and type spelling, and when several fail, the error
-// returned is the first in that sorted order.
+// sorted by package path, type spelling, then fields and method names, and
+// when several fail, the error returned is the first in that sorted order.
+// Roots alike in all of these keep the caller's order.
 func (r *Reflector) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	return r.walkComponents(types, overrides)
 }

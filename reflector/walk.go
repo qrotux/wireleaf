@@ -168,8 +168,12 @@ func (w *walker) reset() {
 func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
 	// The roots are walked in one order whatever the caller's, since which
 	// reach builds a form first can decide the result.
+	keys := make(map[reflect.Type]string, len(types))
+	for _, t := range types {
+		keys[t] = rootKey(t)
+	}
 	types = slices.Clone(types)
-	slices.SortStableFunc(types, func(a, b reflect.Type) int { return cmp.Compare(rootKey(a), rootKey(b)) })
+	slices.SortStableFunc(types, func(a, b reflect.Type) int { return cmp.Compare(keys[a], keys[b]) })
 	subs, err := r.substitutes()
 	if err != nil {
 		return nil, err
@@ -219,12 +223,28 @@ func (r *Reflector) walkComponents(types []reflect.Type, overrides map[reflect.T
 	}
 }
 
-// rootKey orders the roots: by package path, then by the type's spelling.
+// rootKey orders the roots: by package path, then by the type's spelling,
+// then, for types declared inside different functions, which share both, by
+// their fields and method names. Types that share all of these keep the
+// caller's order.
 func rootKey(t reflect.Type) string {
 	if t == nil {
 		return ""
 	}
-	return apidoc.DerefType(t).PkgPath() + " " + t.String()
+	d := apidoc.DerefType(t)
+	var b strings.Builder
+	b.WriteString(d.PkgPath() + " " + t.String())
+	if d.Kind() == reflect.Struct {
+		for i := range d.NumField() {
+			f := d.Field(i)
+			fmt.Fprintf(&b, " %s %s %q %t", f.Name, f.Type, f.Tag, f.Anonymous)
+		}
+	}
+	p := reflect.PointerTo(d)
+	for i := range p.NumMethod() {
+		b.WriteString(" " + p.Method(i).Name)
+	}
+	return b.String()
 }
 
 // run walks the roots once. final reports an error of the walk itself, which

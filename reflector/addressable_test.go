@@ -817,3 +817,44 @@ func TestInlineTypeOnMapFormCycle(t *testing.T) {
 		`"f4":{"type":"array","minItems":1,"maxItems":1,"items":{"type":"object","properties":{"f3":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adICT3"}}},"required":["f3"]}}},"required":["f0","f4"]}},`+
 		`"f3":{"type":["array","null"],"items":{"$ref":"#/components/schemas/adICT3"}}},"required":["f2","f3"]}`)
 }
+
+func adLocalA() reflect.Type {
+	type adLocal struct {
+		A int `json:"a"`
+	}
+	return reflect.TypeFor[adLocal]()
+}
+
+func adLocalB() reflect.Type {
+	type adLocal struct {
+		B string `json:"b"`
+	}
+	return reflect.TypeFor[adLocal]()
+}
+
+// TestRootOrderOfLocalTypes pins that two types declared inside different
+// functions with one name and package, which print the same, still get
+// distinct root keys, so the walk orders them the same whatever the caller's
+// order; with overrides naming them apart, the document is the same too.
+func TestRootOrderOfLocalTypes(t *testing.T) {
+	a, b := adLocalA(), adLocalB()
+	if a.String() != b.String() || a.PkgPath() != b.PkgPath() {
+		t.Fatalf("%v and %v differ in spelling or package", a, b)
+	}
+	if reflector.RootKey(a) == reflector.RootKey(b) {
+		t.Errorf("RootKey(%v) == RootKey(%v): %q", a, b, reflector.RootKey(a))
+	}
+	overrides := map[reflect.Type]string{a: "adLocalA", b: "adLocalB"}
+	var first string
+	for _, rs := range permutations([]reflect.Type{a, b}) {
+		out, err := (&reflector.Reflector{}).ReflectComponents(rs, overrides)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonOf(t, out); first == "" {
+			first = got
+		} else if got != first {
+			t.Errorf("%v:\n got  %s\n want %s", rs, got, first)
+		}
+	}
+}

@@ -7,6 +7,7 @@ var (
 	SanitiseGenericName   = sanitiseGenericName
 	UUIDStringType        = uuidStringType
 	DateStringType        = dateStringType
+	RootKey               = rootKey
 )
 
 // DialectKeys lists the scalar keys of the walker's tag dialect, in order.
