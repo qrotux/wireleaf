@@ -472,7 +472,10 @@ Contracts and gotchas:
   reflector's answer is ambiguous, the component gets no owner and is served
   opaque. A same-named type the reflector never reaches, held only by a type
   that declares its schema or is written through its text or JSON codec,
-  is not its owner, even when it fails reflected alone.
+  is not its owner, even when it fails reflected alone. Behind a text or JSON
+  codec holder, though, such a type that defines the same schema alone makes
+  the answer ambiguous, so the component is served opaque; behind a type that
+  declares its schema it is never considered.
 - **A reached struct named like a bound component panics.** When the set binds a
   name to one type and a body reaches any other struct that the reflector defines
   as a component under that name (its `reflector.ComponentName`, the
@@ -678,9 +681,9 @@ loudly:
   to an object, …; put it on the elements with additionalProperties.minimum`
   for a `map[string]int` parameter. Element keyword tags (`items.*`,
   `additionalProperties.*`) are not applied to parameters: huma does not
-  read them and the bridge does not forward them (it puts an array
-  parameter's plain scalar tags on its items itself). For a parameter the
-  fix is to drop the tag.
+  read them and the bridge does not forward them. huma puts an array
+  parameter's plain scalar tags on its items, which the check reads as
+  `items.` tags. For a parameter the fix is to drop the tag.
 
 `New` does the emission itself: `apidoc.EmitComponents(&reflector.Reflector{},
 g.Roots())` collects the reachable set from the roots and its fragments are
