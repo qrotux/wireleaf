@@ -3,11 +3,13 @@ package compat
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
 	"reflect"
 	"runtime/debug"
 	"strings"
 	"testing"
 
+	oracle "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/swaggest/jsonschema-go"
 
 	"github.com/qrotux/wireleaf/reflector"
@@ -367,6 +369,10 @@ type (
 		P *FmtNode           `json:"p"`
 		M map[string]FmtNode `json:"m"`
 	}
+	acFmtPtrMapPtr struct {
+		P *FmtNode            `json:"p"`
+		M map[string]*FmtNode `json:"m"`
+	}
 	acFmtSliceMap struct {
 		S []FmtNode          `json:"s"`
 		M map[string]FmtNode `json:"m"`
@@ -394,7 +400,8 @@ func (acFmtArm) JSONSchemaOneOf() []any { return []any{FmtNode{}} }
 // wherever it is addressable, its recursive object inside map values. Met in
 // one of the two forms it has a document the wire validates against; met in
 // both, the map values nested in the object would refer to the string
-// component, so the walk refuses the shape.
+// component, so the walk refuses the shape, and holding it through a pointer
+// inside map values gives a document.
 func TestFmtNodeWire(t *testing.T) {
 	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
 	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[FmtNode](): true}}
@@ -428,6 +435,9 @@ func TestFmtNodeWire(t *testing.T) {
 			&acFmtSlice{S: []FmtNode{{Kids: kids}}}, `{"s":["node"]}`},
 		{reflect.TypeFor[acFmtMapPtr](), `{` + asString + `,` + holder("acFmtMapPtr", "m", `{"type":["object","null"],"additionalProperties":`+nullRef+`}`) + `}`,
 			&acFmtMapPtr{M: map[string]*FmtNode{"a": {Kids: kids}, "z": nil}}, `{"m":{"a":"node","z":null}}`},
+		{reflect.TypeFor[acFmtPtrMapPtr](), `{` + asString + `,"acFmtPtrMapPtr":{"type":"object","properties":{"p":` + nullRef +
+			`,"m":{"type":["object","null"],"additionalProperties":` + nullRef + `}},"required":["p","m"]}}`,
+			&acFmtPtrMapPtr{P: &FmtNode{Kids: kids}, M: map[string]*FmtNode{"a": {Kids: kids}, "z": nil}}, `{"p":"node","m":{"a":"node","z":null}}`},
 	}
 	var cases []acCase
 	for _, d := range docs {
@@ -578,6 +588,198 @@ func TestTemplateValueBesideFieldWire(t *testing.T) {
 		if err := validateDoc(r, root, []byte(c.doc(c.got))); err != nil {
 			t.Errorf("%s %s: %v", c.name, c.doc(c.got), err)
 		}
+	}
+}
+
+type (
+	// acAcct holds a big.Int by value and itself through pointers inside map
+	// values, so its pointer MarshalJSON writes the integer at every reach.
+	acAcct struct {
+		Bal big.Int            `json:"bal"`
+		Sub map[string]*acAcct `json:"sub"`
+	}
+	acAcctHold struct {
+		A acAcct `json:"a"`
+	}
+	// acSEOwner's s writes acSEItem as a slice element when acSEOwner is not
+	// addressable; the acSE types hold acSEOwner through a pointer inside map
+	// values, the acSI types acSIItem.
+	acSEItem struct {
+		P acTP                  `json:"p"`
+		Y map[string]*acSEOwner `json:"y"`
+	}
+	acSEOwner struct {
+		M map[string]acSEItem `json:"m"`
+		S acSEItems           `json:"s"`
+	}
+	acSEItems  []acSEItem
+	acSEHolder struct {
+		V map[string]acSEItem `json:"v"`
+	}
+	acSIItem struct {
+		P acTP                 `json:"p"`
+		Y map[string]acSIOwner `json:"y"`
+	}
+	acSIOwner struct {
+		M map[string]*acSIItem `json:"m"`
+		S acSIItems            `json:"s"`
+	}
+	acSIItems  []acSIItem
+	acSIHolder struct {
+		V map[string]*acSIItem `json:"v"`
+	}
+	// acTMHold and acTMField hold acTA through a pointer inside map values,
+	// beside a template value of acTB, which an interface holds by value.
+	acTMArm struct {
+		V any `json:"v"`
+	}
+	acTMHold struct {
+		M   map[string]*acTA `json:"m"`
+		Arm acTMArm          `json:"arm"`
+	}
+	acTMField struct {
+		M   map[string]*acTA `json:"m"`
+		Arm acTArmB          `json:"arm"`
+		F   acTA             `json:"f"`
+	}
+	// acHNS writes text through a pointer only. acGM is met by value only in
+	// its template, whose x holds acGM through a pointer, and through
+	// pointers inside map values.
+	acHNS []int
+	acGM  struct {
+		C    acHNS            `json:"c"`
+		X    any              `json:"x"`
+		Kids map[string]*acGM `json:"kids"`
+	}
+	acGArm struct {
+		V any `json:"v"`
+	}
+	acGU struct {
+		P acTP             `json:"p"`
+		N map[string]*acGM `json:"n"`
+		M map[string]acGU  `json:"m"`
+	}
+	acGBoth struct {
+		U map[string]acGU `json:"u"`
+		A acGArm          `json:"a"`
+	}
+	// acNNT is acNN under a type of its own for the template value, so each
+	// type is met where it is not addressable in one way only.
+	acNN struct {
+		C acHNS `json:"c" minItems:"1"`
+	}
+	acNNT   acNN
+	acNNArm struct {
+		V any `json:"v"`
+	}
+	acNNHold struct {
+		M   map[string]acNN `json:"m"`
+		Arm acNNArm         `json:"arm"`
+	}
+)
+
+func (*acSEItems) MarshalText() ([]byte, error) { return []byte("s"), nil }
+func (*acSIItems) MarshalText() ([]byte, error) { return []byte("s"), nil }
+func (*acHNS) MarshalText() ([]byte, error)     { return []byte("h"), nil }
+func (acTMArm) JSONSchemaOneOf() []any {
+	return []any{acTTpl{V: acTB{A: acTA{M: map[string]acTB{"k": {}}}}}}
+}
+func (acGArm) JSONSchemaOneOf() []any  { return []any{acTTpl{V: acGM{X: &acGM{}}}} }
+func (acNNArm) JSONSchemaOneOf() []any { return []any{acTTpl{V: acNNT{}}} }
+
+// TestNestedFormFixWire pins the fix docs/reflector.md names for each shape
+// the walk refuses with one component per type: each fixed root set is a
+// document, the same in both root orders, that admits what encoding/json
+// writes for a populated value of each root.
+func TestNestedFormFixWire(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(64 << 20))
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[acTP](): true, reflect.TypeFor[acHNS](): true, reflect.TypeFor[big.Int](): true,
+		reflect.TypeFor[acSEItems](): true, reflect.TypeFor[acSIItems](): true,
+	}}
+	acct := acAcct{Bal: *big.NewInt(5), Sub: map[string]*acAcct{"x": {Bal: *big.NewInt(7), Sub: map[string]*acAcct{"y": nil}}}}
+	ta := acTA{M: map[string]acTB{"k": {}}}
+	marshal := func(v any) string {
+		t.Helper()
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	type value struct {
+		v    any
+		wire string
+	}
+	for _, c := range []struct {
+		name   string
+		roots  []reflect.Type
+		values []value
+	}{
+		{"big.Int by value", types(reflect.TypeFor[acAcctHold](), reflect.TypeFor[acAcct]()), []value{
+			{&acAcctHold{A: acct}, `{"a":{"bal":5,"sub":{"x":{"bal":7,"sub":{"y":null}}}}}`},
+			{&acct, `{"bal":5,"sub":{"x":{"bal":7,"sub":{"y":null}}}}`},
+		}},
+		{"named slice, owner through a pointer", types(reflect.TypeFor[acSEHolder](), reflect.TypeFor[acSEOwner]()), []value{
+			{&acSEHolder{V: map[string]acSEItem{"a": {Y: map[string]*acSEOwner{"b": {M: map[string]acSEItem{"c": {}}, S: acSEItems{{}}}}}}},
+				`{"v":{"a":{"p":{"X":0},"y":{"b":{"m":{"c":{"p":{"X":0},"y":null}},"s":"s"}}}}}`},
+			{&acSEOwner{M: map[string]acSEItem{"c": {}}, S: acSEItems{{}}}, `{"m":{"c":{"p":{"X":0},"y":null}},"s":"s"}`},
+		}},
+		{"named slice, element through a pointer", types(reflect.TypeFor[acSIHolder](), reflect.TypeFor[acSIOwner]()), []value{
+			{&acSIHolder{V: map[string]*acSIItem{"a": {Y: map[string]acSIOwner{"b": {M: map[string]*acSIItem{"c": {}}, S: acSIItems{{}}}}}}},
+				`{"v":{"a":{"p":"p","y":{"b":{"m":{"c":{"p":"p","y":null}},"s":[{"p":"p","y":null}]}}}}}`},
+			{&acSIOwner{M: map[string]*acSIItem{"c": {}}, S: acSIItems{{}}}, `{"m":{"c":{"p":"p","y":null}},"s":"s"}`},
+		}},
+		{"template value beside map values and a root", types(reflect.TypeFor[acTMHold](), reflect.TypeFor[acTA]()), []value{
+			{&acTMHold{M: map[string]*acTA{"k": &ta}, Arm: acTMArm{V: acTB{A: ta}}},
+				`{"m":{"k":{"p":"p","m":{"k":{"a":{"p":{"X":0},"m":null}}}}},"arm":{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}}}`},
+			{&ta, `{"p":"p","m":{"k":{"a":{"p":{"X":0},"m":null}}}}`},
+		}},
+		{"template value beside map values and a field", types(reflect.TypeFor[acTMField]()), []value{
+			{&acTMField{M: map[string]*acTA{"k": &ta}, Arm: acTArmB{V: acTB{A: ta}}, F: ta},
+				`{"m":{"k":{"p":"p","m":{"k":{"a":{"p":{"X":0},"m":null}}}}},"arm":{"v":{"a":{"p":{"X":0},"m":{"k":{"a":{"p":{"X":0},"m":null}}}}}},"f":{"p":"p","m":{"k":{"a":{"p":{"X":0},"m":null}}}}}`},
+		}},
+		{"template value holding itself beside map values", types(reflect.TypeFor[acGBoth]()), []value{
+			{&acGBoth{
+				U: map[string]acGU{"u": {N: map[string]*acGM{"n": {C: acHNS{1}, X: 1, Kids: map[string]*acGM{"k": {}}}}, M: map[string]acGU{"m": {}}}},
+				A: acGArm{V: acGM{C: acHNS{1}, X: &acGM{}}},
+			}, `{"u":{"u":{"p":{"X":0},"n":{"n":{"c":"h","x":1,"kids":{"k":{"c":"h","x":null,"kids":null}}}},"m":{"m":{"p":{"X":0},"n":null,"m":null}}}},` +
+				`"a":{"v":{"c":[1],"x":{"c":"h","x":null,"kids":null},"kids":null}}}`},
+		}},
+		{"tag in a template value of its own type", types(reflect.TypeFor[acNNHold]()), []value{
+			{&acNNHold{M: map[string]acNN{"a": {C: acHNS{1}}}, Arm: acNNArm{V: acNNT{C: acHNS{1}}}}, `{"m":{"a":{"c":[1]}},"arm":{"v":{"c":[1]}}}`},
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			out, err := r.ReflectComponents(c.roots, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rev, err := r.ReflectComponents(reversed(c.roots), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a, b := marshal(out), marshal(rev); a != b {
+				t.Errorf("reversed roots:\n got  %s\n want %s", b, a)
+			}
+			for _, v := range c.values {
+				wire := marshal(v.v)
+				if wire != v.wire {
+					t.Errorf("%T wire:\n got  %s\n want %s", v.v, wire, v.wire)
+				}
+				sch, err := componentsValidator(out, reflect.TypeOf(v.v).Elem())
+				if err != nil {
+					t.Fatal(err)
+				}
+				doc, err := oracle.UnmarshalJSON(strings.NewReader(wire))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := sch.Validate(doc); err != nil {
+					t.Errorf("%s: %v", wire, err)
+				}
+			}
+		})
 	}
 }
 

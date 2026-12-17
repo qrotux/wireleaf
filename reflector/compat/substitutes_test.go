@@ -209,6 +209,12 @@ func tableValidator(r *reflector.Reflector, root reflect.Type) (*jsonschema.Sche
 	if err != nil {
 		return nil, err
 	}
+	return componentsValidator(out, root)
+}
+
+// componentsValidator validates documents against root's component among
+// the components out, formats asserted.
+func componentsValidator(out map[string]*apidoc.IRNode, root reflect.Type) (*jsonschema.Schema, error) {
 	defs := map[string]any{}
 	for name, n := range out {
 		b, err := json.Marshal(n)

@@ -3,6 +3,7 @@ package reflector_test
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
 	"reflect"
 	"strings"
 	"testing"
@@ -2077,4 +2078,79 @@ func TestPlacementFailureInsideAnotherDefinition(t *testing.T) {
 			check(t)
 		})
 	}
+}
+
+type (
+	// adBAcct holds a big.Int by value, whose pointer MarshalJSON writes the
+	// integer where adBAcct is addressable and is hidden inside sub's map
+	// values, which write bal as its fields and hold adBAcct again.
+	adBAcct struct {
+		Bal big.Int            `json:"bal"`
+		Sub map[string]adBAcct `json:"sub"`
+	}
+	adBHold struct {
+		A adBAcct `json:"a"`
+	}
+	// adCFHold holds adCA at a field beside map values of adCA and a template
+	// value of adCB, which an interface holds by value.
+	adCFHold struct {
+		M   map[string]adCA `json:"m"`
+		Arm adCVValZArm     `json:"arm"`
+		F   adCA            `json:"f"`
+	}
+	// adTagMixHold holds adTagIn by value in a template and in map values,
+	// both of which write c as the array minItems fits.
+	adTagMixHold struct {
+		M map[string]adTagIn `json:"m"`
+		A adTagInArm         `json:"a"`
+	}
+)
+
+// TestRefusedFormsInEveryOrder pins shapes the walk refuses although
+// encoding/json writes them: a type whose map-value form holds itself beside
+// an addressable reach, or a template value, of another form, and a tag
+// judged against the definition of a struct no reach writes addressably. The
+// error is the same in every root order, in both sort modes.
+func TestRefusedFormsInEveryOrder(t *testing.T) {
+	limitStack(t)
+	wire, err := json.Marshal(&adBHold{A: adBAcct{Bal: *big.NewInt(5), Sub: map[string]adBAcct{"x": {Bal: *big.NewInt(7)}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"a":{"bal":5,"sub":{"x":{"bal":{},"sub":null}}}}`; string(wire) != want {
+		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
+	}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true, reflect.TypeFor[adHNS](): true}}
+	acct, hold := reflect.TypeFor[adBAcct](), reflect.TypeFor[adBHold]()
+	ca := reflect.TypeFor[adCA]()
+	acctWant := nestedMapFormWant("adBAcct.sub.additionalProperties", "reflector_test.adBAcct", "adBAcct")
+	tagWant := "reflector: adTagIn.c: tag minItems does not apply to a string, the JSON type the field is written as"
+	sets := []struct {
+		set  []reflect.Type
+		want string
+	}{
+		{roots(hold), acctWant},
+		{roots(acct), acctWant},
+		{roots(hold, acct), acctWant},
+		{roots(reflect.TypeFor[adCVValHold](), ca), nestedMapFormWant("adCVValHold.m.additionalProperties", "reflector_test.adCA", "adCA")},
+		{roots(reflect.TypeFor[adCVValZHold](), ca), nestedMapFormWant("adCVValZHold.m.additionalProperties", "reflector_test.adCA", "adCA")},
+		{roots(reflect.TypeFor[adCFHold]()), nestedMapFormWant("adCFHold.m.additionalProperties", "reflector_test.adCA", "adCA")},
+		{roots(reflect.TypeFor[adTagMixHold]()), tagWant},
+		{roots(reflect.TypeFor[adTagHolder](), reflect.TypeFor[adTagInHold]()), tagWant},
+	}
+	check := func(t *testing.T) {
+		t.Helper()
+		for _, s := range sets {
+			for _, rs := range permutations(s.set) {
+				if _, err := reflectWith(t, r, rs...); err == nil || err.Error() != s.want {
+					t.Errorf("%v:\n got  %v\n want %s", rs, err, s.want)
+				}
+			}
+		}
+	}
+	check(t)
+	t.Run("caller order", func(t *testing.T) {
+		reflector.DisableRootSort(t)
+		check(t)
+	})
 }
