@@ -886,7 +886,8 @@ func (*adSEItems) MarshalText() ([]byte, error) { return []byte("s"), nil }
 // every root order, also when adSEOwner's map-value form, which holds
 // adSEItem's slice element reach, is met only inside adSEOwner's own
 // definition. Which of the two errors a walk meets first depends on the order
-// the roots are walked in.
+// the roots are walked in. The holder alone, where adSEOwner has no
+// addressable reach, is a document.
 func TestNestedFormMetInsideItsOwnDefinition(t *testing.T) {
 	limitStack(t)
 	wire, err := json.Marshal(adSEHolder{V: map[string]adSEItem{"a": {Y: map[string]adSEOwner{"b": {S: adSEItems{{}}}}}}})
@@ -919,6 +920,15 @@ func TestNestedFormMetInsideItsOwnDefinition(t *testing.T) {
 			check(t, roots, want)
 		}
 	})
+	itemMap := `{"type":"object","properties":{"p":` + adObjX + `,"y":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adSEOwner"}}},"required":["p","y"]}`
+	alone := `{"adSEHolder":{"type":"object","properties":{"v":{"type":["object","null"],"additionalProperties":` + itemMap + `}},"required":["v"]},` +
+		`"adSEItem":{"type":"object","properties":{"p":{"type":"string"},"y":{"type":["object","null"],"additionalProperties":{"$ref":"#/components/schemas/adSEOwner"}}},"required":["p","y"]},` +
+		`"adSEItems":{"type":"array","items":{"$ref":"#/components/schemas/adSEItem"}},` +
+		`"adSEOwner":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` + itemMap + `},` +
+		`"s":{"anyOf":[{"$ref":"#/components/schemas/adSEItems"},{"type":"null","enum":[null]}]}},"required":["m","s"]}}`
+	if got := walkJSON(t, r, holder); got != alone {
+		t.Errorf("holder alone:\n got  %s\n want %s", got, alone)
+	}
 }
 
 type (
@@ -2120,7 +2130,9 @@ func TestRefusedFormsInEveryOrder(t *testing.T) {
 	if want := `{"a":{"bal":5,"sub":{"x":{"bal":{},"sub":null}}}}`; string(wire) != want {
 		t.Fatalf("wire:\n got  %s\n want %s", wire, want)
 	}
-	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[adP](): true, reflect.TypeFor[adHNS](): true}}
+	r := &reflector.Reflector{Marshalers: map[reflect.Type]bool{
+		reflect.TypeFor[adP](): true, reflect.TypeFor[adHNS](): true, reflect.TypeFor[big.Int](): true,
+	}}
 	acct, hold := reflect.TypeFor[adBAcct](), reflect.TypeFor[adBHold]()
 	ca := reflect.TypeFor[adCA]()
 	acctWant := nestedMapFormWant("adBAcct.sub.additionalProperties", "reflector_test.adBAcct", "adBAcct")
