@@ -482,7 +482,9 @@ func postAs[B any](t *testing.T, path, body string) (string, bool) {
 // and a response: a big.Int, whose MarshalJSON writes a number wherever the
 // value is addressable, is the reflector's integer, a url.URL its fields
 // component, a netip.Addr the plain string its MarshalText writes, "" for the
-// zero value, and a time.Time keeps huma's date-time string. A by-value big.Int
+// zero value, a time.Time keeps huma's date-time string, and a struct with
+// read methods only is its Go-shape component in a response and the string
+// UnmarshalText reads in a request. A by-value big.Int
 // as a response body, map value or array element is refused (see
 // TestStructOnHumaPathRefusals), so those rows are requests only.
 func TestStructOnHumaPathAsWritten(t *testing.T) {
@@ -548,6 +550,14 @@ func TestStructOnHumaPathAsWritten(t *testing.T) {
 			}
 		})
 	}
+	t.Run("read methods only", func(t *testing.T) {
+		if schema, wire := getCodecContainer(t, "/r", StructReadText{X: 1}); schema != `{"$ref":"#/components/schemas/StructReadText"}` || wire != `{"X":1}` {
+			t.Errorf("response schema %s writing %s, want the Go-shape component writing {\"X\":1}", schema, wire)
+		}
+		if schema, got := postCodecContainer[StructReadText](t, "/w", `"abc"`); schema != `{"type":"string"}` || got.X != 3 {
+			t.Errorf("request schema %s reading %+v, want the string UnmarshalText reads", schema, got)
+		}
+	})
 }
 
 // TestStructOnHumaPathComponentValidates pins that the components a url.URL
@@ -709,8 +719,16 @@ func TestStructOnHumaPathNameClash(t *testing.T) {
 	assertPanicsExactly(t, `adapters/huma: url.URL reaches url.Userinfo, whose component name is "Userinfo", `+
 		"a name the component set binds to another type; "+eitherClashFix("url.Userinfo", "huma.Userinfo"),
 		func() { stdBody(a, "/s") })
-
 	a, h := codecContainerAPI(t)
+	type AppUserinfo Userinfo
+	Register(a, humav2.Operation{OperationID: "post-u", Method: http.MethodPost, Path: "/u"},
+		func(context.Context, *struct{ Body AppUserinfo }) (*struct{}, error) { return nil, nil })
+	stdBody(a, "/s")
+	if got := BridgeOf(h.OpenAPI()).TypeFromRef(apidoc.RefPrefix + "Userinfo"); got != reflect.TypeFor[url.Userinfo]() {
+		t.Errorf("Userinfo beside a renamed application type is owned by %v, want url.Userinfo", got)
+	}
+
+	a, h = codecContainerAPI(t)
 	type AppURL URL
 	Register(a, humav2.Operation{OperationID: "post-a", Method: http.MethodPost, Path: "/a"},
 		func(context.Context, *struct{ Body AppURL }) (*struct{}, error) { return nil, nil })
@@ -799,6 +817,15 @@ func TestStructOnHumaPathTopClashWithoutSoloReflection(t *testing.T) {
 		})
 }
 
+// StructReadText is read only through UnmarshalText: encoding/json writes its
+// fields.
+type StructReadText struct{ X int }
+
+func (r *StructReadText) UnmarshalText(b []byte) error {
+	r.X = len(b)
+	return nil
+}
+
 // AppURLCopy has url.URL's fields, so the reflector defines it as url.URL.
 type AppURLCopy url.URL
 
@@ -840,5 +867,37 @@ func TestStructOnHumaPathResponseHeader(t *testing.T) {
 	}
 	if r := h.Get("/h"); !isSuccess(r.Code) || r.Header().Get("X-U") != "https://example.com/x" {
 		t.Errorf("GET /h = %d with X-U %q", r.Code, r.Header().Get("X-U"))
+	}
+}
+
+// TestStructOnHumaPathFormField pins that a struct asked for as a multipart
+// form field of an operation Register registers keeps huma's answer, since
+// huma parses the field from its text value, while a field tagged
+// contentType "application/json", which huma reads with encoding/json, gets
+// the body rule.
+func TestStructOnHumaPathFormField(t *testing.T) {
+	type form struct {
+		U url.URL `form:"u"`
+		J url.URL `form:"j" contentType:"application/json"`
+	}
+	a, h := codecContainerAPI(t)
+	var got form
+	Register(a, humav2.Operation{OperationID: "post-f", Method: http.MethodPost, Path: "/f"},
+		func(_ context.Context, in *struct {
+			RawBody humav2.MultipartFormFiles[form]
+		}) (*struct{}, error) {
+			got = *in.RawBody.Data()
+			return nil, nil
+		})
+	props := docSchema(t, h, "paths", "/f", "post", "requestBody", "content", "multipart/form-data", "schema", "properties")
+	if want := `{"j":{"$ref":"#/components/schemas/URL"},"u":{"format":"uri","type":"string"}}`; props != want {
+		t.Errorf("form properties = %s, want %s", props, want)
+	}
+	const wire = `{"Scheme":"https","Opaque":"","User":null,"Host":"example.com","Path":"/j","Fragment":"","RawQuery":"","RawPath":"","RawFragment":"","ForceQuery":false,"OmitHost":false}`
+	body := "--B\r\nContent-Disposition: form-data; name=\"u\"\r\n\r\nhttps://example.com/u\r\n" +
+		"--B\r\nContent-Disposition: form-data; name=\"j\"\r\n\r\n" + wire + "\r\n--B--\r\n"
+	r := h.Post("/f", "Content-Type: multipart/form-data; boundary=B", strings.NewReader(body))
+	if !isSuccess(r.Code) || got.U.String() != "https://example.com/u" || got.J.String() != "https://example.com/j" {
+		t.Errorf("POST /f = %d, handler saw u %q and j %q: %s", r.Code, got.U.String(), got.J.String(), r.Body.String())
 	}
 }

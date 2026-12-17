@@ -30,8 +30,8 @@ package huma
 // substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
 // kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
 // codec type keeps huma's answer, except where kindOverText says encoding/json
-// reads or writes its kind, and so does a struct asked for as a response
-// header under Register, which huma writes through its own formatting.
+// reads or writes its kind, and so does a struct asked for under Register as
+// a response header or a text form field, which huma formats itself.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -130,12 +130,12 @@ type Registry struct {
 	// it; see askWhy. UNGUARDED: registration-time only.
 	out, form reflect.Type
 	// asking is set while Schema answers huma's outermost ask, and why and
-	// header hold askWhy for it, which the asks nested in it inherit: an
+	// textual hold askWhy for it, which the asks nested in it inherit: an
 	// alias, an As or a SchemaProvider's ask is refused for the outer ask's
 	// reason. UNGUARDED: registration-time only.
-	asking bool
-	why    string
-	header bool
+	asking  bool
+	why     string
+	textual bool
 }
 
 // heldSide is a type cleared by assertNotSelfHeld for a request or a response.
@@ -237,9 +237,9 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 		defer func() { b.response = false }()
 	}
 	if !b.asking {
-		b.why, b.header = b.askWhy(t, p)
+		b.why, b.textual = b.askWhy(t, p, hint)
 		b.asking = true
-		defer func() { b.asking, b.why, b.header = false, "", false }()
+		defer func() { b.asking, b.why, b.textual = false, "", false }()
 	}
 	return b.schema(t, allowRef, hint, true, p)
 }
@@ -249,17 +249,33 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 // the side's own. huma asks for each field of form by its form name before
 // the response body, and once past out's response body, or at once when it
 // asks for none, for a response header's schema and then the error model's,
-// which gets the header's reason too; header reports that phase. A header of
-// a form field's type is refused at the form field's ask, which comes first.
-func (b *Registry) askWhy(t reflect.Type, p pos) (why string, header bool) {
+// which gets the header's reason too. A header of a form field's type is
+// refused at the form field's ask, which comes first. textual reports an ask
+// whose value huma formats itself, not through encoding/json: a response
+// header, and a form field named hint that huma parses from its text value,
+// which is every one but a field tagged contentType "application/json".
+func (b *Registry) askWhy(t reflect.Type, p pos, hint string) (why string, textual bool) {
 	if b.out == nil || b.response || p.param || p.request {
 		return "", false
 	}
 	if b.form != nil {
 		for i := range b.form.NumField() {
-			if b.form.Field(i).Type == t {
-				return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a multipart form field of %v", b.form), false
+			f := b.form.Field(i)
+			if f.Type != t {
+				continue
 			}
+			why = fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a multipart form field of %v", b.form)
+			name := f.Name
+			if key := f.Tag.Get("form"); key != "" {
+				name = key
+			}
+			if name == hint {
+				textual = f.Tag.Get("contentType") != "application/json"
+				break
+			}
+		}
+		if why != "" {
+			return why, textual
 		}
 	}
 	if b.respBody != nil {
@@ -985,9 +1001,9 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	switch t.Kind() {
 	case reflect.Struct:
 		// A substituted type met here is an As walked unsubstituted, which the
-		// reflector would substitute, and huma writes a response header through
-		// its own formatting, not encoding/json.
-		if _, ok := b.substituteOf(t); p.param || ok || b.header {
+		// reflector would substitute, and huma formats a response header and
+		// parses a text form field itself, not through encoding/json.
+		if _, ok := b.substituteOf(t); p.param || ok || b.textual {
 			break
 		}
 		switch c := jsonshape.CodecOf(t); b.positionWriter(orig, p) {

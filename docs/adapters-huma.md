@@ -540,8 +540,9 @@ struct path. `time.Time` keeps huma's date-time string, which is the
 reflector's, and a struct with read methods only keeps huma's string where a
 scalar does. A struct asked for as a response header keeps huma's answer
 (`*url.URL` is `{"type":["string","null"],"format":"uri"}`), since huma writes
-a header through its own formatting, not `encoding/json`; see the response
-header bullet below for `humav2.Register`. A parameter keeps its kind with the
+a header through its own formatting, not `encoding/json`, and so does a
+multipart form field huma parses from its text value (see the bullets below,
+and the response header bullet for `humav2.Register`). A parameter keeps its kind with the
 integer rule whatever its methods, since huma parses it by kind and
 `encoding/json` never reads it, and an `http.Cookie` parameter is
 `{"type":"string"}`, the cookie value huma parses it from, where huma describes
@@ -623,7 +624,12 @@ Contracts and gotchas:
   `MarshalText`) is documented as `{"type":"string"}` while huma accepts only
   the integer it parses (`v=3` reaches the handler, `v=eee` is a 422), and one
   with an unacknowledged `MarshalJSON` panics at registration. Declare such a
-  form field with its underlying kind for the document to match.
+  form field with its underlying kind for the document to match. Under
+  `wfhuma.Register` a struct kind there keeps huma's answer, since huma parses
+  it from the text value (a `url.URL` field is
+  `{"type":"string","format":"uri"}`), except a field tagged
+  `contentType:"application/json"`, which huma reads with `encoding/json` and
+  which gets the body rule (`$ref URL`).
 - **The elements of a `SchemaTransformer` slice or map are resolved by huma**,
   which asks for them without a position, so a pointer-receiver method of the
   element type never counts there.

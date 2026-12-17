@@ -958,11 +958,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   data of an `sse` event registered under the empty name, while a response
   header and a multipart form field, which huma asks for under a name hint, get
   the body rule in the document though huma handles them by kind, except a
-  struct kind asked for as a response header under `wfhuma.Register`, which
-  keeps huma's answer; through `humav2.Register` directly the bridge cannot
-  tell that ask from a body's, so a `*url.URL` header is documented as a
-  `$ref` to the `URL` component: declare it as `url.URL` by value or as a
-  `string` (see `docs/adapters-huma.md`). huma reads no array query parameter
+  struct kind asked for under `wfhuma.Register` as a response header or as a
+  form field huma parses from text, which keeps huma's answer; through
+  `humav2.Register` directly the bridge cannot tell that ask from a body's, so
+  a `*url.URL` header is documented as a `$ref` to the `URL` component:
+  declare it as `url.URL` by value or as a `string` (see
+  `docs/adapters-huma.md`). huma reads no array query parameter
   at request time (it answers 422 `unsupported param type`), so such a
   parameter shows only in the document. `wfhuma.Register` runs each parameter
   field's tags through the reflector's tag check and panics at registration
