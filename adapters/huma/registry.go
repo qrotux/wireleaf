@@ -1197,11 +1197,11 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 
 // wireNull is s, huma's answer for t at p, admitting null as encoding/json
 // writes it whatever huma.DefaultArrayNullable says: a slice or map admits
-// null by nilElement, an array only through a pointer. A request body is
-// described by its read methods, so there the null huma.DefaultArrayNullable
-// gives a slice whose own write method writes a nil one, or an array that
-// writes itself, is dropped. A SchemaProvider's schema, which may be shared,
-// and elsewhere an array with a writer encoding/json calls at p keep huma's
+// null through a pointer or by nilElement, an array only through a pointer.
+// A request body is described by its read methods, so there the null
+// huma.DefaultArrayNullable gives a slice or array that writes itself is
+// dropped by value. A SchemaProvider's schema, which may be shared, and
+// elsewhere an array with a writer encoding/json calls at p keep huma's
 // answer.
 func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
@@ -1211,11 +1211,11 @@ func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	}
 	switch t.Kind() {
 	case reflect.Slice, reflect.Map:
-		null := nilElement(t, p.addressable)
+		null := ptr || nilElement(t, p.addressable)
 		if !s.Nullable && null {
 			return nullable(s)
 		}
-		if p.request && !ptr && s.Nullable && !null {
+		if p.request && s.Nullable && !null {
 			out := *s
 			out.Nullable = false
 			return &out
