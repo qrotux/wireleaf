@@ -171,14 +171,17 @@ The canonical null forms are `apidoc.Nullable`'s: a nullable scalar widens to
 `anyOf[$ref, {"type":"null","enum":[null]}]`, and a `doc` tag on a `*Struct` field lands on
 the wrapper (`{"anyOf":[{"$ref":…},{"type":"null","enum":[null]}],"description":"…"}`). The keyword `nullable` is never emitted.
 A nullable `oneOf` or `anyOf` gains a null arm unless one of its arms admits
-null already, which under `oneOf` would then match null twice: an inline null
-or typeless arm, a reference widened to its definition's null, or a `$ref` arm
-to a null-only or typeless definition. `apidoc.Nullable` reads inline arms
-only; the reflector reads a `$ref` arm by the definition it names, judged
-against every component the call emits, at each place it widens: a field's
-verdict, a nil-able element, a `component`-tagged element, and the same in a
-Preparer's result. So an inline union `oneOf[$ref NullOnly, string]` held as
-`*T` stays as it is in every reach order.
+null already, which under `oneOf` would then match null twice: an inline arm
+with null among its types, a typeless object or array arm, a nested `oneOf` or
+`anyOf` arm one of whose arms admits null (a reference widened to its
+definition's null included), or a `$ref` arm to a definition that is null-only,
+typeless, or a `oneOf` or `anyOf` admitting null through its arms. A cycle of
+such unions through their arms admits no null of its own. `apidoc.Nullable`
+reads inline arms only; the reflector reads a `$ref` arm by the definition it
+names, judged against every component the call emits, wherever it widens a
+union, for example at a pointer field or a pointer element, a Preparer's result
+included. So an inline union `oneOf[$ref NullOnly, string]` held as `*T` stays
+as it is in every reach order.
 
 **Precedence gotcha:** at the *property* level the policy overrides an
 Exposer's own declared null — the declared null type is stripped and re-derived
