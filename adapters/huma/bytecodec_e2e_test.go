@@ -688,7 +688,7 @@ func requestAsWritten[B any](t *testing.T, bodies ...string) (string, []int) {
 // TestRequestBodyAsWritten pins that a request body describes what a client
 // sends as encoding/json writes it, though json.Unmarshal reads more: a slice
 // or map admits null only where no write method of its own writes a nil one,
-// and a byte slice is the base64 string, or the array of its elements where
+// an array that writes itself only behind a pointer, and a byte slice is the base64 string, or the array of its elements where
 // the element writes itself, never both.
 func TestRequestBodyAsWritten(t *testing.T) {
 	for _, c := range []struct {
@@ -704,6 +704,18 @@ func TestRequestBodyAsWritten(t *testing.T) {
 			[]string{`{"a":1}`}, []string{`null`}},
 		{"[]int MarshalText", `{"items":` + int64Rule + `,"type":"array"}`, requestAsWritten[CodecListT],
 			[]string{`[1,2]`}, []string{`null`}},
+		{"[2]int value MarshalJSON", `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":"array"}`, requestAsWritten[CodecArrJ],
+			[]string{`[1,2]`}, []string{`null`}},
+		{"*[2]int value MarshalJSON", `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":["array","null"]}`, requestAsWritten[*CodecArrJ],
+			[]string{`[1,2]`, `null`}, nil},
+		{"[2]int pointer MarshalJSON", `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":"array"}`, requestAsWritten[CodecArrPJ],
+			[]string{`[1,2]`}, []string{`null`}},
+		{"*[2]int pointer MarshalJSON", `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":["array","null"]}`, requestAsWritten[*CodecArrPJ],
+			[]string{`[1,2]`, `null`}, nil},
+		{"[2]int MarshalText", `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":"array"}`, requestAsWritten[CodecArrT],
+			[]string{`[1,2]`}, []string{`null`}},
+		{"*[2]int MarshalText", `{"items":` + int64Rule + `,"maxItems":2,"minItems":2,"type":["array","null"]}`, requestAsWritten[*CodecArrT],
+			[]string{`[1,2]`, `null`}, nil},
 		{"[]byte", `{"contentEncoding":"base64","type":["string","null"]}`, requestAsWritten[[]byte],
 			[]string{`"AQI="`, `null`}, []string{`[1,2]`}},
 		{"[]byte MarshalText", byteBase64, requestAsWritten[ByteTextSlice],

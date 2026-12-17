@@ -91,8 +91,8 @@ func postCodecContainer[B any](t *testing.T, path, body string) (string, B) {
 // TestCodecContainerBody pins that a slice, array or map with its own write
 // method is described by the writer encoding/json calls at each position of a
 // response, an unacknowledged JSON writer refused. A request body with no read
-// method is read as its kind whatever it writes, and a slice or map there
-// admits null only where encoding/json writes it.
+// method is read as its kind whatever it writes, and a slice, array or map
+// there admits null only where encoding/json writes it.
 func TestCodecContainerBody(t *testing.T) {
 	const (
 		list    = `{"items":` + int64Rule + `,"type":"array"}`
@@ -195,14 +195,14 @@ func TestCodecContainerBody(t *testing.T) {
 	if s, got := postCodecContainer[CodecListT](t, "/lt", `[1,2]`); s != list || !reflect.DeepEqual(got, CodecListT{1, 2}) {
 		t.Errorf("CodecListT request = %s reading %v, want %s reading [1 2]", s, got, list)
 	}
-	if s, got := postCodecContainer[CodecArrJ](t, "/a", `[1,2]`); s != arrNul || got != (CodecArrJ{1, 2}) {
-		t.Errorf("CodecArrJ request = %s reading %v, want %s reading [1 2]", s, got, arrNul)
+	if s, got := postCodecContainer[CodecArrJ](t, "/a", `[1,2]`); s != arr || got != (CodecArrJ{1, 2}) {
+		t.Errorf("CodecArrJ request = %s reading %v, want %s reading [1 2]", s, got, arr)
 	}
-	if s, got := postCodecContainer[CodecArrPJ](t, "/ap", `[1,2]`); s != arrNul || got != (CodecArrPJ{1, 2}) {
-		t.Errorf("CodecArrPJ request = %s reading %v, want %s reading [1 2]", s, got, arrNul)
+	if s, got := postCodecContainer[CodecArrPJ](t, "/ap", `[1,2]`); s != arr || got != (CodecArrPJ{1, 2}) {
+		t.Errorf("CodecArrPJ request = %s reading %v, want %s reading [1 2]", s, got, arr)
 	}
-	if s, got := postCodecContainer[CodecArrT](t, "/at", `[1,2]`); s != arrNul || got != (CodecArrT{1, 2}) {
-		t.Errorf("CodecArrT request = %s reading %v, want %s reading [1 2]", s, got, arrNul)
+	if s, got := postCodecContainer[CodecArrT](t, "/at", `[1,2]`); s != arr || got != (CodecArrT{1, 2}) {
+		t.Errorf("CodecArrT request = %s reading %v, want %s reading [1 2]", s, got, arr)
 	}
 	if s, got := postCodecContainer[CodecMapJ](t, "/m", `{"a":1}`); s != obj || got["a"] != 1 {
 		t.Errorf("CodecMapJ request = %s reading %v, want %s reading a: 1", s, got, obj)

@@ -1183,8 +1183,9 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 		return out
 	}
 	n := t.Len()
-	// wireNull keeps the answer for a type that writes itself, so such an
-	// array, never null as a value, takes no null from huma.DefaultArrayNullable.
+	// Outside a request body wireNull keeps the answer for a type that writes
+	// itself, so such an array, never null as a value, takes no null from
+	// huma.DefaultArrayNullable.
 	out := &humav2.Schema{
 		Type: humav2.TypeArray, Nullable: humav2.DefaultArrayNullable && !called,
 		Items:    b.schema(t.Elem(), true, t.Name()+"Item", true, pos{addressable: p.addressable, request: p.request}),
@@ -1198,9 +1199,10 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 // writes it whatever huma.DefaultArrayNullable says: a slice or map admits
 // null by nilElement, an array only through a pointer. A request body is
 // described by its read methods, so there the null huma.DefaultArrayNullable
-// gives a slice whose own write method writes a nil one is dropped. A
-// SchemaProvider's schema, which may be shared, and an array with a writer
-// encoding/json calls at p keep huma's answer.
+// gives a slice whose own write method writes a nil one, or an array that
+// writes itself, is dropped. A SchemaProvider's schema, which may be shared,
+// and elsewhere an array with a writer encoding/json calls at p keep huma's
+// answer.
 func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
 	t = apidoc.DerefType(t)
@@ -1219,7 +1221,7 @@ func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 			return &out
 		}
 	case reflect.Array:
-		if jsonshape.CodecOf(t).Writer(p.addressable) != jsonshape.NoWriter {
+		if !p.request && jsonshape.CodecOf(t).Writer(p.addressable) != jsonshape.NoWriter {
 			return s
 		}
 		if ptr && !s.Nullable {
