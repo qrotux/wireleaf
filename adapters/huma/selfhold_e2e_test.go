@@ -152,6 +152,14 @@ type (
 	NamedIfaceW struct {
 		S NamedIface `json:"s"`
 	}
+	NamedMap  map[string]int
+	NamedMapW struct {
+		M NamedMap `json:"m"`
+	}
+	NamedArr  [2]int
+	NamedArrW struct {
+		A NamedArr `json:"a"`
+	}
 	// NamedCSV writes text, so the reflector inlines it as a string.
 	NamedCSV  []string
 	NamedCSVW struct {
@@ -1167,6 +1175,15 @@ func TestReachedNamedTypeNameClash(t *testing.T) {
 	enum := apidoc.RawFragment(map[string]any{"type": "string", "enum": []any{"a", "b"}})
 	t.Run("slice", func(t *testing.T) { checkNameClash(t, "NamedTags", NamedTagsW{T: NamedTags{"x"}}, `{"t":["x"]}`, tags) })
 	t.Run("enum", func(t *testing.T) { checkNameClash(t, "NamedEnum", NamedEnumW{E: "a"}, `{"e":"a"}`, enum) })
+	integer := map[string]any{"type": "integer", "format": "int64"}
+	t.Run("map", func(t *testing.T) {
+		own := apidoc.RawFragment(map[string]any{"type": "object", "additionalProperties": integer})
+		checkNameClash(t, "NamedMap", NamedMapW{M: NamedMap{"k": 1}}, `{"m":{"k":1}}`, own)
+	})
+	t.Run("array", func(t *testing.T) {
+		own := apidoc.RawFragment(map[string]any{"type": "array", "minItems": 2, "maxItems": 2, "items": integer})
+		checkNameClash(t, "NamedArr", NamedArrW{A: NamedArr{1, 2}}, `{"a":[1,2]}`, own)
+	})
 	t.Run("struct", func(t *testing.T) {
 		own := apidoc.RawFragment(map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "string"}}, "required": []any{"x"}})
 		checkNameClash(t, "NamedStruct", NamedStructW{P: NamedStruct{X: "x"}}, `{"p":{"x":"x"}}`, own)

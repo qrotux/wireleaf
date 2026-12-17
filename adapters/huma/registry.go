@@ -183,13 +183,14 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     the envelope rather than the Go field shape;
 //  6. a type wireleaf does not model as a component is generated inline by huma
 //     itself (see the boundary-idiom note at the top of this file), with the
-//     null encoding/json writes: a nil-able slice, map or []byte admits null,
-//     a fixed-length array only through a pointer, and an element admits null
-//     by the reflector's element rule (see elementNull), with the reflector's
-//     format and range for an integer kind (see sizedInteger), and a scalar or
-//     byte type as encoding/json writes it at its position (see scalar and
-//     byteArray), a request body by the read methods encoding/json calls
-//     there (see positionWriter), a parameter as its kind;
+//     null encoding/json writes, in a request body too (see wireNull): a
+//     nil-able slice, map or []byte admits null, a fixed-length array only
+//     through a pointer, and an element admits null by the reflector's element
+//     rule (see elementNull), with the reflector's format and range for an
+//     integer kind (see sizedInteger), and a scalar or byte type as
+//     encoding/json writes it at its position (see scalar and byteArray), in a
+//     request body in the form its read methods take there (see
+//     positionWriter), a parameter as its kind;
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
@@ -1216,9 +1217,10 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 // wireNull is s, huma's answer for t at p, admitting null as encoding/json
 // writes it whatever huma.DefaultArrayNullable says: a slice or map admits
 // null through a pointer or by nilElement, an array only through a pointer.
-// A request body is described by its read methods, so there the null
+// In a request body, which describes what encoding/json writes, the null
 // huma.DefaultArrayNullable gives a slice or array that writes itself is
-// dropped by value. A SchemaProvider's schema, which may be shared, and
+// dropped by value: encoding/json never writes it there, read method or not.
+// A SchemaProvider's schema, which may be shared, and
 // elsewhere an array by value with a writer encoding/json calls at p keep
 // huma's answer.
 func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {

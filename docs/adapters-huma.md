@@ -614,7 +614,10 @@ Contracts and gotchas:
   another `Error` under `WithErrorType`), the bridge panics at wiring instead of
   `$ref`ing it to that component; rename the type, or `Add` a component of its
   own and bind it with `RegisterType`. A self-holding body is refused the same
-  way. A component that is the type's definition keeps registering, and a named
+  way; bound so, a self-holding slice or map that is the body itself is served
+  as a bare `$ref` to that component while a nil body writes `null`, so its
+  component should admit `null`. A component that is the type's definition
+  keeps registering, and a named
   type the reflector inlines (`type State string`, a slice with a value
   `MarshalText`) is not checked. Stock huma reflects `huma.ErrorModel` and
   `huma.ErrorDetail` through the bridge on every `Register`, so those two names
