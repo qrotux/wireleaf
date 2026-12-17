@@ -856,8 +856,8 @@ func TestNewReachTagConflict(t *testing.T) {
 			`reflector: reflecting reflector_test.rcIEnumPtr: reflector: v: doc and description tags disagree ("x" vs "e")`, true},
 		{"declared reference behind a pointer", roots(reflect.TypeFor[rcRefDescPtr]()),
 			`reflector: reflecting reflector_test.rcRefDescPtr: reflector: v: doc and description tags disagree ("x" vs "d")`, true},
-		// The walker's: Description falls back at a alone and b keeps it, in
-		// either field order.
+		// Description falls back at a alone and b keeps it, in either field
+		// order.
 		{"short-circuited method beside a plain reach", roots(reflect.TypeFor[rcDescMixed]()),
 			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string","description":"described"}},"required":["a","b"]}}`, false},
 		{"short-circuited method beside a plain reach, reversed", roots(reflect.TypeFor[rcDescMixedRev]()),
