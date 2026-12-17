@@ -1,6 +1,9 @@
 package huma
 
-import "testing"
+import (
+	"net/http"
+	"testing"
+)
 
 type (
 	NilBodyUser struct {
@@ -38,6 +41,9 @@ func TestNilBodyPointerBareRef(t *testing.T) {
 			a, h := ptrCodecAPI(t, false)
 			c.nilReg(a)
 			schema, _, _ := servedResponse(t, h, "/n")
+			if code := h.Get("/n").Code; code != http.StatusOK {
+				t.Errorf("nil body status = %d, want 200", code)
+			}
 			if schema != c.ref {
 				t.Errorf("response schema = %s, want %s", schema, c.ref)
 			}

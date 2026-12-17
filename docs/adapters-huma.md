@@ -274,7 +274,7 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   document describes the body the operation returns and a nil body is a
   handler choice, so the bridge adds no `null`: return a non-nil body, declare
   `Body T`, or answer with a status that has no body (204). A bound
-  self-holding slice or map as the body is served the same way, so its
+  self-holding slice or map that is the body is served the same way, so its
   component should admit `null`.
 - **Input `encoding/json` reads beyond the document is a 422.** A request
   schema describes what a client should send: what `encoding/json` writes at
@@ -653,13 +653,12 @@ Contracts and gotchas:
   another `Error` under `WithErrorType`), the bridge panics at wiring instead of
   `$ref`ing it to that component; rename the type, or `Add` a component of its
   own and bind it with `RegisterType`. A self-holding body is refused the same
-  way; bound so, a self-holding slice or map that is the body itself is served
-  as a bare `$ref` to that component (a nil body writes `null`, see
-  [Config](#config-configgo)). A component that is the type's definition
-  keeps registering, and a named
-  type the reflector inlines (`type State string`, a slice with a value
-  `MarshalText`) is not checked. Stock huma reflects `huma.ErrorModel` and
-  `huma.ErrorDetail` through the bridge on every `Register`, so those two names
+  way; bound so, such a body is served as a bare `$ref` to that component (see
+  [Config](#config-configgo) for its nil body). A component that is the type's
+  definition keeps registering, and a named type the reflector inlines (`type
+  State string`, a slice with a value `MarshalText`) is not checked. Stock huma
+  reflects `huma.ErrorModel` and `huma.ErrorDetail` through the bridge on every
+  `Register`, so those two names
   are always bound: an application struct named `ErrorModel` or `ErrorDetail`
   panics too, and the panic may name huma's type as the reaching side; rename
   the application's type. When another type owns the name, the panic names
