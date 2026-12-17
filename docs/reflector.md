@@ -232,10 +232,12 @@ makes a definition keeps it, and its references are not wrapped; a null declared
 definition. Two references are not wrapped: one written inside a type's own
 declared schema, which belongs to that declaration (spell
 `{"anyOf":[{"$ref":…},{"type":"null"}]}` there to admit null), and the arms of
-a combinator that already has a null arm, which would then match null twice:
-an inline `{"type":"null"}` arm in either spelling, a typeless object or array
-arm (see "Schema methods"), or a `$ref` arm to a null-only or typeless
-definition, whether a Preparer writes it or a `JSONSchemaOneOf`,
+a combinator that already has an arm admitting null, which would then match
+null twice: any arm the nullable-union rule above counts, such as an inline
+`{"type":"null"}` arm in either spelling, a typeless object or array arm (see
+"Schema methods"), or a `$ref` arm to a null-only or typeless definition or to
+a `oneOf` or `anyOf` definition admitting null through its arms, whether a
+Preparer writes it or a `JSONSchemaOneOf`,
 `JSONSchemaAnyOf` or `JSONSchemaAllOf` exposer returns it. A `$ref` a Preparer
 writes is judged against every component the call emits, so neither the arm
 that counts as null nor the widening of another arm depends on reach order
