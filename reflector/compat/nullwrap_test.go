@@ -80,24 +80,28 @@ type (
 // before nwBHold.
 type (
 	nwAHold struct {
-		P *nwNullOne  `json:"p"`
-		Q *nwListOne  `json:"q"`
-		U *nwUnionOne `json:"u"`
+		P *nwNullOne     `json:"p"`
+		Q *nwListOne     `json:"q"`
+		R *nwTypelessOne `json:"r"`
+		U *nwUnionOne    `json:"u"`
 	}
 	nwBDefs struct {
-		N dnNullDef    `json:"n"`
-		L dnList       `json:"l"`
-		U dnArmNullDef `json:"u"`
+		N dnNullDef     `json:"n"`
+		L dnList        `json:"l"`
+		M dkTypelessMap `json:"m"`
+		U dnArmNullDef  `json:"u"`
 	}
 	nwADefs struct {
-		N dnNullDef    `json:"n"`
-		L dnList       `json:"l"`
-		U dnArmNullDef `json:"u"`
+		N dnNullDef     `json:"n"`
+		L dnList        `json:"l"`
+		M dkTypelessMap `json:"m"`
+		U dnArmNullDef  `json:"u"`
 	}
 	nwBHold struct {
-		P *nwNullOne  `json:"p"`
-		Q *nwListOne  `json:"q"`
-		U *nwUnionOne `json:"u"`
+		P *nwNullOne     `json:"p"`
+		Q *nwListOne     `json:"q"`
+		R *nwTypelessOne `json:"r"`
+		U *nwUnionOne    `json:"u"`
 	}
 )
 
@@ -283,6 +287,7 @@ func TestHeldUnionRootOrder(t *testing.T) {
 	want := map[string]string{
 		"p": `{"oneOf":[` + nwNullDefRef + `,` + nwString + `]}`,
 		"q": `{"oneOf":[` + nwListNull + `,` + nwString + `]}`,
+		"r": `{"oneOf":[` + nwTypelessRef + `,` + nwString + `]}`,
 		"u": `{"oneOf":[` + nwUnionRef + `,` + nwInteger + `]}`,
 	}
 	for _, c := range []struct {
@@ -296,14 +301,14 @@ func TestHeldUnionRootOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, prop := range []string{"p", "q", "u"} {
+		for _, prop := range []string{"p", "q", "r", "u"} {
 			if got := propJSON(t, out, c.hold, prop); got != want[prop] {
 				t.Errorf("%s %s:\n got  %s\n want %s", c.hold, prop, got, want[prop])
 			}
 		}
 	}
 	for _, hold := range []reflect.Type{reflect.TypeFor[nwAHold](), reflect.TypeFor[nwBHold]()} {
-		for _, doc := range []string{`{"p":null,"q":null,"u":null}`, `{"p":"x","q":["a"],"u":1}`} {
+		for _, doc := range []string{`{"p":null,"q":null,"r":null,"u":null}`, `{"p":"x","q":["a"],"r":{"a":1},"u":1}`} {
 			if err := validateDoc(&reflector.Reflector{}, hold, []byte(doc)); err != nil {
 				t.Errorf("%s %s: %v", hold.Name(), doc, err)
 			}
