@@ -12,6 +12,7 @@ import (
 	oracle "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/swaggest/jsonschema-go"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/reflector"
 )
 
@@ -581,4 +582,50 @@ func nwOracle(t *testing.T, sch *oracle.Schema, good, bad string) {
 			t.Errorf("%s: err = %v, want a validation error", doc, err)
 		}
 	}
+}
+
+// nwTagUnion reflects inline to a union one of whose arms lists null among
+// its types.
+type (
+	nwTagUnion struct{}
+	nwTagHold  struct {
+		T []dkTypelessArm `json:"t" component:"KT"`
+		U []nwTagUnion    `json:"u" component:"KU"`
+	}
+)
+
+func (nwTagUnion) InlineJSONSchema() {}
+func (nwTagUnion) JSONSchemaBytes() ([]byte, error) {
+	return []byte(`{"oneOf":[{"type":["string","null"]},{"type":"integer"}]}`), nil
+}
+
+// TestComponentTagElementAdmitsNull pins that a component-tagged element
+// whose inline schema admits null, by being typeless or through an arm with
+// null among its types, references its component with null beside it. The
+// oracle reads the components as the replaced schemas.
+func TestComponentTagElementAdmitsNull(t *testing.T) {
+	root := reflect.TypeFor[nwTagHold]()
+	out, err := reflectWith(t, nil, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := func(name string) string {
+		return `{"type":["array","null"],"items":{"anyOf":[{"$ref":"#/components/schemas/` + name + `"},` + nwNull + `]}}`
+	}
+	checkCompProps(t, out, "nwTagHold", []compPropWant{{"t", items("KT"), true}, {"u", items("KU"), true}})
+	for name, raw := range map[string]string{
+		"KT": `{"additionalProperties":{"type":"integer"}}`,
+		"KU": `{"oneOf":[{"type":["string","null"]},{"type":"integer"}]}`,
+	} {
+		s, err := apidoc.OpaqueFragment(json.RawMessage(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[name] = s.IR()
+	}
+	sch, err := componentsValidator(out, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nwOracle(t, sch, `{"t":[null,{"a":1}],"u":[null,"x",1]}`, `{"t":[{"a":"x"}],"u":[true]}`)
 }
