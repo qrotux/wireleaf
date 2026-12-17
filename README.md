@@ -932,14 +932,16 @@ Known, deliberate limits — read these before porting an existing huma service.
   reads: a string through `UnmarshalText` alone, its kind without a read method,
   and with a JSON read method, which `encoding/json` calls ahead of
   `UnmarshalText`, the write rule above, so its kind when it has no write
-  method, a slice, array, map or `[N]byte` included; every slice and map there
-  admits null, which `encoding/json` reads into it whatever its methods (a JSON
-  read method is assumed to read null as the plain type does), and a byte slice
-  not read as text, `[]byte` included, is `anyOf` the array of its elements and
-  the base64 string, both of which `encoding/json` reads into it; one type as
-  both the request and the response body gets each form in its own schema, and a
-  request body registered through `humav2.Register` directly is described as a
-  response body is. On huma's own path in the response body of an operation
+  method, a slice, array, map or `[N]byte` included; a slice, array or map there
+  admits null only where `encoding/json` writes it at that addressable position,
+  by the null rule above (`map[string]int` admits null, a map or slice whose own
+  write method writes a nil one does not, an array only behind a pointer), and a
+  byte slice not read as text, `[]byte` included, is the base64 string, or the
+  array of its elements where its element writes itself, never both (a request
+  `[]byte` accepts `"AQI="` and `null`, not `[1,2]`); one type as both the
+  request and the response body gets each form in its own schema, and a request
+  body registered through `humav2.Register` directly is described as a response
+  body is. On huma's own path in the response body of an operation
   `wfhuma.Register` registers, a type with no write method `encoding/json` calls
   there is the kind it writes, not huma's string for its `UnmarshalText`;
   through `humav2.Register` directly, whose side the bridge cannot tell, a type
