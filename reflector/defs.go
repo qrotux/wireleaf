@@ -310,11 +310,15 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	}
 	if err == nil {
 		// A map value inside took t's reference, which stands for a value
-		// reach's form, not this one, when the census places t from one.
+		// reach's form, not this one, when the census places t from one;
+		// inside that form's own build this one stands in for it.
 		placed := n
 		if w.prev != nil && d.mapForm != nil {
 			if kind, _, _ := w.prev.placement(t); kind == fromValues {
-				placed, err = w.apartForm(t, d)
+				var ok bool
+				if placed, ok, err = w.apartForm(t, d); !ok {
+					placed = n
+				}
 			}
 		}
 		if err == nil {

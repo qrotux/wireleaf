@@ -946,8 +946,12 @@ func (w *walker) valueReach(t reflect.Type, path string, site *tagSite, at reach
 	if d.building {
 		// The reach is inside t's definition, which is not complete yet: the
 		// form t is placed from is built again, apart.
-		if node, err = w.placedForm(t); err != nil {
+		var ok bool
+		if node, ok, err = w.apartForm(t, d); err != nil {
 			return nil, err
+		}
+		if !ok {
+			return w.usualRef(t, d, at, site)
 		}
 	}
 	if node != nil && sameSchema(own, node) {
@@ -1191,11 +1195,11 @@ func (w *walker) mapFormReach(t reflect.Type, path string, site *tagSite, at rea
 	case d.building:
 		// The definition in progress is compared as built apart, whatever
 		// reach builds it first.
-		def, err := w.apartForm(t, d)
+		def, ok, err := w.apartForm(t, d)
 		if err != nil {
 			return nil, err
 		}
-		if def != nil && sameSchema(own, def) {
+		if !ok || def != nil && sameSchema(own, def) {
 			return w.usualRef(t, d, at, site)
 		}
 	case sameSchema(own, d.node):
@@ -1296,9 +1300,14 @@ func (w *walker) heldFormError(t reflect.Type) error {
 }
 
 // apartForm is t's definition built apart while t's definition is in
-// progress, once per pass; a map-value reach of t inside takes t's reference.
-// It is nil when t has no component.
-func (w *walker) apartForm(t reflect.Type, d *definition) (*apidoc.IRNode, error) {
+// progress, once per pass; it is nil when t has no component. ok is false
+// while that build is in progress: a reach of t met inside it takes t's
+// reference, since the build resets the forms in progress and would otherwise
+// start again under a cycle of such reaches.
+func (w *walker) apartForm(t reflect.Type, d *definition) (_ *apidoc.IRNode, ok bool, _ error) {
+	if d.placing {
+		return nil, false, nil
+	}
 	if d.apart == nil {
 		d.placing = true
 		w.apart++
@@ -1306,11 +1315,11 @@ func (w *walker) apartForm(t reflect.Type, d *definition) (*apidoc.IRNode, error
 		w.apart--
 		d.placing = false
 		if err != nil {
-			return nil, err
+			return nil, true, err
 		}
 		d.apart = n
 	}
-	return d.apart, nil
+	return d.apart, true, nil
 }
 
 // promoteCut marks for promotion the inline types built between a map value
