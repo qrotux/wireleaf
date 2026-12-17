@@ -448,6 +448,11 @@ type (
 		V dkTypelessRefExposer `json:"v"`
 		M dkTypelessMap        `json:"m"`
 	}
+	// dkTypelessRefOnly reaches dkTypelessMap through the exposer's arm alone.
+	dkTypelessRefOnly struct {
+		C dnCode               `json:"c"`
+		V dkTypelessRefExposer `json:"v"`
+	}
 )
 
 func (dkTypelessArmExposer) JSONSchemaOneOf() []any { return []any{dkTypelessArm{}, dnCode("")} }
@@ -489,11 +494,11 @@ func TestTypelessArmKeepsRefArmBare(t *testing.T) {
 
 // TestTypelessRefArmKeepsRefArmBare pins that a $ref arm to a typeless
 // definition counts as the arm that admits null, as a $ref arm to a null-only
-// definition does: when the definition is also reached outside the exposer's
-// arms, in either order, the other $ref arm stays bare.
+// definition does: whether the definition is also reached outside the
+// exposer's arms, in either order, or not, the other $ref arm stays bare.
 func TestTypelessRefArmKeepsRefArmBare(t *testing.T) {
 	const want = `{"oneOf":[{"$ref":"#/components/schemas/dkTypelessMap"},` + dnCodeRef + `]}`
-	for _, root := range []reflect.Type{reflect.TypeFor[dkTypelessRefHold](), reflect.TypeFor[dkTypelessRefLate]()} {
+	for _, root := range []reflect.Type{reflect.TypeFor[dkTypelessRefHold](), reflect.TypeFor[dkTypelessRefLate](), reflect.TypeFor[dkTypelessRefOnly]()} {
 		t.Run(root.Name(), func(t *testing.T) {
 			out, err := reflectWith(t, nil, root)
 			if err != nil {

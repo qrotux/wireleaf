@@ -212,7 +212,7 @@ func (w *walker) applyComponentTag(n *apidoc.IRNode, f reflect.StructField, prop
 	// declares one, as it does for an array's elements inside a map value,
 	// which are not addressable.
 	if sub, _ := w.substituteOf(ft.Elem()); nilElement(ft.Elem(), ft.Kind() != reflect.Map) || sub.Null || admitsNull(target, w.isNullArm) {
-		repl = apidoc.Nullable(repl)
+		repl = w.nullable(repl)
 	}
 	c := *n
 	if prefix == "items." {
@@ -228,6 +228,23 @@ func admitsNull(n *apidoc.IRNode, isNullArm func(*apidoc.IRNode) bool) bool {
 		return true
 	}
 	return slices.ContainsFunc(n.AnyOf, isNullArm) || slices.ContainsFunc(n.OneOf, isNullArm)
+}
+
+// nullable widens n to admit null, unless n is a union an arm of which admits
+// null already, read by name when it is a $ref: under oneOf a null arm beside
+// it would match null twice. apidoc.Nullable reads inline arms only.
+func (w *walker) nullable(n *apidoc.IRNode) *apidoc.IRNode {
+	if n.Kind == apidoc.KindCombinator && w.holdsNull(n) {
+		return n
+	}
+	return apidoc.Nullable(n)
+}
+
+// holdsNull reports a node that admits null as it stands: a null-only or
+// typeless one, a $ref to such a definition, or one whose types or anyOf or
+// oneOf arms do, a reference widened to its definition's null included.
+func (w *walker) holdsNull(n *apidoc.IRNode) bool {
+	return w.isNullArm(n) || w.typelessArm(n) || len(n.AllOf) == 0 && admitsNull(n, w.holdsNull)
 }
 
 // opaqueAnnotations reads the annotations an Opaque node holds in its bytes

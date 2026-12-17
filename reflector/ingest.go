@@ -606,7 +606,7 @@ func (w *walker) ingestObject(props map[string]any, dt reflect.Type, types []str
 			}
 			child = stripNull(child)
 			if verdict == apidoc.VerdictNull || verdict == apidoc.VerdictOptionalNull {
-				child = apidoc.Nullable(child)
+				child = w.nullable(child)
 			}
 			n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull})
 		}
@@ -657,7 +657,7 @@ func (w *walker) elementNull(n *apidoc.IRNode, ct reflect.Type, in ingestion) *a
 	case reflect.Slice, reflect.Array, reflect.Map:
 		addressable := ct.Kind() == reflect.Slice || ct.Kind() == reflect.Array && !in.hidden
 		if s, _ := w.substituteOf(ct.Elem()); nilElement(ct.Elem(), addressable) || s.Null {
-			return apidoc.Nullable(n)
+			return w.nullable(n)
 		}
 	}
 	return n
@@ -687,21 +687,16 @@ func (w *walker) typelessArm(n *apidoc.IRNode) bool {
 	if n.Kind != apidoc.KindRef {
 		return typelessNullArm(n)
 	}
-	for t, d := range w.defs {
-		if w.name(t) == n.Ref && d.fail == nil && d.own != nil && typelessNullArm(d.own) {
-			return true
-		}
-	}
-	return false
+	return w.namedNull(n.Ref, nullTypeless)
 }
 
 // refNullByName widens a reference to null when the definition it names
 // admits null. A property's null is the policy's instead.
 func (w *walker) refNullByName(n *apidoc.IRNode) *apidoc.IRNode {
-	if n.Kind != apidoc.KindRef || !w.namedNull(n.Ref, false) {
+	if n.Kind != apidoc.KindRef || !w.namedNull(n.Ref, nullBeside) {
 		return n
 	}
-	return apidoc.Nullable(n)
+	return w.nullable(n)
 }
 
 // ingestAnnotations copies the validation and annotation keywords onto n.

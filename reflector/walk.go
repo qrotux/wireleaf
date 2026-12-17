@@ -850,7 +850,7 @@ func (w *walker) object(t reflect.Type, path string, at reach) (*apidoc.IRNode, 
 		// refused; the policy's comes after it.
 		required := !w.bare && verdict != apidoc.VerdictOptional && verdict != apidoc.VerdictOptionalNull
 		if !w.bare && nullable {
-			child = apidoc.Nullable(child)
+			child = w.nullable(child)
 		}
 		n.Props = append(n.Props, apidoc.Prop{Name: f.Name, Schema: child, Required: required})
 	}
@@ -1109,7 +1109,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 	}
 	n = w.refNullByName(n)
 	if null || sub.Null {
-		n = apidoc.Nullable(n)
+		n = w.nullable(n)
 	}
 	return n, nil
 }

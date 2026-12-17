@@ -138,31 +138,49 @@ func (w *walker) isNullArm(n *apidoc.IRNode) bool {
 	if n.Kind != apidoc.KindRef {
 		return nullOnly(n)
 	}
-	return w.namedNull(n.Ref, true)
+	return w.namedNull(n.Ref, nullAlone)
 }
 
-// nullAsk is an answer a by-name judgement gave: whether the definition named
-// name is null-only (only) or admits null.
+// nullKind is what a by-name judgement asks of a definition: that it admits
+// null alone, admits null next to another type, or admits it by being a
+// typeless object or array.
+type nullKind uint8
+
+const (
+	nullAlone nullKind = iota
+	nullBeside
+	nullTypeless
+)
+
+// nullAsk is an answer a by-name judgement gave about the definition named
+// name.
 type nullAsk struct {
-	name         string
-	only, answer bool
+	name   string
+	kind   nullKind
+	answer bool
 }
 
-// namedNull judges the definition a $ref names, null-only or admitting null,
-// against the finished run when there is one, and records the answer.
-func (w *walker) namedNull(name string, only bool) bool {
+// namedNull judges the definition a $ref names against the finished run when
+// there is one, and records the answer.
+func (w *walker) namedNull(name string, kind nullKind) bool {
 	src, ended := w, false
 	if w.finished != nil {
 		src, ended = w.finished, true
 	}
-	v := src.nullFact(name, only, ended)
-	w.asked[nullAsk{name, only, v}] = true
+	v := src.nullFact(name, kind, ended)
+	w.asked[nullAsk{name, kind, v}] = true
 	return v
 }
 
-func (w *walker) nullFact(name string, only, ended bool) bool {
+func (w *walker) nullFact(name string, kind nullKind, ended bool) bool {
 	for t, d := range w.defs {
-		if w.name(t) == name && d.referable(ended) && (only && nullOnlyDef(d) || !only && w.admitsNull(t)) {
+		if w.name(t) != name || !d.referable(ended) {
+			continue
+		}
+		switch {
+		case kind == nullAlone && ownedForm(d, nullOnly),
+			kind == nullBeside && w.admitsNull(t),
+			kind == nullTypeless && ownedForm(d, typelessNullArm):
 			return true
 		}
 	}
@@ -173,7 +191,7 @@ func (w *walker) nullFact(name string, only, ended bool) bool {
 // finished definitions do.
 func (w *walker) answersHeld() bool {
 	for a := range w.asked {
-		if w.nullFact(a.name, a.only, true) != a.answer {
+		if w.nullFact(a.name, a.kind, true) != a.answer {
 			return false
 		}
 	}
@@ -185,12 +203,12 @@ func (w *walker) answersHeld() bool {
 	return true
 }
 
-// nullOnlyDef reports a definition whose component, the form that owns its
-// name, admits null alone. A failing method vetoes the zero receiver's form,
-// which is built without it, not a form placed from value reaches.
-func nullOnlyDef(d *definition) bool {
+// ownedForm applies is to the definition's component, the form that owns
+// its name. A failing method vetoes the zero receiver's form, which is built
+// without it, not a form placed from value reaches.
+func ownedForm(d *definition, is func(*apidoc.IRNode) bool) bool {
 	n := d.form()
-	return n != nil && (n != d.own || d.fail == nil) && nullOnly(n)
+	return n != nil && (n != d.own || d.fail == nil) && is(n)
 }
 
 func nullOnly(n *apidoc.IRNode) bool {
