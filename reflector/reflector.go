@@ -168,8 +168,9 @@ func (w *walker) nullFact(name string, kind nullKind, ended bool) bool {
 	return w.nullFactOn(name, kind, ended, nil)
 }
 
-// nullFactOn is nullFact with the union definitions whose arms are being
-// judged on the way, so that a cycle of them admits no null through itself.
+// nullFactOn is nullFact with the union definitions this question has
+// already met: the answer is reachability of a null arm, so one met again adds
+// nothing, and a cycle of them admits no null through itself.
 func (w *walker) nullFactOn(name string, kind nullKind, ended bool, on map[string]bool) bool {
 	if kind == nullArms {
 		if on[name] {
@@ -179,7 +180,6 @@ func (w *walker) nullFactOn(name string, kind nullKind, ended bool, on map[strin
 			on = map[string]bool{}
 		}
 		on[name] = true
-		defer delete(on, name)
 	}
 	byName := func(ref string) bool {
 		return w.nullFactOn(ref, nullAlone, ended, on) || w.nullFactOn(ref, nullTypeless, ended, on) || w.nullFactOn(ref, nullArms, ended, on)

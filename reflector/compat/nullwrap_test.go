@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"testing"
+	"time"
 
 	oracle "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/swaggest/jsonschema-go"
@@ -453,5 +454,62 @@ func TestRefArmBesideUnionArmStaysBare(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// nwK1 to nwK7 are union definitions each of which names every other one in
+// an arm, with no null source among them.
+type (
+	nwK1      struct{}
+	nwK2      struct{}
+	nwK3      struct{}
+	nwK4      struct{}
+	nwK5      struct{}
+	nwK6      struct{}
+	nwK7      struct{}
+	nwKHeld   struct{}
+	nwKHolder struct {
+		P *nwKHeld `json:"p"`
+	}
+)
+
+func nwClique(self int) []any {
+	out := []any{}
+	for i, v := range []any{nwK1{}, nwK2{}, nwK3{}, nwK4{}, nwK5{}, nwK6{}, nwK7{}} {
+		if i != self {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (nwK1) JSONSchemaOneOf() []any    { return nwClique(0) }
+func (nwK2) JSONSchemaOneOf() []any    { return nwClique(1) }
+func (nwK3) JSONSchemaOneOf() []any    { return nwClique(2) }
+func (nwK4) JSONSchemaOneOf() []any    { return nwClique(3) }
+func (nwK5) JSONSchemaOneOf() []any    { return nwClique(4) }
+func (nwK6) JSONSchemaOneOf() []any    { return nwClique(5) }
+func (nwK7) JSONSchemaOneOf() []any    { return nwClique(6) }
+func (nwKHeld) InlineJSONSchema()      {}
+func (nwKHeld) JSONSchemaOneOf() []any { return []any{nwK1{}, true} }
+
+// TestHeldUnionRefArmClique pins that judging a $ref arm into a clique of
+// union definitions visits each definition once per question: walking every
+// path through seven of them takes minutes, against well under a second. The
+// oracle cannot judge the clique, whose $ref cycles stay at one instance
+// location.
+func TestHeldUnionRefArmClique(t *testing.T) {
+	debug.SetMaxStack(64 << 20)
+	start := time.Now()
+	out, err := reflectWith(t, nil, reflect.TypeFor[nwKHolder]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("reflect took %v", d)
+	}
+	want := `{"oneOf":[{"$ref":"#/components/schemas/nwK1"},{"type":"boolean"},` + nwNull + `]}`
+	if got := propJSON(t, out, "nwKHolder", "p"); got != want {
+		t.Errorf("p:\n got  %s\n want %s", got, want)
 	}
 }
