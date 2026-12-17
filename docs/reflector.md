@@ -370,11 +370,12 @@ inline at each map value. That inline form may hold the type again only
 through a reference to another type's component (`type A struct{ P PT; M
 map[string]B }` and `type B struct{ A A }`, with `A` also a root: `B`'s
 definition is its map-value form, which holds `A`'s map-value form inline,
-and `A`'s map values refer to `B`). Holding it again inline, through its own
-fields, arrays, slices of maps or another type's inline form, is an error
-(see "Errors"): the nested map value has no component to refer to. An
-`InlineJSONSchema()` type on that way becomes a component instead (see
-"Schema methods").
+and `A`'s map values refer to `B`; with `B` also held by value in a template
+value, the walk refuses the shape, see "Known boundaries"). Holding it again
+inline, through its own fields, arrays, slices of maps or another type's
+inline form, is an error (see "Errors"): the nested map value has no
+component to refer to. An `InlineJSONSchema()` type on that way becomes a
+component instead (see "Schema methods").
 
 A field's tags are judged against the form written where the field is: a
 struct met only where it is not addressable (map values, or values an
@@ -382,7 +383,9 @@ interface holds by value in a template) is checked in that form, so a
 `minItems` tag on a field of such a slice type applies, while its
 definition, which no reach takes, does not fail the call, whatever fails it
 there (a tag, an `Enum`, a schema method). A struct that also has an
-addressable reach is checked in both forms.
+addressable reach is checked in both forms, and so is a struct that does not
+hold itself again and is met both in map values and in a template value (see
+"Known boundaries").
 
 ## What Go maps to what
 
@@ -733,7 +736,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a scalar's `Enum()`/`NamedEnum()` value outside the range of its Go integer kind on a node written as an integer (`200` on an `int8`, `-1` on a `uint8`), or beyond a `float32` on a node written as a number (`1e39`), a type with `MarshalJSON` included | `<pkg.Type>.Enum value <v> is out of range for <int8>; return values in range` | values in range |
 | a scalar with a visible `MarshalJSON` whose `Enum()`/`NamedEnum()` values are of several JSON types | `<pkg.Type>.Enum values are of several JSON types (<a string>, <an integer>); a type with MarshalJSON takes its JSON type from its Enum values only when they share one` | values of one JSON type |
 | a schema method that panics on a zero receiver | `<pkg.Type>.<Method> panicked on a zero receiver: <value>; a schema method must not depend on field values` | read no field in the method |
-| a type reached at a root, a field, a slice element (inside a map-value form too, such as an element of a named slice whose pointer `MarshalText` rule 5 hides there), a pointer or a template value that holds it addressably (see "Positions and rules") whose form inside a map value, where rule 5 hides a pointer-receiver write method on it or on a value it holds by value, holds itself there again other than through a reference to another type's component: through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), an array or a struct field held by value (`type Q struct{ P PT; M map[string]Q }`, `PT` with a pointer `MarshalText`), a slice of maps, or another type's form inline inside it | `<pkg.Type> has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*<Type>` | hold the type as `map[K]*T`, where its method is visible, or reach it only inside map values |
+| a type reached at a root, a field, a slice element (inside a map-value form too, such as an element of a named slice whose pointer `MarshalText` rule 5 hides there), a pointer or a template value that holds it addressably (see "Positions and rules") whose form inside a map value, where rule 5 hides a pointer-receiver write method on it or on a value it holds by value, holds itself there again other than through a reference to another type's component: through its fields (`type Node struct{ Kids map[string]Node }` with a pointer `MarshalText`), an array or a struct field held by value (`type Q struct{ P PT; M map[string]Q }`, `PT` with a pointer `MarshalText`), a slice of maps, or another type's form inline inside it; the walk also refuses it when that other type is held by value in a template value, and refuses a type met only by value in a template value that holds it again and inside map values (see "Known boundaries") | `<pkg.Type> has another form inside a map value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, and that form holds it again other than through another type's component; its component is the form it has at a root, field, slice element, pointer or template value, so the nested value has no component to refer to; hold it through a pointer inside map values, such as map[K]*<Type>` | hold the type as `map[K]*T`, where its method is visible, or reach it only inside map values |
 | a template value that holds a type again inside the type's own form, directly or through another type, where the inner value writes another form than the type's component: it is not addressable (held by value in an interface, or a map value) while the component is the form at an addressable reach (a root, a field, a template value held through a pointer), or the reverse; the own form is a template value of the type, or the type's definition when an `InlineJSONSchema()` arm's template holds it; `JSONSchemaOneOf` returning `tpl{V: A{X: A{}}}` or `tpl{V: A{X: B{}}}` with `type B struct{ A A }`, with `A` holding a type with a pointer `MarshalText` by value and also a field of type `A` elsewhere; the path is the inner value | `<pkg.Type> is held here inside its own form in a template value, where encoding/json calls no pointer-receiver write method on it or on what it holds by value, so it has another form than its component, the form it has where it is addressable, and the value has no component to refer to; make it addressable here: hold it, or the value that holds it here by value, through a pointer`, or, when its component is the form it has where it is not addressable, `<pkg.Type> is held here inside its own form in a template value, where it is addressable and encoding/json calls pointer-receiver write methods on it or on what it holds by value, so it has another form than its component, the form it has where it is not addressable, and the value has no component to refer to; hold it by value, with no pointer or slice element between it and the interface that holds it` | through a pointer to the inner value or to the value that holds it by value (`tpl{V: A{X: &A{}}}`, `tpl{V: A{X: &B{}}}`) when the component is the addressable form; by value, with no pointer between it and the interface (`tpl{V: A{X: A{}}}`, `tpl{V: A{X: B{}}}`), otherwise |
 | a Preparer that panics on a root's nil `Parent` and works at no other reach | `<pkg.Type>.PrepareJSONSchema panicked on a nil Parent: <value>; a root has no parent schema` | check `Parent` for nil |
 | a keyword in a declared schema or a Preparer's result that the node it is read into does not carry (see "Rejected constructs"): `required` beside a `$ref`, `type` beside `anyOf`, `required` on a string, an array or a map, `items` on a string, `properties` beside a `$ref` | `keyword "<k>" is not representable on <kind>; drop it, or list it in an allOf arm of its own`, `<kind>` one of `a $ref`, `anyOf`, `oneOf`, `allOf`, `an enum`, `an object`, `an array`, `a scalar`; for `enum` the fix is `, or list it with a type in an allOf arm of its own`, for a `type` listing `"null"` beside a `$ref` it is `, or write anyOf [{"$ref":...},{"type":"null"}] for a nullable reference`, and `properties` gives none | drop the keyword, or move it into an `allOf` arm of its own (`{"allOf":[{"$ref":"#/definitions/X"},{"required":["a"]}]}`) |
@@ -1572,13 +1575,50 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   implementation and on the legacy one (Go 1.26, `GOEXPERIMENT=nojsonv2`)
   alike. The huma bridge answers them with a 422 (see
   [adapters-huma.md → Config](adapters-huma.md#config-configgo)).
-- **One component for a string and a recursive object.** A type written as a
-  string at its addressable reaches and as an object that holds itself inside
-  map values (`type Node struct{ Kids map[string]Node }` with a pointer
-  `MarshalText`) has one component, the string, when it is met in both forms.
-  The walk refuses that shape on purpose (see "Errors") rather than describe
-  the nested map values with a form no component holds; holding the type as
-  `map[K]*Node` gives a document.
+- **One component per type, whatever forms it is written in.** A type has
+  one component, while `encoding/json` writes it in another form where rule 5
+  hides a pointer-receiver write method on it or on a value it holds by
+  value (see "Positions and rules"). The walk refuses the shapes below on
+  purpose, with the nested-form error (see "Errors") unless another error is
+  named, rather than describe a value with a form no component holds. Each
+  has a fix that gives a document:
+  - A type written as a string at its addressable reaches and as an object
+    that holds itself inside map values: `type Node struct{ Kids
+    map[string]Node }` with a pointer `MarshalText`, held as `struct{ P *Node;
+    M map[string]Node }`. Fix: hold it through a pointer inside map values,
+    `map[string]*Node`.
+  - A type that holds itself inside map values and holds by value a type
+    whose form depends on the position, such as `big.Int` with its pointer
+    `MarshalJSON` (acknowledged in `Reflector.Marshalers`), reached at a root
+    or a field: `type Acct struct{ Bal big.Int; Sub map[string]Acct }` held as
+    `struct{ A Acct }`. Fix: `Sub map[string]*Acct`.
+  - A named slice with a pointer `MarshalText` held by a type met inside map
+    values, where the slice is written as its elements, which are addressable
+    and so write their type in its other form, while that type's map values
+    hold it again: `type Item struct{ P PT; Y map[string]Owner }`, `type Owner
+    struct{ M map[string]Item; S Items }`, `type Items []Item`, `Items` and
+    `PT` with a pointer `MarshalText`. Fix: hold either type through a pointer
+    inside map values, `Y map[string]*Owner`, or `map[string]*Item` wherever
+    `Item` is a map value, as the error names.
+  - A type whose map-value form holds it through another type that a
+    template value holds by value, beside another reach of the type: `type A
+    struct{ P PT; M map[string]B }` and `type B struct{ A A }`, a holder with
+    `map[string]A` and an arm returning `tpl{V: B{}}`, and `A` also a root or a
+    field. Fix: hold `A` through a pointer in the holder's map values,
+    `map[string]*A`; a pointer in the template, `tpl{V: &B{}}`, leaves the
+    shape refused. A type met only by value in a template value that holds it
+    again and inside map values, `type M struct{ C HS; X any; Kids
+    map[string]M }` with an arm returning `tpl{V: M{X: M{}}}`, `HS` a named
+    slice with a pointer `MarshalText`, needs a pointer in both: `map[K]*M` at
+    every map value and `tpl{V: M{X: &M{}}}`.
+  - A struct that does not hold itself again, met by value both in a
+    template value and inside map values, with a field tag that fits only the
+    form written there: `type N struct{ C HS }` with `minItems:"1"` on `C`,
+    which both write as the array. The walk builds `N`'s definition, the form
+    it has where it is addressable, which no reach writes, and the tag fails
+    the call there: `tag minItems does not apply to a string`. Fix: give the
+    template value a type of its own, `type NT N` and `tpl{V: NT{}}`, so that
+    each type is met where it is not addressable in one way only.
 
 ## Conformance
 
