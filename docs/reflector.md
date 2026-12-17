@@ -1054,7 +1054,11 @@ A method that panics, returns an error or declares something the IR refuses
   behind two pointers, or inside a tagged unexported embed, whose tags
   rejected its `$ref` keeps its
   `Enum()`/`NamedEnum()` values unless `T` has sub-schema arms or a Preparer
-  or is flipped (see "Errors");
+  or is flipped (see "Errors"). Where the field's tags rejected a method's
+  result, `T`'s definition, which its other reaches take, keeps the method,
+  whatever other roots the call has; only when every reach of `T` is one
+  behind two pointers whose tags reject a method's result is the definition
+  built without that method;
 - a Preparer, `Description`, `Title` or sub-schema exposer that works at
   another reach of `T` in the call gives the failing reach `T`'s reference,
   with no error;

@@ -262,8 +262,8 @@ type (
 	rcIntItemsMaxLengthDeep struct {
 		V []**rcIntEnum `json:"v" items.maxLength:"3"`
 	}
-	// The new reach rejects a short-circuited method, which falls back at
-	// the other reach too, in either field order.
+	// The new reach rejects a short-circuited method, which falls back there
+	// alone, in either field order.
 	rcDescMixed struct {
 		A **corpus.DescS `json:"a" doc:"x"`
 		B corpus.DescS   `json:"b"`
@@ -290,7 +290,24 @@ type (
 	rcDescEnumItemsDescPtr struct {
 		V []*rcDescEnum `json:"v" items.description:"x"`
 	}
+	// rcArmsDeep's element tag rejects rcArms's arms behind two pointers,
+	// beside a field that takes rcArms's reference after it, in rcArmsDeepRev
+	// before it; rcArmsHold reaches rcArms plainly from another root.
+	rcArms     int
+	rcArmsDeep struct {
+		X []**rcArms `json:"a" items.maximum:"5"`
+		E rcArms     `json:"e"`
+	}
+	rcArmsDeepRev struct {
+		E rcArms     `json:"e"`
+		X []**rcArms `json:"a" items.maximum:"5"`
+	}
+	rcArmsHold struct {
+		E rcArms `json:"e"`
+	}
 )
+
+func (rcArms) JSONSchemaOneOf() []any { return []any{"", 0} }
 
 func (rcIfDecl) JSONSchemaBytes() ([]byte, error) {
 	return []byte(`{"type":"object","if":{"type":"object"},"then":{"type":"object"}}`), nil
@@ -839,13 +856,12 @@ func TestNewReachTagConflict(t *testing.T) {
 			`reflector: reflecting reflector_test.rcIEnumPtr: reflector: v: doc and description tags disagree ("x" vs "e")`, true},
 		{"declared reference behind a pointer", roots(reflect.TypeFor[rcRefDescPtr]()),
 			`reflector: reflecting reflector_test.rcRefDescPtr: reflector: v: doc and description tags disagree ("x" vs "d")`, true},
-		// The baseline's: Description falls back at b too. In the reverse field
-		// order the baseline meets b first and gives the doc error; the result
-		// here does not depend on the order.
+		// The walker's: Description falls back at a alone and b keeps it, in
+		// either field order.
 		{"short-circuited method beside a plain reach", roots(reflect.TypeFor[rcDescMixed]()),
-			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string"}},"required":["a","b"]}}`, false},
+			`{"rcDescMixed":{"type":"object","properties":{"a":{"type":["string","null"],"description":"x"},"b":{"type":"string","description":"described"}},"required":["a","b"]}}`, false},
 		{"short-circuited method beside a plain reach, reversed", roots(reflect.TypeFor[rcDescMixedRev]()),
-			`{"rcDescMixedRev":{"type":"object","properties":{"b":{"type":"string"},"a":{"type":["string","null"],"description":"x"}},"required":["b","a"]}}`, false},
+			`{"rcDescMixedRev":{"type":"object","properties":{"b":{"type":"string","description":"described"},"a":{"type":["string","null"],"description":"x"}},"required":["b","a"]}}`, false},
 		{"described enum element behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsDeep]()),
 			`{"rcDescEnumItemsDeep":{"type":"object","properties":{"v":{"type":["array","null"],"items":{"type":["string","null"],"enum":["x","y",null]}}},"required":["v"]}}`, false},
 		{"described enum element with a description behind two pointers", roots(reflect.TypeFor[rcDescEnumItemsDescDeep]()),
@@ -860,6 +876,45 @@ func TestNewReachTagConflict(t *testing.T) {
 		{"enum behind a pointer", roots(reflect.TypeFor[rcEnumPtr]()),
 			"reflector: rcEnumPtr.v: tag enum cannot constrain a $ref to EnumS; put the constraint on EnumS itself", true},
 	})
+}
+
+// TestRejectedReachFallsBackAlone pins a short-circuited method rejected at
+// one reach behind two pointers: that reach is described without the type's
+// user methods, and the definition every other reach takes keeps them, in
+// every root set and order, whichever field of the holder comes first.
+func TestRejectedReachFallsBackAlone(t *testing.T) {
+	limitStack(t)
+	reflector.DisableRootSort(t)
+	const (
+		arms = `"rcArms":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]}`
+		deep = `"rcArmsDeep":{"type":"object","properties":{"a":{"type":["array","null"],` +
+			`"items":{"type":["integer","null"],"maximum":5,"format":"int64"}},` +
+			`"e":{"$ref":"#/components/schemas/rcArms"}},"required":["a","e"]}`
+		rev = `"rcArmsDeepRev":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/rcArms"},` +
+			`"a":{"type":["array","null"],"items":{"type":["integer","null"],"maximum":5,"format":"int64"}}},"required":["e","a"]}`
+		hold = `"rcArmsHold":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/rcArms"}},"required":["e"]}`
+	)
+	for _, c := range []struct {
+		roots []reflect.Type
+		want  string
+	}{
+		{roots(reflect.TypeFor[rcArmsHold]()), `{` + arms + `,` + hold + `}`},
+		{roots(reflect.TypeFor[rcArmsDeep]()), `{` + arms + `,` + deep + `}`},
+		{roots(reflect.TypeFor[rcArmsHold](), reflect.TypeFor[rcArmsDeep]()), `{` + arms + `,` + deep + `,` + hold + `}`},
+		{roots(reflect.TypeFor[rcArmsDeepRev]()), `{` + arms + `,` + rev + `}`},
+		{roots(reflect.TypeFor[rcArmsHold](), reflect.TypeFor[rcArmsDeep](), reflect.TypeFor[rcArmsDeepRev]()),
+			`{` + arms + `,` + deep + `,` + rev + `,` + hold + `}`},
+	} {
+		for _, rs := range permutations(c.roots) {
+			out, err := reflectWith(t, &reflector.Reflector{}, rs...)
+			if err != nil {
+				t.Fatalf("%v: %v", rs, err)
+			}
+			if got := jsonOf(t, out); got != c.want {
+				t.Errorf("%v:\n got  %s\n want %s", rs, got, c.want)
+			}
+		}
+	}
 }
 
 // TestPromotedMethodThroughNilEmbed pins a declaration promoted through a nil

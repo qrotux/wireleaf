@@ -1418,6 +1418,19 @@ type (
 	thOnlyArmsRoot struct {
 		M map[string]thOnlyArmsOuter `json:"m"`
 	}
+	// thUsedArms is thOnlyArms with a field ahead of a that takes
+	// thOnlyArm's reference.
+	thUsedArms struct {
+		E thOnlyArm   `json:"e"`
+		A []thOnlyArm `json:"a" items.maximum:"5"`
+		P thPT        `json:"p"`
+	}
+	thUsedArmsOuter struct {
+		thUsedArms `json:"in"`
+	}
+	thUsedArmsRoot struct {
+		M map[string]thUsedArmsOuter `json:"m"`
+	}
 )
 
 func (thE) Enum() []any                    { return []any{1, 2} }
@@ -1430,7 +1443,8 @@ func (*thPT) MarshalText() ([]byte, error) { return []byte("p"), nil }
 // TestHiddenEmbedElementKeepsEnum pins that an element retried inline inside a
 // tagged unexported embed reached through a map value keeps its type's Enum or
 // NamedEnum values, as behind two pointers; a type with sub-schema arms beside
-// them is refused, and one with arms alone is its kind there, without them.
+// them is refused, and one with arms alone is its kind there, without them,
+// while a field beside it keeps the arms' component.
 func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 	doc := func(root, elem, def, a string) string {
 		return `{"` + elem + `":` + def + `,"` + root + `":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
@@ -1457,5 +1471,11 @@ func TestHiddenEmbedElementKeepsEnum(t *testing.T) {
 			`{"thOnlyArmsRoot":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
 				`{"type":"object","properties":{"in":{"type":"object","properties":{"a":{"type":["array","null"],"items":{"type":"integer","maximum":5,"format":"int64"}}` +
 				`,"p":{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]}},"required":["a","p"]}},"required":["in"]}}},"required":["m"]}}`, false},
+		{"arms beside their reference", roots(reflect.TypeFor[thUsedArmsRoot]()),
+			`{"thOnlyArm":{"oneOf":[{"type":"string"},{"type":"integer","format":"int64"}]},` +
+				`"thUsedArmsRoot":{"type":"object","properties":{"m":{"type":["object","null"],"additionalProperties":` +
+				`{"type":"object","properties":{"in":{"type":"object","properties":{"e":{"$ref":"#/components/schemas/thOnlyArm"},` +
+				`"a":{"type":["array","null"],"items":{"type":"integer","maximum":5,"format":"int64"}}` +
+				`,"p":{"type":"object","properties":{"X":{"type":"integer","format":"int64"}},"required":["X"]}},"required":["e","a","p"]}},"required":["in"]}}},"required":["m"]}}`, false},
 	})
 }

@@ -169,8 +169,8 @@ type facts struct {
 	mapForms map[reflect.Type]bool
 	// rejected records each new reach of T whose field's tags rejected the
 	// result of a user method of T, which failed there. rejects holds the
-	// failure T's definition takes: a short-circuited method's, which falls
-	// back at every reach of T, or any when every reach of T is such a one.
+	// failure T's definition takes when every reach of T is such a one;
+	// otherwise each such reach falls back alone.
 	rejected []rejection
 	rejects  map[reflect.Type]*methodFailure
 }
@@ -318,7 +318,7 @@ func (f *facts) settle(roots map[reflect.Type]bool) {
 			continue
 		}
 		every := rejected[r.t] == fresh[r.t] && !f.zero[r.t] && !f.hidden[r.t] && len(f.forms[r.t]) == 0
-		if !shortCircuited(r.fail.method) && !every {
+		if !every {
 			continue
 		}
 		if prev := f.rejects[r.t]; prev == nil || r.fail.method < prev.method {
@@ -809,10 +809,10 @@ func (w *walker) usualRef(t reflect.Type, d *definition, at reach, site *tagSite
 // failedReach places a zero or new reach of t where fail, a user method of
 // t, fails: on the zero receiver (t's definition's failure), or at this reach
 // alone. A method called at every reach fails the call except at a
-// new reach, which takes t without its user methods, and a short-circuited
-// one takes t's usual reference when it works at another reach or t has a
-// new reach. A Preparer that works with this reach's own arguments makes it
-// a working reach.
+// new reach, which takes t without its user methods, as a short-circuited one
+// rejected here alone does; otherwise a short-circuited one takes t's usual
+// reference when it works at another reach or t has a new reach. A Preparer
+// that works with this reach's own arguments makes it a working reach.
 func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reach, d *definition, fail *methodFailure) (*apidoc.IRNode, error) {
 	if w.preparesAt(t, path, at, d, fail) {
 		return w.valueReach(t, path, site, at)
@@ -853,6 +853,9 @@ func (w *walker) failedReach(t reflect.Type, path string, site *tagSite, at reac
 		}
 		c := *own
 		return &c, nil
+	}
+	if fail.rejected && p.rejects[t] == nil {
+		return w.withoutMethods(t, path, site, at)
 	}
 	if at.fresh || p.fresh[t] || p.hidden[t] || len(p.forms[t]) > 0 {
 		w.notePlain(t)

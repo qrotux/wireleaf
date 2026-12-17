@@ -2,10 +2,12 @@ package compat
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
 
+	oracle "github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/swaggest/jsonschema-go"
 
 	"github.com/qrotux/wireleaf/reflector"
@@ -355,4 +357,49 @@ func TestPreparerInputMatchesEngine(t *testing.T) {
 				`\"r\":{\"type\":\"integer\",\"format\":\"int64\"}},\"type\":\"object\"}"},` +
 				`"rpSeenHolder":{"type":"object","properties":{"s":{"$ref":"#/components/schemas/rpSeen"},"a":{"$ref":"#/components/schemas/rpArmed"}},"required":["s","a"]}}`, false},
 	})
+}
+
+type (
+	// rrArmsDeep's element tag rejects rrArms's arms behind two pointers,
+	// beside a field that takes rrArms's reference.
+	rrArms     int
+	rrArmsDeep struct {
+		X []**rrArms `json:"a" items.maximum:"5"`
+		E rrArms     `json:"e"`
+	}
+	rrArmsHold struct {
+		E rrArms `json:"e"`
+	}
+)
+
+func (rrArms) JSONSchemaOneOf() []any { return []any{"", 0} }
+
+// TestRejectedReachWire validates what encoding/json writes against the
+// schema of each root: the rejected reach keeps the element tag, and the
+// plain reaches the arms, which admit an integer.
+func TestRejectedReachWire(t *testing.T) {
+	small, big := rrArms(3), rrArms(7)
+	ps, pb := &small, &big
+	for _, c := range []struct {
+		root  reflect.Type
+		v     any
+		valid bool
+	}{
+		{reflect.TypeFor[rrArmsDeep](), rrArmsDeep{X: []**rrArms{&ps, nil}, E: 9}, true},
+		{reflect.TypeFor[rrArmsDeep](), rrArmsDeep{X: []**rrArms{&pb}, E: 9}, false},
+		{reflect.TypeFor[rrArmsHold](), rrArmsHold{E: 9}, true},
+	} {
+		doc, err := json.Marshal(c.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = validateDoc(nil, c.root, doc)
+		var invalid *oracle.ValidationError
+		switch {
+		case c.valid && err != nil:
+			t.Errorf("%s: %v", doc, err)
+		case !c.valid && !errors.As(err, &invalid):
+			t.Errorf("%s: err = %v, want a validation error", doc, err)
+		}
+	}
 }

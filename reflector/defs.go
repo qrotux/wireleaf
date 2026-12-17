@@ -280,8 +280,8 @@ func (w *walker) define(t reflect.Type) (*definition, error) {
 	w.forming, w.mapForming, w.apart = map[reflect.Type]int{t: 1}, map[reflect.Type]int{}, 0
 	at := reach{addressable: true, typ: t}
 	if w.prev != nil && w.prev.rejects[t] != nil {
-		// The census met new reaches whose tags reject a method's result:
-		// the method fails as on the zero receiver.
+		// Every reach of t the census met is a new one whose tags reject a
+		// method's result: the method fails as on the zero receiver.
 		fail := w.prev.rejects[t]
 		d.fail = fail
 		w.facts.failed[t] = true
