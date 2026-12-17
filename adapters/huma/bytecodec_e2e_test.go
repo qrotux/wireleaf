@@ -307,6 +307,18 @@ func getWire[B any](t *testing.T, api humatest.TestAPI, path string, v B) (schem
 // the document serves, and returns that schema and those bytes.
 func servedWire(t *testing.T, api humatest.TestAPI, path string) (schema, wire string) {
 	t.Helper()
+	schema, val, body := servedResponse(t, api, path)
+	if err := val.Validate(body); err != nil {
+		t.Errorf("GET %s writes %s, which its schema %s refuses: %v", path, body, schema, err)
+	}
+	return schema, string(body)
+}
+
+// servedResponse returns the response schema the document serves for GET
+// path, a validator for it with the served components, and the bytes GET path
+// answers.
+func servedResponse(t *testing.T, api humatest.TestAPI, path string) (schema string, val *crosscheck.Validator, body []byte) {
+	t.Helper()
 	doc := servedDoc(t, api)
 	var node any = doc
 	for _, k := range []string{"paths", path, "get", "responses", "200", "content", "application/json", "schema"} {
@@ -332,10 +344,7 @@ func servedWire(t *testing.T, api humatest.TestAPI, path string) (schema, wire s
 	if !isSuccess(resp.Code) {
 		t.Fatalf("GET %s = %d: %s", path, resp.Code, resp.Body.String())
 	}
-	if err := val.Validate(resp.Body.Bytes()); err != nil {
-		t.Errorf("GET %s writes %s, which its schema %s refuses: %v", path, resp.Body.String(), schema, err)
-	}
-	return schema, resp.Body.String()
+	return schema, val, resp.Body.Bytes()
 }
 
 func opaque(t *testing.T, raw string) apidoc.Schema {

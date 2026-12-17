@@ -9,8 +9,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2/humatest"
 
-	"github.com/qrotux/wireleaf/apidoc"
-	"github.com/qrotux/wireleaf/apidoc/crosscheck"
 	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -49,26 +47,11 @@ func TestRequestLeniencyRefused(t *testing.T) {
 // response schema the document serves, components included, refuses them.
 func refusedWire(t *testing.T, h humatest.TestAPI, path string) string {
 	t.Helper()
-	doc := servedDoc(t, h)
-	comps := map[string]apidoc.Schema{}
-	all, _ := doc["components"].(map[string]any)["schemas"].(map[string]any)
-	for n, s := range all {
-		comps[n] = opaque(t, schemaJSON(t, s))
+	_, val, body := servedResponse(t, h, path)
+	if err := val.Validate(body); err == nil {
+		t.Errorf("GET %s writes %s, which its schema accepts", path, body)
 	}
-	const root = "ServedResponse"
-	comps[root] = opaque(t, docSchema(t, h, "paths", path, "get", "responses", "200", "content", "application/json", "schema"))
-	val, err := crosscheck.Compile(comps, root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp := h.Get(path)
-	if !isSuccess(resp.Code) {
-		t.Fatalf("GET %s = %d: %s", path, resp.Code, resp.Body.String())
-	}
-	if err := val.Validate(resp.Body.Bytes()); err == nil {
-		t.Errorf("GET %s writes %s, which its schema accepts", path, resp.Body.String())
-	}
-	return resp.Body.String()
+	return string(body)
 }
 
 // Structs reaching BodyPtrJSONRT, whose MarshalJSON has a pointer receiver,
