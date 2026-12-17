@@ -660,7 +660,8 @@ onto the `$ref` (`items.description`, `items.doc`, `items.default`, `items.examp
 its annotations on the `anyOf` wrapper (see "Nullability"). No verdict reaches
 an element or a map value: one that admits null by the element rule (a
 pointer `[]*string`, or a nil-able `[][]string`; see "Nullability"), or one
-whose schema declares null, becomes `anyOf[$ref, {"type":"null","enum":[null]}]`, annotations
+whose schema admits null (null among its types, a typeless object or array,
+or a `oneOf`/`anyOf` arm that does), becomes `anyOf[$ref, {"type":"null","enum":[null]}]`, annotations
 on the wrapper.
 
 **Errors.** The first three are checked on a tagged field, in this order; the
