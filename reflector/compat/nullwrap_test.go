@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"runtime/debug"
+	"strings"
 	"testing"
 	"time"
 
@@ -511,5 +512,73 @@ func TestHeldUnionRefArmClique(t *testing.T) {
 	want := `{"oneOf":[{"$ref":"#/components/schemas/nwK1"},{"type":"boolean"},` + nwNull + `]}`
 	if got := propJSON(t, out, "nwKHolder", "p"); got != want {
 		t.Errorf("p:\n got  %s\n want %s", got, want)
+	}
+}
+
+// nwElemFirst reaches dnArmNullDef before the pointer elements, nwElemLast
+// after them; nwAElem and nwBElem are walked after and before nwADefs and
+// nwBDefs, which reach it as roots.
+type (
+	nwElemFirst struct {
+		U dnArmNullDef  `json:"u"`
+		P []*nwUnionOne `json:"p"`
+	}
+	nwElemLast struct {
+		P []*nwUnionOne `json:"p"`
+		U dnArmNullDef  `json:"u"`
+	}
+	nwAElem struct {
+		P []*nwUnionOne `json:"p"`
+	}
+	nwBElem struct {
+		P []*nwUnionOne `json:"p"`
+	}
+)
+
+// TestHeldUnionElementRefArmOrders pins that a pointer element holding a
+// union with a $ref arm to a union definition that admits null gains no null
+// arm, whichever reach or root comes first.
+func TestHeldUnionElementRefArmOrders(t *testing.T) {
+	want := `{"type":["array","null"],"items":{"oneOf":[` + nwUnionRef + `,` + nwInteger + `]}}`
+	for _, c := range []struct {
+		roots []reflect.Type
+		hold  reflect.Type
+	}{
+		{[]reflect.Type{reflect.TypeFor[nwElemFirst]()}, reflect.TypeFor[nwElemFirst]()},
+		{[]reflect.Type{reflect.TypeFor[nwElemLast]()}, reflect.TypeFor[nwElemLast]()},
+		{[]reflect.Type{reflect.TypeFor[nwAElem](), reflect.TypeFor[nwBDefs]()}, reflect.TypeFor[nwAElem]()},
+		{[]reflect.Type{reflect.TypeFor[nwADefs](), reflect.TypeFor[nwBElem]()}, reflect.TypeFor[nwBElem]()},
+	} {
+		t.Run(c.hold.Name(), func(t *testing.T) {
+			out, err := reflectWith(t, nil, c.roots...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := propJSON(t, out, c.hold.Name(), "p"); got != want {
+				t.Errorf("p:\n got  %s\n want %s", got, want)
+			}
+			sch, err := componentsValidator(out, c.hold)
+			if err != nil {
+				t.Fatal(err)
+			}
+			nwOracle(t, sch, `{"u":"a","p":[null,1]}`, `{"u":"a","p":["x"]}`)
+		})
+	}
+}
+
+// nwOracle checks that sch admits good and refuses bad.
+func nwOracle(t *testing.T, sch *oracle.Schema, good, bad string) {
+	t.Helper()
+	for doc, valid := range map[string]bool{good: true, bad: false} {
+		v, err := oracle.UnmarshalJSON(strings.NewReader(doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var invalid *oracle.ValidationError
+		if err := sch.Validate(v); valid && err != nil {
+			t.Errorf("%s: %v", doc, err)
+		} else if !valid && !errors.As(err, &invalid) {
+			t.Errorf("%s: err = %v, want a validation error", doc, err)
+		}
 	}
 }
