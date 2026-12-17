@@ -514,7 +514,20 @@ both sides is `{"type":"string"}` in the request and the integer rule in the
 response, and a `ZLevel int` with a value `MarshalText` and no read method is
 the integer rule in the request and `{"type":"string"}` in the response. A
 request body registered through `humav2.Register` directly is met as a response
-body is (see the parameter tag bullet below). A parameter keeps its kind with
+body is (see the parameter tag bullet below). A struct kind on huma's own path
+(a text unmarshaler, `time.Time`, `url.URL`) is what `encoding/json` writes at
+its position too: the plain string for a text writer `encoding/json` calls
+there, so `netip.Addr` is `{"type":"string"}`, not huma's `format: ip`, which
+its `MarshalText` does not guarantee (the zero value writes `""`), and
+otherwise the reflector's form for a field of that type, or for a map value
+where the value is not addressable, with null through a pointer: `*big.Int`,
+whose `MarshalJSON` writes a number, is `{"type":["integer","null"]}` as a
+body, an element or a map value, and `url.URL`, which `encoding/json` writes as
+its fields, is `{"$ref":"#/components/schemas/URL"}`, the reflector's component,
+which the bridge serves typed and validates but binds to no type, so a `url.URL`
+parameter keeps huma's `{"type":"string","format":"uri"}`. `time.Time` keeps
+huma's date-time string, which is the reflector's, and a struct with read
+methods only keeps huma's string where a scalar does. A parameter keeps its kind with
 the integer rule whatever its methods, since huma parses it by kind and
 `encoding/json` never reads it, and an `http.Cookie` parameter is
 `{"type":"string"}`, the cookie value huma parses it from, where huma describes
@@ -550,7 +563,13 @@ Contracts and gotchas:
   `WithErrorType` type. Describe the type's bytes and acknowledge it with
   `WithReflector(&reflector.Reflector{Marshalers: map[reflect.Type]bool{reflect.TypeFor[T](): true}})`,
   or describe it in `Substitutes` (see [reflector.md → Marshaler
-  check](reflector.md#marshaler-check)).
+  check](reflector.md#marshaler-check)). A struct kind on huma's own path with
+  such a writer, which the reflector describes by its Go fields once
+  acknowledged, panics the same way (a decimal-like struct with a value
+  `MarshalJSON` and `UnmarshalText` panics with
+  `adapters/huma: describing <T>: reflector: unacknowledged marshalers: … <T> (json.Marshaler)`);
+  give it a `Substitutes` entry, `As: string` for one that writes a JSON string
+  (`decimal.Decimal` is a built-in row), or acknowledge it with a `Set` delta.
 - **A parameter is a schema request with an empty hint.** huma builds every
   parameter schema with an empty name hint and names every body and element
   it asks for, and the bridge relies on that to give a parameter its kind
@@ -807,7 +826,15 @@ Contracts and gotchas:
   reach, so a substituted `T` with a pointer write method is documented as its
   `As` where `encoding/json` writes its fields instead (`Body T`, a map value, a
   by-value field); hold it through a pointer there or give the method a value
-  receiver.
+  receiver. In a body registered through `humav2.Register` directly, where this
+  check does not run, a struct kind the bridge leaves to huma (one with
+  `UnmarshalText`, such as `big.Int` or `big.Float`) whose write methods need a
+  pointer, met by value where `encoding/json` cannot take its address (the body
+  itself, a map value, an element of an array held by value), panics with the
+  reflector's report:
+  `adapters/huma: describing big.Float: reflector: unacknowledged marshalers: … math/big.Float (pointer-receiver codec in a map value: written as its fields, read by its method)`.
+  Hold it through a pointer (`Body *big.Float`), or register the operation
+  through `wfhuma.Register`, whose request body is addressable.
 - **An unnamed map body documents its values by their component.** huma inlines
   a body of an unnamed map type (`map[string]T`) and asks the bridge for `T`,
   which answers `T`'s component `$ref`, the form `T` has where it is

@@ -22,11 +22,12 @@ package huma
 // That path is huma's, not wireleaf's, except where encoding/json writes
 // otherwise: an integer kind's format and range (see sizedInteger), a scalar,
 // byte type or container with a write method visible at its position (see
-// scalar, byteArray and inline), and null, which a nil-able slice, map or
-// []byte admits unless a visible method writes it and an array admits only
-// through a pointer, so huma's DefaultArrayNullable is INERT against the
-// bridge for those and for a substitute's As, as FieldsOptionalByDefault is
-// below. A parameter keeps its kind (see kindOf); a SchemaProvider,
+// scalar, byteArray and inline), a struct, the plain string of a text writer
+// or else the reflector's form at its position (see heldStruct), and null,
+// which a nil-able slice, map or []byte admits unless a visible method writes
+// it and an array admits only through a pointer, so huma's
+// DefaultArrayNullable is INERT against the bridge for those and for a
+// substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its kind (see kindOf); a SchemaProvider,
 // SchemaTransformer or unmarshal-only codec type keeps huma's answer, except
 // where kindOverText says encoding/json reads or writes its kind.
 //
@@ -188,8 +189,10 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     through a pointer, and an element admits null by the reflector's element
 //     rule (see elementNull), with the reflector's format and range for an
 //     integer kind (see sizedInteger), and a scalar or byte type as
-//     encoding/json writes it at its position (see scalar and byteArray), in a
-//     request body in the form its read methods take there (see
+//     encoding/json writes it at its position (see scalar and byteArray), a
+//     struct as the plain string of a text writer or the reflector's form at
+//     that position (see heldStruct),
+//     in a request body in the form its read methods take there (see
 //     positionWriter), a parameter as its kind;
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
@@ -494,6 +497,9 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 		if err := b.c.RegisterReflected(n, comps[n], owner); err != nil {
 			// An error under an equal schema is a type binding's, not a clash of names.
 			if prev, ok := b.c.Get(n); ok && !reflect.DeepEqual(prev.IR(), comps[n]) {
+				if n == name {
+					panic(nameClashPanic(t, t, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+				}
 				for _, cand := range cands[n] {
 					if b.definesAlone(cand, n, comps[n], overrides) {
 						panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
@@ -903,8 +909,10 @@ func (b *Registry) substituteOf(t reflect.Type) (reflector.Substitute, bool) {
 
 // inline is huma's schema of orig at p, with what encoding/json writes where
 // the two differ; a container is built here so each element is met at its own
-// position. huma's string for a container's UnmarshalText stays for a
-// parameter, and for read methods only unless kindOverText makes it its kind.
+// position, and a struct is the plain string of a text writer or the
+// reflector's form (see heldStruct). huma's string for a container's or
+// struct's UnmarshalText stays for a parameter, and for read methods only
+// unless kindOverText makes it its kind.
 func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	pt := reflect.PointerTo(t)
@@ -917,6 +925,25 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 		return b.scalar(orig, p)
 	}
 	switch t.Kind() {
+	case reflect.Struct:
+		// A substituted type met here is an As walked unsubstituted, which the
+		// reflector would substitute.
+		if _, ok := b.substituteOf(t); p.param || ok {
+			break
+		}
+		switch c := jsonshape.CodecOf(t); b.positionWriter(orig, p) {
+		case jsonshape.TextWriter:
+			return textSchema(humav2.SchemaFromType(b, orig))
+		case jsonshape.NoWriter:
+			if c != (jsonshape.Codec{}) && c == readMethods(c) && !b.kindOverText(c, p) {
+				break
+			}
+			fallthrough
+		default:
+			if s := b.heldStruct(orig, p); s != nil {
+				return s
+			}
+		}
 	case reflect.Slice, reflect.Array, reflect.Map:
 		if t.Kind() != reflect.Map && t.Elem().Kind() == reflect.Uint8 {
 			return b.byteArray(orig, humav2.SchemaFromType(b, orig), p)
@@ -936,6 +963,100 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 		}
 	}
 	return humav2.SchemaFromType(b, orig)
+}
+
+// heldStruct is the reflector's form for the struct kind orig at p: a field's
+// where p is addressable and a map value's elsewhere, admitting null through a
+// pointer, with the components it reaches registered and owned as on the struct
+// path. A refusal panics with the reflector's error. A struct the reflector
+// inlines there is described by its definition alone, and one it never defines
+// (time.Time) gets nil, keeping huma's answer.
+func (b *Registry) heldStruct(orig reflect.Type, p pos) *humav2.Schema {
+	t := apidoc.DerefType(orig)
+	held, root := reflect.MapOf(stringType, t), t
+	if p.addressable {
+		held, root = reflect.PointerTo(t), reflect.PointerTo(t)
+	}
+	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: held, Tag: `json:"v"`}})
+	overrides := b.c.TypeNames()
+	overrides[hold] = "wireleaf-hold"
+	r := b.r
+	if b.response {
+		r = b.responseReflector(held)
+	}
+	comps, err := r.ReflectComponents([]reflect.Type{hold}, overrides)
+	if err != nil {
+		panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
+	}
+	name := reflector.ComponentName(t)
+	var s *humav2.Schema
+	if _, ok := comps[name]; ok {
+		s = &humav2.Schema{Ref: apidoc.RefPrefix + name}
+	} else {
+		// The reflector defines a root it inlines at a field, and a definition
+		// does not depend on the referencing field.
+		ov := b.c.TypeNames()
+		ov[t] = "wireleaf-hold"
+		def, err := r.ReflectComponents([]reflect.Type{root}, ov)
+		if err != nil {
+			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
+		}
+		n, ok := def["wireleaf-hold"]
+		if !ok {
+			return nil
+		}
+		if s, err = toHuma(n); err != nil {
+			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
+		}
+	}
+	sub, _ := b.r.(substituter)
+	cands := auxTypes(held, sub)
+	for _, n := range slices.Sorted(maps.Keys(comps)) {
+		if _, bound := b.c.TypeOf(n); bound {
+			if set, _ := b.c.Get(n); reflect.DeepEqual(set.IR(), comps[n]) {
+				continue
+			}
+			if n == name {
+				panic(nameClashPanic(t, t, n, "binds to another type"))
+			}
+			for _, cand := range cands[n] {
+				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
+					panic(nameClashPanic(t, cand, n, "binds to another type"))
+				}
+			}
+			continue // named by an override: the set already owns this component
+		}
+		// t owns its component in the bridge's index alone: bound in the set,
+		// t would be answered by its $ref wherever met, a parameter included.
+		owner := t
+		var bind reflect.Type
+		if n != name {
+			owner = b.ownerOf(n, cands[n], comps[n], overrides)
+			bind = owner
+		}
+		if err := b.c.RegisterReflected(n, comps[n], bind); err != nil {
+			if prev, ok := b.c.Get(n); ok && !reflect.DeepEqual(prev.IR(), comps[n]) {
+				if n == name {
+					panic(nameClashPanic(t, t, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+				}
+				for _, cand := range cands[n] {
+					if b.definesAlone(cand, n, comps[n], overrides) {
+						panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+					}
+				}
+			}
+			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
+		}
+		if owner != nil {
+			b.mu.Lock()
+			b.types[n] = owner
+			b.mu.Unlock()
+		}
+	}
+	if orig.Kind() == reflect.Pointer {
+		return nullable(s)
+	}
+	return s
 }
 
 // container is huma's schema for the slice, array or map t at p, with its
@@ -1028,13 +1149,13 @@ func (b *Registry) kindOf(orig reflect.Type) *humav2.Schema {
 }
 
 // visibleWriter is the write method encoding/json calls for orig at p. A JSON
-// writer is first reflected as a field, so one the reflector refuses panics
-// with its error; one it accepts it describes by the Go shape, which the
-// caller writes.
+// writer other than a struct, which heldStruct reflects at its position, is
+// first reflected as a field, so one the reflector refuses panics with its
+// error; one it accepts it describes by the Go shape, which the caller writes.
 func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 	t := apidoc.DerefType(orig)
 	w := jsonshape.CodecOf(t).Writer(p.addressable)
-	if w == jsonshape.JSONWriter {
+	if w == jsonshape.JSONWriter && t.Kind() != reflect.Struct {
 		// A container's holder reaches the structs its elements hold, so the
 		// set's bindings name them as in reflectAndRegisterAs, and the holder's
 		// "-" is in no name the reflector gives a Go type.

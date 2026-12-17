@@ -3,10 +3,15 @@ package huma
 import (
 	"context"
 	"encoding/json"
+	"math/big"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
@@ -455,5 +460,173 @@ func TestResponseTextUnmarshalerIsItsKind(t *testing.T) {
 		})
 	if s := docSchema(t, h, "paths", "/d", "get", "responses", "200", "content", "application/json", "schema"); s != str {
 		t.Errorf("CodecIntU response through humav2.Register = %s, want huma's %s", s, str)
+	}
+}
+
+// postAs is postCodecContainer for a table row, reporting whether the handler
+// saw what json.Unmarshal reads from body.
+func postAs[B any](t *testing.T, path, body string) (string, bool) {
+	t.Helper()
+	schema, got := postCodecContainer[B](t, path, body)
+	var want B
+	if err := json.Unmarshal([]byte(body), &want); err != nil {
+		t.Fatal(err)
+	}
+	return schema, reflect.DeepEqual(got, want)
+}
+
+// TestStructOnHumaPathAsWritten pins that a struct kind the bridge leaves to
+// huma is described as encoding/json writes it at its position, in a request
+// and a response: a big.Int, whose MarshalJSON writes a number wherever the
+// value is addressable, is the reflector's integer, a url.URL its fields
+// component, a netip.Addr the plain string its MarshalText writes, "" for the
+// zero value, and a time.Time keeps huma's date-time string. A by-value big.Int
+// in a response body or map value is refused by Register (see
+// TestByValueStructPointerWriterPanics), so those rows are requests only.
+func TestStructOnHumaPathAsWritten(t *testing.T) {
+	n := big.NewInt(5)
+	u := &url.URL{Scheme: "https", Host: "example.com", Path: "/x"}
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	ip := netip.MustParseAddr("1.2.3.4")
+	const (
+		integer = `{"type":"integer"}`
+		intNull = `{"type":["integer","null"]}`
+		urlRef  = `{"$ref":"#/components/schemas/URL"}`
+		urlWire = `{"Scheme":"https","Opaque":"","User":null,"Host":"example.com","Path":"/x","Fragment":"","RawQuery":"","RawPath":"","RawFragment":"","ForceQuery":false,"OmitHost":false}`
+		stamp   = `{"format":"date-time","type":"string"}`
+	)
+	for _, c := range []struct {
+		name         string
+		get          func(*testing.T) (string, string)
+		post         func(*testing.T, string, string) (string, bool)
+		schema, wire string
+	}{
+		{"*big.Int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", n) },
+			postAs[*big.Int], intNull, `5`},
+		{"[]*big.Int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", []*big.Int{n, nil}) },
+			postAs[[]*big.Int], `{"items":` + intNull + `,"type":["array","null"]}`, `[5,null]`},
+		{"map[string]*big.Int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", map[string]*big.Int{"a": n}) },
+			postAs[map[string]*big.Int], `{"additionalProperties":` + intNull + `,"type":["object","null"]}`, `{"a":5}`},
+		{"[1]*big.Int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", [1]*big.Int{n}) },
+			postAs[[1]*big.Int], `{"items":` + intNull + `,"maxItems":1,"minItems":1,"type":"array"}`, `[5]`},
+		{"[]big.Int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", []big.Int{*n}) },
+			postAs[[]big.Int], `{"items":` + integer + `,"type":["array","null"]}`, `[5]`},
+		{"big.Int", nil, postAs[big.Int], integer, `5`},
+		{"map[string]big.Int", nil, postAs[map[string]big.Int], `{"additionalProperties":` + integer + `,"type":["object","null"]}`, `{"a":5}`},
+		{"url.URL", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", *u) },
+			postAs[url.URL], urlRef, urlWire},
+		{"*url.URL", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", u) },
+			postAs[*url.URL], `{"anyOf":[` + urlRef + `,{"enum":[null],"type":"null"}]}`, urlWire},
+		{"time.Time", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", at) },
+			postAs[time.Time], stamp, `"2026-01-02T03:04:05Z"`},
+		{"*time.Time", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", &at) },
+			postAs[*time.Time], `{"format":"date-time","type":["string","null"]}`, `"2026-01-02T03:04:05Z"`},
+		{"netip.Addr", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", ip) },
+			postAs[netip.Addr], `{"type":"string"}`, `"1.2.3.4"`},
+		{"zero netip.Addr", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", netip.Addr{}) },
+			postAs[netip.Addr], `{"type":"string"}`, `""`},
+		{"*netip.Addr", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", &ip) },
+			postAs[*netip.Addr], `{"type":["string","null"]}`, `"1.2.3.4"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if c.get != nil {
+				if schema, wire := c.get(t); schema != c.schema || wire != c.wire {
+					t.Errorf("response schema %s writing %s, want %s writing %s", schema, wire, c.schema, c.wire)
+				}
+			}
+			schema, read := c.post(t, "/w", c.wire)
+			if schema != c.schema {
+				t.Errorf("request schema %s, want %s", schema, c.schema)
+			}
+			if !read {
+				t.Errorf("POST %s: the handler did not see what json.Unmarshal reads", c.wire)
+			}
+		})
+	}
+}
+
+// TestStructOnHumaPathComponentValidates pins that the component a url.URL
+// body is described by is served typed, so huma refuses a body against its
+// schema before encoding/json reads it, and that a url.URL parameter of a
+// later operation keeps huma's string.
+func TestStructOnHumaPathComponentValidates(t *testing.T) {
+	a, h := codecContainerAPI(t)
+	Register(a, humav2.Operation{OperationID: "post-u", Method: http.MethodPost, Path: "/u"},
+		func(context.Context, *struct{ Body url.URL }) (*struct{}, error) { return nil, nil })
+	Register(a, humav2.Operation{OperationID: "get-q", Method: http.MethodGet, Path: "/q"},
+		func(context.Context, *struct {
+			U url.URL `query:"u"`
+		}) (*struct{}, error) {
+			return nil, nil
+		})
+	r := h.Post("/u", strings.NewReader(`{"Scheme":5}`))
+	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), `{"message":"expected string","location":"body.Scheme","value":5}`) {
+		t.Errorf(`POST {"Scheme":5} = %d, want 422 by the URL component's schema: %s`, r.Code, r.Body.String())
+	}
+	if s := docSchema(t, h, "paths", "/q", "get", "parameters"); s != `[{"explode":false,"in":"query","name":"u","schema":{"format":"uri","type":"string"}}]` {
+		t.Errorf("url.URL parameter = %s, want huma's uri string", s)
+	}
+	if r := h.Get("/q?u=https://example.com/x"); !isSuccess(r.Code) {
+		t.Errorf("GET /q?u=https://example.com/x = %d: %s", r.Code, r.Body.String())
+	}
+}
+
+// StructDecimal is shaped like a decimal type: it writes the JSON string of
+// its value through a value-receiver MarshalJSON.
+type StructDecimal struct{ v int }
+
+func (d StructDecimal) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + strconv.Itoa(d.v) + `"`), nil
+}
+func (d *StructDecimal) UnmarshalJSON(b []byte) error {
+	n, err := strconv.Atoi(strings.Trim(string(b), `"`))
+	d.v = n
+	return err
+}
+func (d StructDecimal) MarshalText() ([]byte, error) { return []byte(strconv.Itoa(d.v)), nil }
+func (d *StructDecimal) UnmarshalText(b []byte) error {
+	n, err := strconv.Atoi(string(b))
+	d.v = n
+	return err
+}
+
+// TestStructOnHumaPathRefusals pins the two refusals a struct kind on huma's
+// path meets, each with the fix that registers: an unacknowledged JSON writer,
+// which a Substitutes entry describes, and a by-value pointer-codec struct met
+// where encoding/json cannot take its address in a body registered through
+// humav2.Register, which a pointer fixes.
+func TestStructOnHumaPathRefusals(t *testing.T) {
+	const unacked = "reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, " +
+		"which may not match the bytes their codec methods write or read; " +
+		"acknowledge each in Reflector.Marshalers and describe the difference with a Set delta, " +
+		"or describe it in Reflector.Substitutes: "
+	a, _ := codecContainerAPI(t)
+	assertPanicsExactly(t, "adapters/huma: describing huma.StructDecimal: "+unacked+
+		"github.com/qrotux/wireleaf/adapters/huma.StructDecimal (json.Marshaler)",
+		func() { registerGet(a, "/d", StructDecimal{v: 2}) })
+
+	sub := &reflector.Reflector{Substitutes: map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[StructDecimal](): {As: reflect.TypeFor[string]()},
+	}}
+	a = New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(sub)))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	registerGet(a, "/d", []StructDecimal{{v: 2}})
+	if schema, wire := servedWire(t, h, "/d"); schema != `{"items":{"type":"string"},"type":["array","null"]}` || wire != `["2"]` {
+		t.Errorf("substituted []StructDecimal = %s writing %s, want string items writing [\"2\"]", schema, wire)
+	}
+
+	_, h = codecContainerAPI(t)
+	assertPanicsExactly(t, "adapters/huma: describing big.Float: "+unacked+
+		"math/big.Float (pointer-receiver codec in a map value: written as its fields, read by its method)",
+		func() {
+			humav2.Register(h, humav2.Operation{OperationID: "get-f", Method: http.MethodGet, Path: "/f"},
+				func(context.Context, *struct{}) (*struct{ Body big.Float }, error) {
+					return &struct{ Body big.Float }{}, nil
+				})
+		})
+	_, h = codecContainerAPI(t)
+	if schema, wire := getWire(t, h, "/f", big.NewFloat(1.5)); schema != `{"type":["string","null"]}` || wire != `"1.5"` {
+		t.Errorf("*big.Float through humav2.Register = %s writing %s, want the nullable string writing \"1.5\"", schema, wire)
 	}
 }

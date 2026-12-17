@@ -945,7 +945,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   `wfhuma.Register` registers, a type with no write method `encoding/json` calls
   there is the kind it writes, not huma's string for its `UnmarshalText`;
   through `humav2.Register` directly, whose side the bridge cannot tell, a type
-  with read methods only keeps huma's string. A parameter keeps its kind with
+  with read methods only keeps huma's string. A struct kind there (a text
+  unmarshaler such as `big.Int` or `netip.Addr`, `url.URL`) is the plain string
+  of a text writer `encoding/json` calls at its position, and otherwise the
+  reflector's form for a field of that type (`*big.Int` is
+  `{"type":["integer","null"]}`, `url.URL` a `$ref` to its fields component),
+  with the reflector's marshaler check. A parameter keeps its kind with
   the integer rule whatever its methods, because huma parses it by kind, and an
   `http.Cookie` parameter is the string huma parses it from: the bridge
   recognises one by the empty name hint huma builds its schema with, so a direct
