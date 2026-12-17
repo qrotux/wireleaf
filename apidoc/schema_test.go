@@ -442,3 +442,41 @@ func TestOpaqueFragmentRefusesTupleItems(t *testing.T) {
 		t.Errorf("prefixItems: got %s %s, want opaque %s", fixed.Kind, got, want)
 	}
 }
+
+// TestTypedFragmentNamesListFix pins that a typed fragment's tuple-form items
+// and empty arms list, at the top or nested, are refused with the text that
+// names the fix, as inside an opaque fragment: RawFragment carries
+// prefixItems opaque, which Set takes only as a RawFragment.
+func TestTypedFragmentNamesListFix(t *testing.T) {
+	const (
+		tuple = `apidoc: keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; ` +
+			`write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`
+		noArms = `keyword "%s" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
+	)
+	str := map[string]any{"type": "string"}
+	for _, c := range []struct {
+		name string
+		fn   func()
+		want string
+	}{
+		{"tuple", func() { RawFragment(map[string]any{"type": "array", "items": []any{str}}) }, tuple},
+		{"nested tuple", func() {
+			RawFragment(map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"type": "array", "items": []any{str}}}})
+		}, tuple},
+		{"Set tuple", func() { fixture().Set("properties.extra", map[string]any{"type": "array", "items": []any{str}}) }, tuple + `, in a RawFragment, which carries it opaque`},
+		{"anyOf", func() { RawFragment(map[string]any{"anyOf": []any{}}) }, fmt.Sprintf(noArms, "anyOf")},
+		{"nested oneOf", func() {
+			RawFragment(map[string]any{"type": "object", "properties": map[string]any{"a": map[string]any{"oneOf": []any{}}}})
+		}, fmt.Sprintf(noArms, "oneOf")},
+	} {
+		func() {
+			defer func() {
+				if got := fmt.Sprint(recover()); !strings.HasSuffix(got, c.want) {
+					t.Errorf("%s: panic = %s, want it to end with %s", c.name, got, c.want)
+				}
+			}()
+			c.fn()
+		}()
+	}
+	fixture().Set("properties.extra", RawFragment(map[string]any{"type": "array", "prefixItems": []any{str}}))
+}

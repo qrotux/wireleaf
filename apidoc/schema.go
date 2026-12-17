@@ -228,6 +228,16 @@ func fragmentToIRMode(m map[string]any, strict bool) (*IRNode, error) {
 		}
 		claim("type", "properties", "required")
 	case hasItems || base == "array":
+		if l, tuple := m["items"].([]any); tuple {
+			// The fix, prefixItems, is carried only opaque, which Set refuses.
+			if strict && len(l) > 0 {
+				return nil, fmt.Errorf("apidoc: %s, in a RawFragment, which carries it opaque", tupleItemsText(false))
+			}
+			if strict {
+				return nil, fmt.Errorf("apidoc: %s", tupleItemsText(true))
+			}
+			return fragmentOpaque(m)
+		}
 		items, err := fragChild(m["items"], strict)
 		if err != nil {
 			return nil, err
@@ -427,6 +437,9 @@ func fragCombinator(m map[string]any, strict bool) (*IRNode, error) {
 		list, ok := raw.([]any)
 		if !ok {
 			return nil, fmt.Errorf("apidoc: fragment %q must be a []any, got %T", k, raw)
+		}
+		if len(list) == 0 {
+			return nil, emptyListErr(k)
 		}
 		out := make([]*IRNode, 0, len(list))
 		for i, e := range list {

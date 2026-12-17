@@ -171,7 +171,12 @@ tuple) with
 for an empty tuple, which an empty `prefixItems` cannot replace,
 `apidoc: keyword "items" lists an empty tuple, draft-7's form, which JSON Schema 2020-12 does not allow; drop it, and write an "additionalItems" schema beside it as "items"`;
 `RawFragment` panics with either. An empty `enum`, which the metaschema
-allows and which admits no value, is carried, and so is `prefixItems`.
+allows and which admits no value, is carried, and so is `prefixItems`. The
+typed paths refuse the same with the same text: an empty arms list in a
+`RawFragment` or `Set` value, and a tuple-form `items`, which `RawFragment`
+writes opaque and so refuses as above, while `Set`, which carries no opaque
+fragment of its own, adds `, in a RawFragment, which carries it opaque`:
+`Set(path, RawFragment(...))` with `prefixItems` is the fix there.
 
 ### References into another document
 
