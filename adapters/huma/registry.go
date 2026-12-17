@@ -189,7 +189,7 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     format and range for an integer kind (see sizedInteger), and a scalar or
 //     byte type as encoding/json writes it at its position (see scalar and
 //     byteArray), a request body by the read methods encoding/json calls
-//     there (see positionWriter and byteArray), a parameter as its kind;
+//     there (see positionWriter), a parameter as its kind;
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
@@ -1139,12 +1139,10 @@ func sizedInteger(t reflect.Type, s *humav2.Schema) *humav2.Schema {
 // encoding/json writes it where huma writes a base64 string for every uint8
 // element kind: a write method visible at p makes it what visibleWriter
 // says, and otherwise a [N]byte, and a []E whose element writes itself, is the
-// array of its elements, whatever read methods the type has. In a request
-// body a slice not read as text is either JSON type encoding/json reads into
-// it on both builds, the array of its elements or the base64 string, and
-// null. A parameter keeps huma's answer, as does a text unmarshaler with read
-// methods only, which huma describes as a plain string, unless kindOverText
-// makes it what encoding/json writes.
+// array of its elements, whatever read methods the type has. A parameter
+// keeps huma's answer, as does a text unmarshaler with read methods only,
+// which huma describes as a plain string, unless kindOverText makes it what
+// encoding/json writes.
 func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	t := apidoc.DerefType(orig)
 	if s == nil || p.param {
@@ -1168,16 +1166,6 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 		s = &humav2.Schema{Type: humav2.TypeString, ContentEncoding: "base64",
 			Nullable: orig.Kind() == reflect.Pointer}
 		s.PrecomputeMessages()
-	}
-	if p.request && t.Kind() == reflect.Slice {
-		// nullable leaves an anyOf without a type as it is, so null rides on
-		// the string arm.
-		arr := &humav2.Schema{Type: humav2.TypeArray,
-			Items: b.schema(t.Elem(), true, t.Name()+"Item", true, pos{addressable: true, request: true})}
-		arr.PrecomputeMessages()
-		str := nullable(&humav2.Schema{Type: humav2.TypeString, ContentEncoding: "base64"})
-		str.PrecomputeMessages()
-		return &humav2.Schema{AnyOf: []*humav2.Schema{arr, str}}
 	}
 	called := w != jsonshape.NoWriter
 	if t.Kind() == reflect.Slice {

@@ -97,8 +97,6 @@ const (
 	byteString = `{"type":"string"}`
 	byteBase64 = `{"contentEncoding":"base64","type":"string"}`
 	byteArray4 = `{"items":` + uint8Rule + `,"maxItems":4,"minItems":4,"type":"array"}`
-	// byteRequest is a request byte slice read as encoding/json reads it.
-	byteRequest = `{"anyOf":[{"items":` + uint8Rule + `,"type":"array"},{"contentEncoding":"base64","type":["string","null"]}]}`
 )
 
 // TestByteCodecOnHumaPath pins that a byte array or slice huma would write as
@@ -629,31 +627,30 @@ func checkAsDecoded[B any](t *testing.T, body string, written bool) {
 
 // TestRequestByteSliceAsDecoded pins that a request body, at its top, as a
 // map value and as a slice element, admits what json.Unmarshal reads there on
-// the linked build, except what encoding/json never writes at that addressable
-// position: a byte slice the base64 string or the array of its elements unless
-// UnmarshalText alone reads it, and a slice or map null unless a write method
-// of its own writes it.
+// the linked build except the inputs a row lists as unwritten: the array of a
+// byte slice's elements, or its base64 string where the element writes itself,
+// and null for a slice or map whose own write method writes a nil one.
 func TestRequestByteSliceAsDecoded(t *testing.T) {
 	for _, r := range append([]decodedRow{
-		rowAsDecoded[[]byte](bytesIn, ""),
-		rowAsDecoded[*[]byte](bytesIn, ""),
+		rowAsDecoded[[]byte](bytesIn, `[1,2]`),
+		rowAsDecoded[*[]byte](bytesIn, `[1,2]`),
 		rowAsDecoded[json.RawMessage](bytesIn, ""),
-		rowAsDecoded[BytesPJ](bytesIn, ""),
-		rowAsDecoded[BytesPT](bytesIn, ""),
-		rowAsDecoded[ByteJSONSlice](bytesIn, ""),
-		rowAsDecoded[ByteTextSlice](bytesIn, ""),
-		rowAsDecoded[BytesN](bytesIn, ""),
+		rowAsDecoded[BytesPJ](bytesIn, `null|[1,2]`),
+		rowAsDecoded[BytesPT](bytesIn, `null|[1,2]`),
+		rowAsDecoded[ByteJSONSlice](bytesIn, `null|[1,2]`),
+		rowAsDecoded[ByteTextSlice](bytesIn, `null|[1,2]`),
+		rowAsDecoded[BytesN](bytesIn, `[1,2]`),
 		rowAsDecoded[CodecBytesU](bytesIn, ""),
-		rowAsDecoded[ReadBytes](bytesIn, ""),
-		rowAsDecoded[CodecBytesJR](bytesIn, ""),
-		rowAsDecoded[BytesJJ](bytesIn, ""),
-		rowAsDecoded[[]ElemVJ](bytesIn, ""),
-		rowAsDecoded[[]ElemJSONP](bytesIn, ""),
-		rowAsDecoded[[]ElemVT](bytesIn, ""),
-		rowAsDecoded[[]ElemTextP](bytesIn, ""),
-		rowAsDecoded[[]ElemUJ](bytesIn, ""),
-		rowAsDecoded[[]ElemJSON](bytesIn, ""),
-		rowAsDecoded[[]ElemUT](bytesIn, ""),
+		rowAsDecoded[ReadBytes](bytesIn, `[1,2]`),
+		rowAsDecoded[CodecBytesJR](bytesIn, `[1,2]`),
+		rowAsDecoded[BytesJJ](bytesIn, `null|[1,2]`),
+		rowAsDecoded[[]ElemVJ](bytesIn, `"AQI="`),
+		rowAsDecoded[[]ElemJSONP](bytesIn, `"AQI="`),
+		rowAsDecoded[[]ElemVT](bytesIn, `"AQI="`),
+		rowAsDecoded[[]ElemTextP](bytesIn, `"AQI="`),
+		rowAsDecoded[[]ElemUJ](bytesIn, `[1,2]`),
+		rowAsDecoded[[]ElemJSON](bytesIn, `"AQI="`),
+		rowAsDecoded[[]ElemUT](bytesIn, `["a"]`),
 		rowAsDecoded[[]int](listIn, ""),
 		rowAsDecoded[CodecListJ](listIn, "null"),
 		rowAsDecoded[CodecListPJ](listIn, "null"),
@@ -689,9 +686,10 @@ func requestAsWritten[B any](t *testing.T, bodies ...string) (string, []int) {
 }
 
 // TestRequestBodyAsWritten pins that a request body describes what a client
-// sends as encoding/json writes it: a slice or map admits null only where no
-// write method of its own writes a nil one, though json.Unmarshal reads null
-// into every one.
+// sends as encoding/json writes it, though json.Unmarshal reads more: a slice
+// or map admits null only where no write method of its own writes a nil one,
+// and a byte slice is the base64 string, or the array of its elements where
+// the element writes itself, never both.
 func TestRequestBodyAsWritten(t *testing.T) {
 	for _, c := range []struct {
 		name, schema string
@@ -706,6 +704,12 @@ func TestRequestBodyAsWritten(t *testing.T) {
 			[]string{`{"a":1}`}, []string{`null`}},
 		{"[]int MarshalText", `{"items":` + int64Rule + `,"type":"array"}`, requestAsWritten[CodecListT],
 			[]string{`[1,2]`}, []string{`null`}},
+		{"[]byte", `{"contentEncoding":"base64","type":["string","null"]}`, requestAsWritten[[]byte],
+			[]string{`"AQI="`, `null`}, []string{`[1,2]`}},
+		{"[]byte MarshalText", byteBase64, requestAsWritten[ByteTextSlice],
+			[]string{`"AQI="`}, []string{`null`, `[1,2]`}},
+		{"[]E whose E writes itself", `{"items":` + uint8Rule + `,"type":["array","null"]}`, requestAsWritten[[]ElemVJ],
+			[]string{`[1,2]`, `null`}, []string{`"AQI="`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			schema, codes := c.post(t, append(slices.Clone(c.ok), c.refused...)...)

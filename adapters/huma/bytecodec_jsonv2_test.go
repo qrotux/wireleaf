@@ -69,7 +69,7 @@ func (m *MapUF) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 func init() {
-	decodedRowsV2 = append(decodedRowsV2, rowAsDecoded[BytesUF](bytesIn, ""), rowAsDecoded[ListUF](listIn, ""), rowAsDecoded[MapUF](mapIn, ""))
+	decodedRowsV2 = append(decodedRowsV2, rowAsDecoded[BytesUF](bytesIn, `[1,2]`), rowAsDecoded[ListUF](listIn, ""), rowAsDecoded[MapUF](mapIn, ""))
 	byteJSONToAcks = append(byteJSONToAcks, reflect.TypeFor[ByteJSONToArr](), reflect.TypeFor[ByteJSONToSlice](),
 		reflect.TypeFor[ByteJSONToTextArr](), reflect.TypeFor[ByteJSONToTextSlice]())
 	byteJSONToUnacked = append(byteJSONToUnacked,

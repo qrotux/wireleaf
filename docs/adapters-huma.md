@@ -445,19 +445,22 @@ map[string]int` with a value `MarshalJSON`, is
 `{"type":"object","additionalProperties":…}` and refuses `null`, and a request
 `Body Tags`, `type Tags []string` with a value `MarshalText`, is
 `{"type":"array","items":{"type":"string"}}`. A byte slice not read as text,
-`[]byte` included, accepts both JSON types `encoding/json` reads into it
-on both builds, the array of its elements and the base64 string, so a request
-`Body []byte` is
-`{"anyOf":[{"type":"array","items":{"type":"integer","format":"uint8","minimum":0,"maximum":255}},{"type":["string","null"],"contentEncoding":"base64"}]}`
-and accepts `"AQI="`, `[1,2]` and `null`, and a `[]E` of a byte kind has `E`'s
-request schema as its items, a `[]E` whose `E` has only `UnmarshalText`
-`{"type":"string"}`; a byte slice read through `UnmarshalText` alone stays
-`{"type":["string","null"]}`. A struct the body reaches is its component, which
-serves both directions with the reflector's rules. A request `Body PE` with
-`(*PE).UnmarshalText` is `{"type":"string"}` and accepts `"eee"`, as do the
-values of a `Body map[string]PE`; without the `UnmarshalText` it is the integer
-rule and accepts `3`; a response `Body PE` is the integer rule, as is the
-response `Body map[string]PE` value that `encoding/json` writes as `{"k":3}`.
+`[]byte` included, is the base64 string, or the array of its elements where its
+element writes itself, never both, with that null rule: a request
+`Body []byte` is `{"type":["string","null"],"contentEncoding":"base64"}` and
+accepts `"AQI="` and `null` but not `[1,2]`, a byte slice with a value
+`MarshalText` `{"type":"string","contentEncoding":"base64"}`, and a `[]E` of a
+byte kind whose `E` writes itself the array of `E`'s request schema, which
+accepts `[1,2]` and `null` but not `"AQI="`, while a `[]E` whose `E` only reads
+itself, through `UnmarshalJSON` or `UnmarshalText`, is the base64 string. A
+byte slice read through `UnmarshalText` alone is the plain string,
+`{"type":["string","null"]}` without a write method. A struct the body reaches
+is its component, which serves both directions with the reflector's rules. A
+request `Body PE` with `(*PE).UnmarshalText` is `{"type":"string"}` and accepts
+`"eee"`, as do the values of a `Body map[string]PE`; without the `UnmarshalText`
+it is the integer rule and accepts `3`; a response `Body PE` is the integer
+rule, as is the response `Body map[string]PE` value that `encoding/json` writes
+as `{"k":3}`.
 The reflector refuses such a map value unless `Marshalers` acknowledges it,
 because its one component serves both directions; the bridge does not apply that
 check, because it serves the request schema and the response schema apart, each
