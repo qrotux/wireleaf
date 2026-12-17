@@ -523,12 +523,17 @@ otherwise the reflector's form for a field of that type, or for a map value
 where the value is not addressable, with null through a pointer: `*big.Int`,
 whose `MarshalJSON` writes a number, is `{"type":["integer","null"]}` as a
 body, an element or a map value, and `url.URL`, which `encoding/json` writes as
-its fields, is `{"$ref":"#/components/schemas/URL"}`, the reflector's component,
-which the bridge serves typed and validates but binds to no type, so a `url.URL`
-parameter keeps huma's `{"type":"string","format":"uri"}`. `time.Time` keeps
-huma's date-time string, which is the reflector's, and a struct with read
-methods only keeps huma's string where a scalar does. A parameter keeps its kind with
-the integer rule whatever its methods, since huma parses it by kind and
+its fields, is `{"$ref":"#/components/schemas/URL"}`, the reflector's
+component, which the bridge serves typed and validates but binds to no type,
+so a `url.URL` parameter keeps huma's `{"type":"string","format":"uri"}`; the
+components it reaches, such as `url.Userinfo`'s, are owned and bound as on the
+struct path. `time.Time` keeps huma's date-time string, which is the
+reflector's, and a struct with read methods only keeps huma's string where a
+scalar does. A struct asked for as a response header keeps huma's answer
+(`*url.URL` is `{"type":["string","null"],"format":"uri"}`), since huma writes
+a header through its own formatting, not `encoding/json`; see the response
+header bullet below for `humav2.Register`. A parameter keeps its kind with the
+integer rule whatever its methods, since huma parses it by kind and
 `encoding/json` never reads it, and an `http.Cookie` parameter is
 `{"type":"string"}`, the cookie value huma parses it from, where huma describes
 the struct; (7) everything else → canonical reflector, with the top component
@@ -585,7 +590,13 @@ Contracts and gotchas:
 - **A response header gets the body rule.** huma asks for a response header's
   schema under a name hint, like a body's, though it writes the header by
   kind. A header type with a visible `MarshalText` is documented as a string,
-  and one with an unacknowledged `MarshalJSON` panics at registration.
+  and one with an unacknowledged `MarshalJSON` panics at registration. A
+  struct kind keeps huma's answer there under `wfhuma.Register`, which tells
+  the bridge that huma asks for the headers after the response body; through
+  `humav2.Register` directly the bridge cannot tell the header's ask from a
+  body's, so a `*url.URL` header is documented as the `URL` component's `$ref`
+  while huma writes its string. Declare such a header as `url.URL` by value,
+  for which huma asks for `string`, or as a `string`.
 - **huma writes a `[]byte` response body raw.** When a response `Body` holds
   a value of type `[]byte` exactly, huma writes its bytes as they are, not
   through the JSON format, and sets no `Content-Type` of its own, so unless an
@@ -642,7 +653,14 @@ Contracts and gotchas:
   `huma.ErrorDetail` through the bridge on every `Register`, so those two names
   are always bound: an application struct named `ErrorModel` or `ErrorDetail`
   panics too, and the panic may name huma's type as the reaching side; rename
-  the application's type.
+  the application's type. A struct huma's own path meets (a `url.URL` body,
+  step 6) is checked the same way, in either order: an application struct
+  named `URL` beside a `url.URL` body panics with
+  `adapters/huma: url.URL, which the reflector names "URL", a name the component set already gives a different schema (…); rename huma.URL, or bind url.URL to a component of its own with RegisterType and Add that component`
+  (or the same refusal of `huma.URL`), and `url.Userinfo` beside an application
+  `Userinfo` likewise. Where one side is a standard-library type, which cannot
+  be renamed, the fix names both types; rename the application's type, or
+  `Add` a component such as `StdURL` and `RegisterType(reflect.TypeFor[url.URL](), "StdURL")`.
 - **A component name outside the OpenAPI key alphabet panics.** A body that
   reaches a struct whose name lies outside `^[a-zA-Z0-9._-]+$` (`type Ünit`, or
   a generic instantiation over it) panics at wiring with the reflector's

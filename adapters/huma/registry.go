@@ -27,9 +27,11 @@ package huma
 // which a nil-able slice, map or []byte admits unless a visible method writes
 // it and an array admits only through a pointer, so huma's
 // DefaultArrayNullable is INERT against the bridge for those and for a
-// substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its kind (see kindOf); a SchemaProvider,
-// SchemaTransformer or unmarshal-only codec type keeps huma's answer, except
-// where kindOverText says encoding/json reads or writes its kind.
+// substitute's As, as FieldsOptionalByDefault is below. A parameter keeps its
+// kind (see kindOf); a SchemaProvider, SchemaTransformer or unmarshal-only
+// codec type keeps huma's answer, except where kindOverText says encoding/json
+// reads or writes its kind, and so does a struct asked for as a response
+// header under Register, which huma writes through its own formatting.
 //
 // LIMITATION — huma's registryConfig (Config.AllowAdditionalPropertiesByDefault,
 // Config.FieldsOptionalByDefault) is applied by huma only to its own
@@ -127,12 +129,13 @@ type Registry struct {
 	// form the multipart form type huma asks for the fields of, nil outside
 	// it; see askWhy. UNGUARDED: registration-time only.
 	out, form reflect.Type
-	// asking is set while Schema answers huma's outermost ask, and why holds
-	// askWhy for it, which the asks nested in it inherit: an alias, an As or
-	// a SchemaProvider's ask is refused for the outer ask's reason.
-	// UNGUARDED: registration-time only.
+	// asking is set while Schema answers huma's outermost ask, and why and
+	// header hold askWhy for it, which the asks nested in it inherit: an
+	// alias, an As or a SchemaProvider's ask is refused for the outer ask's
+	// reason. UNGUARDED: registration-time only.
 	asking bool
 	why    string
+	header bool
 }
 
 // heldSide is a type cleared by assertNotSelfHeld for a request or a response.
@@ -191,9 +194,8 @@ func (b *Registry) Components() *apidoc.Components { return b.c }
 //     integer kind (see sizedInteger), and a scalar or byte type as
 //     encoding/json writes it at its position (see scalar and byteArray), a
 //     struct as the plain string of a text writer or the reflector's form at
-//     that position (see heldStruct),
-//     in a request body in the form its read methods take there (see
-//     positionWriter), a parameter as its kind;
+//     that position (see heldStruct), in a request body in the form its read
+//     methods take there (see positionWriter), a parameter as its kind;
 //  7. anything else is reflected through the canonical reflector and every
 //     component it returns (the top AND the auxiliaries) is registered.
 //
@@ -235,8 +237,9 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 		defer func() { b.response = false }()
 	}
 	if !b.asking {
-		b.asking, b.why = true, b.askWhy(t, p)
-		defer func() { b.asking, b.why = false, "" }()
+		b.why, b.header = b.askWhy(t, p)
+		b.asking = true
+		defer func() { b.asking, b.why, b.header = false, "", false }()
 	}
 	return b.schema(t, allowRef, hint, true, p)
 }
@@ -246,23 +249,23 @@ func (b *Registry) Schema(t reflect.Type, allowRef bool, hint string) *humav2.Sc
 // the side's own. huma asks for each field of form by its form name before
 // the response body, and once past out's response body, or at once when it
 // asks for none, for a response header's schema and then the error model's,
-// which gets the header's reason too. A header of a form field's type is
-// refused at the form field's ask, which comes first.
-func (b *Registry) askWhy(t reflect.Type, p pos) string {
+// which gets the header's reason too; header reports that phase. A header of
+// a form field's type is refused at the form field's ask, which comes first.
+func (b *Registry) askWhy(t reflect.Type, p pos) (why string, header bool) {
 	if b.out == nil || b.response || p.param || p.request {
-		return ""
+		return "", false
 	}
 	if b.form != nil {
 		for i := range b.form.NumField() {
 			if b.form.Field(i).Type == t {
-				return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a multipart form field of %v", b.form)
+				return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a multipart form field of %v", b.form), false
 			}
 		}
 	}
 	if b.respBody != nil {
-		return ""
+		return "", false
 	}
-	return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a response header of %v", b.out)
+	return fmt.Sprintf("which the bridge refuses by the request rule where huma asks for it as the schema of a response header of %v", b.out), true
 }
 
 // typeName is t's name, or its spelling when t is unnamed.
@@ -462,22 +465,31 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 			"(the reflector defines no component for a type whose declared schema is a $ref; "+
 			"wrap it in a named struct or give it a huma SchemaProvider)", name, t))
 	}
-	names := make([]string, 0, len(comps))
-	for n := range comps {
-		names = append(names, n)
-	}
-	sort.Strings(names) // deterministic error on a conflicting set
-
 	// Every component gets its owning Go type when one is known, auxiliaries
 	// included. huma needs the type back for any component it serves as a
 	// response body (see schemaFor), and an auxiliary here is just a nested struct
 	// that another operation may well use as a body of its own.
+	b.registerReached(t, name, comps, overrides, true)
+	return name
+}
+
+// registerReached registers comps, the components reflecting t reached, in
+// name order so a conflicting set fails the same way every time. t owns top,
+// bound to it in the set when bindTop is set and otherwise in the bridge's
+// index alone, and every other component is owned by the reached type that
+// defines it (see ownerOf). A component the set binds is skipped when it is
+// already the definition, and a reached type the set does not bind that
+// defines it otherwise panics, as does one whose name holds another schema.
+func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]*apidoc.IRNode, overrides map[reflect.Type]string, bindTop bool) {
 	sub, _ := b.r.(substituter)
 	cands := auxTypes(t, sub)
-	for _, n := range names {
-		var owner reflect.Type
-		if n == name {
+	for _, n := range slices.Sorted(maps.Keys(comps)) {
+		var owner, bind reflect.Type
+		if n == top {
 			owner = t // the requested type owns the requested name, whatever it is called
+			if bindTop {
+				bind = t
+			}
 		} else if _, bound := b.c.TypeOf(n); bound {
 			// An unbound reached type that defines n alone is $ref'd to another
 			// type's component, wrong unless that component is its definition; a
@@ -487,22 +499,20 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 			}
 			for _, cand := range cands[n] {
 				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
-					panic(nameClashPanic(t, cand, n, "binds to another type"))
+					panic(b.nameClashPanic(t, cand, n, "binds to another type"))
 				}
 			}
 			continue // named by an override: the set already owns this component
 		} else {
 			owner = b.ownerOf(n, cands[n], comps[n], overrides)
+			bind = owner
 		}
-		if err := b.c.RegisterReflected(n, comps[n], owner); err != nil {
+		if err := b.c.RegisterReflected(n, comps[n], bind); err != nil {
 			// An error under an equal schema is a type binding's, not a clash of names.
 			if prev, ok := b.c.Get(n); ok && !reflect.DeepEqual(prev.IR(), comps[n]) {
-				if n == name {
-					panic(nameClashPanic(t, t, n, fmt.Sprintf("already gives a different schema (%v)", err)))
-				}
 				for _, cand := range cands[n] {
 					if b.definesAlone(cand, n, comps[n], overrides) {
-						panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+						panic(b.nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
 					}
 				}
 			}
@@ -514,7 +524,6 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 			b.mu.Unlock()
 		}
 	}
-	return name
 }
 
 // assertNoNodeWrappers is a LOUD startup guard on the reflection path.
@@ -812,19 +821,15 @@ func providerOnCycle(t reflect.Type) bool {
 }
 
 // reflectHeld registers the components the reflector defines for a struct
-// field of the self-holding type t and returns the name of t's. The reflector
-// defines no component for an anonymous root, so the holder's own is absent.
+// field of the self-holding type t and returns the name of t's.
 func (b *Registry) reflectHeld(t reflect.Type) string {
-	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: t, Tag: `json:"v"`}})
 	overrides := b.c.TypeNames()
-	overrides[hold] = "wireleaf-hold"
 	// The types on t's cycle, which the holder reaches.
 	cycle := map[reflect.Type]bool{}
 	for c := t; !cycle[c]; c = c.Elem() {
 		cycle[c] = true
 	}
-	r := b.responseReflector(t)
-	comps, err := r.ReflectComponents([]reflect.Type{hold}, overrides)
+	comps, err := reflectHolder(b.responseReflector(t), t, overrides)
 	if err != nil {
 		panic(fmt.Sprintf("adapters/huma: describing %v: %v", t, err))
 	}
@@ -846,7 +851,7 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 			}
 			for c := range cycle {
 				if c != owner && overrides[c] == "" && c.Name() != "" && reflector.ComponentName(c) == n {
-					panic(nameClashPanic(t, c, n, "binds to another type"))
+					panic(b.nameClashPanic(t, c, n, "binds to another type"))
 				}
 			}
 			continue // named by an override: the set already owns this component
@@ -856,7 +861,7 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 		if err := b.c.RegisterReflected(n, comps[n], nil); err != nil {
 			for c := range cycle {
 				if _, taken := b.c.Get(n); taken && c.Name() != "" && reflector.ComponentName(c) == n {
-					panic(nameClashPanic(t, c, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+					panic(b.nameClashPanic(t, c, n, fmt.Sprintf("already gives a different schema (%v)", err)))
 				}
 			}
 			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
@@ -865,16 +870,42 @@ func (b *Registry) reflectHeld(t reflect.Type) string {
 	return name
 }
 
+// reflectHolder reflects v as the field of an anonymous holder struct through
+// r with overrides. The reflector defines no component for an anonymous root,
+// so the holder's own is absent, and its name's "-" is in no name the
+// reflector gives a Go type.
+func reflectHolder(r apidoc.Reflector, v reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: v, Tag: `json:"v"`}})
+	overrides = maps.Clone(overrides)
+	overrides[hold] = "wireleaf-hold"
+	return r.ReflectComponents([]reflect.Type{hold}, overrides)
+}
+
 // nameClashPanic is the refusal of c, which t is or reaches, whose reflector
 // name n the component set binds to another type or gives another schema, as
-// clash says.
-func nameClashPanic(t, c reflect.Type, n, clash string) string {
+// clash says. Where one of c and the type that owns n comes from the
+// standard library, which nobody renames, the fix names both.
+func (b *Registry) nameClashPanic(t, c reflect.Type, n, clash string) string {
 	which := c.String()
 	if c != t {
 		which = fmt.Sprintf("%v reaches %v", t, c)
 	}
-	return fmt.Sprintf("adapters/huma: %s, which the reflector names %q, a name the component set %s; "+
-		"rename the type, or bind it to a component of its own with RegisterType and Add that component", which, n, clash)
+	fix := "rename the type, or bind it to a component of its own with RegisterType and Add that component"
+	if other := b.TypeFromRef(apidoc.RefPrefix + n); other != nil && other != c && standardLibrary(c) != standardLibrary(other) {
+		mine, std := c, other
+		if standardLibrary(c) {
+			mine, std = other, c
+		}
+		fix = fmt.Sprintf("rename %v, or bind %v to a component of its own with RegisterType and Add that component", mine, std)
+	}
+	return fmt.Sprintf("adapters/huma: %s, which the reflector names %q, a name the component set %s; %s", which, n, clash, fix)
+}
+
+// standardLibrary reports a named type of the standard library, whose import
+// path has no dot in its first element.
+func standardLibrary(t reflect.Type) bool {
+	first, _, _ := strings.Cut(t.PkgPath(), "/")
+	return t.PkgPath() != "" && !strings.Contains(first, ".")
 }
 
 // registerDerived registers a DERIVED component (a success envelope) under the
@@ -927,8 +958,9 @@ func (b *Registry) inline(orig reflect.Type, p pos) *humav2.Schema {
 	switch t.Kind() {
 	case reflect.Struct:
 		// A substituted type met here is an As walked unsubstituted, which the
-		// reflector would substitute.
-		if _, ok := b.substituteOf(t); p.param || ok {
+		// reflector would substitute, and huma writes a response header through
+		// its own formatting, not encoding/json.
+		if _, ok := b.substituteOf(t); p.param || ok || b.header {
 			break
 		}
 		switch c := jsonshape.CodecOf(t); b.positionWriter(orig, p) {
@@ -977,14 +1009,12 @@ func (b *Registry) heldStruct(orig reflect.Type, p pos) *humav2.Schema {
 	if p.addressable {
 		held, root = reflect.PointerTo(t), reflect.PointerTo(t)
 	}
-	hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: held, Tag: `json:"v"`}})
 	overrides := b.c.TypeNames()
-	overrides[hold] = "wireleaf-hold"
 	r := b.r
 	if b.response {
 		r = b.responseReflector(held)
 	}
-	comps, err := r.ReflectComponents([]reflect.Type{hold}, overrides)
+	comps, err := reflectHolder(r, held, overrides)
 	if err != nil {
 		panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 	}
@@ -1009,50 +1039,9 @@ func (b *Registry) heldStruct(orig reflect.Type, p pos) *humav2.Schema {
 			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 		}
 	}
-	sub, _ := b.r.(substituter)
-	cands := auxTypes(held, sub)
-	for _, n := range slices.Sorted(maps.Keys(comps)) {
-		if _, bound := b.c.TypeOf(n); bound {
-			if set, _ := b.c.Get(n); reflect.DeepEqual(set.IR(), comps[n]) {
-				continue
-			}
-			if n == name {
-				panic(nameClashPanic(t, t, n, "binds to another type"))
-			}
-			for _, cand := range cands[n] {
-				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
-					panic(nameClashPanic(t, cand, n, "binds to another type"))
-				}
-			}
-			continue // named by an override: the set already owns this component
-		}
-		// t owns its component in the bridge's index alone: bound in the set,
-		// t would be answered by its $ref wherever met, a parameter included.
-		owner := t
-		var bind reflect.Type
-		if n != name {
-			owner = b.ownerOf(n, cands[n], comps[n], overrides)
-			bind = owner
-		}
-		if err := b.c.RegisterReflected(n, comps[n], bind); err != nil {
-			if prev, ok := b.c.Get(n); ok && !reflect.DeepEqual(prev.IR(), comps[n]) {
-				if n == name {
-					panic(nameClashPanic(t, t, n, fmt.Sprintf("already gives a different schema (%v)", err)))
-				}
-				for _, cand := range cands[n] {
-					if b.definesAlone(cand, n, comps[n], overrides) {
-						panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
-					}
-				}
-			}
-			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
-		}
-		if owner != nil {
-			b.mu.Lock()
-			b.types[n] = owner
-			b.mu.Unlock()
-		}
-	}
+	// t owns its component in the bridge's index alone: bound in the set, t
+	// would be answered by its $ref wherever met, a parameter included.
+	b.registerReached(t, name, comps, overrides, false)
 	if orig.Kind() == reflect.Pointer {
 		return nullable(s)
 	}
@@ -1157,16 +1146,12 @@ func (b *Registry) visibleWriter(orig reflect.Type, p pos) jsonshape.Writer {
 	w := jsonshape.CodecOf(t).Writer(p.addressable)
 	if w == jsonshape.JSONWriter && t.Kind() != reflect.Struct {
 		// A container's holder reaches the structs its elements hold, so the
-		// set's bindings name them as in reflectAndRegisterAs, and the holder's
-		// "-" is in no name the reflector gives a Go type.
-		hold := reflect.StructOf([]reflect.StructField{{Name: "V", Type: orig, Tag: `json:"v"`}})
-		overrides := b.c.TypeNames()
-		overrides[hold] = "wireleaf-hold"
+		// set's bindings name them as in reflectAndRegisterAs.
 		r := b.r
 		if b.response {
 			r = b.responseReflector(orig)
 		}
-		if _, err := r.ReflectComponents([]reflect.Type{hold}, overrides); err != nil {
+		if _, err := reflectHolder(r, orig, b.c.TypeNames()); err != nil {
 			panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 		}
 	}
@@ -1402,8 +1387,10 @@ func nullable(e *humav2.Schema) *humav2.Schema {
 // there: componentWorthy is huma's rule, not the reflector's, and the two
 // differ on url.URL, humav2.SchemaProvider and encoding.TextUnmarshaler. The
 // consequence of a disagreement is a missing owner type for an auxiliary, which
-// degrades that component to opaque serving (see schemaFor). Every reached type
-// is kept as a candidate for its name, in walk order; ownerOf picks the owner.
+// degrades that component to opaque serving (see schemaFor). The root is
+// walked whatever it is, as heldStruct registers what a struct huma's path
+// meets reaches. Every reached type is kept as a candidate for its name, in
+// walk order; ownerOf picks the owner.
 //
 // A type sub substitutes is walked as its As, so it is never a candidate; the
 // root, an embedded field encoding/json flattens and an As itself keep their
@@ -1445,7 +1432,7 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 				walk(cur.Elem(), false)
 			}
 		case reflect.Struct:
-			if !componentWorthy(cur) {
+			if cur != root && !componentWorthy(cur) {
 				return
 			}
 			if n := reflector.ComponentName(cur); n != "" {
@@ -1512,13 +1499,13 @@ func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, ov
 // component gets no owner, or a same-named type that defines it alone. The
 // reflector takes only a struct root, so a container is reflected as a field.
 func (b *Registry) definesAlone(cand reflect.Type, n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
-	root := cand
-	if cand.Kind() != reflect.Struct {
-		root = reflect.StructOf([]reflect.StructField{{Name: "V", Type: cand, Tag: `json:"v"`}})
-		overrides = maps.Clone(overrides)
-		overrides[root] = "wireleaf-hold"
+	var got map[string]*apidoc.IRNode
+	var err error
+	if cand.Kind() == reflect.Struct {
+		got, err = b.r.ReflectComponents([]reflect.Type{cand}, overrides)
+	} else {
+		got, err = reflectHolder(b.r, cand, overrides)
 	}
-	got, err := b.r.ReflectComponents([]reflect.Type{root}, overrides)
 	if err != nil {
 		return false
 	}

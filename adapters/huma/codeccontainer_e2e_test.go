@@ -16,6 +16,7 @@ import (
 	humav2 "github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/humatest"
 
+	"github.com/qrotux/wireleaf/apidoc"
 	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -481,8 +482,8 @@ func postAs[B any](t *testing.T, path, body string) (string, bool) {
 // value is addressable, is the reflector's integer, a url.URL its fields
 // component, a netip.Addr the plain string its MarshalText writes, "" for the
 // zero value, and a time.Time keeps huma's date-time string. A by-value big.Int
-// in a response body or map value is refused by Register (see
-// TestByValueStructPointerWriterPanics), so those rows are requests only.
+// as a response body, map value or array element is refused (see
+// TestStructOnHumaPathRefusals), so those rows are requests only.
 func TestStructOnHumaPathAsWritten(t *testing.T) {
 	n := big.NewInt(5)
 	u := &url.URL{Scheme: "https", Host: "example.com", Path: "/x"}
@@ -513,6 +514,9 @@ func TestStructOnHumaPathAsWritten(t *testing.T) {
 			postAs[[]big.Int], `{"items":` + integer + `,"type":["array","null"]}`, `[5]`},
 		{"big.Int", nil, postAs[big.Int], integer, `5`},
 		{"map[string]big.Int", nil, postAs[map[string]big.Int], `{"additionalProperties":` + integer + `,"type":["object","null"]}`, `{"a":5}`},
+		{"[1]big.Int", nil, postAs[[1]big.Int], `{"items":` + integer + `,"maxItems":1,"minItems":1,"type":"array"}`, `[5]`},
+		{"*[1]big.Int", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", &[1]big.Int{*n}) },
+			postAs[*[1]big.Int], `{"items":` + integer + `,"maxItems":1,"minItems":1,"type":["array","null"]}`, `[5]`},
 		{"url.URL", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", *u) },
 			postAs[url.URL], urlRef, urlWire},
 		{"*url.URL", func(t *testing.T) (string, string) { return getCodecContainer(t, "/r", u) },
@@ -545,10 +549,10 @@ func TestStructOnHumaPathAsWritten(t *testing.T) {
 	}
 }
 
-// TestStructOnHumaPathComponentValidates pins that the component a url.URL
-// body is described by is served typed, so huma refuses a body against its
-// schema before encoding/json reads it, and that a url.URL parameter of a
-// later operation keeps huma's string.
+// TestStructOnHumaPathComponentValidates pins that the components a url.URL
+// body is described by, its own and url.Userinfo's, are served typed, so huma
+// refuses a body against their schema before encoding/json reads it, and that
+// a url.URL parameter of a later operation keeps huma's string.
 func TestStructOnHumaPathComponentValidates(t *testing.T) {
 	a, h := codecContainerAPI(t)
 	Register(a, humav2.Operation{OperationID: "post-u", Method: http.MethodPost, Path: "/u"},
@@ -562,6 +566,13 @@ func TestStructOnHumaPathComponentValidates(t *testing.T) {
 	r := h.Post("/u", strings.NewReader(`{"Scheme":5}`))
 	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), `{"message":"expected string","location":"body.Scheme","value":5}`) {
 		t.Errorf(`POST {"Scheme":5} = %d, want 422 by the URL component's schema: %s`, r.Code, r.Body.String())
+	}
+	if got := BridgeOf(h.OpenAPI()).TypeFromRef(apidoc.RefPrefix + "Userinfo"); got != reflect.TypeFor[url.Userinfo]() {
+		t.Errorf("Userinfo is owned by %v, want url.Userinfo", got)
+	}
+	r = h.Post("/u", strings.NewReader(`{"User":5}`))
+	if r.Code != http.StatusUnprocessableEntity || !strings.Contains(r.Body.String(), `"location":"body.User"`) {
+		t.Errorf(`POST {"User":5} = %d, want 422 by the Userinfo component's schema: %s`, r.Code, r.Body.String())
 	}
 	if s := docSchema(t, h, "paths", "/q", "get", "parameters"); s != `[{"explode":false,"in":"query","name":"u","schema":{"format":"uri","type":"string"}}]` {
 		t.Errorf("url.URL parameter = %s, want huma's uri string", s)
@@ -594,7 +605,8 @@ func (d *StructDecimal) UnmarshalText(b []byte) error {
 // path meets, each with the fix that registers: an unacknowledged JSON writer,
 // which a Substitutes entry describes, and a by-value pointer-codec struct met
 // where encoding/json cannot take its address in a body registered through
-// humav2.Register, which a pointer fixes.
+// humav2.Register (the body, a map value, an array element), which a pointer
+// fixes, beside Register's own by-value refusal of a response map value.
 func TestStructOnHumaPathRefusals(t *testing.T) {
 	const unacked = "reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, " +
 		"which may not match the bytes their codec methods write or read; " +
@@ -626,7 +638,115 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 				})
 		})
 	_, h = codecContainerAPI(t)
+	assertPanicsExactly(t, "adapters/huma: describing big.Int: "+unacked+
+		"math/big.Int (pointer-receiver codec in a map value: written as its fields, read by its method)",
+		func() {
+			humav2.Register(h, humav2.Operation{OperationID: "get-m", Method: http.MethodGet, Path: "/m"},
+				func(context.Context, *struct{}) (*struct{ Body map[string]big.Int }, error) { return nil, nil })
+		})
+	_, h = codecContainerAPI(t)
+	assertPanicsExactly(t, "adapters/huma: describing big.Int: "+unacked+
+		"math/big.Int (pointer-receiver codec in a map value: written as its fields, read by its method)",
+		func() {
+			humav2.Register(h, humav2.Operation{OperationID: "get-a", Method: http.MethodGet, Path: "/a"},
+				func(context.Context, *struct{}) (*struct{ Body [1]big.Int }, error) { return nil, nil })
+		})
+	a, _ = codecContainerAPI(t)
+	assertPanicsExactly(t, "adapters/huma: big.Int is held by value in the response body map[string]big.Int, "+
+		"where encoding/json cannot take its address (huma marshals a copy of the response body, and a map value or an element of an array held by value is not addressable), "+
+		"so its pointer-receiver write method is never called and the bytes are not the ones its schema describes; "+
+		"hold it through a pointer in the body (map[K]*Int, [N]*Int), which the reflector describes once Reflector.Marshalers acknowledges Int, "+
+		"or give the method a value receiver (a value-receiver MarshalJSON still needs that acknowledgement)",
+		func() { registerGet(a, "/m", map[string]big.Int{"a": *big.NewInt(5)}) })
+	_, h = codecContainerAPI(t)
+	if schema, wire := getWire(t, h, "/m", map[string]*big.Int{"a": big.NewInt(5)}); schema != `{"additionalProperties":{"type":["integer","null"]},"type":["object","null"]}` || wire != `{"a":5}` {
+		t.Errorf("map[string]*big.Int through humav2.Register = %s writing %s", schema, wire)
+	}
+
+	_, h = codecContainerAPI(t)
 	if schema, wire := getWire(t, h, "/f", big.NewFloat(1.5)); schema != `{"type":["string","null"]}` || wire != `"1.5"` {
 		t.Errorf("*big.Float through humav2.Register = %s writing %s, want the nullable string writing \"1.5\"", schema, wire)
+	}
+}
+
+// URL and Userinfo are application structs whose names the reflector also
+// gives url.URL and url.Userinfo.
+type (
+	URL      struct{ Name string }
+	Userinfo struct{ Name string }
+)
+
+// TestStructOnHumaPathNameClash pins that a component huma's path registers
+// for a struct is refused when its name holds another schema, in either
+// order, with a fix naming the application's type and the standard library's,
+// and that both fixes register: renaming the application's type, or binding
+// url.URL to a component of its own.
+func TestStructOnHumaPathNameClash(t *testing.T) {
+	const fix = "; rename huma.URL, or bind url.URL to a component of its own with RegisterType and Add that component"
+	const taken = `which the reflector names "URL", a name the component set already gives a different schema ` +
+		`(apidoc: component "URL" re-registered with a different schema)`
+	stdBody := func(a *API, path string) {
+		Register(a, humav2.Operation{OperationID: "post" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodPost, Path: path},
+			func(context.Context, *struct{ Body url.URL }) (*struct{}, error) { return nil, nil })
+	}
+	appBody := func(a *API, path string) {
+		Register(a, humav2.Operation{OperationID: "post" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodPost, Path: path},
+			func(context.Context, *struct{ Body URL }) (*struct{}, error) { return nil, nil })
+	}
+	a, _ := codecContainerAPI(t)
+	stdBody(a, "/s")
+	assertPanicsExactly(t, "adapters/huma: huma.URL, "+taken+fix, func() { appBody(a, "/a") })
+	a, _ = codecContainerAPI(t)
+	appBody(a, "/a")
+	assertPanicsExactly(t, "adapters/huma: url.URL, "+taken+fix, func() { stdBody(a, "/s") })
+
+	a, _ = codecContainerAPI(t)
+	Register(a, humav2.Operation{OperationID: "post-u", Method: http.MethodPost, Path: "/u"},
+		func(context.Context, *struct{ Body Userinfo }) (*struct{}, error) { return nil, nil })
+	assertPanicsExactly(t, `adapters/huma: url.URL reaches url.Userinfo, which the reflector names "Userinfo", `+
+		"a name the component set binds to another type; "+
+		"rename huma.Userinfo, or bind url.Userinfo to a component of its own with RegisterType and Add that component",
+		func() { stdBody(a, "/s") })
+
+	a, h := codecContainerAPI(t)
+	type AppURL URL
+	Register(a, humav2.Operation{OperationID: "post-a", Method: http.MethodPost, Path: "/a"},
+		func(context.Context, *struct{ Body AppURL }) (*struct{}, error) { return nil, nil })
+	stdBody(a, "/s")
+	if s := docSchema(t, h, "paths", "/s", "post", "requestBody", "content", "application/json", "schema"); s != `{"$ref":"#/components/schemas/URL"}` {
+		t.Errorf("url.URL beside a renamed application type = %s", s)
+	}
+
+	a, h = codecContainerAPI(t)
+	c := BridgeOf(h.OpenAPI()).Components()
+	c.Add("StdURL", apidoc.RawFragment(map[string]any{"type": "object"}))
+	c.RegisterType(reflect.TypeFor[url.URL](), "StdURL")
+	for _, register := range []func(){func() { stdBody(a, "/s") }, func() { appBody(a, "/a") }} {
+		register()
+	}
+	if s := docSchema(t, h, "paths", "/s", "post", "requestBody", "content", "application/json", "schema"); s != `{"$ref":"#/components/schemas/StdURL"}` {
+		t.Errorf("url.URL bound to StdURL = %s", s)
+	}
+}
+
+// TestStructOnHumaPathResponseHeader pins that a struct asked for as a
+// response header of an operation Register registers keeps huma's answer:
+// huma writes a header through its own formatting, not encoding/json.
+func TestStructOnHumaPathResponseHeader(t *testing.T) {
+	type out struct {
+		U    *url.URL `header:"X-U"`
+		Body string
+	}
+	a, h := codecContainerAPI(t)
+	Register(a, humav2.Operation{OperationID: "get-h", Method: http.MethodGet, Path: "/h"},
+		func(context.Context, *struct{}) (*out, error) {
+			u, _ := url.Parse("https://example.com/x")
+			return &out{U: u, Body: "b"}, nil
+		})
+	if s := docSchema(t, h, "paths", "/h", "get", "responses", "200", "headers"); s != `{"X-U":{"schema":{"format":"uri","type":["string","null"]}}}` {
+		t.Errorf("*url.URL response header = %s, want huma's nullable uri string", s)
+	}
+	if r := h.Get("/h"); !isSuccess(r.Code) || r.Header().Get("X-U") != "https://example.com/x" {
+		t.Errorf("GET /h = %d with X-U %q", r.Code, r.Header().Get("X-U"))
 	}
 }
