@@ -275,11 +275,11 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   body against it before `encoding/json` decodes it, so input the decoder
   would also accept is refused with a 422 `validation failed` at its
   location: null for a value that cannot hold it (an `int`, a struct or a
-  fixed-length array as the body, an element or a required property),
-  `[null]` or an array of numbers for a `[]byte`, a struct's `[]byte` field
-  included, null for a slice or map whose own write method `encoding/json`
-  calls, and an array of another length for a `[N]T`, which `encoding/json`
-  truncates or fills with zero values. Send what `encoding/json` writes.
+  fixed-length array as the body or an element), `[null]` or an array of
+  numbers for a `[]byte`, a struct's `[]byte` field included, null for a slice
+  or map whose own write method `encoding/json` calls, and an array of another
+  length for a `[N]T`, which `encoding/json` truncates or fills with zero
+  values. Send what the document describes.
 - **A schema without a `type` is not validated as an object or array.** A
   declared object or array that keeps no `type` (`{"properties":…}`,
   `{"additionalProperties":…}`, `{"items":…}`, see
@@ -432,16 +432,14 @@ addressable (a `[N]T` element). So a `type Pair [2]PE` with a value
 report on `PE`, as a response body and as a struct field, even when
 `Marshalers` acknowledges `Pair`. Hold the elements through a pointer
 (`[2]*PE`) or give `PE`'s method a value receiver, and `Pair`'s schema has the
-elements' text; acknowledging `PE` as well also registers, leaving `PE`'s
-bytes to the caller, as any acknowledgement does. A slice, array or map its
-own visible write method writes admits `null` only behind a pointer, since
-`encoding/json` calls the method on a nil one, whatever
-`huma.DefaultArrayNullable` says (`type Tags []string` with a value
-`MarshalText` is `{"type":"string"}`, `*Tags` `{"type":["string","null"]}`).
-A pointer-receiver method counts only where `encoding/json` can take the
-value's address, as in the reflector: in a slice element, behind a pointer,
-and in an array element where its array can, never in a top-level response
-body or a map value, so a `type PE uint8` with
+elements' text. A slice, array or map its own visible write method writes
+admits `null` only behind a pointer, since `encoding/json` calls the method on
+a nil one, whatever `huma.DefaultArrayNullable` says (`type Tags []string` with
+a value `MarshalText` is `{"type":"string"}`, `*Tags`
+`{"type":["string","null"]}`). A pointer-receiver method counts only where
+`encoding/json` can take the value's address, as in the reflector: in a slice
+element, behind a pointer, and in an array element where its array can, never
+in a top-level response body or a map value, so a `type PE uint8` with
 `(*PE).MarshalText` is `{"type":"string"}` items in `[]PE` and in `[][2]PE`, but
 the integer rule as a response body, a map value and the items of a response
 body `[2]PE`; without an `UnmarshalText` such a type cannot be sent in a request
@@ -708,25 +706,25 @@ Contracts and gotchas:
   the reflector reports it as read only from a JSON string (`struct{ U U }`,
   `type U []U` with `(*U).UnmarshalText`) and the registration panics until
   `Marshalers` acknowledges it; acknowledged, its component is its Go shape,
-  which is what `encoding/json` writes. It still panics there where nothing
-  describes it: a cycle no named slice, array or map closes (`type P *P`,
-  `type Q *[]Q`), which the reflector cannot dereference, as the body, along
-  its container chain or as a field `encoding/json` writes (`struct{ P P }`); a
-  container whose write method needs a pointer, met by value (the body, a map
-  value, an element of an array held by value), where `encoding/json` writes
-  its elements while the reflector's component describes the method's bytes,
-  with the fix to hold it through a pointer there (`Body *L`, `map[K]*L`) or
-  give the method a value receiver; one whose schema huma builds inline from a
-  `SchemaTransformer`; one whose component name, or that of a type on its
-  cycle, the set binds to another type or gives another schema, with the fix
-  to rename the type; and one a
-  `SchemaProvider` asks for with an empty name hint, which gets the parameter
-  rule, whose inline schema has no `$ref` to end it. huma walks no output type
-  and the reflector describes any other self-holding field with a component that
-  refers to itself, so `type W struct{ L L }` and
-  ``struct{ L L `json:"-"`; N int }`` register as that response body and are
-  refused as a request body. The panic gives the reason of its side, or under
-  `wfhuma.Register` of the ask (a response header, a multipart form field).
+  which is what `encoding/json` writes. A self-holding response body still
+  panics where nothing describes it: a cycle no named slice, array or map closes
+  (`type P *P`, `type Q *[]Q`), which the reflector cannot dereference, as the
+  body, along its container chain or as a field `encoding/json` writes
+  (`struct{ P P }`); a container whose write method needs a pointer, met by
+  value (the body, a map value, an element of an array held by value), where
+  `encoding/json` writes its elements while the reflector's component describes
+  the method's bytes, with the fix to hold it through a pointer there
+  (`Body *L`, `map[K]*L`) or give the method a value receiver; one whose schema
+  huma builds inline from a `SchemaTransformer`; one whose component name, or
+  that of a type on its cycle, the set binds to another type or gives another
+  schema, with the fix to rename the type; and one a `SchemaProvider` asks for
+  with an empty name hint, which gets the parameter rule, whose inline schema
+  has no `$ref` to end it. huma walks no output type and the reflector describes
+  any other self-holding field with a component that refers to itself, so
+  `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }`` register as
+  that response body and are refused as a request body. The panic gives the
+  reason of its side, or under `wfhuma.Register` of the ask (a response header,
+  a multipart form field).
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
   component comes from the reflector and one huma generates (a top-level body,
   its elements) from huma, both with `minItems` and `maxItems` `N`, a
@@ -781,27 +779,28 @@ Contracts and gotchas:
   map value is `T`'s component, which a `Set` delta makes the method's bytes, so
   the panic does not offer it there. Or give the method a value receiver; a
   value-receiver `MarshalJSON` still needs that acknowledgement. The check reads
-  `T`'s own methods only, so below it a `PT` with a pointer write method is
-  still described in its addressable form where `encoding/json` cannot take
-  its address and writes it from its fields: a by-value field of `T`
-  (`T{F PT}`), and a map value of any struct the body reaches
-  (`struct{ M map[string]PT }`), where an acknowledged JSON write method keeps
-  the component its `Set` delta describes. Hold it through a pointer there
-  (`F *PT`, `map[K]*PT`, or `Body *T`) or give the method a value receiver.
-  The bridge cannot ask the reflector which fields these are:
-  the reflector describes a type with a JSON write method acknowledged in
-  `Marshalers` by its Go shape at every reach, leaving the method's bytes to a
-  `Set` delta or a substitute's `As` that every reach shares, and it gives a
-  text write method's field form only inside a named type holding `T` as a map
-  value, which the bridge cannot declare at run time. The check stops at a map,
-  a slice or an array with its own write method that `encoding/json` calls there
-  (`type Tags map[string]T` with a value `MarshalJSON`), which writes its
-  elements itself. A request body is decoded into an addressable field and is
-  not checked, and neither is a `SchemaProvider` or substituted `T`. A
-  substitute's `As` describes every reach, so a substituted `T` with a pointer
-  write method is documented as its `As` where `encoding/json` writes its
-  fields instead (`Body T`, a map value, a by-value field); hold it through a
-  pointer there or give the method a value receiver.
+  `T`'s own methods only, so a by-value field of `T` with a pointer write method
+  (`T{F PT}`) is still described in its addressable form while `encoding/json`
+  writes it from its fields; hold the field through a pointer (`F *PT`) or
+  declare `Body *T`. Likewise a map value of any struct the body reaches whose
+  type has a pointer JSON write method acknowledged in `Marshalers`
+  (`struct{ M map[string]PJ }`) keeps the component its `Set` delta describes
+  while `encoding/json` writes its fields; hold it as `map[K]*PJ`. Either way a
+  value receiver on the method fixes it too. The bridge cannot ask the
+  reflector which fields these are: the reflector describes a type with a JSON
+  write method acknowledged in `Marshalers` by its Go shape at every reach,
+  leaving the method's bytes to a `Set` delta or a substitute's `As` that every
+  reach shares, and it gives a text write method's field form only inside a
+  named type holding `T` as a map value, which the bridge cannot declare at run
+  time. The check stops at a map, a slice or an array with its own write method
+  that `encoding/json` calls there (`type Tags map[string]T` with a value
+  `MarshalJSON`), which writes its elements itself. A request body is decoded
+  into an addressable field and is not checked, and neither is a
+  `SchemaProvider` or substituted `T`. A substitute's `As` describes every
+  reach, so a substituted `T` with a pointer write method is documented as its
+  `As` where `encoding/json` writes its fields instead (`Body T`, a map value, a
+  by-value field); hold it through a pointer there or give the method a value
+  receiver.
 - **An unnamed map body documents its values by their component.** huma inlines
   a body of an unnamed map type (`map[string]T`) and asks the bridge for `T`,
   which answers `T`'s component `$ref`, the form `T` has where it is

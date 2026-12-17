@@ -1005,11 +1005,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   elements are addressable, so `Body []T` is not refused while
   `Body []map[string]T` is, and it stops at a map, a slice or an array with its
   own write method that `encoding/json` calls there. It reads `T`'s own methods
-  only, so below it a `PT` with a pointer write method where `encoding/json`
-  cannot take its address (a by-value field of `T`, `T{F PT}`, or a map value
-  of any struct the body reaches) is still described in its addressable form
-  while `encoding/json` writes its fields; hold it as `F *PT`, `map[K]*PT` or
-  `Body *T`, or give the method a value receiver. The reflector cannot tell the
+  only, so a by-value field of `T` with a pointer write method (`T{F PT}`) is
+  still described in its addressable form while `encoding/json` writes its
+  fields; hold the field as `F *PT` or declare `Body *T`. So is a map value of
+  any struct the body reaches whose type has an acknowledged pointer JSON write
+  method (`struct{ M map[string]PJ }`); hold it as `map[K]*PJ`. A value
+  receiver on the method fixes either. The reflector cannot tell the
   bridge which fields these are (it describes an acknowledged JSON writer by
   one schema at every reach). A request body, which huma decodes into an
   addressable field, is not checked, nor is a substituted `T`, which is
