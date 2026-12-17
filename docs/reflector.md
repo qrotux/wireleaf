@@ -1619,6 +1619,22 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
     the call there: `tag minItems does not apply to a string`. Fix: give the
     template value a type of its own, `type NT N` and `tpl{V: NT{}}`, so that
     each type is met where it is not addressable in one way only.
+- **A rejected reach depends on the call's other roots.** When a field's tags
+  reject a type's schema method at a reach behind two pointers, or inside a
+  tagged unexported embed, the bytes written at that reach can depend on
+  which other roots the call has; the order of the roots within one call
+  does not change them. When every reach of the type is rejected, its
+  definition leaves out only the rejected method and the reach takes its
+  reference; when another reach keeps the method, the rejected reach is
+  described without any of the type's methods (see "Receivers" under "Schema
+  methods"). Another root whose own field rejects a type that holds this one
+  can change which of the two applies. A `Q` with `JSONSchemaOneOf` arms and
+  a Preparer that describes its reaches but not its definition, held as
+  `struct{ A **Q }` with `doc:"x"` on `A`, which disagrees with that
+  description: alone, `a` is a `$ref` to `Q`, the arms without the Preparer;
+  beside a root that holds `Q` by value, `a` is the object of `Q`'s fields,
+  with no arms. Workaround: give the rejected field a type of its own, or
+  drop the conflicting tag, so that no reach rejects the method.
 
 ## Conformance
 

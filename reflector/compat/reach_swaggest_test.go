@@ -443,3 +443,32 @@ func TestRejectedAttemptReportsNothing(t *testing.T) {
 	checkReaches(t, cases)
 	checkReaches(t, cases, reflect.TypeFor[rrM]())
 }
+
+// rrQHold reaches rrQ by value, where its Preparer's description stands.
+type rrQHold struct {
+	Q rrQ `json:"q"`
+}
+
+// TestRejectedReachDependsOnRoots pins that the bytes at a reach whose tags
+// reject a method depend on the call's other roots, in either order: alone,
+// rrDocDeep's a takes rrQ's definition without the Preparer; beside a reach
+// that keeps the Preparer, or a root whose own tag rejects rrDead's arms,
+// which hold rrQ, a is rrQ's fields without any of its methods.
+func TestRejectedReachDependsOnRoots(t *testing.T) {
+	const (
+		mDef   = `"rrM":{"type":"object","properties":{"A":{"type":"integer","format":"int64"}},"required":["A"]}`
+		bare   = `{"type":["object","null"],"properties":{"B":{"type":"integer","format":"int64"}},"required":["B"],"description":"x"}`
+		docRef = `{"anyOf":[{"$ref":"#/components/schemas/rrQ"},{"type":"null","enum":[null]}],"description":"x"}`
+		arms   = `{"oneOf":[{"$ref":"#/components/schemas/rrM"},{"type":"integer","format":"int64"}]`
+	)
+	deep := func(a string) string {
+		return `"rrDocDeep":{"type":"object","properties":{"a":` + a + `},"required":["a"]}`
+	}
+	checkReaches(t, []reachCase{
+		{"alone", roots(reflect.TypeFor[rrDocDeep]()), `{` + deep(docRef) + `,` + mDef + `,"rrQ":` + arms + `}}`, false},
+		{"beside a plain reach", roots(reflect.TypeFor[rrDocDeep](), reflect.TypeFor[rrQHold]()),
+			`{` + deep(bare) + `,` + mDef + `,"rrQHold":{"type":"object","properties":{"q":` + arms + `,"description":"p"}},"required":["q"]}}`, false},
+		{"beside a rejected holder", roots(reflect.TypeFor[rrDocDeep](), reflect.TypeFor[rrDeadH]()),
+			`{"rrDeadH":{"type":"object","properties":{"x":{"type":["array","null"],"items":{"type":["integer","null"],"maximum":5,"format":"int64"}}},"required":["x"]},` + deep(bare) + `}`, false},
+	}, reflect.TypeFor[rrM]())
+}
