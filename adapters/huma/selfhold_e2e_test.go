@@ -1017,22 +1017,22 @@ func TestSelfHeldResponseBodyPanics(t *testing.T) {
 		"bound name": {func(a *API) {
 			bindElsewhere(a, "SelfL")
 			registerGet(a, "/b", SelfL{})
-		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; ` + eitherClashFix("huma.SelfL", "huma.SelfTree")},
+		}, `adapters/huma: huma.SelfL, whose component name is "SelfL", a name the component set binds to another type; ` + eitherClashFix("huma.SelfL", "huma.SelfTree")},
 		"bound member name": {func(a *API) {
 			bindElsewhere(a, "SelfPB")
 			registerGet(a, "/b", SelfPA{})
-		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set binds to another type; ` + eitherClashFix("huma.SelfPB", "huma.SelfTree")},
+		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, whose component name is "SelfPB", a name the component set binds to another type; ` + eitherClashFix("huma.SelfPB", "huma.SelfTree")},
 		"taken name": {func(a *API) {
 			type SelfL map[string]SelfL
 			registerGet(a, "/a", SelfL{})
 			registerGet(a, "/b", SelfL2{})
-		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set already gives a different schema ` +
+		}, `adapters/huma: huma.SelfL, whose component name is "SelfL", a name the component set already gives a different schema ` +
 			`(apidoc: component "SelfL" re-registered with a different schema); ` + nameClashFix},
 		"taken member name": {func(a *API) {
 			type SelfPB map[string]SelfPB
 			registerGet(a, "/a", SelfPB{})
 			registerGet(a, "/b", SelfPA{})
-		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set already gives a different schema ` +
+		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, whose component name is "SelfPB", a name the component set already gives a different schema ` +
 			`(apidoc: component "SelfPB" re-registered with a different schema); ` + nameClashFix},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1085,22 +1085,22 @@ func TestSelfHeldReachedNameClashPanics(t *testing.T) {
 		want     string
 	}{
 		"field": {func(a *API) { bindElsewhere(a, "SelfL"); registerGet(a, "/b", SelfW{}) },
-			`adapters/huma: huma.SelfW reaches huma.SelfL, which the reflector names "SelfL", ` + bound + eitherClashFix("huma.SelfL", "huma.SelfTree")},
+			`adapters/huma: huma.SelfW reaches huma.SelfL, whose component name is "SelfL", ` + bound + eitherClashFix("huma.SelfL", "huma.SelfTree")},
 		"element": {func(a *API) { bindElsewhere(a, "SelfL"); registerGet(a, "/b", SelfLs{}) },
-			`adapters/huma: huma.SelfLs reaches huma.SelfL, which the reflector names "SelfL", ` + bound + eitherClashFix("huma.SelfL", "huma.SelfTree")},
+			`adapters/huma: huma.SelfLs reaches huma.SelfL, whose component name is "SelfL", ` + bound + eitherClashFix("huma.SelfL", "huma.SelfTree")},
 		"cycle member": {func(a *API) { bindElsewhere(a, "SelfPB"); registerGet(a, "/b", SelfPAW{}) },
-			`adapters/huma: huma.SelfPAW reaches huma.SelfPB, which the reflector names "SelfPB", ` + bound + eitherClashFix("huma.SelfPB", "huma.SelfTree")},
+			`adapters/huma: huma.SelfPAW reaches huma.SelfPB, whose component name is "SelfPB", ` + bound + eitherClashFix("huma.SelfPB", "huma.SelfTree")},
 		"taken field": {func(a *API) {
 			type SelfL map[string]SelfL
 			registerGet(a, "/a", SelfL{})
 			registerGet(a, "/b", SelfW{})
-		}, `adapters/huma: huma.SelfW reaches huma.SelfL, which the reflector names "SelfL", ` + taken +
+		}, `adapters/huma: huma.SelfW reaches huma.SelfL, whose component name is "SelfL", ` + taken +
 			`(apidoc: component "SelfL" re-registered with a different schema); ` + nameClashFix},
 		"taken cycle member": {func(a *API) {
 			type SelfPB map[string]SelfPB
 			registerGet(a, "/a", SelfPB{})
 			registerGet(a, "/b", SelfPAW{})
-		}, `adapters/huma: huma.SelfPAW reaches huma.SelfPB, which the reflector names "SelfPB", ` + taken +
+		}, `adapters/huma: huma.SelfPAW reaches huma.SelfPB, whose component name is "SelfPB", ` + taken +
 			`(apidoc: component "SelfPB" re-registered with a different schema); ` + nameClashFix},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1217,7 +1217,7 @@ func TestReachedNamedTypeNameClash(t *testing.T) {
 func checkNameClash[W any](t *testing.T, name string, w W, wire string, own apidoc.Schema) {
 	t.Helper()
 	body := reflect.TypeFor[W]()
-	reach := fmt.Sprintf("adapters/huma: %v reaches %v, which the reflector names %q, ", body, body.Field(0).Type, name)
+	reach := fmt.Sprintf("adapters/huma: %v reaches %v, whose component name is %q, ", body, body.Field(0).Type, name)
 	t.Run("bound", func(t *testing.T) {
 		a, _ := selfHeldAPI(t)
 		bindElsewhere(a, name)

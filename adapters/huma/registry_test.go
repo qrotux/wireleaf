@@ -354,7 +354,7 @@ func TestTrivialSchemaBodyPanicNamesTheCause(t *testing.T) {
 	cfg = NewConfig("t", "1")
 	_, api = humatest.New(t, cfg)
 	getBody[ownerExposerFirst](api, "/owner")
-	want := `adapters/huma: collide.Addr, which the reflector names "Addr", a name the component set already gives a different schema ` +
+	want := `adapters/huma: collide.Addr, whose component name is "Addr", a name the component set already gives a different schema ` +
 		`(apidoc: component "Addr" re-registered with a different schema); ` + eitherClashFix("collide.Addr", "huma.Addr")
 	var msg string
 	func() {
@@ -1035,7 +1035,7 @@ func TestGenericAuxiliaryOwner(t *testing.T) {
 	cfg = NewConfig("t", "1")
 	_, api = humatest.New(t, cfg)
 	getBody[GenPageGenLeaf](api, "/plain")
-	assertPanicsWith(t, `which the reflector names "GenPageGenLeaf", a name the component set binds to another type`,
+	assertPanicsWith(t, `whose component name is "GenPageGenLeaf", a name the component set binds to another type`,
 		func() { getBody[GenPageBody](api, "/page") })
 
 	// The remedy: the instantiation bound under a distinct name, next to its

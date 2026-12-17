@@ -367,7 +367,7 @@ type collideListHolder struct {
 }
 
 func TestReachedTypeNamedLikeBoundComponentPanics(t *testing.T) {
-	const want = `reaches collide.Error, which the reflector names "Error", a name the component set binds to another type`
+	const want = `reaches collide.Error, whose component name is "Error", a name the component set binds to another type`
 	t.Run("field", func(t *testing.T) {
 		_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(noteErrorType)))
 		// RegisterType alone leaves a dangling $ref: the fix needs the component

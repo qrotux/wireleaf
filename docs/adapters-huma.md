@@ -657,10 +657,12 @@ Contracts and gotchas:
   both, since either may be the one the caller cannot rename (a
   standard-library or third-party type): `rename whichever of <T> and <U> is
   yours, or bind it to a component of its own with RegisterType and Add that
-  component`. A struct huma's own path meets (a `url.URL` body, step 6) is
+  component`; two types that print alike are named by import path, and a type
+  declared inside a function under a package-level type's name by its fields
+  too. A struct huma's own path meets (a `url.URL` body, step 6) is
   checked the same way, in either order: an application struct `app.URL`
   registered first and a `url.URL` body then panics with
-  `adapters/huma: url.URL, which the reflector names "URL", a name the component set binds to another type; rename whichever of url.URL and app.URL is yours, or bind it to a component of its own with RegisterType and Add that component`,
+  `adapters/huma: url.URL, whose component name is "URL", a name the component set binds to another type; rename whichever of url.URL and app.URL is yours, or bind it to a component of its own with RegisterType and Add that component`,
   the other order with the refusal of `app.URL`, and `url.Userinfo` beside an
   application `Userinfo` likewise. Rename the application's type, or `Add` a
   component such as `StdURL` and

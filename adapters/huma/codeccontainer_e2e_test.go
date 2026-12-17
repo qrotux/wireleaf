@@ -3,6 +3,7 @@ package huma
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/netip"
@@ -683,7 +684,7 @@ type (
 // url.URL to a component of its own. A component the set already binds to
 // another type under the same definition keeps that owner.
 func TestStructOnHumaPathNameClash(t *testing.T) {
-	const named = `which the reflector names "URL", a name the component set `
+	const named = `whose component name is "URL", a name the component set `
 	stdBody := func(a *API, path string) {
 		Register(a, humav2.Operation{OperationID: "post" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodPost, Path: path},
 			func(context.Context, *struct{ Body url.URL }) (*struct{}, error) { return nil, nil })
@@ -705,7 +706,7 @@ func TestStructOnHumaPathNameClash(t *testing.T) {
 	a, _ = codecContainerAPI(t)
 	Register(a, humav2.Operation{OperationID: "post-u", Method: http.MethodPost, Path: "/u"},
 		func(context.Context, *struct{ Body Userinfo }) (*struct{}, error) { return nil, nil })
-	assertPanicsExactly(t, `adapters/huma: url.URL reaches url.Userinfo, which the reflector names "Userinfo", `+
+	assertPanicsExactly(t, `adapters/huma: url.URL reaches url.Userinfo, whose component name is "Userinfo", `+
 		"a name the component set binds to another type; "+eitherClashFix("url.Userinfo", "huma.Userinfo"),
 		func() { stdBody(a, "/s") })
 
@@ -751,6 +752,53 @@ func TestStructOnHumaPathNameClash(t *testing.T) {
 	}
 }
 
+// TestNameClashSpellsAlikeTypesApart pins that a clash between two types
+// that print alike names them apart: a function-local struct named like a
+// package-level one, by import path and fields.
+func TestNameClashSpellsAlikeTypesApart(t *testing.T) {
+	type URL struct{ A int }
+	a, _ := codecContainerAPI(t)
+	registerGet(a, "/p", PackageURL{})
+	const path = "github.com/qrotux/wireleaf/adapters/huma.URL"
+	assertPanicsExactly(t, `adapters/huma: huma.URL, whose component name is "URL", a name the component set already gives a different schema `+
+		`(apidoc: component "URL" re-registered with a different schema); `+
+		eitherClashFix(path+" struct { A int }", path+" struct { Name string }"),
+		func() { registerGet(a, "/l", URL{}) })
+}
+
+// PackageURL is the package-level URL under a name a function's own URL does
+// not shadow.
+type PackageURL = URL
+
+// failingRoot is a reflector that refuses url.URL reflected alone, as a
+// Preparer that reads its Parent does, and reflects everything else.
+type failingRoot struct{ r *reflector.Reflector }
+
+func (f failingRoot) ReflectComponents(types []reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	if len(types) == 1 && types[0] == reflect.TypeFor[url.URL]() {
+		return nil, errors.New("refused alone")
+	}
+	return f.r.ReflectComponents(types, overrides)
+}
+
+// TestStructOnHumaPathTopClashWithoutSoloReflection pins that a struct on
+// huma's path whose component name the set binds to another type with another
+// schema is refused even when the reflector cannot reflect it alone, instead
+// of being answered by the other type's $ref.
+func TestStructOnHumaPathTopClashWithoutSoloReflection(t *testing.T) {
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(failingRoot{&reflector.Reflector{}})))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	Register(a, humav2.Operation{OperationID: "post-a", Method: http.MethodPost, Path: "/a"},
+		func(context.Context, *struct{ Body URL }) (*struct{}, error) { return nil, nil })
+	assertPanicsExactly(t, `adapters/huma: url.URL, whose component name is "URL", a name the component set binds to another type; `+
+		eitherClashFix("url.URL", "huma.URL"),
+		func() {
+			Register(a, humav2.Operation{OperationID: "post-s", Method: http.MethodPost, Path: "/s"},
+				func(context.Context, *struct{ Body url.URL }) (*struct{}, error) { return nil, nil })
+		})
+}
+
 // AppURLCopy has url.URL's fields, so the reflector defines it as url.URL.
 type AppURLCopy url.URL
 
@@ -767,7 +815,7 @@ type (
 func TestLowerCaseNameClash(t *testing.T) {
 	a, _ := codecContainerAPI(t)
 	registerGet(a, "/u", LowerClash{})
-	assertPanicsExactly(t, `adapters/huma: huma.lowerClash, which the reflector names "LowerClash", `+
+	assertPanicsExactly(t, `adapters/huma: huma.lowerClash, whose component name is "LowerClash", `+
 		`a name the component set already gives a different schema (apidoc: component "LowerClash" re-registered with a different schema); `+
 		eitherClashFix("huma.lowerClash", "huma.LowerClash"),
 		func() { registerGet(a, "/l", lowerClash{}) })

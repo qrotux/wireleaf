@@ -478,8 +478,9 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 // bound to it in the set when bindTop is set and otherwise in the bridge's
 // index alone, and every other component is owned by the reached type that
 // defines it (see ownerOf). A component the set binds is skipped when it is
-// already the definition, and a reached type the set does not bind that
-// defines it otherwise panics, as does one whose name holds another schema.
+// already the definition, and otherwise t, when unbound, and a reached type
+// the set does not bind that defines it panic, as does one whose name holds
+// another schema.
 func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]*apidoc.IRNode, overrides map[reflect.Type]string, bindTop bool) {
 	sub, _ := b.r.(substituter)
 	cands := auxTypes(t, sub)
@@ -498,6 +499,11 @@ func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]
 			// mere name match without that definition is skipped.
 			if set, _ := b.c.Get(n); reflect.DeepEqual(set.IR(), comps[n]) {
 				continue
+			}
+			// comps[top] is t's own definition, so t needs no solo reflection,
+			// which may fail where the holder's did not.
+			if n == top {
+				panic(b.nameClashPanic(t, t, n, "binds to another type"))
 			}
 			for _, cand := range cands[n] {
 				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
@@ -885,7 +891,7 @@ func reflectHolder(r apidoc.Reflector, v reflect.Type, overrides map[reflect.Typ
 	return r.ReflectComponents([]reflect.Type{hold}, overrides)
 }
 
-// nameClashPanic is the refusal of c, which t is or reaches, whose reflector
+// nameClashPanic is the refusal of c, which t is or reaches, whose component
 // name n the component set binds to another type or gives another schema, as
 // clash says. Where another type owns n, either may be the one the caller
 // cannot rename (a standard-library or third-party type), so the fix names
@@ -897,9 +903,36 @@ func (b *Registry) nameClashPanic(t, c reflect.Type, n, clash string) string {
 	}
 	fix := "rename the type, or bind it to a component of its own with RegisterType and Add that component"
 	if other := b.TypeFromRef(apidoc.RefPrefix + n); other != nil && other != c {
-		fix = fmt.Sprintf("rename whichever of %v and %v is yours, or bind it to a component of its own with RegisterType and Add that component", c, other)
+		mine, theirs := clashNames(c, other)
+		fix = fmt.Sprintf("rename whichever of %s and %s is yours, or bind it to a component of its own with RegisterType and Add that component", mine, theirs)
 	}
-	return fmt.Sprintf("adapters/huma: %s, which the reflector names %q, a name the component set %s; %s", which, n, clash, fix)
+	return fmt.Sprintf("adapters/huma: %s, whose component name is %q, a name the component set %s; %s", which, n, clash, fix)
+}
+
+// clashNames spells the different types a and b apart: by their String, else
+// by import path, else, for a type declared inside a function under the name
+// of another in its package, with its shape too.
+func clashNames(a, b reflect.Type) (string, string) {
+	if a.String() != b.String() {
+		return a.String(), b.String()
+	}
+	qa, qb := a.PkgPath()+"."+a.Name(), b.PkgPath()+"."+b.Name()
+	if qa != qb {
+		return qa, qb
+	}
+	return qa + " " + shapeOf(a), qb + " " + shapeOf(b)
+}
+
+// shapeOf is t's underlying type written out, one level deep.
+func shapeOf(t reflect.Type) string {
+	if t.Kind() != reflect.Struct {
+		return t.Kind().String()
+	}
+	fields := make([]string, t.NumField())
+	for i := range t.NumField() {
+		fields[i] = t.Field(i).Name + " " + t.Field(i).Type.String()
+	}
+	return "struct { " + strings.Join(fields, "; ") + " }"
 }
 
 // registerDerived registers a DERIVED component (a success envelope) under the
