@@ -127,9 +127,8 @@ type (
 	}
 )
 
-// NamedTags is a named slice off any cycle and NamedEnum a scalar with
-// Enum(), each of which the reflector defines as a component of its own;
-// NamedPlain is a scalar it inlines.
+// Named types of every kind the reflector defines a component for, and
+// NamedPlain and NamedCSV, which it inlines.
 type (
 	NamedTags  []string
 	NamedTagsW struct {
@@ -143,9 +142,26 @@ type (
 	NamedPlainW struct {
 		E NamedPlain `json:"e"`
 	}
+	NamedStruct struct {
+		X string `json:"x"`
+	}
+	NamedStructW struct {
+		P NamedStruct `json:"p"`
+	}
+	NamedIface  interface{ M() }
+	NamedIfaceW struct {
+		S NamedIface `json:"s"`
+	}
+	// NamedCSV writes text, so the reflector inlines it as a string.
+	NamedCSV  []string
+	NamedCSVW struct {
+		C NamedCSV `json:"c"`
+	}
 )
 
 func (NamedEnum) Enum() []any { return []any{"a", "b"} }
+
+func (NamedCSV) MarshalText() ([]byte, error) { return []byte("a,b"), nil }
 
 func (SelfText) MarshalText() ([]byte, error)     { return []byte("t"), nil }
 func (*SelfPtrText) MarshalText() ([]byte, error) { return []byte("t"), nil }
@@ -1145,17 +1161,30 @@ func TestSelfHeldNameClashFixesRegister(t *testing.T) {
 // gives the type's reflector name another schema, bound to another type or
 // not, and registers where the component under that name is the type's own
 // schema, where the type is bound to a component of its own, or where the
-// bound name is another. A named scalar the reflector inlines is not refused.
+// bound name is another. A named type the reflector inlines is not refused.
 func TestReachedNamedTypeNameClash(t *testing.T) {
 	tags := apidoc.RawFragment(map[string]any{"type": "array", "items": map[string]any{"type": "string"}})
 	enum := apidoc.RawFragment(map[string]any{"type": "string", "enum": []any{"a", "b"}})
 	t.Run("slice", func(t *testing.T) { checkNameClash(t, "NamedTags", NamedTagsW{T: NamedTags{"x"}}, `{"t":["x"]}`, tags) })
 	t.Run("enum", func(t *testing.T) { checkNameClash(t, "NamedEnum", NamedEnumW{E: "a"}, `{"e":"a"}`, enum) })
+	t.Run("struct", func(t *testing.T) {
+		own := apidoc.RawFragment(map[string]any{"type": "object", "properties": map[string]any{"x": map[string]any{"type": "string"}}, "required": []any{"x"}})
+		checkNameClash(t, "NamedStruct", NamedStructW{P: NamedStruct{X: "x"}}, `{"p":{"x":"x"}}`, own)
+	})
+	t.Run("interface", func(t *testing.T) {
+		checkNameClash(t, "NamedIface", NamedIfaceW{}, `{"s":null}`, apidoc.RawFragment(map[string]any{}))
+	})
 	t.Run("plain scalar", func(t *testing.T) {
 		a, h := selfHeldAPI(t)
 		bindElsewhere(a, "NamedPlain")
 		registerGet(a, "/w", NamedPlainW{E: "x"})
 		checkServed(t, h, "/w", `{"$ref":"#/components/schemas/NamedPlainW"}`, `{"e":"x"}`)
+	})
+	t.Run("plain container", func(t *testing.T) {
+		a, h := selfHeldAPI(t)
+		bindElsewhere(a, "NamedCSV")
+		registerGet(a, "/w", NamedCSVW{C: NamedCSV{"a"}})
+		checkServed(t, h, "/w", `{"$ref":"#/components/schemas/NamedCSVW"}`, `{"c":"a,b"}`)
 	})
 }
 

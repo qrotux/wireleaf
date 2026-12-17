@@ -345,6 +345,19 @@ func TestWithErrorTypeReachingNodeWirePanicsAtBind(t *testing.T) {
 	assertPanicsWith(t, `cannot remap to "Book"`, func() { Bind[EdgeBookWire](a, "Book") })
 }
 
+// An error type the set already binds to a component of its own is refused
+// by the type binding's own error, not as a name another schema holds: the
+// component under "Error" is the error type's definition.
+func TestWithErrorTypeAlreadyBoundElsewherePanics(t *testing.T) {
+	c := apidoc.NewComponents()
+	c.Add("MyErr", apidoc.RawFragment(map[string]any{"type": "object"}))
+	c.RegisterType(reflect.TypeFor[collide.Error](), "MyErr")
+	assertPanicsExactly(t, `adapters/huma: registering component "Error" for collide.Error: `+
+		`apidoc: type collide.Error already maps to component "MyErr", cannot remap to "Error"`, func() {
+		NewConfig("t", "1", WithRegistry(c), WithErrorType(reflect.TypeFor[collide.Error]()))
+	})
+}
+
 type collideHolder struct {
 	Err collide.Error `json:"err"`
 }

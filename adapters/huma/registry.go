@@ -475,13 +475,14 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 		if n == name {
 			owner = t // the requested type owns the requested name, whatever it is called
 		} else if _, bound := b.c.TypeOf(n); bound {
-			// An unbound reached type that defines n alone would be $ref'd to another
-			// type's component; a mere name match without that definition is skipped,
-			// and so is a non-struct whose definition that component already is.
-			set, _ := b.c.Get(n)
-			same := reflect.DeepEqual(set.IR(), comps[n])
+			// An unbound reached type that defines n alone is $ref'd to another
+			// type's component, wrong unless that component is its definition; a
+			// mere name match without that definition is skipped.
+			if set, _ := b.c.Get(n); reflect.DeepEqual(set.IR(), comps[n]) {
+				continue
+			}
 			for _, cand := range cands[n] {
-				if overrides[cand] == "" && (cand.Kind() == reflect.Struct || !same) && b.definesAlone(cand, n, comps[n], overrides) {
+				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
 					panic(nameClashPanic(t, cand, n, "binds to another type"))
 				}
 			}
@@ -490,9 +491,12 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 			owner = b.ownerOf(n, cands[n], comps[n], overrides)
 		}
 		if err := b.c.RegisterReflected(n, comps[n], owner); err != nil {
-			for _, cand := range cands[n] {
-				if b.definesAlone(cand, n, comps[n], overrides) {
-					panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+			// An error under an equal schema is a type binding's, not a clash of names.
+			if prev, ok := b.c.Get(n); ok && !reflect.DeepEqual(prev.IR(), comps[n]) {
+				for _, cand := range cands[n] {
+					if b.definesAlone(cand, n, comps[n], overrides) {
+						panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
+					}
 				}
 			}
 			panic(fmt.Sprintf("adapters/huma: registering component %q for %v: %v", n, t, err))
@@ -1264,9 +1268,11 @@ func nullable(e *humav2.Schema) *humav2.Schema {
 	return e
 }
 
-// auxTypes walks t's wire shape and indexes the struct types and the other
-// named types it reaches under their reflector.ComponentName. It is how an auxiliary component gets its
-// owning type back: ReflectComponents returns names and IR, not types.
+// auxTypes walks t's wire shape and indexes the struct types it reaches under
+// their reflector.ComponentName. It is how an auxiliary component gets its
+// owning type back: ReflectComponents returns names and IR, not types. The
+// other named types it reaches are indexed too, for the name clash checks of
+// reflectAndRegisterAs, which definesAlone narrows to those with a component.
 //
 // A type the reflector would not turn into a component of its own
 // (time.Time, a SchemaProvider, …) is skipped — approximately as it is skipped
@@ -1354,8 +1360,9 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 // Parent (see definesAlone), and a type the reflector inlines at its reaches
 // defines alone only its own trivial schema.
 func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, overrides map[reflect.Type]string) reflect.Type {
-	// Only a struct owns its component here; a self-holding container's stays
-	// bound to no type, as in reflectHeld.
+	// Only a struct owns its component here: a non-struct's stays bound to no
+	// type, since a bound self-holding container would be answered ahead of
+	// heldContainer (see reflectHeld).
 	cands = slices.DeleteFunc(slices.Clone(cands), func(c reflect.Type) bool { return c.Kind() != reflect.Struct })
 	switch len(cands) {
 	case 0:
