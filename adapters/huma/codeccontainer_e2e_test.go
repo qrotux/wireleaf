@@ -215,6 +215,14 @@ func TestCodecContainerBody(t *testing.T) {
 	}
 }
 
+// CodecMapST writes itself and transforms huma's schema for it.
+type CodecMapST map[string]int
+
+func (CodecMapST) MarshalJSON() ([]byte, error) { return []byte(`{"j":9}`), nil }
+func (CodecMapST) TransformSchema(_ humav2.Registry, s *humav2.Schema) *humav2.Schema {
+	return s
+}
+
 // selfWrittenPointer is the request and response schemas of a nil *B body
 // through Register, failing unless both admit the null encoding/json writes
 // for it.
@@ -224,26 +232,27 @@ func selfWrittenPointer[B any](t *testing.T) (request, response string) {
 	if !isSuccess(codes[0]) {
 		t.Errorf("POST *%v null = %d, want 2xx", reflect.TypeFor[B](), codes[0])
 	}
-	response, wire := getCodecContainer(t, "/r", (*B)(nil), append([]reflect.Type{reflect.TypeFor[ByteJSONSlice]()}, codecContainerAcks...)...)
+	response, wire := getCodecContainer(t, "/r", (*B)(nil), append([]reflect.Type{reflect.TypeFor[ByteJSONSlice](), reflect.TypeFor[ByteJSONArr](), reflect.TypeFor[CodecMapST]()}, codecContainerAcks...)...)
 	if wire != `null` {
 		t.Errorf("GET nil *%v writes %s, want null", reflect.TypeFor[B](), wire)
 	}
 	return request, response
 }
 
-// TestSelfWrittenPointerNull pins that a pointer to a slice or map its own
-// method writes admits null on both sides, as encoding/json writes a nil one,
-// with huma.DefaultArrayNullable off. It sets that global, so it is not
-// parallel.
+// TestSelfWrittenPointerNull pins that a pointer to a slice, array or map its
+// own method writes admits null on both sides, as encoding/json writes a nil
+// one, with huma.DefaultArrayNullable off, a SchemaTransformer included. It
+// sets that global, so it is not parallel.
 func TestSelfWrittenPointerNull(t *testing.T) {
 	prev := humav2.DefaultArrayNullable
 	t.Cleanup(func() { humav2.DefaultArrayNullable = prev })
 	humav2.DefaultArrayNullable = false
 	const (
-		listNul   = `{"items":` + int64Rule + `,"type":["array","null"]}`
-		objNul    = `{"additionalProperties":` + int64Rule + `,"type":["object","null"]}`
-		strNul    = `{"type":["string","null"]}`
-		base64Nul = `{"contentEncoding":"base64","type":["string","null"]}`
+		listNul     = `{"items":` + int64Rule + `,"type":["array","null"]}`
+		objNul      = `{"additionalProperties":` + int64Rule + `,"type":["object","null"]}`
+		strNul      = `{"type":["string","null"]}`
+		base64Nul   = `{"contentEncoding":"base64","type":["string","null"]}`
+		byteArr4Nul = `{"items":` + uint8Rule + `,"maxItems":4,"minItems":4,"type":["array","null"]}`
 	)
 	for _, c := range []struct {
 		name              string
@@ -258,6 +267,8 @@ func TestSelfWrittenPointerNull(t *testing.T) {
 		{"*CodecMapT", selfWrittenPointer[CodecMapT], objNul, strNul},
 		{"*ByteJSONSlice", selfWrittenPointer[ByteJSONSlice], base64Nul, base64Nul},
 		{"*ByteTextSlice", selfWrittenPointer[ByteTextSlice], base64Nul, strNul},
+		{"*ByteJSONArr", selfWrittenPointer[ByteJSONArr], byteArr4Nul, byteArr4Nul},
+		{"*CodecMapST", selfWrittenPointer[CodecMapST], objNul, objNul},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if request, response := c.get(t); request != c.request || response != c.response {

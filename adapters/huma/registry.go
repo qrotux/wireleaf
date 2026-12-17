@@ -1201,8 +1201,8 @@ func (b *Registry) byteArray(orig reflect.Type, s *humav2.Schema, p pos) *humav2
 // A request body is described by its read methods, so there the null
 // huma.DefaultArrayNullable gives a slice or array that writes itself is
 // dropped by value. A SchemaProvider's schema, which may be shared, and
-// elsewhere an array with a writer encoding/json calls at p keep huma's
-// answer.
+// elsewhere an array by value with a writer encoding/json calls at p keep
+// huma's answer.
 func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 	ptr := t.Kind() == reflect.Pointer
 	t = apidoc.DerefType(t)
@@ -1221,11 +1221,11 @@ func wireNull(t reflect.Type, s *humav2.Schema, p pos) *humav2.Schema {
 			return &out
 		}
 	case reflect.Array:
-		if !p.request && jsonshape.CodecOf(t).Writer(p.addressable) != jsonshape.NoWriter {
-			return s
-		}
 		if ptr && !s.Nullable {
 			return nullable(s)
+		}
+		if !p.request && jsonshape.CodecOf(t).Writer(p.addressable) != jsonshape.NoWriter {
+			return s
 		}
 		if !ptr && s.Nullable {
 			out := *s

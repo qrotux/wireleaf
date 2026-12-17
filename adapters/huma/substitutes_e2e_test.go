@@ -17,6 +17,7 @@ import (
 
 	"github.com/qrotux/wireleaf/adapters/huma/internal/collide"
 	"github.com/qrotux/wireleaf/apidoc"
+	"github.com/qrotux/wireleaf/include"
 	"github.com/qrotux/wireleaf/jsonshape"
 	"github.com/qrotux/wireleaf/reflector"
 )
@@ -534,5 +535,67 @@ func TestAuxTypesKeepsAnEmbedOptionField(t *testing.T) {
 	got := auxTypes(reflect.TypeFor[subEmbedFieldMembers](), stub)
 	if len(got["SubTarget"]) != 1 || len(got["subRootTwice"]) != 0 {
 		t.Fatalf("candidates = %v, want SubTarget and no subRootTwice", got)
+	}
+}
+
+// Substitute keys that write themselves, so only a nil pointer to one is null.
+type (
+	SubKeyList []string
+	SubKeyMap  map[string]string
+	SubKeyArr  [2]string
+)
+
+func (SubKeyList) MarshalJSON() ([]byte, error) { return []byte(`"k"`), nil }
+func (SubKeyMap) MarshalJSON() ([]byte, error)  { return []byte(`"k"`), nil }
+func (SubKeyArr) MarshalJSON() ([]byte, error)  { return []byte(`"k"`), nil }
+
+// subKeyBody registers B as the request and the response body of operations
+// Register registers, with each SubKey substituted by a string, and returns
+// both schemas and what a zero B writes.
+func subKeyBody[B any](t *testing.T) (request, response, wire string) {
+	t.Helper()
+	str := reflect.TypeFor[string]()
+	subs := map[reflect.Type]reflector.Substitute{
+		reflect.TypeFor[SubKeyList](): {As: str}, reflect.TypeFor[SubKeyMap](): {As: str}, reflect.TypeFor[SubKeyArr](): {As: str},
+	}
+	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(&reflector.Reflector{Substitutes: subs})))
+	_, h := humatest.New(t, a.Config())
+	a.Attach(h)
+	Register(a, humav2.Operation{OperationID: "post-r", Method: http.MethodPost, Path: "/r"},
+		func(context.Context, *struct{ Body B }) (*struct{}, error) { return nil, nil })
+	var zero B
+	registerGet(a, "/g", zero)
+	request = docSchema(t, h, "paths", "/r", "post", "requestBody", "content", "application/json", "schema")
+	response, wire = servedWire(t, h, "/g")
+	return request, response, wire
+}
+
+// TestSubstitutedPointerBodyAdmitsNull pins that a bare body behind a pointer
+// to a substituted slice, array or map key admits null on both sides,
+// whatever the key's methods, as encoding/json writes a nil one, while the key
+// by value, which writes itself, does not.
+func TestSubstitutedPointerBodyAdmitsNull(t *testing.T) {
+	const (
+		str    = `{"type":"string"}`
+		strNul = `{"type":["string","null"]}`
+	)
+	for _, c := range []struct {
+		name                    string
+		body                    func(*testing.T) (string, string, string)
+		request, response, wire string
+	}{
+		{"*SubKeyList", subKeyBody[*SubKeyList], strNul, strNul, `null`},
+		{"*SubKeyMap", subKeyBody[*SubKeyMap], strNul, strNul, `null`},
+		{"*SubKeyArr", subKeyBody[*SubKeyArr], strNul, strNul, `null`},
+		{"SubKeyList", subKeyBody[SubKeyList], str, str, `"k"`},
+		{"SubKeyMap", subKeyBody[SubKeyMap], str, str, `"k"`},
+		{"SubKeyArr", subKeyBody[SubKeyArr], str, str, `"k"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			request, response, wire := c.body(t)
+			if request != c.request || response != c.response || wire != c.wire {
+				t.Errorf("request %s, response %s writing %s, want %s, %s writing %s", request, response, wire, c.request, c.response, c.wire)
+			}
+		})
 	}
 }

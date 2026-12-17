@@ -178,10 +178,13 @@ its substitutes (its `Substitutes` entries and its built-in table) into the
 bridge. A body that is itself a substituted type is documented and validated as
 its `As` type; `Null` or a pointer makes it admit `null` only as the element of
 a top-level slice, array or map body, never as a bare body, and the null
-`huma.DefaultArrayNullable` puts on an `As` slice or array is dropped. A key that is
-itself a slice or map without a codec method of its own admits `null` as a
-bare body and as an element, whatever its `As`, as a field of it does. Owner indexing follows the substitutes too, so an `As` struct
-reached only through a substituted field is served typed. A reflector without
+`huma.DefaultArrayNullable` puts on an `As` slice or array is dropped. A key
+that is itself a slice or map without a codec method of its own admits `null` as
+a bare body and as an element, whatever its `As`, as a field of it does, and so
+does a slice, array or map key behind a pointer, whatever its methods, on both
+the request and the response side, as `encoding/json` writes a nil pointer as
+`null`. Owner indexing follows the substitutes too, so an `As` struct reached
+only through a substituted field is served typed. A reflector without
 `SubstituteOf` substitutes nothing on the bridge side. See
 [`docs/reflector.md` → Substitutes](reflector.md#substitutes).
 
