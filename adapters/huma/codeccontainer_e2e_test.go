@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/netip"
@@ -770,6 +771,132 @@ func TestStructOnHumaPathNameClash(t *testing.T) {
 	}
 }
 
+// URLField reaches url.URL, and url.Userinfo through it, as a field.
+type URLField struct {
+	Name string   `json:"name"`
+	Link *url.URL `json:"link"`
+}
+
+// ReadTextField reaches StructReadText, which the reflector defines as a
+// component once acknowledged, as a field.
+type ReadTextField struct {
+	R *StructReadText `json:"r"`
+}
+
+// TestReachedStdStructNameClash pins that a struct body reaching, as a field,
+// a struct the reflector defines but huma's rule keeps off a $ref of its own
+// (url.URL, url.Userinfo through it, an acknowledged UnmarshalText struct) is
+// refused in either order where an application type takes its component name,
+// with the fix naming both types, and that renaming the application's type or
+// binding either type to a component of its own registers, as does an
+// unrelated bound name. time.Time, which the reflector defines no component
+// for, registers beside an application Time.
+func TestReachedStdStructNameClash(t *testing.T) {
+	u, err := url.Parse("https://example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, linkWire := URLField{Name: "n", Link: u},
+		`{"name":"n","link":{"Scheme":"https","Opaque":"","User":null,"Host":"example.com","Path":"/x","Fragment":"","RawQuery":"","RawPath":"","RawFragment":"","ForceQuery":false,"OmitHost":false}}`
+	t.Run("url.URL", func(t *testing.T) {
+		type AppURL URL
+		checkReachedStdClash[URL, AppURL](t, "URL", reflect.TypeFor[url.URL](), "url.URL", "huma.URL", link, linkWire)
+	})
+	t.Run("url.Userinfo", func(t *testing.T) {
+		type AppUserinfo Userinfo
+		checkReachedStdClash[Userinfo, AppUserinfo](t, "Userinfo", reflect.TypeFor[url.Userinfo](), "url.Userinfo", "huma.Userinfo", link, linkWire)
+	})
+	t.Run("UnmarshalText struct", func(t *testing.T) {
+		type StructReadText struct{ Name string }
+		type AppReadText StructReadText
+		const path = "github.com/qrotux/wireleaf/adapters/huma.StructReadText"
+		checkReachedStdClash[StructReadText, AppReadText](t, "StructReadText", reflect.TypeFor[StructReadText2](),
+			path+" struct { X int }", path+" struct { Name string }", ReadTextField{R: &StructReadText2{X: 1}}, `{"r":{"X":1}}`,
+			reflect.TypeFor[StructReadText2]())
+	})
+	t.Run("time.Time", func(t *testing.T) {
+		type Time struct{ A int }
+		type Stamp struct {
+			At time.Time `json:"at"`
+		}
+		type Both struct {
+			At time.Time `json:"at"`
+			T  Time      `json:"t"`
+		}
+		at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+		for name, order := range map[string][]func(*API){
+			"application type first": {func(a *API) { registerGet(a, "/a", Time{}) }, func(a *API) { registerGet(a, "/s", Stamp{At: at}) }},
+			"field first":            {func(a *API) { registerGet(a, "/s", Stamp{At: at}) }, func(a *API) { registerGet(a, "/a", Time{}) }},
+		} {
+			t.Run(name, func(t *testing.T) {
+				a, h := codecContainerAPI(t)
+				for _, register := range order {
+					register(a)
+				}
+				registerGet(a, "/b", Both{At: at, T: Time{A: 1}})
+				checkServed(t, h, "/s", `{"$ref":"#/components/schemas/Stamp"}`, `{"at":"2026-01-02T03:04:05Z"}`)
+				checkServed(t, h, "/b", `{"$ref":"#/components/schemas/Both"}`, `{"at":"2026-01-02T03:04:05Z","t":{"A":1}}`)
+			})
+		}
+	})
+}
+
+// StructReadText2 is StructReadText under a name a function's own
+// StructReadText does not shadow.
+type StructReadText2 = StructReadText
+
+// checkReachedStdClash runs TestReachedStdStructNameClash's rows for the body
+// holder, served as wire, whose field reaches the type reached the reflector
+// names name, beside the application type A of that name and its rename R;
+// mine and theirs spell reached and A apart.
+func checkReachedStdClash[A, R, H any](t *testing.T, name string, reached reflect.Type, mine, theirs string, holder H, wire string, acks ...reflect.Type) {
+	t.Helper()
+	hold, app := reflect.TypeFor[H](), reflect.TypeFor[A]()
+	holderRef := fmt.Sprintf(`{"$ref":"#/components/schemas/%s"}`, hold.Name())
+	t.Run("application type first", func(t *testing.T) {
+		a, _ := codecContainerAPI(t, acks...)
+		registerGet(a, "/a", *new(A))
+		assertPanicsExactly(t, fmt.Sprintf("adapters/huma: %v reaches %v, whose component name is %q, a name the component set binds to another type; ", hold, reached, name)+
+			eitherClashFix(mine, theirs), func() { registerGet(a, "/h", holder) })
+	})
+	t.Run("field first", func(t *testing.T) {
+		a, _ := codecContainerAPI(t, acks...)
+		registerGet(a, "/h", holder)
+		assertPanicsExactly(t, fmt.Sprintf("adapters/huma: %v, whose component name is %q, a name the component set already gives a different schema "+
+			"(apidoc: component %q re-registered with a different schema); ", app, name, name)+eitherClashFix(theirs, mine),
+			func() { registerGet(a, "/a", *new(A)) })
+	})
+	// Each row binds before either registration, then registers the other
+	// type before and after the holder.
+	for row, c := range map[string]struct{ bind, other func(*API) }{
+		"renamed": {func(*API) {}, func(a *API) { registerGet(a, "/a", *new(R)) }},
+		"reached type on its own component": {func(a *API) {
+			a.Components().Add(name+"Own", apidoc.RawFragment(map[string]any{"type": "object"}))
+			a.Components().RegisterType(reached, name+"Own")
+		}, func(a *API) { registerGet(a, "/a", *new(A)) }},
+		"application type on its own component": {func(a *API) {
+			a.Components().Add(name+"App", apidoc.RawFragment(map[string]any{"type": "object"}))
+			a.Components().RegisterType(app, name+"App")
+		}, func(a *API) { registerGet(a, "/a", *new(A)) }},
+		"unrelated bound name": {func(a *API) { bindElsewhere(a, name+"Other") }, func(*API) {}},
+	} {
+		t.Run(row, func(t *testing.T) {
+			for _, first := range []bool{true, false} {
+				a, h := codecContainerAPI(t, acks...)
+				c.bind(a)
+				if first {
+					c.other(a)
+				}
+				registerGet(a, "/h", holder)
+				if !first {
+					c.other(a)
+				}
+				checkServed(t, h, "/h", holderRef, wire)
+			}
+		})
+	}
+}
+
 // TestNameClashSpellsAlikeTypesApart pins that a clash between two types
 // that print alike names them apart: a function-local struct named like a
 // package-level one, by import path and fields.
@@ -800,21 +927,29 @@ func (f failingRoot) ReflectComponents(types []reflect.Type, overrides map[refle
 }
 
 // TestStructOnHumaPathTopClashWithoutSoloReflection pins that a struct on
-// huma's path whose component name the set binds to another type with another
-// schema is refused even when the reflector cannot reflect it alone, instead
-// of being answered by the other type's $ref.
+// huma's path, or one a body reaches as a field, whose component name the set
+// binds to another type with another schema is refused even when the reflector
+// cannot reflect it alone, instead of being answered by the other type's $ref.
 func TestStructOnHumaPathTopClashWithoutSoloReflection(t *testing.T) {
-	a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(failingRoot{&reflector.Reflector{}})))
-	_, h := humatest.New(t, a.Config())
-	a.Attach(h)
-	Register(a, humav2.Operation{OperationID: "post-a", Method: http.MethodPost, Path: "/a"},
-		func(context.Context, *struct{ Body URL }) (*struct{}, error) { return nil, nil })
+	api := func() *API {
+		a := New(inputsGraph(t), include.DefaultOptions, "t", "1", WithConfig(WithReflector(failingRoot{&reflector.Reflector{}})))
+		_, h := humatest.New(t, a.Config())
+		a.Attach(h)
+		Register(a, humav2.Operation{OperationID: "post-a", Method: http.MethodPost, Path: "/a"},
+			func(context.Context, *struct{ Body URL }) (*struct{}, error) { return nil, nil })
+		return a
+	}
+	a := api()
 	assertPanicsExactly(t, `adapters/huma: url.URL, whose component name is "URL", a name the component set binds to another type; `+
 		eitherClashFix("url.URL", "huma.URL"),
 		func() {
 			Register(a, humav2.Operation{OperationID: "post-s", Method: http.MethodPost, Path: "/s"},
 				func(context.Context, *struct{ Body url.URL }) (*struct{}, error) { return nil, nil })
 		})
+	a = api()
+	assertPanicsExactly(t, `adapters/huma: huma.URLField reaches url.URL, whose component name is "URL", a name the component set binds to another type; `+
+		eitherClashFix("url.URL", "huma.URL"),
+		func() { registerGet(a, "/f", URLField{}) })
 }
 
 // StructReadText is read only through UnmarshalText: encoding/json writes its

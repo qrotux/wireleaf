@@ -493,10 +493,11 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 // name order so a conflicting set fails the same way every time. t owns top,
 // bound to it in the set when bindTop is set and otherwise in the bridge's
 // index alone, and every other component is owned by the reached type that
-// defines it (see ownerOf). A component the set binds is skipped when it is
-// already the definition, and otherwise t, when unbound, and a reached type
-// the set does not bind that defines it panic, as does one whose name holds
-// another schema.
+// defines it (see ownerOf), in the bridge's index alone when componentWorthy
+// rejects it. A component the set binds is skipped when it is already the
+// definition or an override gives its name to a reached type, and otherwise t,
+// when unbound, and a reached type the set does not bind that defines it
+// panic, as does one whose name holds another schema.
 func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]*apidoc.IRNode, overrides map[reflect.Type]string, bindTop bool) {
 	sub, _ := b.r.(substituter)
 	cands := auxTypes(t, sub)
@@ -526,12 +527,29 @@ func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]
 					panic(b.nameClashPanic(t, cand, n, "binds to another type"))
 				}
 			}
+			if !nameOverridden(n, cands, overrides) {
+				// The reflector refuses two types claiming one name, so the
+				// component is a reached type's own: one that cannot be reflected
+				// alone is the one left that may define it.
+				for _, cand := range cands[n] {
+					if overrides[cand] != "" {
+						continue
+					}
+					if _, err := b.reflectAlone(cand, overrides); err != nil {
+						panic(b.nameClashPanic(t, cand, n, "binds to another type"))
+					}
+				}
+			}
 			continue // named by an override: the set already owns this component
 		} else if n == top {
 			owner = t
 		} else {
 			owner = b.ownerOf(n, cands[n], comps[n], overrides)
-			bind = owner
+			// Bound in the set, a struct huma gives no $ref of its own would be
+			// answered by this one wherever met, a parameter included.
+			if owner != nil && componentWorthy(owner) {
+				bind = owner
+			}
 		}
 		if err := b.c.RegisterReflected(n, comps[n], bind); err != nil {
 			// An error under an equal schema is a type binding's, not a clash of names.
@@ -1419,21 +1437,16 @@ func nullable(e *humav2.Schema) *humav2.Schema {
 	return e
 }
 
-// auxTypes walks t's wire shape and indexes the struct types it reaches under
-// their reflector.ComponentName. It is how an auxiliary component gets its
-// owning type back: ReflectComponents returns names and IR, not types. The
-// other named types it reaches are indexed too, for the name clash checks of
-// reflectAndRegisterAs, which definesAlone narrows to those with a component.
+// auxTypes walks t's wire shape and indexes the named types it reaches under
+// their reflector.ComponentName, in walk order. ReflectComponents returns
+// names and IR, not types, so this is how a component gets its owning type
+// back (see ownerOf) and how registerReached finds the reached types that may
+// define a name, which definesAlone narrows to those with a component.
 //
-// A type the reflector would not turn into a component of its own
-// (time.Time, a SchemaProvider, …) is skipped — approximately as it is skipped
-// there: componentWorthy is huma's rule, not the reflector's, and the two
-// differ on url.URL, humav2.SchemaProvider and encoding.TextUnmarshaler. The
-// consequence of a disagreement is a missing owner type for an auxiliary, which
-// degrades that component to opaque serving (see schemaFor). The root is
-// walked whatever it is, as heldStruct registers what a struct huma's path
-// meets reaches. Every reached type is kept as a candidate for its name, in
-// walk order; ownerOf picks the owner.
+// Every struct is indexed and walked, one componentWorthy rejects too: the
+// reflector defines url.URL and an acknowledged UnmarshalText struct as
+// components of their own, and a type it defines none for (time.Time) is never
+// looked up.
 //
 // A type sub substitutes is walked as its As, so it is never a candidate; the
 // root, an embedded field encoding/json flattens and an As itself keep their
@@ -1475,9 +1488,6 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 				walk(cur.Elem(), false)
 			}
 		case reflect.Struct:
-			if cur != root && !componentWorthy(cur) {
-				return
-			}
 			if n := reflector.ComponentName(cur); n != "" {
 				out[n] = append(out[n], cur)
 			}
@@ -1505,6 +1515,18 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 	}
 	walk(t, false)
 	return out
+}
+
+// nameOverridden reports whether overrides gives n to a type cands holds.
+func nameOverridden(n string, cands map[string][]reflect.Type, overrides map[reflect.Type]string) bool {
+	for _, reached := range cands {
+		for _, c := range reached {
+			if overrides[c] == n {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ownerOf returns the reached type the reflector defined under n, or nil when
@@ -1539,21 +1561,23 @@ func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, ov
 // definesAlone reports whether reflecting cand on its own defines n as ir; a
 // solo error counts as not defining it. That also holds for a reached owner
 // whose Preparer works at a field but fails as a root on a nil Parent, so its
-// component gets no owner, or a same-named type that defines it alone. The
-// reflector takes only a struct root, so a container is reflected as a field.
+// component gets no owner, or a same-named type that defines it alone.
 func (b *Registry) definesAlone(cand reflect.Type, n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
-	var got map[string]*apidoc.IRNode
-	var err error
-	if cand.Kind() == reflect.Struct {
-		got, err = b.r.ReflectComponents([]reflect.Type{cand}, overrides)
-	} else {
-		got, err = reflectHolder(b.r, cand, overrides)
-	}
+	got, err := b.reflectAlone(cand, overrides)
 	if err != nil {
 		return false
 	}
 	def, ok := got[n]
 	return ok && reflect.DeepEqual(def, ir)
+}
+
+// reflectAlone reflects cand on its own; the reflector takes only a struct
+// root, so a container is reflected as a field.
+func (b *Registry) reflectAlone(cand reflect.Type, overrides map[reflect.Type]string) (map[string]*apidoc.IRNode, error) {
+	if cand.Kind() == reflect.Struct {
+		return b.r.ReflectComponents([]reflect.Type{cand}, overrides)
+	}
+	return reflectHolder(b.r, cand, overrides)
 }
 
 // ---------------------------------------------------------------------------

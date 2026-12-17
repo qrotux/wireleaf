@@ -678,9 +678,14 @@ Contracts and gotchas:
   registered first and a `url.URL` body then panics with
   `adapters/huma: url.URL, whose component name is "URL", a name the component set binds to another type; rename whichever of url.URL and app.URL is yours, or bind it to a component of its own with RegisterType and Add that component`,
   the other order with the refusal of `app.URL`, and `url.Userinfo` beside an
-  application `Userinfo` likewise. Rename the application's type, or `Add` a
-  component such as `StdURL` and
-  `RegisterType(reflect.TypeFor[url.URL](), "StdURL")`. A type huma names
+  application `Userinfo` likewise. So is such a struct reached as a field
+  (`Link *url.URL`, or a struct with `UnmarshalText` that `Marshalers`
+  acknowledges), with the body named as reaching it
+  (`adapters/huma: app.Link reaches url.URL, whose component name is "URL", …`).
+  Rename the application's type, or `Add` a component such as `StdURL` and
+  `RegisterType(reflect.TypeFor[url.URL](), "StdURL")`. `time.Time`, which the
+  reflector defines no component for, never clashes with an application
+  `Time`. A type huma names
   otherwise than the reflector does (`lowerClash` as `LowerClash`) is refused
   under huma's name the same way.
 - **A component name outside the OpenAPI key alphabet panics.** A body that
