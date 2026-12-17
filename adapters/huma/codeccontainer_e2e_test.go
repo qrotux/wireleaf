@@ -678,13 +678,12 @@ type (
 
 // TestStructOnHumaPathNameClash pins that a component huma's path registers
 // for a struct is refused when its name holds another schema, in either
-// order, with a fix naming the application's type and the standard library's,
+// order, with a fix naming both types, either of which may be the caller's,
 // and that both fixes register: renaming the application's type, or binding
-// url.URL to a component of its own.
+// url.URL to a component of its own. A component the set already binds to
+// another type under the same definition keeps that owner.
 func TestStructOnHumaPathNameClash(t *testing.T) {
-	const fix = "; rename huma.URL, or bind url.URL to a component of its own with RegisterType and Add that component"
-	const taken = `which the reflector names "URL", a name the component set already gives a different schema ` +
-		`(apidoc: component "URL" re-registered with a different schema)`
+	const named = `which the reflector names "URL", a name the component set `
 	stdBody := func(a *API, path string) {
 		Register(a, humav2.Operation{OperationID: "post" + strings.ReplaceAll(path, "/", "-"), Method: http.MethodPost, Path: path},
 			func(context.Context, *struct{ Body url.URL }) (*struct{}, error) { return nil, nil })
@@ -695,17 +694,19 @@ func TestStructOnHumaPathNameClash(t *testing.T) {
 	}
 	a, _ := codecContainerAPI(t)
 	stdBody(a, "/s")
-	assertPanicsExactly(t, "adapters/huma: huma.URL, "+taken+fix, func() { appBody(a, "/a") })
+	assertPanicsExactly(t, "adapters/huma: huma.URL, "+named+"already gives a different schema "+
+		`(apidoc: component "URL" re-registered with a different schema); `+eitherClashFix("huma.URL", "url.URL"),
+		func() { appBody(a, "/a") })
 	a, _ = codecContainerAPI(t)
 	appBody(a, "/a")
-	assertPanicsExactly(t, "adapters/huma: url.URL, "+taken+fix, func() { stdBody(a, "/s") })
+	assertPanicsExactly(t, "adapters/huma: url.URL, "+named+"binds to another type; "+eitherClashFix("url.URL", "huma.URL"),
+		func() { stdBody(a, "/s") })
 
 	a, _ = codecContainerAPI(t)
 	Register(a, humav2.Operation{OperationID: "post-u", Method: http.MethodPost, Path: "/u"},
 		func(context.Context, *struct{ Body Userinfo }) (*struct{}, error) { return nil, nil })
 	assertPanicsExactly(t, `adapters/huma: url.URL reaches url.Userinfo, which the reflector names "Userinfo", `+
-		"a name the component set binds to another type; "+
-		"rename huma.Userinfo, or bind url.Userinfo to a component of its own with RegisterType and Add that component",
+		"a name the component set binds to another type; "+eitherClashFix("url.Userinfo", "huma.Userinfo"),
 		func() { stdBody(a, "/s") })
 
 	a, h := codecContainerAPI(t)
@@ -727,6 +728,49 @@ func TestStructOnHumaPathNameClash(t *testing.T) {
 	if s := docSchema(t, h, "paths", "/s", "post", "requestBody", "content", "application/json", "schema"); s != `{"$ref":"#/components/schemas/StdURL"}` {
 		t.Errorf("url.URL bound to StdURL = %s", s)
 	}
+
+	a, h = codecContainerAPI(t)
+	c = BridgeOf(h.OpenAPI()).Components()
+	same, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[AppURLCopy]()},
+		map[reflect.Type]string{reflect.TypeFor[AppURLCopy](): "URL"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"URL", "Userinfo"} {
+		var owner reflect.Type
+		if n == "URL" {
+			owner = reflect.TypeFor[AppURLCopy]()
+		}
+		if err := c.RegisterReflected(n, same[n], owner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stdBody(a, "/s")
+	if got := BridgeOf(h.OpenAPI()).TypeFromRef(apidoc.RefPrefix + "URL"); got != reflect.TypeFor[AppURLCopy]() {
+		t.Errorf("URL, bound to AppURLCopy under the same definition, is owned by %v after a url.URL body", got)
+	}
+}
+
+// AppURLCopy has url.URL's fields, so the reflector defines it as url.URL.
+type AppURLCopy url.URL
+
+// LowerClash and lowerClash share huma's name "LowerClash", which the
+// reflector gives only the first.
+type (
+	LowerClash struct{ B string }
+	lowerClash struct{ A int }
+)
+
+// TestLowerCaseNameClash pins that a type huma's namer names otherwise than
+// the reflector does is refused with the fix naming both types when its name
+// holds another schema.
+func TestLowerCaseNameClash(t *testing.T) {
+	a, _ := codecContainerAPI(t)
+	registerGet(a, "/u", LowerClash{})
+	assertPanicsExactly(t, `adapters/huma: huma.lowerClash, which the reflector names "LowerClash", `+
+		`a name the component set already gives a different schema (apidoc: component "LowerClash" re-registered with a different schema); `+
+		eitherClashFix("huma.lowerClash", "huma.LowerClash"),
+		func() { registerGet(a, "/l", lowerClash{}) })
 }
 
 // TestStructOnHumaPathResponseHeader pins that a struct asked for as a

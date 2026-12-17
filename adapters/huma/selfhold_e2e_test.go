@@ -1017,11 +1017,11 @@ func TestSelfHeldResponseBodyPanics(t *testing.T) {
 		"bound name": {func(a *API) {
 			bindElsewhere(a, "SelfL")
 			registerGet(a, "/b", SelfL{})
-		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; ` + nameClashFix},
+		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; ` + eitherClashFix("huma.SelfL", "huma.SelfTree")},
 		"bound member name": {func(a *API) {
 			bindElsewhere(a, "SelfPB")
 			registerGet(a, "/b", SelfPA{})
-		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set binds to another type; ` + nameClashFix},
+		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set binds to another type; ` + eitherClashFix("huma.SelfPB", "huma.SelfTree")},
 		"taken name": {func(a *API) {
 			type SelfL map[string]SelfL
 			registerGet(a, "/a", SelfL{})
@@ -1048,6 +1048,12 @@ type SelfL2 = SelfL
 // nameClashFix ends the refusal of a type whose reflector name the component
 // set binds to another type or gives another schema.
 const nameClashFix = "rename the type, or bind it to a component of its own with RegisterType and Add that component"
+
+// eitherClashFix ends the refusal of c whose reflector name the component set
+// gives to the type other, either of which may be the caller's.
+func eitherClashFix(c, other string) string {
+	return "rename whichever of " + c + " and " + other + " is yours, or bind it to a component of its own with RegisterType and Add that component"
+}
 
 // bindElsewhere binds name to SelfTree with a component that describes no
 // self-holding container.
@@ -1079,11 +1085,11 @@ func TestSelfHeldReachedNameClashPanics(t *testing.T) {
 		want     string
 	}{
 		"field": {func(a *API) { bindElsewhere(a, "SelfL"); registerGet(a, "/b", SelfW{}) },
-			`adapters/huma: huma.SelfW reaches huma.SelfL, which the reflector names "SelfL", ` + bound + nameClashFix},
+			`adapters/huma: huma.SelfW reaches huma.SelfL, which the reflector names "SelfL", ` + bound + eitherClashFix("huma.SelfL", "huma.SelfTree")},
 		"element": {func(a *API) { bindElsewhere(a, "SelfL"); registerGet(a, "/b", SelfLs{}) },
-			`adapters/huma: huma.SelfLs reaches huma.SelfL, which the reflector names "SelfL", ` + bound + nameClashFix},
+			`adapters/huma: huma.SelfLs reaches huma.SelfL, which the reflector names "SelfL", ` + bound + eitherClashFix("huma.SelfL", "huma.SelfTree")},
 		"cycle member": {func(a *API) { bindElsewhere(a, "SelfPB"); registerGet(a, "/b", SelfPAW{}) },
-			`adapters/huma: huma.SelfPAW reaches huma.SelfPB, which the reflector names "SelfPB", ` + bound + nameClashFix},
+			`adapters/huma: huma.SelfPAW reaches huma.SelfPB, which the reflector names "SelfPB", ` + bound + eitherClashFix("huma.SelfPB", "huma.SelfTree")},
 		"taken field": {func(a *API) {
 			type SelfL map[string]SelfL
 			registerGet(a, "/a", SelfL{})
@@ -1215,7 +1221,8 @@ func checkNameClash[W any](t *testing.T, name string, w W, wire string, own apid
 	t.Run("bound", func(t *testing.T) {
 		a, _ := selfHeldAPI(t)
 		bindElsewhere(a, name)
-		assertPanicsExactly(t, reach+"a name the component set binds to another type; "+nameClashFix, func() { registerGet(a, "/w", w) })
+		assertPanicsExactly(t, reach+"a name the component set binds to another type; "+
+			eitherClashFix(body.Field(0).Type.String(), "huma.SelfTree"), func() { registerGet(a, "/w", w) })
 	})
 	t.Run("taken", func(t *testing.T) {
 		a, _ := selfHeldAPI(t)

@@ -372,8 +372,7 @@ func TestReachedTypeNamedLikeBoundComponentPanics(t *testing.T) {
 		_, api := humatest.New(t, NewConfig("t", "1", WithErrorType(noteErrorType)))
 		// RegisterType alone leaves a dangling $ref: the fix needs the component
 		// too (see TestGenericAuxiliaryOwner).
-		assertPanicsExactly(t, "adapters/huma: huma.collideHolder "+want+"; rename the type, "+
-			"or bind it to a component of its own with RegisterType and Add that component",
+		assertPanicsExactly(t, "adapters/huma: huma.collideHolder "+want+"; "+eitherClashFix("collide.Error", "huma.NoteError"),
 			func() { getBody[collideHolder](api, "/holder") })
 	})
 	t.Run("slice", func(t *testing.T) {

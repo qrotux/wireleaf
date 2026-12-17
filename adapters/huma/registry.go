@@ -483,13 +483,15 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]*apidoc.IRNode, overrides map[reflect.Type]string, bindTop bool) {
 	sub, _ := b.r.(substituter)
 	cands := auxTypes(t, sub)
+	// huma's namer may name t otherwise than reflector.ComponentName does.
+	if !slices.Contains(cands[top], t) {
+		cands[top] = append([]reflect.Type{t}, cands[top]...)
+	}
 	for _, n := range slices.Sorted(maps.Keys(comps)) {
 		var owner, bind reflect.Type
-		if n == top {
-			owner = t // the requested type owns the requested name, whatever it is called
-			if bindTop {
-				bind = t
-			}
+		if n == top && bindTop {
+			// The requested type owns the requested name, whatever it is called.
+			owner, bind = t, t
 		} else if _, bound := b.c.TypeOf(n); bound {
 			// An unbound reached type that defines n alone is $ref'd to another
 			// type's component, wrong unless that component is its definition; a
@@ -503,6 +505,8 @@ func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]
 				}
 			}
 			continue // named by an override: the set already owns this component
+		} else if n == top {
+			owner = t
 		} else {
 			owner = b.ownerOf(n, cands[n], comps[n], overrides)
 			bind = owner
@@ -883,29 +887,19 @@ func reflectHolder(r apidoc.Reflector, v reflect.Type, overrides map[reflect.Typ
 
 // nameClashPanic is the refusal of c, which t is or reaches, whose reflector
 // name n the component set binds to another type or gives another schema, as
-// clash says. Where one of c and the type that owns n comes from the
-// standard library, which nobody renames, the fix names both.
+// clash says. Where another type owns n, either may be the one the caller
+// cannot rename (a standard-library or third-party type), so the fix names
+// both.
 func (b *Registry) nameClashPanic(t, c reflect.Type, n, clash string) string {
 	which := c.String()
 	if c != t {
 		which = fmt.Sprintf("%v reaches %v", t, c)
 	}
 	fix := "rename the type, or bind it to a component of its own with RegisterType and Add that component"
-	if other := b.TypeFromRef(apidoc.RefPrefix + n); other != nil && other != c && standardLibrary(c) != standardLibrary(other) {
-		mine, std := c, other
-		if standardLibrary(c) {
-			mine, std = other, c
-		}
-		fix = fmt.Sprintf("rename %v, or bind %v to a component of its own with RegisterType and Add that component", mine, std)
+	if other := b.TypeFromRef(apidoc.RefPrefix + n); other != nil && other != c {
+		fix = fmt.Sprintf("rename whichever of %v and %v is yours, or bind it to a component of its own with RegisterType and Add that component", c, other)
 	}
 	return fmt.Sprintf("adapters/huma: %s, which the reflector names %q, a name the component set %s; %s", which, n, clash, fix)
-}
-
-// standardLibrary reports a named type of the standard library, whose import
-// path has no dot in its first element.
-func standardLibrary(t reflect.Type) bool {
-	first, _, _ := strings.Cut(t.PkgPath(), "/")
-	return t.PkgPath() != "" && !strings.Contains(first, ".")
 }
 
 // registerDerived registers a DERIVED component (a success envelope) under the

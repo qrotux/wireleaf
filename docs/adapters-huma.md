@@ -653,14 +653,20 @@ Contracts and gotchas:
   `huma.ErrorDetail` through the bridge on every `Register`, so those two names
   are always bound: an application struct named `ErrorModel` or `ErrorDetail`
   panics too, and the panic may name huma's type as the reaching side; rename
-  the application's type. A struct huma's own path meets (a `url.URL` body,
-  step 6) is checked the same way, in either order: an application struct
-  named `URL` beside a `url.URL` body panics with
-  `adapters/huma: url.URL, which the reflector names "URL", a name the component set already gives a different schema (…); rename huma.URL, or bind url.URL to a component of its own with RegisterType and Add that component`
-  (or the same refusal of `huma.URL`), and `url.Userinfo` beside an application
-  `Userinfo` likewise. Where one side is a standard-library type, which cannot
-  be renamed, the fix names both types; rename the application's type, or
-  `Add` a component such as `StdURL` and `RegisterType(reflect.TypeFor[url.URL](), "StdURL")`.
+  the application's type. When another type owns the name, the panic names
+  both, since either may be the one the caller cannot rename (a
+  standard-library or third-party type): `rename whichever of <T> and <U> is
+  yours, or bind it to a component of its own with RegisterType and Add that
+  component`. A struct huma's own path meets (a `url.URL` body, step 6) is
+  checked the same way, in either order: an application struct `app.URL`
+  registered first and a `url.URL` body then panics with
+  `adapters/huma: url.URL, which the reflector names "URL", a name the component set binds to another type; rename whichever of url.URL and app.URL is yours, or bind it to a component of its own with RegisterType and Add that component`,
+  the other order with the refusal of `app.URL`, and `url.Userinfo` beside an
+  application `Userinfo` likewise. Rename the application's type, or `Add` a
+  component such as `StdURL` and
+  `RegisterType(reflect.TypeFor[url.URL](), "StdURL")`. A type huma names
+  otherwise than the reflector does (`lowerClash` as `LowerClash`) is refused
+  under huma's name the same way.
 - **A component name outside the OpenAPI key alphabet panics.** A body that
   reaches a struct whose name lies outside `^[a-zA-Z0-9._-]+$` (`type Ünit`, or
   a generic instantiation over it) panics at wiring with the reflector's

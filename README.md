@@ -962,12 +962,12 @@ Known, deliberate limits — read these before porting an existing huma service.
   keeps huma's answer; through `humav2.Register` directly the bridge cannot
   tell that ask from a body's, so a `*url.URL` header is documented as a
   `$ref` to the `URL` component: declare it as `url.URL` by value or as a
-  `string` (see `docs/adapters-huma.md`). huma reads no array query parameter at request time
-  (it answers 422 `unsupported param type`), so such a parameter shows only in
-  the document. `wfhuma.Register` runs each parameter field's tags through the
-  reflector's tag check and panics at registration with its error
-  (`default:"300"` on an `int8`, `maxItems:"5"` on a `[3]int`). For an operation
-  registered through `humav2.Register` directly,
+  `string` (see `docs/adapters-huma.md`). huma reads no array query parameter
+  at request time (it answers 422 `unsupported param type`), so such a
+  parameter shows only in the document. `wfhuma.Register` runs each parameter
+  field's tags through the reflector's tag check and panics at registration
+  with its error (`default:"300"` on an `int8`, `maxItems:"5"` on a `[3]int`).
+  For an operation registered through `humav2.Register` directly,
   `wfhuma.BridgeOf(api.OpenAPI()).CheckParams(reflect.TypeFor[In]())` runs the
   same check and returns the error; without it huma applies those tags
   unchecked. huma applies tags unchecked elsewhere on its own path: a `Body`
