@@ -121,15 +121,9 @@ the application `Add`s under that name; the bridge `$ref`s the bound name and
 never reflects the type, so a binding without its component leaves the `$ref`
 dangling. A type the bridge has already reflected, at the top or nested, is
 bound to its Go name, and a later `RegisterType` to another name panics. A
-reached struct that takes a name the set binds to another type or gives another
-schema (for example any other struct named `Error` that the reflector defines
-as a component, under `WithErrorType`), and any other reached named type the
-reflector defines a component for (`type Tags []string`, self-holding or not, a
-scalar with `Enum()`) whose definition differs from the set's component under
-its name, bound or not, panic at wiring, since the `$ref` would describe that
-component instead; rename the type, or `Add` a component of its own and bind it
-with `RegisterType`. Such a type whose definition is the set's component keeps
-registering, and a named scalar the reflector inlines is not checked.
+reached named type whose definition differs from the set's component under its
+name panics at wiring (see "A reached named type whose name holds another
+schema panics" under Contracts and gotchas).
 
 ```go
 optionalByTag := func(f reflect.StructField) apidoc.Verdict {
@@ -611,13 +605,18 @@ Contracts and gotchas:
   a Preparer that reads `Parent` fails; that owner counts as not defining the
   name, so the component gets no owner and is served opaque, or is owned by a
   same-named type that defines it alone.
-- **A reached struct named like a bound component panics.** When the set binds a
-  name to one type and a body reaches any other struct that the reflector defines
-  as a component under that name (its `reflector.ComponentName`, the
-  sanitised name of a generic instantiation included; for example another `Error` under
-  `WithErrorType`), the bridge panics at wiring instead of `$ref`ing it to the
-  other type's component; rename the struct, or `Add` a component of its own and
-  bind it with `RegisterType`. Stock huma reflects `huma.ErrorModel` and
+- **A reached named type whose name holds another schema panics.** When a body
+  reaches a named type the reflector defines as a component (a struct; a named
+  slice, array or map, self-holding or not; a scalar with `Enum()`; a named
+  interface) under its `reflector.ComponentName`, the sanitised name of a
+  generic instantiation included, and the set's component under that name,
+  bound to another type or not, is not that type's definition (for example
+  another `Error` under `WithErrorType`), the bridge panics at wiring instead of
+  `$ref`ing it to that component; rename the type, or `Add` a component of its
+  own and bind it with `RegisterType`. A self-holding body is refused the same
+  way. A component that is the type's definition keeps registering, and a named
+  type the reflector inlines (`type State string`, a slice with a value
+  `MarshalText`) is not checked. Stock huma reflects `huma.ErrorModel` and
   `huma.ErrorDetail` through the bridge on every `Register`, so those two names
   are always bound: an application struct named `ErrorModel` or `ErrorDetail`
   panics too, and the panic may name huma's type as the reaching side; rename
@@ -721,16 +720,13 @@ Contracts and gotchas:
   the method's bytes, with the fix to hold it through a pointer there
   (`Body *L`, `map[K]*L`) or give the method a value receiver; one whose schema
   huma builds inline from a `SchemaTransformer`; one whose component name, or
-  that of a type on its cycle, the set binds to another type or gives another
-  schema than its definition, with the fix to rename the type or bind it to a
-  component of its own with `RegisterType` and `Add` that component, as for any
-  named type a struct field reaches (see the name bindings above); and one a
-  `SchemaProvider` asks for with an empty name hint, which gets the parameter
-  rule, whose inline schema has no `$ref` to end it. huma walks no output type
-  and the reflector describes any other self-holding field with a component
-  that refers to itself, so
-  `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }`` register as
-  that response body and are refused as a request body. The panic gives the
+  that of a type on its cycle, holds another schema (see "A reached named type
+  whose name holds another schema panics"); and one a `SchemaProvider` asks
+  for with an empty name hint, which gets the parameter rule, whose inline
+  schema has no `$ref` to end it. huma walks no output type and the reflector
+  describes any other self-holding field with a component that refers to
+  itself, so `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }``
+  register as that response body and are refused as a request body. The panic gives the
   reason of its side, or under `wfhuma.Register` of the ask (a response header,
   a multipart form field).
 - **A fixed-length array has its exact length on both paths.** A `[N]T` in a
@@ -1263,18 +1259,16 @@ Panics (at wiring/startup time, except a component conversion error, below): nil
 two types claim, or one outside the OpenAPI key alphabet, included), anonymous
 body structs and named types whose declared schema is a `$ref`, a response
 struct held by value (a body, a map value, an array element) whose write method
-needs a pointer (through `Register`), a reached struct named like a component
-the set binds to another type or gives another schema, any other reached named
-type the reflector defines named like a component whose schema differs from its
-definition,
-node wrappers reaching the reflector,
-unregistered `Node[W]`, a body, input or output field or struct field that holds
-itself through slices, arrays, maps or pointers alone (an input or output field
-through `Register` with the bridge registry; in a response body through
-`Register` only where the reflector does not describe it: a pointer cycle, a
-pointer-receiver write method met by value, a `SchemaTransformer`, a component
-name the set binds to another type or gives another schema, a `SchemaProvider`'s
-empty-hint ask), a parameter tag the reflector refuses (through `Register`),
+needs a pointer (through `Register`), a reached named type whose definition
+differs from the set's component under its name, node wrappers reaching the
+reflector, unregistered `Node[W]`, a body, input or output field or struct field
+that holds itself through slices, arrays, maps or pointers alone (an input or
+output field through `Register` with the bridge registry; in a response body
+through `Register` only where the reflector does not describe it: a pointer
+cycle, a pointer-receiver write method met by value, a `SchemaTransformer`, a
+component name that holds another schema than its definition, a
+`SchemaProvider`'s empty-hint ask), a parameter tag the reflector refuses
+(through `Register`),
 `BridgeOf`/`operationAt` on a wrong document, library-component name conflicts.
 Errors (returned): `BuildInto`'s verify, clash, and wiring checks; `toHuma` on
 an unrepresentable type array (surfaced as a panic at wiring time for
