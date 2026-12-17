@@ -8,6 +8,140 @@ Each release tags the core as `vX.Y.Z` and the nested modules under their
 prefix: `jsonshape/`, `reflector/`, `apidoc/crosscheck/`, `adapters/huma/`.
 `reflector/compat` and `examples` are never tagged and are not for import.
 
+## [0.8.2] - 2026-12-16
+
+Tags: `v0.8.2`, `jsonshape/v0.8.2`, `reflector/v0.8.2`,
+`apidoc/crosscheck/v0.8.2`, `adapters/huma/v0.8.2`.
+
+This release carries or refuses every keyword of a declared schema, reads a
+`$ref` only at schema positions, describes what huma generates itself as
+`encoding/json` writes it, makes union and reference null independent of
+reach order, and turns overflows and hangs into errors that name the fix.
+
+### Added
+
+- A keyword a declared schema (`JSONSchema`, `JSONSchemaBytes`, a Preparer's
+  result) puts on a node that cannot carry it fails with `keyword "<k>" is not
+  representable on <a $ref|anyOf|...|a scalar>; drop it, or list it in an
+  allOf arm of its own`, since it was dropped silently (`required` or `type`
+  beside `$ref`, `type` beside `anyOf`, `required` on a map). It replaces
+  `$ref combined with a structural keyword is not representable`.
+- Declarations JSON Schema 2020-12 forbids, or that admit nothing, are
+  refused with their fix: an empty `enum`, `anyOf`/`oneOf`/`allOf` or `type`
+  list, an `Enum()` or arms method returning nothing, `"items": false`
+  (`"maxItems":0`), a `null` `const` or `default`, a `type` listing another
+  type beside `object` or `array`, and a tuple-form `items` (`prefixItems`),
+  also inside `RawFragment` and `OpaqueFragment`.
+- An `Enum()`/`NamedEnum()` beside `JSONSchemaOneOf`/`AnyOf`/`AllOf`, or left
+  by a Preparer beside its arms or `$ref`, is refused, as the arms dropped it;
+  so is a `,string` field of a type whose own schema method describes the
+  unquoted value, and a `ref` tag replacing a type with properties, items, a
+  map's values, an enum or arms (`map[string]T` with `ref` was a bare `$ref`).
+- A `$ref` into another document (an absolute URI, `other.json#/X`, a bare
+  `X`) is refused in declarations, `ref` tags, `RawFragment`, `Schema.Set`
+  and `OpaqueFragment`, and `RefTo`/`Schema.Ref` panic on a URI or path, each
+  naming the fix, since huma resolves only `#/components/schemas/`. Another
+  declared `$ref` than `#/definitions/<Name>` "names no component".
+- On huma's own path, a slice, array, map or struct kind with an
+  unacknowledged JSON writer panics with `adapters/huma: describing <T>:
+  reflector: unacknowledged marshalers: ...`, as it does as a field. Through
+  `humav2.Register` directly, a `big.Int`/`big.Float` held by value as the
+  body or an array element panics with `... is held by value as the body
+  itself, ...; hold it through a pointer (Body *big.Float), or, for a request
+  body, register the operation through adapters/huma's Register` (`[N]*T` for
+  an element); a map value gets the reflector's report.
+- A reached type whose component name the set holds under another schema
+  panics instead of taking a `$ref` to the other type's component, which the
+  bytes then failed: any named type the reflector defines, `url.URL` beside
+  an application `URL` and a type reached through an unexported embed
+  included, in either order. The set's own bindings decide, so a bound type
+  registers however it is reached, as a template arm too. The panic names
+  both types: `rename whichever of <T> and <U> is yours, or bind it to a
+  component of its own with RegisterType and Add that component`.
+- Documented boundaries: huma validates no object or array keyword without a
+  `type`, nor a keyword beside a `$ref`; request input `encoding/json` reads
+  beyond the document is a 422; a nil `Body *T` writes `null` against a bare
+  `$ref`; the shapes one component per type refuses, each with its fix.
+
+### Changed
+
+- A declaration without `type` stays typeless: `{"properties":...}`,
+  `{"items":...}` and `{"additionalProperties":...}`, declared or in
+  `RawFragment`, lose the added `"type":"object"`/`"array"`, which refused
+  values they admit; `apidoc.Nullable` leaves them as they are, and their
+  constraint tags apply to the node itself.
+- `additionalProperties` is carried on every kind, a `$ref` included, where
+  it was dropped. Walked keys a Preparer leaves unchanged give way to the
+  `$ref` or arms it writes, so a no-op Preparer equals none.
+- A `$ref` inside data (`x-` values, `const`, `default`, `enum`, `examples`)
+  is kept as written, not rewritten or checked by `Components.Verify`. A
+  `,string` field carries its type's `Title()`, `Description()` and
+  `NamedEnum()` names (`x-enum-names`).
+- A nullable `oneOf`/`anyOf` gains no null arm beside one that admits null (a
+  typeless arm, a `$ref` to a typeless or null-admitting union), in every
+  order. A `component`-tagged element whose schema admits null is
+  `anyOf[$ref, null]`. A reference takes the null of its emitted component,
+  and a `$ref` name resolves only to an emitted component.
+- When a field's tags reject a schema method behind two pointers, the type's
+  component keeps the method for its other reaches and that field is
+  described without the type's methods.
+- huma bridge, on huma's own path: a slice, array or map with a text writer,
+  `net.IP` included, is `{"type":"string"}` without huma's `format`; one its
+  own write method writes admits `null` only behind a pointer, request side
+  included. A `wfhuma.Register` response type with read methods only is the
+  kind it writes.
+- huma bridge: a struct kind is what `encoding/json` writes there: `*big.Int`
+  is `{"type":["integer","null"]}`, a `url.URL` body a `URL` component,
+  `netip.Addr` a plain string. A response header or text form field under
+  `wfhuma.Register` keeps huma's answer.
+- huma bridge: in a `wfhuma.Register` response body a named slice, array or
+  map that holds itself is its reflector component, where it panicked, and
+  elements of an acknowledged JSON-writer container skip read-side reports.
+
+### Fixed
+
+- A type that reaches itself through pointers and unnamed containers only
+  (`type P *P`, `type Q *[]Q`) fails with `<T> reaches itself through
+  pointers and unnamed slices, arrays or maps only, ...` instead of
+  overflowing the stack or hanging; such a `Substitutes` key is refused.
+- `JSONSchemaOneOf`/`AnyOf`/`AllOf` types whose templates name each other no
+  longer overflow the stack when reached as fields, elements or roots.
+- `wfhuma.Register` panics with the wrap fix on a self-holding input field,
+  output field other than `Body`/`Status`, multipart form field or header
+  struct, where huma's own walks never ended.
+- A request type with a JSON read method beside `UnmarshalText` is its kind,
+  not huma's string, which answered the numbers it reads with a 422.
+- A pointer to a self-writing slice, map or array admits `null` whatever
+  `huma.DefaultArrayNullable` says, as `encoding/json` writes a nil one so.
+- An element retried inline inside a tagged unexported embed keeps its
+  type's `Enum()` values; a `json:"-"` field is no longer dereferenced.
+
+### Upgrading
+
+1. Regenerate committed documents and snapshots: typeless declarations lose
+   `type`, `$ref`s in `x-` values stay as declared, `additionalProperties`
+   beside `$ref` appears, `,string` fields gain annotations, second null arms
+   go, and huma's own bodies change as listed above.
+2. Declared-keyword errors: drop the keyword or move it into its own arm,
+   `{"allOf":[{"$ref":"#/definitions/X"},{"required":["a"]}]}`; for a
+   nullable reference "write anyOf [{"$ref":...},{"type":"null"}]".
+3. `Enum()` beside arms: "drop the method, or give the values and the arms
+   types of their own and list both in JSONSchemaAllOf". `,string` on such a
+   type: "drop the ,string option or the method".
+4. A bare `{"$ref":"User"}`: write `RefTo("User")`. Another document's
+   schema: "copy that schema into the document with Components.Add(<Name>,
+   RawFragment(...))". Check `$ref`s inside `x-` values in your own tests.
+5. A pointer cycle: "hold the recursive part in a named struct type, such as
+   type T struct{ Items []T }, or make a named slice or map the recursive
+   element"; a self-holding huma field: "wrap the recursive part".
+6. Unacknowledged marshalers on huma's path: a `Substitutes` entry (`As:
+   string` for a decimal-like struct) or `Marshalers` with a `Set` delta. A
+   by-value `big.Int` or a name clash: apply the fix its panic names.
+7. huma clients: `*big.Int` is an integer, a `url.URL` body an object
+   (declare `string` to keep the URL string), a self-writing request slice or
+   map refuses `null`. Declare `type` where huma should validate an object or
+   array, and a `*url.URL` header under `humav2.Register` as `url.URL`.
+
 ## [0.8.1] - 2026-12-16
 
 Tags: `v0.8.1`, `jsonshape/v0.8.1`, `reflector/v0.8.1`,
