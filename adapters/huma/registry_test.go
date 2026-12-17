@@ -329,6 +329,67 @@ func TestBridgeNestedTypeKeepsExistingBinding(t *testing.T) {
 	}
 }
 
+// bridgeBase holds BridgeEmbed in an unexported embedded struct whose fields
+// encoding/json promotes.
+type bridgeBase struct {
+	Embed BridgeEmbed `json:"embed"`
+}
+
+type BridgeHostEmbedded struct {
+	bridgeBase
+	ID string `json:"id"`
+}
+
+// bookBase holds BookWire, a node's wire type, in an unexported embedded
+// struct whose fields encoding/json promotes.
+type bookBase struct {
+	Book BookWire `json:"book"`
+}
+
+type BookHostEmbedded struct {
+	bookBase
+	ID string `json:"id"`
+}
+
+// A type the set binds under a name of its own keeps that binding when a body
+// reaches it through an unexported embedded struct, bound with RegisterType or
+// as a node's wire type with RegisterNode: the set's component stays the
+// authority over the raw form the reflector emits under the bound name.
+func TestBridgeNestedTypeKeepsExistingBindingThroughUnexportedEmbed(t *testing.T) {
+	for name, c := range map[string]struct {
+		bind       func(*apidoc.Components)
+		host       reflect.Type
+		field, ref string
+	}{
+		"RegisterType": {func(c *apidoc.Components) { c.RegisterType(reflect.TypeFor[BridgeEmbed](), "BridgeEmbedNode") },
+			reflect.TypeFor[BridgeHostEmbedded](), "embed", "BridgeEmbedNode"},
+		"RegisterNode": {func(c *apidoc.Components) { RegisterNode[BookWire](c, "BookNode") },
+			reflect.TypeFor[BookHostEmbedded](), "book", "BookNode"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, set := newTestBridge()
+			set.Add(c.ref, apidoc.RawFragment(map[string]any{"type": "object", "description": "graph-owned"}))
+			c.bind(set)
+			if s := b.Schema(c.host, true, "body"); s.Ref != apidoc.RefPrefix+c.host.Name() {
+				t.Fatalf("ref = %q", s.Ref)
+			}
+			m := b.Map()
+			if got := keysOf(m); len(got) != 2 {
+				t.Fatalf("components = %v, want [%s %s]", got, c.ref, c.host.Name())
+			}
+			if got := m[c.host.Name()].Properties[c.field].Ref; got != apidoc.RefPrefix+c.ref {
+				t.Fatalf("%s ref = %q, want the bound name", c.field, got)
+			}
+			if got := m[c.ref].Description; got != "graph-owned" {
+				t.Fatalf("the set's component was replaced: %+v", m[c.ref])
+			}
+			if err := set.Verify(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 type bodyOut[B any] struct{ Body B }
 
 // A type that declares a trivial schema gets its own component when it is
@@ -661,10 +722,11 @@ func TestSecondTypeBoundToOneNameStaysValid(t *testing.T) {
 	}
 }
 
-// A bound name no override gives a reached type, under which the reflector
-// emitted another schema than the set's, is refused even where no reached type
-// defines it alone, with the generic fix since the bridge cannot name the
-// definer; the set's own schema under that name keeps registering.
+// A bound name under which the reflector emitted another schema than the
+// set's, which no type bound to it defines alone, is refused even where no
+// reached type defines it alone, naming the bound type as the other side since
+// the bridge cannot name the definer; the set's own schema under that name
+// keeps registering.
 func TestReachedLookalikeWithoutDefinition(t *testing.T) {
 	setError := apidoc.RawFragment(map[string]any{"type": "object"}).IR()
 	reason := apidoc.RawFragment(map[string]any{
@@ -684,7 +746,8 @@ func TestReachedLookalikeWithoutDefinition(t *testing.T) {
 	t.Run("another schema", func(t *testing.T) {
 		_, b := registry(reason)
 		assertPanicsExactly(t, `adapters/huma: huma.collideHolder reaches a type whose component name is "Error", `+
-			"a name the component set binds to another type; "+nameClashFix,
+			"a name the component set binds to another type; rename whichever of that type and huma.NoteError is yours, "+
+			"or bind it to a component of its own with RegisterType and Add that component",
 			func() { b.Schema(reflect.TypeFor[collideHolder](), true, "") })
 	})
 	t.Run("the set's schema", func(t *testing.T) {

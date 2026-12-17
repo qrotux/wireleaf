@@ -618,8 +618,9 @@ func (d *StructDecimal) UnmarshalText(b []byte) error {
 // which a Substitutes entry describes, and a by-value pointer-codec struct met
 // where encoding/json cannot take its address in a body registered through
 // humav2.Register (the body, a request body alone included, a map value, an
-// array element), named by where it is held, which a pointer fixes, beside
-// Register's own by-value refusal of a response map value.
+// array element), named by where it is held, which a pointer fixes (Body *T,
+// [N]*T and map[K]*T register and serve their wire), beside Register's own
+// by-value refusal of a response map value.
 func TestStructOnHumaPathRefusals(t *testing.T) {
 	const unacked = "reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, " +
 		"which may not match the bytes their codec methods write or read; " +
@@ -695,6 +696,23 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 	_, h = codecContainerAPI(t)
 	if schema, wire := getWire(t, h, "/f", big.NewFloat(1.5)); schema != `{"type":["string","null"]}` || wire != `"1.5"` {
 		t.Errorf("*big.Float through humav2.Register = %s writing %s, want the nullable string writing \"1.5\"", schema, wire)
+	}
+	_, h = codecContainerAPI(t)
+	if schema, wire := getWire(t, h, "/a", [1]*big.Int{big.NewInt(5)}); schema != `{"items":{"type":["integer","null"]},"maxItems":1,"minItems":1,"type":"array"}` || wire != `[5]` {
+		t.Errorf("[1]*big.Int through humav2.Register = %s writing %s", schema, wire)
+	}
+	_, h = codecContainerAPI(t)
+	var read *big.Int
+	humav2.Register(h, humav2.Operation{OperationID: "post-p", Method: http.MethodPost, Path: "/p"},
+		func(_ context.Context, in *struct{ Body *big.Int }) (*struct{}, error) {
+			read = in.Body
+			return nil, nil
+		})
+	if s := docSchema(t, h, "paths", "/p", "post", "requestBody", "content", "application/json", "schema"); s != `{"type":["integer","null"]}` {
+		t.Errorf("request *big.Int through humav2.Register = %s", s)
+	}
+	if r := h.Post("/p", strings.NewReader(`5`)); !isSuccess(r.Code) || read == nil || read.Int64() != 5 {
+		t.Errorf("POST 5 to a request *big.Int body through humav2.Register = %d reading %v: %s", r.Code, read, r.Body.String())
 	}
 }
 
@@ -856,6 +874,33 @@ func TestReachedStdStructNameClash(t *testing.T) {
 			})
 		}
 	})
+}
+
+// urlBase holds a url.URL in an unexported embedded struct whose fields
+// encoding/json promotes.
+type urlBase struct {
+	Link *url.URL `json:"link"`
+}
+
+// EmbeddedURLField reaches url.URL through an unexported embedded struct.
+type EmbeddedURLField struct {
+	urlBase
+	Name string `json:"name"`
+}
+
+// TestReachedStdStructNameClashThroughUnexportedEmbed pins that a url.URL
+// field promoted from an unexported embedded struct is refused in either order
+// beside an application URL, with both types named, as a direct field is.
+func TestReachedStdStructNameClashThroughUnexportedEmbed(t *testing.T) {
+	a, _ := codecContainerAPI(t)
+	registerGet(a, "/a", URL{})
+	assertPanicsExactly(t, `adapters/huma: huma.EmbeddedURLField reaches url.URL, whose component name is "URL", a name the component set binds to another type; `+
+		eitherClashFix("url.URL", "huma.URL"), func() { registerGet(a, "/h", EmbeddedURLField{}) })
+	a, _ = codecContainerAPI(t)
+	registerGet(a, "/h", EmbeddedURLField{})
+	assertPanicsExactly(t, `adapters/huma: huma.URL, whose component name is "URL", a name the component set already gives a different schema `+
+		`(apidoc: component "URL" re-registered with a different schema); `+eitherClashFix("huma.URL", "url.URL"),
+		func() { registerGet(a, "/a", URL{}) })
 }
 
 // StructReadText2 is StructReadText under a name a function's own

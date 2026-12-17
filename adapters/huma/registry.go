@@ -500,8 +500,9 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 // defines it (see ownerOf), in the bridge's index alone when componentWorthy
 // rejects it. A component the set binds is skipped when it is already the
 // definition or, unless a reached type the set does not bind defines it, when
-// an override gives its name to a reached type; otherwise the $ref would point
-// at another schema, so it panics, as does one whose name holds another schema.
+// a type the set binds to that name defines it alone (see boundMayDefine);
+// otherwise the $ref would point at another schema, so it panics, as does one
+// whose name holds another schema.
 func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]*apidoc.IRNode, overrides map[reflect.Type]string, bindTop bool) {
 	sub, _ := b.r.(substituter)
 	cands := auxTypes(t, sub)
@@ -543,13 +544,10 @@ func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]
 			if definer != nil {
 				panic(b.nameClashPanic(t, definer, n, "binds to another type"))
 			}
-			if !nameOverridden(n, cands, overrides) {
-				// The reflector refuses two types claiming one name, so without
-				// such an override comps[n] is a reached type's own definition, and
-				// the set's component under n is another schema.
-				panic(b.nameClashPanic(t, unsure, n, "binds to another type"))
+			if b.boundMayDefine(n, comps[n], overrides) {
+				continue // the set's component is the authority over its bound type's raw form
 			}
-			continue // an override gives n to a reached type, whose component the set holds
+			panic(b.nameClashPanic(t, unsure, n, "binds to another type"))
 		} else if n == top {
 			owner = t
 		} else {
@@ -942,6 +940,9 @@ func reflectHolder(r apidoc.Reflector, v reflect.Type, overrides map[reflect.Typ
 func (b *Registry) nameClashPanic(t, c reflect.Type, n, clash string) string {
 	fix := "rename the type, or bind it to a component of its own with RegisterType and Add that component"
 	if c == nil {
+		if other := b.TypeFromRef(apidoc.RefPrefix + n); other != nil {
+			fix = fmt.Sprintf("rename whichever of that type and %v is yours, or bind it to a component of its own with RegisterType and Add that component", other)
+		}
 		return fmt.Sprintf("adapters/huma: %v reaches a type whose component name is %q, a name the component set %s; %s", t, n, clash, fix)
 	}
 	which := c.String()
@@ -1535,16 +1536,19 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 			// An embedded field jsonshape lists under its own index is written
 			// under a key, so the reflector substitutes it; a field written in
 			// place under the embed option, embedded or not, keeps its type,
-			// only a map's elements are.
-			keyed, embed := map[int]bool{}, map[int]bool{}
+			// only a map's elements are. An unexported embedded struct is walked
+			// when encoding/json promotes fields through it.
+			keyed, embed, promotes := map[int]bool{}, map[int]bool{}, map[int]bool{}
 			for _, f := range jsonshape.Fields(cur) {
 				if len(f.Index) == 1 {
 					keyed[f.Index[0]], embed[f.Index[0]] = !f.Embed, f.Embed
+				} else {
+					promotes[f.Index[0]] = true
 				}
 			}
 			for i := range cur.NumField() {
 				f := cur.Field(i)
-				if !f.IsExported() || f.Tag.Get("json") == "-" {
+				if !f.IsExported() && !promotes[i] || f.Tag.Get("json") == "-" {
 					continue
 				}
 				walk(f.Type, f.Anonymous && !keyed[i] || embed[i])
@@ -1555,13 +1559,18 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 	return out
 }
 
-// nameOverridden reports whether overrides gives n to a type cands holds.
-func nameOverridden(n string, cands map[string][]reflect.Type, overrides map[reflect.Type]string) bool {
-	for _, reached := range cands {
-		for _, c := range reached {
-			if overrides[c] == n {
-				return true
-			}
+// boundMayDefine reports whether a type overrides gives n defines it alone as
+// ir, or cannot be reflected alone to tell: the reflector emits a bound type's
+// own raw form under its bound name wherever it reaches it, a template or an
+// embedded struct included, so no walk of the root has to find it.
+func (b *Registry) boundMayDefine(n string, ir *apidoc.IRNode, overrides map[reflect.Type]string) bool {
+	for bound, name := range overrides {
+		if name != n {
+			continue
+		}
+		got, err := b.reflectAlone(bound, overrides)
+		if err != nil || got[n] != nil && reflect.DeepEqual(got[n], ir) {
+			return true
 		}
 	}
 	return false
