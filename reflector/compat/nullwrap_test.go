@@ -389,3 +389,69 @@ func TestPreparedUnionReadsRefArmNull(t *testing.T) {
 		})
 	}
 }
+
+// nwBesideOne, nwBesideAny and nwBesidePrep are definitions whose arms are a
+// $ref to dnArmNullDef, which admits null through its own arms, and a $ref to
+// dnList, which admits null next to another type.
+type (
+	nwBesideOne  struct{}
+	nwBesideAny  struct{}
+	nwBesidePrep string
+)
+
+func (nwBesideOne) JSONSchemaOneOf() []any { return []any{dnArmNullDef{}, dnList{}} }
+func (nwBesideAny) JSONSchemaAnyOf() []any { return []any{dnArmNullDef{}, dnList{}} }
+func (nwBesidePrep) PrepareJSONSchema(s *jsonschema.Schema) error {
+	return json.Unmarshal([]byte(`{"oneOf":[{"$ref":"#/definitions/dnArmNullDef"},{"$ref":"#/definitions/dnList"}]}`), s)
+}
+
+// nwBesideFirst reaches the arms' definitions before the union, nwBesideLast
+// after it.
+type (
+	nwBesideFirst[T any] struct {
+		U dnArmNullDef `json:"u"`
+		L dnList       `json:"l"`
+		V T            `json:"v"`
+	}
+	nwBesideLast[T any] struct {
+		V T            `json:"v"`
+		U dnArmNullDef `json:"u"`
+		L dnList       `json:"l"`
+	}
+)
+
+// TestRefArmBesideUnionArmStaysBare pins that a $ref arm to a definition
+// admitting null next to another type is not widened beside a $ref arm to a
+// union definition that admits null through its arms: under oneOf null would
+// then match both arms.
+func TestRefArmBesideUnionArmStaysBare(t *testing.T) {
+	const arms = `[` + nwUnionRef + `,{"$ref":"#/components/schemas/dnList"}]`
+	for _, c := range []struct {
+		name  string
+		roots []reflect.Type
+		want  string
+	}{
+		{"nwBesideOne", []reflect.Type{reflect.TypeFor[nwBesideFirst[nwBesideOne]](), reflect.TypeFor[nwBesideLast[nwBesideOne]]()}, `{"oneOf":` + arms + `}`},
+		{"nwBesideAny", []reflect.Type{reflect.TypeFor[nwBesideFirst[nwBesideAny]](), reflect.TypeFor[nwBesideLast[nwBesideAny]]()}, `{"anyOf":` + arms + `}`},
+		{"nwBesidePrep", []reflect.Type{reflect.TypeFor[nwBesideFirst[nwBesidePrep]](), reflect.TypeFor[nwBesideLast[nwBesidePrep]]()}, `{"oneOf":` + arms + `}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			for _, root := range c.roots {
+				out, err := reflectWith(t, nil, root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantComponent(t, out, c.name, c.want)
+				for _, v := range []string{`null`, `"a"`, `["a"]`} {
+					if err := validateDoc(&reflector.Reflector{}, root, []byte(`{"u":"a","l":["a"],"v":`+v+`}`)); err != nil {
+						t.Errorf("%s v %s: %v", root, v, err)
+					}
+				}
+				var invalid *oracle.ValidationError
+				if err := validateDoc(&reflector.Reflector{}, root, []byte(`{"u":"a","l":["a"],"v":1}`)); !errors.As(err, &invalid) {
+					t.Errorf("%s v 1: err = %v, want a validation error", root, err)
+				}
+			}
+		})
+	}
+}

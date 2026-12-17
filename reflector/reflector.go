@@ -132,15 +132,6 @@ func stripNull(n *apidoc.IRNode) *apidoc.IRNode {
 	return &c
 }
 
-// isNullArm reports an arm that admits null alone: the null-only node, or a
-// reference to a definition that is one, read back by its component name.
-func (w *walker) isNullArm(n *apidoc.IRNode) bool {
-	if n.Kind != apidoc.KindRef {
-		return nullOnly(n)
-	}
-	return w.namedNull(n.Ref, nullAlone)
-}
-
 // nullKind is what a by-name judgement asks of a definition: that it admits
 // null alone, admits null next to another type, admits it by being a typeless
 // object or array, or is a oneOf or anyOf an arm of which admits it.
