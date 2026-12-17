@@ -240,11 +240,27 @@ func (w *walker) nullable(n *apidoc.IRNode) *apidoc.IRNode {
 	return apidoc.Nullable(n)
 }
 
-// holdsNull reports a node that admits null as it stands: a null-only or
-// typeless one, a $ref to such a definition, or one whose types or anyOf or
-// oneOf arms do, a reference widened to its definition's null included.
+// holdsNull reports a node that admits null as it stands, a $ref read by the
+// definition it names.
 func (w *walker) holdsNull(n *apidoc.IRNode) bool {
-	return w.isNullArm(n) || w.typelessArm(n) || len(n.AllOf) == 0 && admitsNull(n, w.holdsNull)
+	return admitsNullBy(n, w.refHoldsNull)
+}
+
+// refHoldsNull reports that the component named admits null without its
+// references' null: null alone, by being typeless, or through its arms.
+func (w *walker) refHoldsNull(name string) bool {
+	return w.namedNull(name, nullAlone) || w.namedNull(name, nullTypeless) || w.namedNull(name, nullArms)
+}
+
+// admitsNullBy reports a node that admits null as it stands: a typeless one,
+// or one whose types or anyOf or oneOf arms do, a reference widened to its
+// definition's null included. byName judges a $ref.
+func admitsNullBy(n *apidoc.IRNode, byName func(string) bool) bool {
+	if n.Kind == apidoc.KindRef {
+		return byName(n.Ref)
+	}
+	arm := func(a *apidoc.IRNode) bool { return admitsNullBy(a, byName) }
+	return typelessNullArm(n) || len(n.AllOf) == 0 && admitsNull(n, arm)
 }
 
 // opaqueAnnotations reads the annotations an Opaque node holds in its bytes

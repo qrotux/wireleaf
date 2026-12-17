@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"runtime/debug"
 	"testing"
 
 	oracle "github.com/santhosh-tekuri/jsonschema/v6"
@@ -13,9 +14,12 @@ import (
 )
 
 // Inline unions whose $ref arm names a definition that admits null alone
-// (dnNullDef), by being typeless (dkTypelessMap) or next to another type
-// (dnList), and one whose $ref arm admits none (nwPlain).
+// (dnNullDef), by being typeless (dkTypelessMap), next to another type
+// (dnList) or through its own arms (dnArmNullDef), and one whose $ref arm
+// admits none (nwPlain).
 type (
+	nwUnionOne    struct{}
+	nwUnionAny    struct{}
 	nwNullOne     struct{}
 	nwNullAny     struct{}
 	nwTypelessOne struct{}
@@ -28,6 +32,10 @@ type (
 	}
 )
 
+func (nwUnionOne) InlineJSONSchema()         {}
+func (nwUnionOne) JSONSchemaOneOf() []any    { return []any{dnArmNullDef{}, 1} }
+func (nwUnionAny) InlineJSONSchema()         {}
+func (nwUnionAny) JSONSchemaAnyOf() []any    { return []any{dnArmNullDef{}, 1} }
 func (nwNullOne) InlineJSONSchema()          {}
 func (nwNullOne) JSONSchemaOneOf() []any     { return []any{dnNullDef{}, ""} }
 func (nwNullAny) InlineJSONSchema()          {}
@@ -50,6 +58,7 @@ type (
 		N dnNullDef     `json:"n"`
 		M dkTypelessMap `json:"m"`
 		L dnList        `json:"l"`
+		U dnArmNullDef  `json:"u"`
 		P *T            `json:"p"`
 	}
 	nwDefsLast[T any] struct {
@@ -57,6 +66,7 @@ type (
 		N dnNullDef     `json:"n"`
 		M dkTypelessMap `json:"m"`
 		L dnList        `json:"l"`
+		U dnArmNullDef  `json:"u"`
 	}
 	nwOnly[T any] struct {
 		P *T `json:"p"`
@@ -70,20 +80,24 @@ type (
 // before nwBHold.
 type (
 	nwAHold struct {
-		P *nwNullOne `json:"p"`
-		Q *nwListOne `json:"q"`
+		P *nwNullOne  `json:"p"`
+		Q *nwListOne  `json:"q"`
+		U *nwUnionOne `json:"u"`
 	}
 	nwBDefs struct {
-		N dnNullDef `json:"n"`
-		L dnList    `json:"l"`
+		N dnNullDef    `json:"n"`
+		L dnList       `json:"l"`
+		U dnArmNullDef `json:"u"`
 	}
 	nwADefs struct {
-		N dnNullDef `json:"n"`
-		L dnList    `json:"l"`
+		N dnNullDef    `json:"n"`
+		L dnList       `json:"l"`
+		U dnArmNullDef `json:"u"`
 	}
 	nwBHold struct {
-		P *nwNullOne `json:"p"`
-		Q *nwListOne `json:"q"`
+		P *nwNullOne  `json:"p"`
+		Q *nwListOne  `json:"q"`
+		U *nwUnionOne `json:"u"`
 	}
 )
 
@@ -119,6 +133,8 @@ const (
 	nwTypelessRef = `{"$ref":"#/components/schemas/dkTypelessMap"}`
 	nwListNull    = `{"anyOf":[{"$ref":"#/components/schemas/dnList"},{"type":"null","enum":[null]}]}`
 	nwString      = `{"type":"string"}`
+	nwUnionRef    = `{"$ref":"#/components/schemas/dnArmNullDef"}`
+	nwInteger     = `{"type":"integer","format":"int64"}`
 	nwNull        = `{"type":"null","enum":[null]}`
 )
 
@@ -139,6 +155,8 @@ var nwUnions = []nwUnion{
 	{"typeless anyOf", reflect.TypeFor[nwTypelessAny](), `{"anyOf":[` + nwTypelessRef + `,` + nwString + `]}`, `{"a":1}`, `{"a":"x"}`},
 	{"null in types oneOf", reflect.TypeFor[nwListOne](), `{"oneOf":[` + nwListNull + `,` + nwString + `]}`, `"x"`, `1`},
 	{"null in types anyOf", reflect.TypeFor[nwListAny](), `{"anyOf":[` + nwListNull + `,` + nwString + `]}`, `"x"`, `1`},
+	{"union oneOf", reflect.TypeFor[nwUnionOne](), `{"oneOf":[` + nwUnionRef + `,` + nwInteger + `]}`, `1`, `"x"`},
+	{"union anyOf", reflect.TypeFor[nwUnionAny](), `{"anyOf":[` + nwUnionRef + `,` + nwInteger + `]}`, `1`, `"x"`},
 	{"no null arm", reflect.TypeFor[nwPlainOne](), `{"oneOf":[{"$ref":"#/components/schemas/nwPlain"},` + nwString + `,` + nwNull + `]}`, `"x"`, `1`},
 }
 
@@ -157,6 +175,10 @@ func nwHolders(u reflect.Type) []reflect.Type {
 		return nwHoldersOf[nwListOne]()
 	case reflect.TypeFor[nwListAny]():
 		return nwHoldersOf[nwListAny]()
+	case reflect.TypeFor[nwUnionOne]():
+		return nwHoldersOf[nwUnionOne]()
+	case reflect.TypeFor[nwUnionAny]():
+		return nwHoldersOf[nwUnionAny]()
 	case reflect.TypeFor[nwPlainOne]():
 		return nwHoldersOf[nwPlainOne]()
 	}
@@ -188,7 +210,7 @@ func nwValid(t *testing.T, root reflect.Type, other, good, bad string) {
 // reached before, after or only through the union gives the same bytes; a
 // union whose $ref arm admits no null gets exactly one null arm.
 func TestHeldUnionReadsRefArmNull(t *testing.T) {
-	others := []string{`,"n":null,"m":{},"l":["a"]`, `,"n":null,"m":{},"l":["a"]`, ``}
+	others := []string{`,"n":null,"m":{},"l":["a"],"u":"a"`, `,"n":null,"m":{},"l":["a"],"u":"a"`, ``}
 	for _, u := range nwUnions {
 		t.Run(u.name, func(t *testing.T) {
 			for i, root := range nwHolders(u.typ) {
@@ -245,6 +267,10 @@ func nwElemOf(u reflect.Type) reflect.Type {
 		return reflect.TypeFor[nwElem[nwListOne]]()
 	case reflect.TypeFor[nwListAny]():
 		return reflect.TypeFor[nwElem[nwListAny]]()
+	case reflect.TypeFor[nwUnionOne]():
+		return reflect.TypeFor[nwElem[nwUnionOne]]()
+	case reflect.TypeFor[nwUnionAny]():
+		return reflect.TypeFor[nwElem[nwUnionAny]]()
 	case reflect.TypeFor[nwPlainOne]():
 		return reflect.TypeFor[nwElem[nwPlainOne]]()
 	}
@@ -254,8 +280,11 @@ func nwElemOf(u reflect.Type) reflect.Type {
 // TestHeldUnionRootOrder pins that the other roots, walked before or after
 // the holder, leave its unions' bytes alone.
 func TestHeldUnionRootOrder(t *testing.T) {
-	p := `{"oneOf":[` + nwNullDefRef + `,` + nwString + `]}`
-	q := `{"oneOf":[` + nwListNull + `,` + nwString + `]}`
+	want := map[string]string{
+		"p": `{"oneOf":[` + nwNullDefRef + `,` + nwString + `]}`,
+		"q": `{"oneOf":[` + nwListNull + `,` + nwString + `]}`,
+		"u": `{"oneOf":[` + nwUnionRef + `,` + nwInteger + `]}`,
+	}
 	for _, c := range []struct {
 		roots []reflect.Type
 		hold  string
@@ -267,18 +296,56 @@ func TestHeldUnionRootOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := propJSON(t, out, c.hold, "p"); got != p {
-			t.Errorf("%s p:\n got  %s\n want %s", c.hold, got, p)
-		}
-		if got := propJSON(t, out, c.hold, "q"); got != q {
-			t.Errorf("%s q:\n got  %s\n want %s", c.hold, got, q)
+		for _, prop := range []string{"p", "q", "u"} {
+			if got := propJSON(t, out, c.hold, prop); got != want[prop] {
+				t.Errorf("%s %s:\n got  %s\n want %s", c.hold, prop, got, want[prop])
+			}
 		}
 	}
-	hold := reflect.TypeFor[nwAHold]()
-	for _, doc := range []string{`{"p":null,"q":null}`, `{"p":"x","q":["a"]}`} {
-		if err := validateDoc(&reflector.Reflector{}, hold, []byte(doc)); err != nil {
-			t.Errorf("%s: %v", doc, err)
+	for _, hold := range []reflect.Type{reflect.TypeFor[nwAHold](), reflect.TypeFor[nwBHold]()} {
+		for _, doc := range []string{`{"p":null,"q":null,"u":null}`, `{"p":"x","q":["a"],"u":1}`} {
+			if err := validateDoc(&reflector.Reflector{}, hold, []byte(doc)); err != nil {
+				t.Errorf("%s %s: %v", hold.Name(), doc, err)
+			}
 		}
+	}
+}
+
+// nwCycA and nwCycB are union definitions each of which names the other in
+// an arm, with no other null source; nwCycHeld holds a union with a $ref arm
+// to one of them.
+type (
+	nwCycA    struct{}
+	nwCycB    struct{}
+	nwCycHeld struct{}
+	nwCycHold struct {
+		P *nwCycHeld   `json:"p"`
+		E []*nwCycHeld `json:"e"`
+	}
+)
+
+func (nwCycA) JSONSchemaOneOf() []any    { return []any{nwCycB{}, ""} }
+func (nwCycB) JSONSchemaOneOf() []any    { return []any{nwCycA{}, 0} }
+func (nwCycHeld) InlineJSONSchema()      {}
+func (nwCycHeld) JSONSchemaOneOf() []any { return []any{nwCycA{}, true} }
+
+// TestHeldUnionRefArmCycle pins that a cycle of union definitions through
+// their arms admits no null of its own, so a union held behind a pointer with
+// a $ref arm into it gets exactly one null arm. The oracle cannot judge it: a
+// $ref cycle at one instance location loops.
+func TestHeldUnionRefArmCycle(t *testing.T) {
+	debug.SetMaxStack(64 << 20)
+	root := reflect.TypeFor[nwCycHold]()
+	out, err := reflectWith(t, nil, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	union := `{"oneOf":[{"$ref":"#/components/schemas/nwCycA"},{"type":"boolean"},` + nwNull + `]}`
+	if got := propJSON(t, out, "nwCycHold", "p"); got != union {
+		t.Errorf("p:\n got  %s\n want %s", got, union)
+	}
+	if got, want := propJSON(t, out, "nwCycHold", "e"), `{"type":["array","null"],"items":`+union+`}`; got != want {
+		t.Errorf("e:\n got  %s\n want %s", got, want)
 	}
 }
 

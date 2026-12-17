@@ -142,14 +142,15 @@ func (w *walker) isNullArm(n *apidoc.IRNode) bool {
 }
 
 // nullKind is what a by-name judgement asks of a definition: that it admits
-// null alone, admits null next to another type, or admits it by being a
-// typeless object or array.
+// null alone, admits null next to another type, admits it by being a typeless
+// object or array, or is a oneOf or anyOf an arm of which admits it.
 type nullKind uint8
 
 const (
 	nullAlone nullKind = iota
 	nullBeside
 	nullTypeless
+	nullArms
 )
 
 // nullAsk is an answer a by-name judgement gave about the definition named
@@ -173,6 +174,26 @@ func (w *walker) namedNull(name string, kind nullKind) bool {
 }
 
 func (w *walker) nullFact(name string, kind nullKind, ended bool) bool {
+	return w.nullFactOn(name, kind, ended, nil)
+}
+
+// nullFactOn is nullFact with the union definitions whose arms are being
+// judged on the way, so that a cycle of them admits no null through itself.
+func (w *walker) nullFactOn(name string, kind nullKind, ended bool, on map[string]bool) bool {
+	if kind == nullArms {
+		if on[name] {
+			return false
+		}
+		if on == nil {
+			on = map[string]bool{}
+		}
+		on[name] = true
+		defer delete(on, name)
+	}
+	byName := func(ref string) bool {
+		return w.nullFactOn(ref, nullAlone, ended, on) || w.nullFactOn(ref, nullTypeless, ended, on) || w.nullFactOn(ref, nullArms, ended, on)
+	}
+	union := func(n *apidoc.IRNode) bool { return n.Kind == apidoc.KindCombinator && admitsNullBy(n, byName) }
 	for t, d := range w.defs {
 		if w.name(t) != name || !d.referable(ended) {
 			continue
@@ -180,7 +201,8 @@ func (w *walker) nullFact(name string, kind nullKind, ended bool) bool {
 		switch {
 		case kind == nullAlone && ownedForm(d, nullOnly),
 			kind == nullBeside && w.admitsNull(t),
-			kind == nullTypeless && ownedForm(d, typelessNullArm):
+			kind == nullTypeless && ownedForm(d, typelessNullArm),
+			kind == nullArms && ownedForm(d, union):
 			return true
 		}
 	}
