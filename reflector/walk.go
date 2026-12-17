@@ -271,6 +271,15 @@ func rootKey(t reflect.Type) string {
 // run walks the roots once. final reports an error of the walk itself, which
 // the placing pass meets too.
 func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.IRNode, _ error, final bool) {
+	// A placing pass walks on past a failure it records with an empty
+	// placeholder, which a later step may fail on; the recorded failure is the
+	// cause.
+	failed := func(err error) (map[string]*apidoc.IRNode, error, bool) {
+		if w.failed != nil && !w.census() {
+			return nil, w.failed, true
+		}
+		return nil, err, true
+	}
 	for _, t := range types {
 		if st := apidoc.DerefType(t); st != nil {
 			if _, ok := w.subs[st]; ok {
@@ -291,7 +300,7 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 			// An unnamed root has no component; it is walked for its errors.
 			n, err := w.build(st, st.String(), nil, at)
 			if _, err := w.settle(st, st.String(), nil, at, n, err); err != nil {
-				return nil, err, true
+				return failed(err)
 			}
 			continue
 		}
@@ -300,11 +309,11 @@ func (w *walker) run(r *Reflector, types []reflect.Type) (_ map[string]*apidoc.I
 		w.notePlain(st)
 		d, err := w.define(st)
 		if err != nil {
-			return nil, err, true
+			return failed(err)
 		}
 		if d.fail != nil {
 			if _, err := w.failedReach(st, w.name(st), nil, at, d, d.fail); err != nil {
-				return nil, err, true
+				return failed(err)
 			}
 		}
 		d.root = true
@@ -1222,6 +1231,9 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 		if fail != nil {
 			return nil, fail
 		}
+		if len(vals) == 0 {
+			return nil, failed(g.method, pathErrorf(path, "%v.%s returns no schemas, which JSON Schema 2020-12 does not allow; return at least one, or drop the method", methodOwner(t, g.method), g.method))
+		}
 		for j, v := range vals {
 			a, err := w.arm(v, fmt.Sprintf("%s.%s[%d]", path, g.label, j), n)
 			if err != nil {
@@ -1229,9 +1241,7 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 			}
 			g.arms = append(g.arms, a)
 		}
-		if len(g.arms) > 0 {
-			armed = append(armed, g.method)
-		}
+		armed = append(armed, g.method)
 	}
 	var not *apidoc.IRNode
 	if valueExposer(t, "JSONSchemaNot") && !w.skipped(t, "JSONSchemaNot") {

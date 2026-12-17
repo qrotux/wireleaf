@@ -634,6 +634,42 @@ func TestArmsMethodRefusesEnum(t *testing.T) {
 }
 
 type (
+	dkEmptyArmsEnum string
+	dkEmptyArms     string
+)
+
+func (dkEmptyArmsEnum) Enum() []any            { return []any{"a"} }
+func (dkEmptyArmsEnum) JSONSchemaOneOf() []any { return []any{} }
+func (dkEmptyArms) JSONSchemaAnyOf() []any     { return nil }
+
+type dkPanicArmsEnum string
+
+func (dkPanicArmsEnum) Enum() []any            { return []any{"a"} }
+func (dkPanicArmsEnum) JSONSchemaOneOf() []any { panic("boom") }
+
+// TestArmsMethodWithoutSchemasRefused pins that an arms method returning no
+// schemas, which JSON Schema 2020-12 does not allow as a list, is refused,
+// beside an Enum or alone, not read as no arms; and that an arms method's
+// failure beside an Enum is reported, not the Enum's on the placeholder the
+// failed definition leaves.
+func TestArmsMethodWithoutSchemasRefused(t *testing.T) {
+	const fix = ` returns no schemas, which JSON Schema 2020-12 does not allow; return at least one, or drop the method`
+	for _, c := range []struct {
+		root reflect.Type
+		want string
+	}{
+		{reflect.TypeFor[drHold[dkEmptyArmsEnum]](), `dkEmptyArmsEnum: reflector_test.dkEmptyArmsEnum.JSONSchemaOneOf` + fix},
+		{reflect.TypeFor[drHold[dkEmptyArms]](), `dkEmptyArms: reflector_test.dkEmptyArms.JSONSchemaAnyOf` + fix},
+		{reflect.TypeFor[drHold[dkPanicArmsEnum]](), `DrHoldDkPanicArmsEnum.f: reflector_test.dkPanicArmsEnum.JSONSchemaOneOf panicked on a zero receiver: boom; a schema method must not depend on field values`},
+	} {
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{c.root}, nil)
+		if err == nil || err.Error() != "reflector: "+c.want {
+			t.Errorf("%v: err = %v, want reflector: %s", c.root, err, c.want)
+		}
+	}
+}
+
+type (
 	dkNoValues      string
 	dkNoNamedValues int
 )

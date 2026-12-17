@@ -683,7 +683,8 @@ func (inlNS) InlineJSONSchema()             {}
 
 type (
 	// inlVX's arms depend on its receiver: the template inlVZ hands out
-	// reaches inlVY, which reaches inlVZ back, while its zero value has none.
+	// reaches inlVY, which reaches inlVZ back. Its zero value returns none,
+	// which fails there and takes the arms from the template reach.
 	inlVX struct {
 		Back bool    `json:"back"`
 		Self []inlVX `json:"self"`
@@ -860,8 +861,8 @@ func TestInlineSCCShapes(t *testing.T) {
 				obj("inlNTH", `"v":`+m("inlNT")) + `}`},
 		{"template-value", nil, []reflect.Type{reflect.TypeFor[inlVH](), reflect.TypeFor[inlVXH]()},
 			`{"inlVH":{"type":"object","properties":{"v":{"type":"object","properties":{` + arr("a", "inlVX") + `,` + arr("c", "inlVZ") + `},"required":["a","c"]}},"required":["v"]},` +
-				obj("inlVX", `"back":{"type":"boolean"}`, arr("self", "inlVX")) + `,` + obj("inlVXH", arr("v", "inlVX")) + `,` +
-				obj("inlVY", arr("z", "inlVZ")) + `,"inlVZ":{"oneOf":[{"oneOf":[{"$ref":"#/components/schemas/inlVY"}]}]}}`},
+				`"inlVX":{"oneOf":[{"$ref":"#/components/schemas/inlVY"}]},` + obj("inlVXH", arr("v", "inlVX")) + `,` +
+				obj("inlVY", arr("z", "inlVZ")) + `,"inlVZ":{"oneOf":[{"$ref":"#/components/schemas/inlVX"}]}}`},
 		{"rejected-hook-retry", nil, []reflect.Type{reflect.TypeFor[inlUH](), reflect.TypeFor[inlURH]()},
 			`{` + obj("inlUH", arr("v", "inlUW")) + `,` + obj("inlUQ", arr("w", "inlUW"), `"m":`+um) + `,` +
 				`"inlURH":{"type":"object","properties":{"v":{"type":["array","null"],"items":` + ur + `}},"required":["v"]},` +
