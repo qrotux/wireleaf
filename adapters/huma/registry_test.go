@@ -661,29 +661,39 @@ func TestSecondTypeBoundToOneNameStaysValid(t *testing.T) {
 	}
 }
 
-// Only positive evidence panics: a reached stranger whose solo reflection does
-// not define the bound name is skipped.
-func TestReachedLookalikeWithoutDefinitionIsSkipped(t *testing.T) {
-	c := apidoc.NewComponents()
-	c.Add("Error", apidoc.RawFragment(map[string]any{"type": "object"}))
-	c.RegisterType(noteErrorType, "Error")
-	stub := stubReflector{
-		top: reflect.TypeFor[collideHolder](),
-		aux: map[string]*apidoc.IRNode{"Error": apidoc.RawFragment(map[string]any{
-			"type":       "object",
-			"properties": map[string]any{"reason": map[string]any{"type": "string"}},
-		}).IR()},
-		solo: func(reflect.Type) (map[string]*apidoc.IRNode, error) { return map[string]*apidoc.IRNode{}, nil },
+// A bound name no override gives a reached type, under which the reflector
+// emitted another schema than the set's, is refused even where no reached type
+// defines it alone, with the generic fix since the bridge cannot name the
+// definer; the set's own schema under that name keeps registering.
+func TestReachedLookalikeWithoutDefinition(t *testing.T) {
+	setError := apidoc.RawFragment(map[string]any{"type": "object"}).IR()
+	reason := apidoc.RawFragment(map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"reason": map[string]any{"type": "string"}},
+	}).IR()
+	registry := func(aux *apidoc.IRNode) (*apidoc.Components, *Registry) {
+		c := apidoc.NewComponents()
+		c.Add("Error", apidoc.RawFragment(map[string]any{"type": "object"}))
+		c.RegisterType(noteErrorType, "Error")
+		return c, NewRegistry(c, stubReflector{
+			top:  reflect.TypeFor[collideHolder](),
+			aux:  map[string]*apidoc.IRNode{"Error": aux},
+			solo: func(reflect.Type) (map[string]*apidoc.IRNode, error) { return map[string]*apidoc.IRNode{}, nil },
+		}).(*Registry)
 	}
-
-	NewRegistry(c, stub).Schema(reflect.TypeFor[collideHolder](), true, "")
-	got, ok := c.Get("Error")
-	if !ok {
-		t.Fatalf("Error component missing")
-	}
-	if want := apidoc.RawFragment(map[string]any{"type": "object"}).IR(); !reflect.DeepEqual(got.IR(), want) {
-		t.Fatalf("Error = %#v, want the Added fragment", got.Map())
-	}
+	t.Run("another schema", func(t *testing.T) {
+		_, b := registry(reason)
+		assertPanicsExactly(t, `adapters/huma: huma.collideHolder reaches a type whose component name is "Error", `+
+			"a name the component set binds to another type; "+nameClashFix,
+			func() { b.Schema(reflect.TypeFor[collideHolder](), true, "") })
+	})
+	t.Run("the set's schema", func(t *testing.T) {
+		c, b := registry(setError)
+		b.Schema(reflect.TypeFor[collideHolder](), true, "")
+		if got, ok := c.Get("Error"); !ok || !reflect.DeepEqual(got.IR(), setError) {
+			t.Fatalf("Error = %v, want the Added fragment", ok)
+		}
+	})
 }
 
 type PtrElemLeaf struct {

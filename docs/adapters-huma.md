@@ -878,8 +878,8 @@ Contracts and gotchas:
   in a request body alone too, which the bridge cannot tell from a response
   body there. The body itself, or an element of an array held by value, is
   named with its fixes:
-  `adapters/huma: big.Float is held by value as the body itself, where encoding/json cannot take its address when huma writes it, so it is written as its fields but read by its method; hold it through a pointer (Body *Float), or, for a request body, register the operation through adapters/huma's Register, whose request body is addressable`
-  (`[N]*Float` for an array element). A map value gets the reflector's report,
+  `adapters/huma: big.Float is held by value as the body itself, where encoding/json cannot take its address when huma writes it, so it is written as its fields but read by its method; hold it through a pointer (Body *big.Float), or, for a request body, register the operation through adapters/huma's Register, whose request body is addressable`
+  (`[N]*big.Float` for an array element). A map value gets the reflector's report,
   `adapters/huma: describing big.Float: reflector: unacknowledged marshalers: … math/big.Float (pointer-receiver codec in a map value: written as its fields, read by its method)`;
   hold it as `map[K]*big.Float`, or register a request body through
   `wfhuma.Register`.

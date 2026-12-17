@@ -499,9 +499,9 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 // index alone, and every other component is owned by the reached type that
 // defines it (see ownerOf), in the bridge's index alone when componentWorthy
 // rejects it. A component the set binds is skipped when it is already the
-// definition or an override gives its name to a reached type, and otherwise t,
-// when unbound, and a reached type the set does not bind that defines it
-// panic, as does one whose name holds another schema.
+// definition or, unless a reached type the set does not bind defines it, when
+// an override gives its name to a reached type; otherwise the $ref would point
+// at another schema, so it panics, as does one whose name holds another schema.
 func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]*apidoc.IRNode, overrides map[reflect.Type]string, bindTop bool) {
 	sub, _ := b.r.(substituter)
 	cands := auxTypes(t, sub)
@@ -515,9 +515,6 @@ func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]
 			// The requested type owns the requested name, whatever it is called.
 			owner, bind = t, t
 		} else if _, bound := b.c.TypeOf(n); bound {
-			// An unbound reached type that defines n alone is $ref'd to another
-			// type's component, wrong unless that component is its definition; a
-			// mere name match without that definition is skipped.
 			if set, _ := b.c.Get(n); reflect.DeepEqual(set.IR(), comps[n]) {
 				continue
 			}
@@ -526,25 +523,33 @@ func (b *Registry) registerReached(t reflect.Type, top string, comps map[string]
 			if n == top {
 				panic(b.nameClashPanic(t, t, n, "binds to another type"))
 			}
+			// A reached type the set does not bind that defines n alone would be
+			// $ref'd to another schema; otherwise a candidate only names the type
+			// in the refusal below, one that cannot be reflected alone.
+			var definer, unsure reflect.Type
 			for _, cand := range cands[n] {
-				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
-					panic(b.nameClashPanic(t, cand, n, "binds to another type"))
+				if overrides[cand] != "" {
+					continue
 				}
+				got, err := b.reflectAlone(cand, overrides)
+				if err == nil && got[n] != nil && reflect.DeepEqual(got[n], comps[n]) {
+					definer = cand
+					break
+				}
+				if err != nil && unsure == nil {
+					unsure = cand
+				}
+			}
+			if definer != nil {
+				panic(b.nameClashPanic(t, definer, n, "binds to another type"))
 			}
 			if !nameOverridden(n, cands, overrides) {
-				// The reflector refuses two types claiming one name, so the
-				// component is a reached type's own: one that cannot be reflected
-				// alone is the one left that may define it.
-				for _, cand := range cands[n] {
-					if overrides[cand] != "" {
-						continue
-					}
-					if _, err := b.reflectAlone(cand, overrides); err != nil {
-						panic(b.nameClashPanic(t, cand, n, "binds to another type"))
-					}
-				}
+				// The reflector refuses two types claiming one name, so without
+				// such an override comps[n] is a reached type's own definition, and
+				// the set's component under n is another schema.
+				panic(b.nameClashPanic(t, unsure, n, "binds to another type"))
 			}
-			continue // named by an override: the set already owns this component
+			continue // an override gives n to a reached type, whose component the set holds
 		} else if n == top {
 			owner = t
 		} else {
@@ -931,15 +936,18 @@ func reflectHolder(r apidoc.Reflector, v reflect.Type, overrides map[reflect.Typ
 
 // nameClashPanic is the refusal of c, which t is or reaches, whose component
 // name n the component set binds to another type or gives another schema, as
-// clash says. Where another type owns n, either may be the one the caller
-// cannot rename (a standard-library or third-party type), so the fix names
-// both.
+// clash says; a nil c is a reached type the bridge cannot identify. Where
+// another type owns n, either may be the one the caller cannot rename (a
+// standard-library or third-party type), so the fix names both.
 func (b *Registry) nameClashPanic(t, c reflect.Type, n, clash string) string {
+	fix := "rename the type, or bind it to a component of its own with RegisterType and Add that component"
+	if c == nil {
+		return fmt.Sprintf("adapters/huma: %v reaches a type whose component name is %q, a name the component set %s; %s", t, n, clash, fix)
+	}
 	which := c.String()
 	if c != t {
 		which = fmt.Sprintf("%v reaches %v", t, c)
 	}
-	fix := "rename the type, or bind it to a component of its own with RegisterType and Add that component"
 	if other := b.TypeFromRef(apidoc.RefPrefix + n); other != nil && other != c {
 		mine, theirs := clashNames(c, other)
 		fix = fmt.Sprintf("rename whichever of %s and %s is yours, or bind it to a component of its own with RegisterType and Add that component", mine, theirs)
@@ -1124,9 +1132,9 @@ func (b *Registry) assertHeldAddressably(t reflect.Type, p pos, overrides map[re
 	case p.addressable || b.response:
 		return
 	case p.in == reflect.Invalid:
-		where, fix = "as the body itself", "Body *"+typeName(t)
+		where, fix = "as the body itself", "Body *"+t.String()
 	case p.in == reflect.Array:
-		where, fix = "as an element of an array held by value", "[N]*"+typeName(t)
+		where, fix = "as an element of an array held by value", "[N]*"+t.String()
 	default:
 		return
 	}

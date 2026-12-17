@@ -644,7 +644,7 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 	const byValue = ", where encoding/json cannot take its address when huma writes it, so it is written as its fields but read by its method; hold it through a pointer ("
 	const orRegister = "), or, for a request body, register the operation through adapters/huma's Register, whose request body is addressable"
 	_, h = codecContainerAPI(t)
-	assertPanicsExactly(t, "adapters/huma: big.Float is held by value as the body itself"+byValue+"Body *Float"+orRegister,
+	assertPanicsExactly(t, "adapters/huma: big.Float is held by value as the body itself"+byValue+"Body *big.Float"+orRegister,
 		func() {
 			humav2.Register(h, humav2.Operation{OperationID: "get-f", Method: http.MethodGet, Path: "/f"},
 				func(context.Context, *struct{}) (*struct{ Body big.Float }, error) {
@@ -652,7 +652,7 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 				})
 		})
 	_, h = codecContainerAPI(t)
-	assertPanicsExactly(t, "adapters/huma: big.Int is held by value as the body itself"+byValue+"Body *Int"+orRegister,
+	assertPanicsExactly(t, "adapters/huma: big.Int is held by value as the body itself"+byValue+"Body *big.Int"+orRegister,
 		func() {
 			humav2.Register(h, humav2.Operation{OperationID: "post-i", Method: http.MethodPost, Path: "/i"},
 				func(context.Context, *struct{ Body big.Int }) (*struct{}, error) { return nil, nil })
@@ -675,7 +675,7 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 				func(context.Context, *struct{}) (*struct{ Body map[string]big.Int }, error) { return nil, nil })
 		})
 	_, h = codecContainerAPI(t)
-	assertPanicsExactly(t, "adapters/huma: big.Int is held by value as an element of an array held by value"+byValue+"[N]*Int"+orRegister,
+	assertPanicsExactly(t, "adapters/huma: big.Int is held by value as an element of an array held by value"+byValue+"[N]*big.Int"+orRegister,
 		func() {
 			humav2.Register(h, humav2.Operation{OperationID: "get-a", Method: http.MethodGet, Path: "/a"},
 				func(context.Context, *struct{}) (*struct{ Body [1]big.Int }, error) { return nil, nil })
