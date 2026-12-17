@@ -166,11 +166,19 @@ pointer-receiver write methods only is written as `null` when nil, since
 policy's verdict, since `encoding/json` leaves the nil value out. A
 Preparer's result gets the same lift.
 
-The canonical null forms (produced via `apidoc.Nullable` — the reflector no
-longer carries a local copy): a nullable scalar widens to
+The canonical null forms are `apidoc.Nullable`'s: a nullable scalar widens to
 `{"type":["T","null"]}`; a nullable component reference becomes
 `anyOf[$ref, {"type":"null","enum":[null]}]`, and a `doc` tag on a `*Struct` field lands on
 the wrapper (`{"anyOf":[{"$ref":…},{"type":"null","enum":[null]}],"description":"…"}`). The keyword `nullable` is never emitted.
+A nullable `oneOf` or `anyOf` gains a null arm unless one of its arms admits
+null already, which under `oneOf` would then match null twice: an inline null
+or typeless arm, a reference widened to its definition's null, or a `$ref` arm
+to a null-only or typeless definition. `apidoc.Nullable` reads inline arms
+only; the reflector reads a `$ref` arm by the definition it names, judged
+against every component the call emits, at each place it widens: a field's
+verdict, a nil-able element, a `component`-tagged element, and the same in a
+Preparer's result. So an inline union `oneOf[$ref NullOnly, string]` held as
+`*T` stays as it is in every reach order.
 
 **Precedence gotcha:** at the *property* level the policy overrides an
 Exposer's own declared null — the declared null type is stripped and re-derived
