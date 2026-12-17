@@ -397,7 +397,8 @@ func newAllOf(arms ...*IRNode) *IRNode {
 // and scanned once for "$ref" at schema positions (a "$ref" inside const, enum,
 // default, examples or an x- value is data); the referenced component names,
 // RefPrefix stripped, are retained for the dangling-ref check. An arms or type
-// list with no element there is refused, as JSON Schema 2020-12 does.
+// list with no element there, and a tuple-form items, are refused, as JSON
+// Schema 2020-12 does.
 func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("apidoc: opaque schema fragment is empty")
@@ -411,6 +412,9 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	}
 	if k := schemaref.EmptyList(decoded); k != "" {
 		return nil, emptyListErr(k)
+	}
+	if schemaref.TupleItems(decoded) {
+		return nil, fmt.Errorf(`apidoc: keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`)
 	}
 	for _, ref := range schemaref.Refs(decoded) {
 		if schemaref.External(ref) {

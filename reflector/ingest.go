@@ -216,7 +216,7 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		switch v := items.(type) {
 		case []any:
 			if len(v) > 0 {
-				return nil, pathErrorf(path, "tuple-form %q is not representable", "items")
+				return nil, pathErrorf(path, `tuple-form "items" is not representable; JSON Schema 2020-12 writes a tuple as "prefixItems", which only an opaque fragment carries: add the schema with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>"`)
 			}
 			n.Items = emptyOpaque()
 		case map[string]any:
@@ -245,9 +245,13 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		// A typeless schema is any value; its keywords fold into the Opaque
 		// bytes, written as swaggest writes them: keys sorted, zero lower bounds
 		// and empty lists left out. Below the top level they are carried as
-		// declared, so an empty arms or type list there is refused.
+		// declared, so an empty arms or type list or a tuple-form items there
+		// is refused.
 		if k := schemaref.EmptyList(m); k != "" {
 			return nil, emptyListErr(k, path)
+		}
+		if schemaref.TupleItems(m) {
+			return nil, pathErrorf(path, `keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`)
 		}
 		v, err := w.refsInDocument(typelessKeys(m), path, in)
 		if err != nil {

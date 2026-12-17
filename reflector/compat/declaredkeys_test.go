@@ -655,9 +655,10 @@ func TestEmptyEnumAdmitsNothing(t *testing.T) {
 }
 
 // TestOpaqueEmptyListOracle pins the premise of refusing an empty arms or type
-// list inside a typeless declaration: the JSON Schema 2020-12 metaschema
-// rejects a schema carrying one at any depth, and accepts the empty enum such a
-// declaration still carries.
+// list and draft-7's tuple-form items inside a typeless declaration: the JSON
+// Schema 2020-12 metaschema rejects a schema carrying one at any depth, and
+// accepts the empty enum such a declaration still carries and prefixItems,
+// the tuple's fix.
 func TestOpaqueEmptyListOracle(t *testing.T) {
 	compile := func(schema string) error {
 		var doc map[string]any
@@ -678,13 +679,21 @@ func TestOpaqueEmptyListOracle(t *testing.T) {
 		`{"not":{"properties":{"a":{"type":[]}}}}`,
 		`{"not":{"allOf":[{"allOf":[]}]}}`,
 		`{"not":{"prefixItems":[]}}`,
+		`{"not":{"items":[{"type":"string"}]}}`,
+		`{"type":"array","items":[{"type":"string"}]}`,
 	} {
 		if err := compile(s); err == nil {
 			t.Errorf("%s compiles, want a metaschema error", s)
 		}
 	}
-	if err := compile(`{"minLength":1,"not":{"enum":[]}}`); err != nil {
-		t.Errorf("empty enum: %v", err)
+	for _, s := range []string{
+		`{"minLength":1,"not":{"enum":[]}}`,
+		`{"not":{"prefixItems":[{"type":"string"}],"items":{"type":"integer"}}}`,
+		`{"type":"array","prefixItems":[{"type":"string"}]}`,
+	} {
+		if err := compile(s); err != nil {
+			t.Errorf("%s: %v", s, err)
+		}
 	}
 }
 

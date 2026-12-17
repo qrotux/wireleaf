@@ -412,3 +412,28 @@ func TestOpaqueFragmentRefusesEmptyList(t *testing.T) {
 		t.Errorf("RawFragment %s: got %s %s", raw, got.Kind, got.Opaque)
 	}
 }
+
+// TestOpaqueFragmentRefusesTupleItems pins that draft-7's tuple-form items at
+// a schema position of an opaque fragment, which JSON Schema 2020-12 does not
+// allow, is refused with the 2020-12 spelling named, and that the spelling,
+// prefixItems, is carried.
+func TestOpaqueFragmentRefusesTupleItems(t *testing.T) {
+	const want = `apidoc: keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; ` +
+		`write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`
+	raw := `{"not":{"items":[{"type":"string"}]}}`
+	if _, err := OpaqueFragment(json.RawMessage(raw)); err == nil || err.Error() != want {
+		t.Errorf("OpaqueFragment %s: err = %v, want %s", raw, err, want)
+	}
+	func() {
+		defer func() {
+			if got := fmt.Sprint(recover()); got != want {
+				t.Errorf("RawFragment %s: panic = %s, want %s", raw, got, want)
+			}
+		}()
+		RawFragment(map[string]any{"not": map[string]any{"items": []any{map[string]any{"type": "string"}}}})
+	}()
+	fixed := RawFragment(map[string]any{"type": "array", "prefixItems": []any{map[string]any{"type": "string"}}}).IR()
+	if got, want := string(fixed.Opaque), `{"prefixItems":[{"type":"string"}],"type":"array"}`; fixed.Kind != KindOpaque || got != want {
+		t.Errorf("prefixItems: got %s %s, want opaque %s", fixed.Kind, got, want)
+	}
+}

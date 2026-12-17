@@ -150,6 +150,26 @@ func TestInlineDeclarationRefused(t *testing.T) {
 	}
 }
 
+// TestDeclaredTupleItemsRefused pins that draft-7's tuple-form items, which
+// JSON Schema 2020-12 does not allow, is refused with the 2020-12 spelling
+// named: on a typed array through an opaque component, inside a typeless
+// declaration in place.
+func TestDeclaredTupleItemsRefused(t *testing.T) {
+	t.Cleanup(func() { drSchema = "" })
+	for schema, want := range map[string]string{
+		`{"type":"array","items":[{"type":"string"}]}`: `tuple-form "items" is not representable; JSON Schema 2020-12 writes a tuple as "prefixItems", which only an opaque fragment carries: ` +
+			`add the schema with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>"`,
+		`{"not":{"items":[{"type":"string"}]}}`: `keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; ` +
+			`write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`,
+	} {
+		drSchema = schema
+		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)
+		if want = "reflector: drDecl: " + want; err == nil || err.Error() != want {
+			t.Errorf("%s: err = %v, want %s", schema, err, want)
+		}
+	}
+}
+
 // TestDeclaredKeyKept pins that additionalProperties is kept on every kind, a
 // $ref included, that a null, an empty list or an empty object reads as
 // absent, and that the allOf fix of the refused $ref, anyOf, enum, scalar,

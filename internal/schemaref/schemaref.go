@@ -1,6 +1,7 @@
-// Package schemaref finds and rewrites "$ref" strings and finds empty lists of
-// a JSON Schema only at schema positions, so a "$ref" or a list inside data
-// (const, enum, default, examples, x-* values) is never taken for a keyword.
+// Package schemaref finds and rewrites "$ref" strings, and finds the lists JSON
+// Schema 2020-12 does not allow, of a JSON Schema only at schema positions, so
+// a "$ref" or a list inside data (const, enum, default, examples, x-* values)
+// is never taken for a keyword.
 //
 // A schema position is a subschema keyword of JSON Schema 2020-12 or one of
 // the draft-7 spellings (definitions, dependencies, additionalItems, array
@@ -59,7 +60,7 @@ func Refs(v any) []string {
 // allow, in visit order with object keys sorted; "" when there is none.
 func EmptyList(v any) string {
 	first := ""
-	schema(v, visitor{ref: func(ref string) string { return ref }, node: func(m map[string]any) {
+	schema(v, visitor{ref: unchanged, node: func(m map[string]any) {
 		for _, k := range nonEmptyKeywords {
 			if l, ok := m[k].([]any); ok && len(l) == 0 && first == "" {
 				first = k
@@ -68,6 +69,21 @@ func EmptyList(v any) string {
 	}})
 	return first
 }
+
+// TupleItems reports an "items" array, draft-7's tuple form, at a schema
+// position of v; JSON Schema 2020-12 allows only a schema there and writes a
+// tuple as "prefixItems".
+func TupleItems(v any) bool {
+	found := false
+	schema(v, visitor{ref: unchanged, node: func(m map[string]any) {
+		if _, ok := m["items"].([]any); ok {
+			found = true
+		}
+	}})
+	return found
+}
+
+func unchanged(ref string) string { return ref }
 
 // External reports whether ref points into another document: anything but a
 // fragment of the same document, which is empty or starts with "#".

@@ -747,6 +747,7 @@ of these is `reflector: <path>: …`, with its caller fix:
 | a declared schema or a Preparer's result with `"items": false` on a typed node | `keyword "items" false is not representable; write "maxItems":0 for an array that holds no element` | `"maxItems":0` |
 | a declared schema or a Preparer's result with an empty `enum` (`{"type":"string","enum":[]}`), at any depth | `keyword "enum" lists no values, so it admits none; list the values it admits, or drop it` | list the values, or drop the keyword |
 | a declared schema or a Preparer's result with an empty `anyOf`, `oneOf`, `allOf` or `type` list, or, inside a typeless one, such a list or an empty `prefixItems` at any depth (`{"not":{"anyOf":[]}}`) | `keyword "<anyOf>" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`, for `type` `keyword "type" lists no types, …` | list at least one, or drop the keyword |
+| a tuple-form `items` (`"items":[{...}]`, draft-7's tuple) in a declared schema or a Preparer's result | on a typed node `tuple-form "items" is not representable; JSON Schema 2020-12 writes a tuple as "prefixItems", which only an opaque fragment carries: add the schema with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>"`; inside a typeless one `keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"` | the opaque component, or `prefixItems` in place |
 | a declared schema or a Preparer's result whose `type` lists another type beside `object` or `array`, `null` aside, on the node it picks (`{"type":["object","string"],"properties":{…}}`, `{"type":["string","array"],"items":{…}}`) | `keyword "type" lists another type beside "<object>", which one node cannot carry; declare "type":"<object>", or list each type in an anyOf arm of its own` | `"type":"object"` (or `["object","null"]`), or `{"anyOf":[{"type":"object","additionalProperties":{…}},{"type":"string"}]}` |
 | a declared schema or a Preparer's result with a `const` or `default` of `null` on a typed node (`{"type":["integer","null"],"const":null}`) | `keyword "<const>" value null is not supported: a null default or const cannot be written; drop it` | drop the keyword |
 
@@ -1079,7 +1080,12 @@ fails with an error naming the keyword for: `$id`, `$schema`, `$comment`,
 `propertyNames`, `if`/`then`/`else`, boolean-form `not`, `definitions`.
 Also rejected, with the same philosophy:
 
-- **tuple-form `items`** (an array of schemas) — explicitly not representable;
+- **tuple-form `items`** (an array of schemas, draft-7's tuple): a typed node
+  cannot carry JSON Schema 2020-12's `prefixItems`, so the error names the
+  fix: add the schema as an opaque component with
+  `Components.Add(<Name>, apidoc.RawFragment(...))` written with
+  `prefixItems` and reference it as `"#/definitions/<Name>"`; inside a
+  typeless declaration it is refused too, naming `prefixItems` in place;
 - `"items": false` on a typed node, whose Opaque `false` the huma bridge
   cannot carry: the error names `"maxItems":0`, which admits the same arrays;
   `"items": true` reads as `{}`;
@@ -1218,10 +1224,10 @@ and the IR has no kind for that — this is the one deliberate escape hatch. The
 whole fragment folds into a single Opaque node: a bare one is `{}`; one
 carrying keywords folds them *into* the bytes (IR invariants forbid
 annotations on an Opaque node). Nothing is dropped, and nothing is refused but
-a `$ref` that names no component (see "Rejected constructs") and an empty
-`anyOf`, `oneOf`, `allOf`, `prefixItems` or `type` list at any depth, which
-JSON Schema 2020-12 does not allow; an empty `enum` below the top level is
-carried, as the metaschema allows it.
+a `$ref` that names no component (see "Rejected constructs"), and at any
+depth an empty `anyOf`, `oneOf`, `allOf`, `prefixItems` or `type` list and a
+tuple-form `items`, which JSON Schema 2020-12 does not allow; an empty `enum`
+below the top level is carried, as the metaschema allows it.
 Two normalizations guarantee determinism: every `$ref` at a schema position
 inside the fragment is rewritten from swaggest's `#/definitions/` location into
 component coordinates (so it resolves and is seen by the dangling-ref check),
