@@ -991,6 +991,13 @@ its types; nothing imports it:
 | If/Then/Else exposers | the methods exist | refused: outside the IR |
 | SchemaInliner | `InlineJSONSchema()` | inlined, unless it reaches itself |
 
+A cycle through sub-schema exposer templates is cut by component references
+like any other cycle: with `X.JSONSchemaOneOf` returning `[]any{Y{}, ""}` and
+`Y.JSONSchemaOneOf` returning `[]any{X{}, 0}`, `X` is
+`oneOf[{$ref Y}, {"type":"string"}]` and `Y` is
+`oneOf[{$ref X}, {"type":"integer","format":"int64"}]`
+however each is reached: a field, pointer, element, map value, root or arm.
+
 An `InlineJSONSchema()` type that reaches itself again through types the walk
 inlines, such as `type Node struct{ Children []Node }`, is a component
 referenced at every reach, as if it had no marker. Every marked type on such a
@@ -1566,9 +1573,7 @@ keywords; see [`docs/apidoc.md` → Field unions](apidoc.md#field-unions).
   reads the schema, so the type is described without it, not refused. Write a
   non-empty enum, or drop it.
 - **A schema method that recurses forever** ends the process with a `stack
-  overflow`, which no `recover` can catch. So does a cycle made only of
-  sub-schema exposer templates, such as a `JSONSchemaOneOf` returning a value
-  whose `JSONSchemaAnyOf` returns one holding the first type again.
+  overflow`, which no `recover` can catch.
 - **Values outside a built-in row.** A few values the table's types write
   fail the schema of their row: `pgtype.Numeric` writes `"NaN"`, `"Infinity"`
   and `"-Infinity"` as strings, not numbers; `pgtype.Timestamptz` and
