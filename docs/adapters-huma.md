@@ -267,6 +267,15 @@ What `NewConfig` fixes relative to `huma.DefaultConfig`:
   `opt` (a `*int` with `omitempty` is an integer without null). `encoding/json`
   reads that null as a no-op, so the handler sees the field's zero value, as
   if the key were absent. A required property's null is a 422.
+- **A nil response body pointer writes `null` against a bare `$ref`.** A
+  handler that returns `Body *T` with a nil pointer answers `null` with its
+  status, while the served schema of a struct body, a generic envelope
+  included, is its component's bare `$ref`, which refuses `null`. The
+  document describes the body the operation returns and a nil body is a
+  handler choice, so the bridge adds no `null`: return a non-nil body, declare
+  `Body T`, or answer with a status that has no body (204). A bound
+  self-holding slice or map as the body is served the same way, so its
+  component should admit `null`.
 - **Input `encoding/json` reads beyond the document is a 422.** A request
   schema describes what a client should send: what `encoding/json` writes at
   that position, or what its read method reads where that differs (step 6 of
@@ -645,8 +654,8 @@ Contracts and gotchas:
   `$ref`ing it to that component; rename the type, or `Add` a component of its
   own and bind it with `RegisterType`. A self-holding body is refused the same
   way; bound so, a self-holding slice or map that is the body itself is served
-  as a bare `$ref` to that component while a nil body writes `null`, so its
-  component should admit `null`. A component that is the type's definition
+  as a bare `$ref` to that component (a nil body writes `null`, see
+  [Config](#config-configgo)). A component that is the type's definition
   keeps registering, and a named
   type the reflector inlines (`type State string`, a slice with a value
   `MarshalText`) is not checked. Stock huma reflects `huma.ErrorModel` and
