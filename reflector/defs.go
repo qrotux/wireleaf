@@ -87,9 +87,9 @@ func (d *definition) emitted() bool {
 }
 
 // referable reports a definition a $ref to its name stands for: one being
-// built, or one the walk emits. Before the walk ends liveness is unknown, so
-// it counts one that would be emitted once live, a guess answersHeld checks
-// that spares the second runs answering by emitted alone would cost.
+// built, or one the walk emits. During the walk, before liveness is known,
+// the answer is a guess that answersHeld checks; answering by emitted alone
+// would cost about three times the reruns.
 func (d *definition) referable(ended bool) bool {
 	switch {
 	case d.building:
