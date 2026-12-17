@@ -413,8 +413,8 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 	if k := schemaref.EmptyList(decoded); k != "" {
 		return nil, emptyListErr(k)
 	}
-	if schemaref.TupleItems(decoded) {
-		return nil, fmt.Errorf(`apidoc: keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`)
+	if found, empty := schemaref.TupleItems(decoded); found {
+		return nil, fmt.Errorf("apidoc: %s", tupleItemsText(empty))
 	}
 	for _, ref := range schemaref.Refs(decoded) {
 		if schemaref.External(ref) {
@@ -427,6 +427,15 @@ func newOpaque(raw json.RawMessage) (*IRNode, error) {
 		opaqueRefs: opaqueRefNames(decoded),
 	}
 	return n, nil
+}
+
+// tupleItemsText refuses a draft-7 tuple-form items with the fix that works:
+// an empty one says nothing, and a prefixItems list may not be empty either.
+func tupleItemsText(empty bool) string {
+	if empty {
+		return `keyword "items" lists an empty tuple, draft-7's form, which JSON Schema 2020-12 does not allow; drop it, and write an "additionalItems" schema beside it as "items"`
+	}
+	return `keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`
 }
 
 func emptyListErr(k string) error {

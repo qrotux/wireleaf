@@ -680,6 +680,7 @@ func TestOpaqueEmptyListOracle(t *testing.T) {
 		`{"not":{"allOf":[{"allOf":[]}]}}`,
 		`{"not":{"prefixItems":[]}}`,
 		`{"not":{"items":[{"type":"string"}]}}`,
+		`{"not":{"items":[]}}`,
 		`{"type":"array","items":[{"type":"string"}]}`,
 	} {
 		if err := compile(s); err == nil {

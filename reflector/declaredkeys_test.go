@@ -161,6 +161,8 @@ func TestDeclaredTupleItemsRefused(t *testing.T) {
 			`add the schema with Components.Add(<Name>, apidoc.RawFragment(...)) and reference it as "#/definitions/<Name>"`,
 		`{"not":{"items":[{"type":"string"}]}}`: `keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; ` +
 			`write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`,
+		`{"not":{"items":[]}}`: `keyword "items" lists an empty tuple, draft-7's form, which JSON Schema 2020-12 does not allow; ` +
+			`drop it, and write an "additionalItems" schema beside it as "items"`,
 	} {
 		drSchema = schema
 		_, err := (&reflector.Reflector{}).ReflectComponents([]reflect.Type{reflect.TypeFor[drDecl]()}, nil)

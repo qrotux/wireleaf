@@ -71,16 +71,15 @@ func EmptyList(v any) string {
 }
 
 // TupleItems reports an "items" array, draft-7's tuple form, at a schema
-// position of v; JSON Schema 2020-12 allows only a schema there and writes a
-// tuple as "prefixItems".
-func TupleItems(v any) bool {
-	found := false
+// position of v, and whether the first in visit order is empty; JSON Schema
+// 2020-12 allows only a schema there and writes a tuple as "prefixItems".
+func TupleItems(v any) (found, empty bool) {
 	schema(v, visitor{ref: unchanged, node: func(m map[string]any) {
-		if _, ok := m["items"].([]any); ok {
-			found = true
+		if l, ok := m["items"].([]any); ok && !found {
+			found, empty = true, len(l) == 0
 		}
 	}})
-	return found
+	return found, empty
 }
 
 func unchanged(ref string) string { return ref }

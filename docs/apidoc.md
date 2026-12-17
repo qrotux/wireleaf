@@ -167,7 +167,9 @@ position is refused with
 `apidoc: keyword "<anyOf>" lists no schemas, which JSON Schema 2020-12 does not allow; list at least one, or drop it`
 (for `type`, `lists no types`), and a tuple-form `items` (an array, draft-7's
 tuple) with
-`apidoc: keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`;
+`apidoc: keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`,
+for an empty tuple, which an empty `prefixItems` cannot replace,
+`apidoc: keyword "items" lists an empty tuple, draft-7's form, which JSON Schema 2020-12 does not allow; drop it, and write an "additionalItems" schema beside it as "items"`;
 `RawFragment` panics with either. An empty `enum`, which the metaschema
 allows and which admits no value, is carried, and so is `prefixItems`.
 

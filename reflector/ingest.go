@@ -250,7 +250,9 @@ func (w *walker) ingestMap(m map[string]any, t reflect.Type, path string, in ing
 		if k := schemaref.EmptyList(m); k != "" {
 			return nil, emptyListErr(k, path)
 		}
-		if schemaref.TupleItems(m) {
+		if found, empty := schemaref.TupleItems(m); found && empty {
+			return nil, pathErrorf(path, `keyword "items" lists an empty tuple, draft-7's form, which JSON Schema 2020-12 does not allow; drop it, and write an "additionalItems" schema beside it as "items"`)
+		} else if found {
 			return nil, pathErrorf(path, `keyword "items" lists a tuple of schemas, draft-7's form, which JSON Schema 2020-12 does not allow; write the tuple as "prefixItems", and an "additionalItems" schema beside it as "items"`)
 		}
 		v, err := w.refsInDocument(typelessKeys(m), path, in)

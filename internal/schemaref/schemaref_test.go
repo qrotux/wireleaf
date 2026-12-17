@@ -171,23 +171,24 @@ func TestEmptyList(t *testing.T) {
 func TestTupleItems(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name string
-		in   any
-		want bool
+		name         string
+		in           any
+		found, empty bool
 	}{
-		{"top level", map[string]any{"items": []any{map[string]any{}}}, true},
-		{"empty tuple", map[string]any{"items": []any{}}, true},
-		{"under not", map[string]any{"not": map[string]any{"items": []any{true}}}, true},
-		{"under an anyOf arm", map[string]any{"anyOf": []any{map[string]any{"items": []any{true}}}}, true},
-		{"schema", map[string]any{"items": map[string]any{"type": "string"}}, false},
-		{"prefixItems", map[string]any{"prefixItems": []any{true}}, false},
-		{"data", map[string]any{"const": map[string]any{"items": []any{}}, "x-a": map[string]any{"items": []any{}}}, false},
-		{"property named items", map[string]any{"properties": map[string]any{"items": map[string]any{"type": "array"}}}, false},
+		{"top level", map[string]any{"items": []any{map[string]any{}}}, true, false},
+		{"empty tuple", map[string]any{"items": []any{}}, true, true},
+		{"under not", map[string]any{"not": map[string]any{"items": []any{true}}}, true, false},
+		{"under an anyOf arm", map[string]any{"anyOf": []any{map[string]any{"items": []any{true}}}}, true, false},
+		{"first in visit order", map[string]any{"not": map[string]any{"items": []any{true}}, "allOf": []any{map[string]any{"items": []any{}}}}, true, true},
+		{"schema", map[string]any{"items": map[string]any{"type": "string"}}, false, false},
+		{"prefixItems", map[string]any{"prefixItems": []any{true}}, false, false},
+		{"data", map[string]any{"const": map[string]any{"items": []any{}}, "x-a": map[string]any{"items": []any{}}}, false, false},
+		{"property named items", map[string]any{"properties": map[string]any{"items": map[string]any{"type": "array"}}}, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TupleItems(c.in); got != c.want {
-				t.Fatalf("TupleItems = %v, want %v", got, c.want)
+			if found, empty := TupleItems(c.in); found != c.found || empty != c.empty {
+				t.Fatalf("TupleItems = %v, %v, want %v, %v", found, empty, c.found, c.empty)
 			}
 		})
 	}

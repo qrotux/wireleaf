@@ -432,6 +432,11 @@ func TestOpaqueFragmentRefusesTupleItems(t *testing.T) {
 		}()
 		RawFragment(map[string]any{"not": map[string]any{"items": []any{map[string]any{"type": "string"}}}})
 	}()
+	const empty = `apidoc: keyword "items" lists an empty tuple, draft-7's form, which JSON Schema 2020-12 does not allow; ` +
+		`drop it, and write an "additionalItems" schema beside it as "items"`
+	if _, err := OpaqueFragment(json.RawMessage(`{"not":{"items":[]}}`)); err == nil || err.Error() != empty {
+		t.Errorf("OpaqueFragment empty tuple: err = %v, want %s", err, empty)
+	}
 	fixed := RawFragment(map[string]any{"type": "array", "prefixItems": []any{map[string]any{"type": "string"}}}).IR()
 	if got, want := string(fixed.Opaque), `{"prefixItems":[{"type":"string"}],"type":"array"}`; fixed.Kind != KindOpaque || got != want {
 		t.Errorf("prefixItems: got %s %s, want opaque %s", fixed.Kind, got, want)
