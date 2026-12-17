@@ -969,13 +969,14 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		}
 		return n, c, false, err
 	}
+	before := maps.Clone(w.uses[w.ctx])
 	n, c, inNode, err := attempt()
 	if inNode {
 		return nil, c, err
 	}
 	t := apidoc.DerefType(f.Type)
 	if w.rejectsHook(t, pointers(f.Type) > 1 || hidden || w.hidden > 0, n, err, f.Tag.Get("enum") != "") {
-		m, mc, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, func() (*apidoc.IRNode, conversion, error) {
+		m, mc, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, before, func() (*apidoc.IRNode, conversion, error) {
 			m, c, _, err := attempt()
 			return m, c, err
 		})
@@ -1089,11 +1090,12 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		n, err = w.elementTags(n, et, site, path, at.val, null || sub.Null, retried)
 		return n, none, err
 	}
+	before := maps.Clone(w.uses[w.ctx])
 	n, _, err := attempt(false)
 	t := apidoc.DerefType(et)
 	if site != nil && w.rejectsHook(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {
 		retry := func() (*apidoc.IRNode, conversion, error) { return attempt(true) }
-		if m, _, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, retry); ok {
+		if m, _, ok, rerr := w.retryRejected(t, rejectedHook(t, err), err, before, retry); ok {
 			n, err = m, nil
 		} else {
 			err = rerr
