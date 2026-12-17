@@ -390,6 +390,43 @@ func TestBridgeNestedTypeKeepsExistingBindingThroughUnexportedEmbed(t *testing.T
 	}
 }
 
+// BridgeArmPet reaches BridgeEmbed only as a oneOf template arm.
+type BridgeArmPet struct{ Name string }
+
+func (BridgeArmPet) JSONSchemaOneOf() []any { return []any{BridgeEmbed{}} }
+
+type BridgeArmHost struct {
+	P BridgeArmPet `json:"p"`
+}
+
+// A type the set binds under a name of its own keeps that binding when a body
+// reaches it only as a oneOf template arm, which no walk of the body finds:
+// the arm is a $ref to the bound name and the set's component is kept.
+func TestBridgeNestedTypeKeepsExistingBindingThroughTemplateArm(t *testing.T) {
+	b, set := newTestBridge()
+	set.Add("BridgeEmbedNode", apidoc.RawFragment(map[string]any{"type": "object", "description": "graph-owned"}))
+	set.RegisterType(reflect.TypeFor[BridgeEmbed](), "BridgeEmbedNode")
+	if s := b.Schema(reflect.TypeFor[BridgeArmHost](), true, "body"); s.Ref != apidoc.RefPrefix+"BridgeArmHost" {
+		t.Fatalf("ref = %q", s.Ref)
+	}
+	m := b.Map()
+	if got := keysOf(m); len(got) != 3 {
+		t.Fatalf("components = %v, want [BridgeArmHost BridgeArmPet BridgeEmbedNode]", got)
+	}
+	if got := m["BridgeArmHost"].Properties["p"].Ref; got != apidoc.RefPrefix+"BridgeArmPet" {
+		t.Fatalf("p ref = %q", got)
+	}
+	if arms := m["BridgeArmPet"].OneOf; len(arms) != 1 || arms[0].Ref != apidoc.RefPrefix+"BridgeEmbedNode" {
+		t.Fatalf("BridgeArmPet oneOf = %+v, want one $ref to the bound name", arms)
+	}
+	if got := m["BridgeEmbedNode"].Description; got != "graph-owned" {
+		t.Fatalf("the set's component was replaced: %+v", m["BridgeEmbedNode"])
+	}
+	if err := set.Verify(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type bodyOut[B any] struct{ Body B }
 
 // A type that declares a trivial schema gets its own component when it is
