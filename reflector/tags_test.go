@@ -159,6 +159,26 @@ func TestStringOptionEnum(t *testing.T) {
 }
 
 type (
+	soEmptyArm     int
+	soEmptyArmHold struct {
+		V soEmptyArm `json:"v,string"`
+	}
+)
+
+func (soEmptyArm) Enum() []any            { return []any{1} }
+func (soEmptyArm) JSONSchemaOneOf() []any { return nil }
+
+// TestStringOptionRefusesEnumBesideEmptyArms pins that an Enum beside an arms
+// method returning no schemas is refused at a ,string reach, the only one,
+// with the arms method's refusal, as its definition refuses it.
+func TestStringOptionRefusesEnumBesideEmptyArms(t *testing.T) {
+	const want = `reflector: soEmptyArmHold.v: reflector_test.soEmptyArm.JSONSchemaOneOf returns no schemas, which JSON Schema 2020-12 does not allow; return at least one, or drop the method`
+	if _, err := reflectWith(t, nil, reflect.TypeFor[soEmptyArmHold]()); err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+}
+
+type (
 	soNoValues     int
 	soNoValuesHold struct {
 		V soNoValues `json:"v,string"`

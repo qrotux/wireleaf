@@ -1044,9 +1044,9 @@ func declaration(t reflect.Type) string {
 	if preparer(t) {
 		return "PrepareJSONSchema"
 	}
-	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
-		if armsExposer(t, m) {
-			return m
+	for _, a := range armsMethods {
+		if armsExposer(t, a.method) {
+			return a.method
 		}
 	}
 	for _, m := range []string{"JSONSchemaNot", "JSONSchemaIf", "JSONSchemaThen", "JSONSchemaElse"} {
@@ -1064,7 +1064,7 @@ func (w *walker) stringEnum(t reflect.Type, path string) ([]any, []string, *meth
 	if !enumer(t) && !namedEnumer(t) {
 		return nil, nil, nil
 	}
-	armed, fail := w.armedMethod(t, reflect.Value{})
+	armed, fail := w.armedMethod(t, reflect.Value{}, path)
 	if fail != nil {
 		return nil, nil, fail
 	}

@@ -1217,22 +1217,19 @@ func (w *walker) declared(t reflect.Type, path string, recv reflect.Value) (*api
 func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) (*apidoc.IRNode, error) {
 	recv := at.val
 	failed := func(method string, err error) error { return &methodFailure{t: t, method: method, err: err} }
-	groups := []struct {
+	groups := make([]struct {
 		label, method string
 		arms          []*apidoc.IRNode
-	}{{"oneOf", "JSONSchemaOneOf", nil}, {"anyOf", "JSONSchemaAnyOf", nil}, {"allOf", "JSONSchemaAllOf", nil}}
+	}, len(armsMethods))
+	for i, a := range armsMethods {
+		groups[i].label, groups[i].method = a.label, a.method
+	}
 	var armed []string
 	for i := range groups {
 		g := &groups[i]
-		if !armsExposer(t, g.method) || w.skipped(t, g.method) {
-			continue
-		}
-		vals, fail := w.templates(t, g.method, recv)
+		vals, fail := w.armsOf(t, g.method, recv, path)
 		if fail != nil {
 			return nil, fail
-		}
-		if len(vals) == 0 {
-			return nil, failed(g.method, pathErrorf(path, "%v.%s returns no schemas, which JSON Schema 2020-12 does not allow; return at least one, or drop the method", methodOwner(t, g.method), g.method))
 		}
 		for j, v := range vals {
 			a, err := w.arm(v, fmt.Sprintf("%s.%s[%d]", path, g.label, j), n)
@@ -1241,7 +1238,9 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 			}
 			g.arms = append(g.arms, a)
 		}
-		armed = append(armed, g.method)
+		if len(vals) > 0 {
+			armed = append(armed, g.method)
+		}
 	}
 	var not *apidoc.IRNode
 	if valueExposer(t, "JSONSchemaNot") && !w.skipped(t, "JSONSchemaNot") {
@@ -1340,7 +1339,6 @@ func (w *walker) hooks(n *apidoc.IRNode, t reflect.Type, path string, at reach) 
 	return n, nil
 }
 
-// enumMethod is the method t's enum comes from.
 // noValues refuses t's Enum or NamedEnum that returns no values: as an enum
 // the empty list admits no value, so it is not read as no enum.
 func (w *walker) noValues(t reflect.Type, vals []any, path string) *methodFailure {
@@ -1358,29 +1356,52 @@ func enumBesideArms(t reflect.Type, armed string, vals []any, path string) *meth
 	if armed == "" || len(vals) == 0 {
 		return nil
 	}
-	on := map[string]string{"JSONSchemaOneOf": "oneOf", "JSONSchemaAnyOf": "anyOf", "JSONSchemaAllOf": "allOf"}[armed]
+	var on string
+	for _, a := range armsMethods {
+		if a.method == armed {
+			on = a.label
+		}
+	}
 	method := enumMethod(t)
 	return &methodFailure{t: t, method: method, err: pathErrorf(path, "keyword %q from %v.%s is not representable on %s; drop the method, or give the values and the arms types of their own and list both in JSONSchemaAllOf", "enum", methodOwner(t, method), method, on)}
 }
 
-// armedMethod is the first of t's arms methods, in hooks' order, that returns
-// arms on recv; "" when none does.
-func (w *walker) armedMethod(t reflect.Type, recv reflect.Value) (string, *methodFailure) {
-	for _, m := range []string{"JSONSchemaOneOf", "JSONSchemaAnyOf", "JSONSchemaAllOf"} {
-		if !armsExposer(t, m) || w.skipped(t, m) {
-			continue
-		}
-		vals, fail := w.templates(t, m, recv)
+// armsMethods are swaggest's sub-schema arms methods with their keywords, in
+// the order hooks reads them.
+var armsMethods = []struct{ label, method string }{
+	{"oneOf", "JSONSchemaOneOf"}, {"anyOf", "JSONSchemaAnyOf"}, {"allOf", "JSONSchemaAllOf"},
+}
+
+// armsOf is what t's arms method returns on recv, nil when t has none or a
+// fallback skips it. A method that returns no schemas fails: JSON Schema
+// 2020-12 does not allow an empty list of arms.
+func (w *walker) armsOf(t reflect.Type, method string, recv reflect.Value, path string) ([]any, *methodFailure) {
+	if !armsExposer(t, method) || w.skipped(t, method) {
+		return nil, nil
+	}
+	vals, fail := w.templates(t, method, recv)
+	if fail == nil && len(vals) == 0 {
+		fail = &methodFailure{t: t, method: method, err: pathErrorf(path, "%v.%s returns no schemas, which JSON Schema 2020-12 does not allow; return at least one, or drop the method", methodOwner(t, method), method)}
+	}
+	return vals, fail
+}
+
+// armedMethod is the first of t's arms methods that returns arms on recv; ""
+// when t has none.
+func (w *walker) armedMethod(t reflect.Type, recv reflect.Value, path string) (string, *methodFailure) {
+	for _, a := range armsMethods {
+		vals, fail := w.armsOf(t, a.method, recv, path)
 		if fail != nil {
 			return "", fail
 		}
 		if len(vals) > 0 {
-			return m, nil
+			return a.method, nil
 		}
 	}
 	return "", nil
 }
 
+// enumMethod is the method t's enum comes from.
 func enumMethod(t reflect.Type) string {
 	if enumer(t) {
 		return "Enum"
