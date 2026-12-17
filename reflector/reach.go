@@ -423,14 +423,14 @@ func rejectedHook(t reflect.Type, err error) *methodFailure {
 // none either, is not a reference. Otherwise what the retry recorded is undone
 // and first stands, but a tag refused for meeting a $ref gives way to the
 // retry's error, the inline node's judgement of that tag.
-func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, first error, before map[reflect.Type]bool, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool, error) {
+func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, first error, before attemptMark, attempt func() (*apidoc.IRNode, conversion, error)) (*apidoc.IRNode, conversion, bool, error) {
 	if fail == nil {
 		return nil, conversion{}, false, first
 	}
 	uses, reports := maps.Clone(w.uses[w.ctx]), maps.Clone(w.reports[w.ctx])
-	// before is the uses ahead of the first attempt: the retry's node replaces
-	// that attempt's, so a $ref only it took must not keep its definition live.
-	w.uses[w.ctx] = maps.Clone(before)
+	// The retry's node replaces the first attempt's, so what only that
+	// attempt met must neither keep a definition live nor be reported.
+	w.uses[w.ctx], w.reports[w.ctx] = maps.Clone(before.uses), maps.Clone(before.reports)
 	// The reach's own reading of t's enum falls back too.
 	skip, skipped := w.skip[t]
 	w.skip[t] = map[string]bool{"*": !shortCircuited(fail.method), fail.method: true}
@@ -452,6 +452,17 @@ func (w *walker) retryRejected(t reflect.Type, fail *methodFailure, first error,
 		w.facts.rejected = append(w.facts.rejected, rejection{edge{ctx: w.ctx, t: t, class: classFresh}, fail})
 	}
 	return n, c, true, nil
+}
+
+// attemptMark is what the context had recorded ahead of a reach's first
+// attempt.
+type attemptMark struct {
+	uses    map[reflect.Type]bool
+	reports map[reflect.Type]strictLabel
+}
+
+func (w *walker) attemptMark() attemptMark {
+	return attemptMark{uses: maps.Clone(w.uses[w.ctx]), reports: maps.Clone(w.reports[w.ctx])}
 }
 
 // metRef reports that err refuses a tag for meeting a $ref.

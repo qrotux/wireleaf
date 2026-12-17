@@ -969,7 +969,7 @@ func (w *walker) fieldNode(f jsonshape.Field, sf reflect.StructField, path strin
 		}
 		return n, c, false, err
 	}
-	before := maps.Clone(w.uses[w.ctx])
+	before := w.attemptMark()
 	n, c, inNode, err := attempt()
 	if inNode {
 		return nil, c, err
@@ -1090,7 +1090,7 @@ func (w *walker) element(et reflect.Type, path string, site *tagSite, step strin
 		n, err = w.elementTags(n, et, site, path, at.val, null || sub.Null, retried)
 		return n, none, err
 	}
-	before := maps.Clone(w.uses[w.ctx])
+	before := w.attemptMark()
 	n, _, err := attempt(false)
 	t := apidoc.DerefType(et)
 	if site != nil && w.rejectsHook(t, pointers(et) > 1 || w.hidden > 0, n, err, prefixedKeys(site)) {

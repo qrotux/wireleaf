@@ -403,3 +403,43 @@ func TestRejectedReachWire(t *testing.T) {
 		}
 	}
 }
+
+type (
+	// rrM writes its own JSON, so a reach of it is reported.
+	rrM struct{ A int }
+	// rrQ's arms reach rrM; its Preparer describes any reach but its
+	// definition's.
+	rrQ       struct{ B int }
+	rrDocDeep struct {
+		X **rrQ `json:"a" doc:"x"`
+	}
+	// rrDead's arms reach rrQ, and rrDeadH's element tag rejects them, so
+	// only the first attempt at that element meets rrQ through rrDead.
+	rrDead  int
+	rrDeadH struct {
+		X []**rrDead `json:"x" items.maximum:"5"`
+	}
+)
+
+func (rrM) MarshalJSON() ([]byte, error) { return []byte(`{}`), nil }
+func (rrQ) JSONSchemaOneOf() []any       { return []any{rrM{}, 0} }
+func (rrQ) PrepareJSONSchema(s *jsonschema.Schema) error {
+	if s.ReflectType != reflect.TypeFor[rrQ]() || s.Parent != nil {
+		s.WithDescription("p")
+	}
+	return nil
+}
+func (rrDead) JSONSchemaOneOf() []any { return []any{rrQ{}, 0} }
+
+// TestRejectedAttemptReportsNothing pins that what a rejected reach's first
+// attempt reported is dropped with it: no output reaches rrM, so the call
+// needs no acknowledgement, and one changes nothing.
+func TestRejectedAttemptReportsNothing(t *testing.T) {
+	const want = `{"rrDeadH":{"type":"object","properties":{"x":{"type":["array","null"],` +
+		`"items":{"type":["integer","null"],"maximum":5,"format":"int64"}}},"required":["x"]},` +
+		`"rrDocDeep":{"type":"object","properties":{"a":{"type":["object","null"],"properties":{"B":{"type":"integer","format":"int64"}},` +
+		`"required":["B"],"description":"x"}},"required":["a"]}}`
+	cases := []reachCase{{"dead arms", roots(reflect.TypeFor[rrDeadH](), reflect.TypeFor[rrDocDeep]()), want, false}}
+	checkReaches(t, cases)
+	checkReaches(t, cases, reflect.TypeFor[rrM]())
+}
