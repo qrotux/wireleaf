@@ -121,10 +121,14 @@ the application `Add`s under that name; the bridge `$ref`s the bound name and
 never reflects the type, so a binding without its component leaves the `$ref`
 dangling. A type the bridge has already reflected, at the top or nested, is
 bound to its Go name, and a later `RegisterType` to another name panics. A
-reached struct that takes a name the set binds to another type (for example any
-other struct named `Error` that the reflector defines as a component, under
-`WithErrorType`) panics at wiring; rename it, or `Add` a component of its own
-and bind it with `RegisterType`.
+reached struct that takes a name the set binds to another type or gives another
+schema (for example any other struct named `Error` that the reflector defines
+as a component, under `WithErrorType`), and a reached named slice, array or map
+(`type Tags []string`, self-holding or not) whose definition differs from the
+set's component under its name, bound or not, panic at wiring, since the `$ref`
+would describe that component instead; rename the type, or `Add` a component of
+its own and bind it with `RegisterType`. A named slice, array or map whose
+definition is the set's component keeps registering.
 
 ```go
 optionalByTag := func(f reflect.StructField) apidoc.Verdict {
@@ -717,12 +721,13 @@ Contracts and gotchas:
   (`Body *L`, `map[K]*L`) or give the method a value receiver; one whose schema
   huma builds inline from a `SchemaTransformer`; one whose component name, or
   that of a type on its cycle, the set binds to another type or gives another
-  schema, also where a struct field reaches it (`struct{ L L }`,
-  `struct{ L []L }`), with the fix to rename the type or bind it to a
-  component of its own with `RegisterType` and `Add` that component; and one a
+  schema, with the fix to rename the type or bind it to a component of its own
+  with `RegisterType` and `Add` that component, as for any named container a
+  struct field reaches (see the name bindings above); and one a
   `SchemaProvider` asks for with an empty name hint, which gets the parameter
-  rule, whose inline schema has no `$ref` to end it. huma walks no output type and the reflector describes
-  any other self-holding field with a component that refers to itself, so
+  rule, whose inline schema has no `$ref` to end it. huma walks no output type
+  and the reflector describes any other self-holding field with a component
+  that refers to itself, so
   `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }`` register as
   that response body and are refused as a request body. The panic gives the
   reason of its side, or under `wfhuma.Register` of the ask (a response header,
@@ -1258,9 +1263,9 @@ two types claim, or one outside the OpenAPI key alphabet, included), anonymous
 body structs and named types whose declared schema is a `$ref`, a response
 struct held by value (a body, a map value, an array element) whose write method
 needs a pointer (through `Register`), a reached struct named like a component
-the set binds to another type, a reached self-holding slice, array or map named
-like one the set binds to another type or gives another schema, node wrappers
-reaching the reflector,
+the set binds to another type or gives another schema, a reached named slice,
+array or map named like a component whose schema differs from its definition,
+node wrappers reaching the reflector,
 unregistered `Node[W]`, a body, input or output field or struct field that holds
 itself through slices, arrays, maps or pointers alone (an input or output field
 through `Register` with the bridge registry; in a response body through

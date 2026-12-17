@@ -126,6 +126,15 @@ type (
 	}
 )
 
+// NamedTags is a named slice off any cycle, which the reflector defines as a
+// component of its own all the same.
+type (
+	NamedTags  []string
+	NamedTagsW struct {
+		T NamedTags `json:"t"`
+	}
+)
+
 func (SelfText) MarshalText() ([]byte, error)     { return []byte("t"), nil }
 func (*SelfPtrText) MarshalText() ([]byte, error) { return []byte("t"), nil }
 func (*SelfPtrMap) MarshalText() ([]byte, error)  { return []byte("t"), nil }
@@ -1106,4 +1115,52 @@ func TestSelfHeldNameClashFixesRegister(t *testing.T) {
 		checkServed(t, h, "/w", wRef, `{"l":[[],null]}`)
 		checkServed(t, h, "/l", selfLRef, `[[],null]`)
 	})
+}
+
+// namedTagsSchema is the component the reflector defines for NamedTags.
+func namedTagsSchema() apidoc.Schema {
+	return apidoc.RawFragment(map[string]any{"type": "array", "items": map[string]any{"type": "string"}})
+}
+
+// A struct body reaching a named slice that is not self-holding is refused,
+// with the same wording and fixes, where the set gives the slice's reflector
+// name another schema, bound to another type or not, and registers where the
+// component under that name is the slice's own schema, where the slice is
+// bound to a component of its own, or where the bound name is another.
+func TestReachedNamedContainerNameClash(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup func(*API)
+		want  string
+	}{
+		"bound": {func(a *API) { bindElsewhere(a, "NamedTags") },
+			`adapters/huma: huma.NamedTagsW reaches huma.NamedTags, which the reflector names "NamedTags", a name the component set binds to another type; ` + nameClashFix},
+		"taken": {func(a *API) { a.Components().Add("NamedTags", apidoc.RawFragment(map[string]any{"type": "object"})) },
+			`adapters/huma: huma.NamedTagsW reaches huma.NamedTags, which the reflector names "NamedTags", a name the component set already gives a different schema ` +
+				`(apidoc: component "NamedTags" re-registered with a different schema); ` + nameClashFix},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := selfHeldAPI(t)
+			c.setup(a)
+			assertPanicsExactly(t, c.want, func() { registerGet(a, "/t", NamedTagsW{}) })
+		})
+	}
+	for name, setup := range map[string]func(*API){
+		"bound to the same schema": func(a *API) {
+			a.Components().Add("NamedTags", namedTagsSchema())
+			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "NamedTags")
+		},
+		"own component": func(a *API) {
+			bindElsewhere(a, "NamedTags")
+			a.Components().Add("NamedTagsOwn", namedTagsSchema())
+			a.Components().RegisterType(reflect.TypeFor[NamedTags](), "NamedTagsOwn")
+		},
+		"unrelated bound name": func(a *API) { bindElsewhere(a, "NamedOther") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, h := selfHeldAPI(t)
+			setup(a)
+			registerGet(a, "/t", NamedTagsW{T: NamedTags{"x"}})
+			checkServed(t, h, "/t", `{"$ref":"#/components/schemas/NamedTagsW"}`, `{"t":["x"]}`)
+		})
+	}
 }

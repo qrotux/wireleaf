@@ -354,7 +354,8 @@ func TestTrivialSchemaBodyPanicNamesTheCause(t *testing.T) {
 	cfg = NewConfig("t", "1")
 	_, api = humatest.New(t, cfg)
 	getBody[ownerExposerFirst](api, "/owner")
-	const want = `adapters/huma: registering component "Addr" for collide.Addr: apidoc: component "Addr" re-registered with a different schema`
+	const want = `adapters/huma: collide.Addr, which the reflector names "Addr", a name the component set already gives a different schema ` +
+		`(apidoc: component "Addr" re-registered with a different schema); ` + nameClashFix
 	var msg string
 	func() {
 		defer func() { msg = fmt.Sprint(recover()) }()

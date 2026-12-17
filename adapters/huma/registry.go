@@ -476,9 +476,12 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 			owner = t // the requested type owns the requested name, whatever it is called
 		} else if _, bound := b.c.TypeOf(n); bound {
 			// An unbound reached type that defines n alone would be $ref'd to another
-			// type's component; a mere name match without that definition is skipped.
+			// type's component; a mere name match without that definition is skipped,
+			// and so is a container whose definition that component already is.
+			set, _ := b.c.Get(n)
+			same := reflect.DeepEqual(set.IR(), comps[n])
 			for _, cand := range cands[n] {
-				if overrides[cand] == "" && b.definesAlone(cand, n, comps[n], overrides) {
+				if overrides[cand] == "" && (cand.Kind() == reflect.Struct || !same) && b.definesAlone(cand, n, comps[n], overrides) {
 					panic(nameClashPanic(t, cand, n, "binds to another type"))
 				}
 			}
@@ -488,7 +491,7 @@ func (b *Registry) reflectAndRegisterAs(t reflect.Type, name string) string {
 		}
 		if err := b.c.RegisterReflected(n, comps[n], owner); err != nil {
 			for _, cand := range cands[n] {
-				if cand.Kind() != reflect.Struct && b.definesAlone(cand, n, comps[n], overrides) {
+				if b.definesAlone(cand, n, comps[n], overrides) {
 					panic(nameClashPanic(t, cand, n, fmt.Sprintf("already gives a different schema (%v)", err)))
 				}
 			}
@@ -1256,9 +1259,8 @@ func nullable(e *humav2.Schema) *humav2.Schema {
 	return e
 }
 
-// auxTypes walks t's wire shape and indexes the struct types it reaches, and
-// the named slices, arrays and maps on an element cycle of their own, under
-// their reflector.ComponentName. It is how an auxiliary component gets its
+// auxTypes walks t's wire shape and indexes the struct types and the named
+// slices, arrays and maps it reaches under their reflector.ComponentName. It is how an auxiliary component gets its
 // owning type back: ReflectComponents returns names and IR, not types.
 //
 // A type the reflector would not turn into a component of its own
@@ -1300,10 +1302,8 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 		inside := !declaresSchema(cur)
 		switch cur.Kind() {
 		case reflect.Slice, reflect.Array, reflect.Map:
-			if again, ok := selfHeld(cur); ok && again == cur {
-				if n := reflector.ComponentName(cur); n != "" {
-					out[n] = append(out[n], cur)
-				}
+			if n := reflector.ComponentName(cur); n != "" {
+				out[n] = append(out[n], cur)
 			}
 			if inside {
 				walk(cur.Elem(), false)
@@ -1347,7 +1347,8 @@ func auxTypes(t reflect.Type, sub substituter) map[string][]reflect.Type {
 // Parent (see definesAlone), and a type the reflector inlines at its reaches
 // defines alone only its own trivial schema.
 func (b *Registry) ownerOf(n string, cands []reflect.Type, ir *apidoc.IRNode, overrides map[reflect.Type]string) reflect.Type {
-	// A self-holding container's component stays bound to no type, as in reflectHeld.
+	// A container's component stays bound to no type, as a self-holding one's is
+	// in reflectHeld.
 	cands = slices.DeleteFunc(slices.Clone(cands), func(c reflect.Type) bool { return c.Kind() != reflect.Struct })
 	switch len(cands) {
 	case 0:
