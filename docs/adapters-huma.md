@@ -874,12 +874,15 @@ Contracts and gotchas:
   receiver. In a body registered through `humav2.Register` directly, where this
   check does not run, a struct kind the bridge leaves to huma (one with
   `UnmarshalText`, such as `big.Int` or `big.Float`) whose write methods need a
-  pointer, met by value where `encoding/json` cannot take its address (the body
-  itself, a map value, an element of an array held by value), panics with the
-  reflector's report:
-  `adapters/huma: describing big.Float: reflector: unacknowledged marshalers: … math/big.Float (pointer-receiver codec in a map value: written as its fields, read by its method)`.
-  Hold it through a pointer (`Body *big.Float`), or register the operation
-  through `wfhuma.Register`, whose request body is addressable.
+  pointer, met by value where `encoding/json` cannot take its address, panics,
+  in a request body alone too, which the bridge cannot tell from a response
+  body there. The body itself, or an element of an array held by value, is
+  named with its fixes:
+  `adapters/huma: big.Float is held by value as the body itself, where encoding/json cannot take its address when huma writes it, so it is written as its fields but read by its method; hold it through a pointer (Body *Float), or, for a request body, register the operation through adapters/huma's Register, whose request body is addressable`
+  (`[N]*Float` for an array element). A map value gets the reflector's report,
+  `adapters/huma: describing big.Float: reflector: unacknowledged marshalers: … math/big.Float (pointer-receiver codec in a map value: written as its fields, read by its method)`;
+  hold it as `map[K]*big.Float`, or register a request body through
+  `wfhuma.Register`.
 - **An unnamed map body documents its values by their component.** huma inlines
   a body of an unnamed map type (`map[string]T`) and asks the bridge for `T`,
   which answers `T`'s component `$ref`, the form `T` has where it is

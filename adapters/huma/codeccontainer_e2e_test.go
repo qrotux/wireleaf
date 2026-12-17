@@ -617,8 +617,9 @@ func (d *StructDecimal) UnmarshalText(b []byte) error {
 // path meets, each with the fix that registers: an unacknowledged JSON writer,
 // which a Substitutes entry describes, and a by-value pointer-codec struct met
 // where encoding/json cannot take its address in a body registered through
-// humav2.Register (the body, a map value, an array element), which a pointer
-// fixes, beside Register's own by-value refusal of a response map value.
+// humav2.Register (the body, a request body alone included, a map value, an
+// array element), named by where it is held, which a pointer fixes, beside
+// Register's own by-value refusal of a response map value.
 func TestStructOnHumaPathRefusals(t *testing.T) {
 	const unacked = "reflector: unacknowledged marshalers: 1 type(s) are reflected from their Go fields or kind, " +
 		"which may not match the bytes their codec methods write or read; " +
@@ -640,15 +641,32 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 		t.Errorf("substituted []StructDecimal = %s writing %s, want string items writing [\"2\"]", schema, wire)
 	}
 
+	const byValue = ", where encoding/json cannot take its address when huma writes it, so it is written as its fields but read by its method; hold it through a pointer ("
+	const orRegister = "), or, for a request body, register the operation through adapters/huma's Register, whose request body is addressable"
 	_, h = codecContainerAPI(t)
-	assertPanicsExactly(t, "adapters/huma: describing big.Float: "+unacked+
-		"math/big.Float (pointer-receiver codec in a map value: written as its fields, read by its method)",
+	assertPanicsExactly(t, "adapters/huma: big.Float is held by value as the body itself"+byValue+"Body *Float"+orRegister,
 		func() {
 			humav2.Register(h, humav2.Operation{OperationID: "get-f", Method: http.MethodGet, Path: "/f"},
 				func(context.Context, *struct{}) (*struct{ Body big.Float }, error) {
 					return &struct{ Body big.Float }{}, nil
 				})
 		})
+	_, h = codecContainerAPI(t)
+	assertPanicsExactly(t, "adapters/huma: big.Int is held by value as the body itself"+byValue+"Body *Int"+orRegister,
+		func() {
+			humav2.Register(h, humav2.Operation{OperationID: "post-i", Method: http.MethodPost, Path: "/i"},
+				func(context.Context, *struct{ Body big.Int }) (*struct{}, error) { return nil, nil })
+		})
+	a, h = codecContainerAPI(t)
+	var got big.Int
+	Register(a, humav2.Operation{OperationID: "post-i", Method: http.MethodPost, Path: "/i"},
+		func(_ context.Context, in *struct{ Body big.Int }) (*struct{}, error) {
+			got = in.Body
+			return nil, nil
+		})
+	if r := h.Post("/i", strings.NewReader(`5`)); !isSuccess(r.Code) || got.Int64() != 5 {
+		t.Errorf("POST 5 to a request big.Int body through Register = %d reading %v: %s", r.Code, &got, r.Body.String())
+	}
 	_, h = codecContainerAPI(t)
 	assertPanicsExactly(t, "adapters/huma: describing big.Int: "+unacked+
 		"math/big.Int (pointer-receiver codec in a map value: written as its fields, read by its method)",
@@ -657,8 +675,7 @@ func TestStructOnHumaPathRefusals(t *testing.T) {
 				func(context.Context, *struct{}) (*struct{ Body map[string]big.Int }, error) { return nil, nil })
 		})
 	_, h = codecContainerAPI(t)
-	assertPanicsExactly(t, "adapters/huma: describing big.Int: "+unacked+
-		"math/big.Int (pointer-receiver codec in a map value: written as its fields, read by its method)",
+	assertPanicsExactly(t, "adapters/huma: big.Int is held by value as an element of an array held by value"+byValue+"[N]*Int"+orRegister,
 		func() {
 			humav2.Register(h, humav2.Operation{OperationID: "get-a", Method: http.MethodGet, Path: "/a"},
 				func(context.Context, *struct{}) (*struct{ Body [1]big.Int }, error) { return nil, nil })

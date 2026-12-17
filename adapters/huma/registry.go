@@ -301,8 +301,12 @@ func typeName(t reflect.Type) string {
 // huma decodes it into an addressable field and encoding/json decodes a map
 // value into an addressable temporary, so every position in it is addressable.
 // A parameter is parsed by huma from its kind, and encoding/json never reads
-// it.
-type pos struct{ addressable, param, request bool }
+// it. in is the kind of the container whose element this is, reflect.Invalid
+// for the type huma asks for.
+type pos struct {
+	addressable, param, request bool
+	in                          reflect.Kind
+}
 
 // schema is Schema at p, with step 2 skipped unless substitute is set.
 func (b *Registry) schema(t reflect.Type, allowRef bool, hint string, substitute bool, p pos) *humav2.Schema {
@@ -1077,6 +1081,7 @@ func (b *Registry) heldStruct(orig reflect.Type, p pos) *humav2.Schema {
 	}
 	comps, err := reflectHolder(r, held, overrides)
 	if err != nil {
+		b.assertHeldAddressably(t, p, overrides)
 		panic(fmt.Sprintf("adapters/huma: describing %v: %v", orig, err))
 	}
 	name := reflector.ComponentName(t)
@@ -1109,10 +1114,35 @@ func (b *Registry) heldStruct(orig reflect.Type, p pos) *humav2.Schema {
 	return s
 }
 
+// assertHeldAddressably panics, naming where t is held, when the reflector
+// refuses t held by value at p, the body itself or an element of an array held
+// by value, outside a response Register registers, and describes it through a
+// pointer: the reflector reports it at the map value heldStruct reflects it as.
+func (b *Registry) assertHeldAddressably(t reflect.Type, p pos, overrides map[reflect.Type]string) {
+	var where, fix string
+	switch {
+	case p.addressable || b.response:
+		return
+	case p.in == reflect.Invalid:
+		where, fix = "as the body itself", "Body *"+typeName(t)
+	case p.in == reflect.Array:
+		where, fix = "as an element of an array held by value", "[N]*"+typeName(t)
+	default:
+		return
+	}
+	if _, err := reflectHolder(b.r, reflect.PointerTo(t), overrides); err != nil {
+		return
+	}
+	panic(fmt.Sprintf("adapters/huma: %v is held by value %s, where encoding/json cannot take its address when huma writes it, "+
+		"so it is written as its fields but read by its method; hold it through a pointer (%s), "+
+		"or, for a request body, register the operation through adapters/huma's Register, whose request body is addressable", t, where, fix))
+}
+
 // container is huma's schema for the slice, array or map t at p, with its
 // element met at the element's position.
 func (b *Registry) container(t reflect.Type, p pos) *humav2.Schema {
 	elem := p
+	elem.in = t.Kind()
 	var s *humav2.Schema
 	switch t.Kind() {
 	case reflect.Map:
