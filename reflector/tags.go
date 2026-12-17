@@ -1015,17 +1015,19 @@ func (w *walker) stringOption(f reflect.StructField, path string, nullable bool)
 		}
 		return n, c, nil
 	}
-	vals, fail := w.stringEnum(t, path)
+	vals, names, fail := w.stringEnum(t, path)
 	if fail != nil {
 		return nil, none, fail.reported(path, true)
 	}
 	if m := declaration(t); m != "" {
 		return nil, none, pathErrorf(path, "option ,string writes %v as a JSON string, which %v.%s does not describe; drop the ,string option or the method", t, methodOwner(t, m), m)
 	}
+	c.names = names
 	if raw := f.Tag.Get("enum"); raw != "" {
 		if vals, err = enumValues(raw, nil, kind.Types, t, "enum", path, nullable); err != nil {
 			return nil, none, err
 		}
+		c.names = nil
 	}
 	for _, v := range vals {
 		c.enum = append(c.enum, quoted(v))
@@ -1058,24 +1060,24 @@ func declaration(t reflect.Type) string {
 // stringEnum is t's own enum at a ,string reach. The string form is not t's
 // definition, which may be met nowhere else, so the values are refused here as
 // the definition refuses them.
-func (w *walker) stringEnum(t reflect.Type, path string) ([]any, *methodFailure) {
+func (w *walker) stringEnum(t reflect.Type, path string) ([]any, []string, *methodFailure) {
 	if !enumer(t) && !namedEnumer(t) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	armed, fail := w.armedMethod(t, reflect.Value{})
 	if fail != nil {
-		return nil, fail
+		return nil, nil, fail
 	}
-	vals, _, fail := w.typeEnum(t, reflect.Value{})
+	vals, names, fail := w.typeEnum(t, reflect.Value{})
 	if fail == nil {
 		if fail = w.noValues(t, vals, path); fail == nil {
 			fail = enumBesideArms(t, armed, vals, path)
 		}
 	}
 	if fail != nil {
-		return nil, fail
+		return nil, nil, fail
 	}
-	return vals, nil
+	return vals, names, nil
 }
 
 // quoted is the JSON text of v, the string a ,string field writes for it. A

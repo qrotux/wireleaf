@@ -31,6 +31,16 @@ type (
 func (soEnum) Enum() []any { return []any{1, 2} }
 
 type (
+	soNamed     int
+	soNamedHold struct {
+		V soNamed `json:"v,string"`
+		T soNamed `json:"t,string" enum:"1"`
+	}
+)
+
+func (soNamed) NamedEnum() ([]any, []string) { return []any{1, 2}, []string{"One", "Two"} }
+
+type (
 	soArm     int
 	soArmHold struct {
 		V soArm `json:"v,string"`
@@ -133,6 +143,10 @@ func TestStringOptionEnum(t *testing.T) {
 			`"b":{"type":"string","const":"true"},` +
 			`"s":{"type":"string","enum":["\"a\""]},` +
 			`"p":{"type":["string","null"],"default":"1.5"}},"required":["n","b","s","p"]}}`},
+		// A NamedEnum's names stand beside its quoted values; an enum tag's
+		// values have none.
+		{reflect.TypeFor[soNamedHold](), `{"soNamedHold":{"type":"object","properties":{"v":{"type":"string","enum":["1","2"],"x-enum-names":["One","Two"]},` +
+			`"t":{"type":"string","enum":["1"]}},"required":["v","t"]}}`},
 		// A Title or Description annotates a value of any JSON type, so it is
 		// carried; a tag still wins.
 		{reflect.TypeFor[soAnnotatedHold](), `{"soAnnotatedHold":{"type":"object","properties":{"v":{"type":"string","description":"d","title":"t"},` +

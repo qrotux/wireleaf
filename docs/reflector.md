@@ -525,8 +525,9 @@ addressable reach is checked in both forms.
 - **The `string` option** (`json:",string"`) makes the property
   `{"type":"string"}`. `enum`, `const`, `default` and `example`/`examples`
   values, from the tags and from the type's `Enum()`/`NamedEnum()`, are
-  re-encoded as the JSON text of the value (`1` becomes `"1"`); an `enum` tag
-  on the field replaces the type's values. The type's `Title()` and
+  re-encoded as the JSON text of the value (`1` becomes `"1"`), a
+  `NamedEnum()`'s names written beside its values as `x-enum-names`; an `enum`
+  tag on the field replaces the type's values, names included. The type's `Title()` and
   `Description()` are carried, a `title` or `description` tag winning over
   them. A type with a method that describes the unquoted value is an error
   there: a declared schema (`JSONSchema`, `JSONSchemaBytes`), a Preparer,
