@@ -717,9 +717,11 @@ Contracts and gotchas:
   (`Body *L`, `map[K]*L`) or give the method a value receiver; one whose schema
   huma builds inline from a `SchemaTransformer`; one whose component name, or
   that of a type on its cycle, the set binds to another type or gives another
-  schema, with the fix to rename the type; and one a `SchemaProvider` asks for
-  with an empty name hint, which gets the parameter rule, whose inline schema
-  has no `$ref` to end it. huma walks no output type and the reflector describes
+  schema, also where a struct field reaches it (`struct{ L L }`,
+  `struct{ L []L }`), with the fix to rename the type or bind it to a
+  component of its own with `RegisterType` and `Add` that component; and one a
+  `SchemaProvider` asks for with an empty name hint, which gets the parameter
+  rule, whose inline schema has no `$ref` to end it. huma walks no output type and the reflector describes
   any other self-holding field with a component that refers to itself, so
   `type W struct{ L L }` and ``struct{ L L `json:"-"`; N int }`` register as
   that response body and are refused as a request body. The panic gives the
@@ -1256,7 +1258,9 @@ two types claim, or one outside the OpenAPI key alphabet, included), anonymous
 body structs and named types whose declared schema is a `$ref`, a response
 struct held by value (a body, a map value, an array element) whose write method
 needs a pointer (through `Register`), a reached struct named like a component
-the set binds to another type, node wrappers reaching the reflector,
+the set binds to another type, a reached self-holding slice, array or map named
+like one the set binds to another type or gives another schema, node wrappers
+reaching the reflector,
 unregistered `Node[W]`, a body, input or output field or struct field that holds
 itself through slices, arrays, maps or pointers alone (an input or output field
 through `Register` with the bridge registry; in a response body through

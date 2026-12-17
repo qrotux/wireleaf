@@ -111,6 +111,21 @@ type (
 	selfWs []SelfW
 )
 
+// Response bodies whose fields reach a self-holding container, and one renamed
+// away from a reflector name the set binds to another type.
+type (
+	SelfLs struct {
+		L []SelfL `json:"l"`
+	}
+	SelfPAW struct {
+		A SelfPA `json:"a"`
+	}
+	SelfRenamed  []SelfRenamed
+	SelfRenamedW struct {
+		L SelfRenamed `json:"l"`
+	}
+)
+
 func (SelfText) MarshalText() ([]byte, error)     { return []byte("t"), nil }
 func (*SelfPtrText) MarshalText() ([]byte, error) { return []byte("t"), nil }
 func (*SelfPtrMap) MarshalText() ([]byte, error)  { return []byte("t"), nil }
@@ -927,8 +942,10 @@ func TestSelfHeldProviderOnCycleResponseBody(t *testing.T) {
 // the component set binds to another type, which its $ref would describe, or
 // gives another schema.
 func TestSelfHeldResponseBodyPanics(t *testing.T) {
-	prev := debug.SetMaxStack(64 << 20)
-	t.Cleanup(func() { debug.SetMaxStack(prev) })
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
 	const byValue = " holds itself, and encoding/json calls its write method only through a pointer, " +
 		"which is not where it is met here (a response body, a map value, an element of an array held by value); " +
 		"hold it through a pointer there (Body *"
@@ -948,34 +965,30 @@ func TestSelfHeldResponseBodyPanics(t *testing.T) {
 			assertPanicsWith(t, c.want, func() { c.register(a) })
 		})
 	}
-	// A component of its own bound with RegisterType alone is a dangling $ref,
-	// so renaming is the only fix offered.
 	for name, c := range map[string]struct {
 		register func(*API)
 		want     string
 	}{
 		"bound name": {func(a *API) {
-			a.Components().Add("SelfL", apidoc.RawFragment(map[string]any{"type": "object"}))
-			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "SelfL")
+			bindElsewhere(a, "SelfL")
 			registerGet(a, "/b", SelfL{})
-		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; rename the type`},
+		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set binds to another type; ` + nameClashFix},
 		"bound member name": {func(a *API) {
-			a.Components().Add("SelfPB", apidoc.RawFragment(map[string]any{"type": "object"}))
-			a.Components().RegisterType(reflect.TypeFor[SelfTree](), "SelfPB")
+			bindElsewhere(a, "SelfPB")
 			registerGet(a, "/b", SelfPA{})
-		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set binds to another type; rename the type`},
+		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set binds to another type; ` + nameClashFix},
 		"taken name": {func(a *API) {
 			type SelfL map[string]SelfL
 			registerGet(a, "/a", SelfL{})
 			registerGet(a, "/b", SelfL2{})
 		}, `adapters/huma: huma.SelfL, which the reflector names "SelfL", a name the component set already gives a different schema ` +
-			`(apidoc: component "SelfL" re-registered with a different schema); rename the type`},
+			`(apidoc: component "SelfL" re-registered with a different schema); ` + nameClashFix},
 		"taken member name": {func(a *API) {
 			type SelfPB map[string]SelfPB
 			registerGet(a, "/a", SelfPB{})
 			registerGet(a, "/b", SelfPA{})
 		}, `adapters/huma: huma.SelfPA reaches huma.SelfPB, which the reflector names "SelfPB", a name the component set already gives a different schema ` +
-			`(apidoc: component "SelfPB" re-registered with a different schema); rename the type`},
+			`(apidoc: component "SelfPB" re-registered with a different schema); ` + nameClashFix},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, _ := selfHeldAPI(t)
@@ -986,3 +999,111 @@ func TestSelfHeldResponseBodyPanics(t *testing.T) {
 
 // SelfL2 is SelfL under a name a function's own SelfL does not shadow.
 type SelfL2 = SelfL
+
+// nameClashFix ends the refusal of a type whose reflector name the component
+// set binds to another type or gives another schema.
+const nameClashFix = "rename the type, or bind it to a component of its own with RegisterType and Add that component"
+
+// bindElsewhere binds name to SelfTree with a component that describes no
+// self-holding container.
+func bindElsewhere(a *API, name string) {
+	a.Components().Add(name, apidoc.RawFragment(map[string]any{"type": "object"}))
+	a.Components().RegisterType(reflect.TypeFor[SelfTree](), name)
+}
+
+// bindOwn binds SelfL to a component of its own, SelfLOwn, that describes it.
+func bindOwn(a *API) {
+	a.Components().Add("SelfLOwn", apidoc.RawFragment(map[string]any{"type": "array", "items": map[string]any{
+		"anyOf": []any{map[string]any{"$ref": apidoc.RefPrefix + "SelfLOwn"}, map[string]any{"type": "null"}}}}))
+	a.Components().RegisterType(reflect.TypeFor[SelfL](), "SelfLOwn")
+}
+
+// A struct body whose field reaches a self-holding container, directly, as
+// an element or through a member of its cycle, is refused where the set binds
+// the container's reflector name to another type, whose component its $ref
+// would describe, or gives that name another schema, with the bare body's
+// wording and fixes.
+func TestSelfHeldReachedNameClashPanics(t *testing.T) {
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
+	const bound, taken = "a name the component set binds to another type; ", "a name the component set already gives a different schema "
+	for name, c := range map[string]struct {
+		register func(*API)
+		want     string
+	}{
+		"field": {func(a *API) { bindElsewhere(a, "SelfL"); registerGet(a, "/b", SelfW{}) },
+			`adapters/huma: huma.SelfW reaches huma.SelfL, which the reflector names "SelfL", ` + bound + nameClashFix},
+		"element": {func(a *API) { bindElsewhere(a, "SelfL"); registerGet(a, "/b", SelfLs{}) },
+			`adapters/huma: huma.SelfLs reaches huma.SelfL, which the reflector names "SelfL", ` + bound + nameClashFix},
+		"cycle member": {func(a *API) { bindElsewhere(a, "SelfPB"); registerGet(a, "/b", SelfPAW{}) },
+			`adapters/huma: huma.SelfPAW reaches huma.SelfPB, which the reflector names "SelfPB", ` + bound + nameClashFix},
+		"taken field": {func(a *API) {
+			type SelfL map[string]SelfL
+			registerGet(a, "/a", SelfL{})
+			registerGet(a, "/b", SelfW{})
+		}, `adapters/huma: huma.SelfW reaches huma.SelfL, which the reflector names "SelfL", ` + taken +
+			`(apidoc: component "SelfL" re-registered with a different schema); ` + nameClashFix},
+		"taken cycle member": {func(a *API) {
+			type SelfPB map[string]SelfPB
+			registerGet(a, "/a", SelfPB{})
+			registerGet(a, "/b", SelfPAW{})
+		}, `adapters/huma: huma.SelfPAW reaches huma.SelfPB, which the reflector names "SelfPB", ` + taken +
+			`(apidoc: component "SelfPB" re-registered with a different schema); ` + nameClashFix},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, _ := selfHeldAPI(t)
+			assertPanicsExactly(t, c.want, func() { c.register(a) })
+		})
+	}
+}
+
+// Both fixes of the name clash register, the struct body and the bare one
+// alike, and serve bytes their schema accepts: binding the container to a
+// component of its own, also where another schema takes its name, and
+// renaming it; a bound name the reflector gives no reached type changes
+// nothing.
+func TestSelfHeldNameClashFixesRegister(t *testing.T) {
+	if !inChild(t, 60*time.Second) {
+		return
+	}
+	debug.SetMaxStack(64 << 20)
+	const ownRef = `{"$ref":"#/components/schemas/SelfLOwn"}`
+	const wRef = `{"$ref":"#/components/schemas/SelfW"}`
+	t.Run("own component", func(t *testing.T) {
+		a, h := selfHeldAPI(t)
+		bindElsewhere(a, "SelfL")
+		bindOwn(a)
+		registerGet(a, "/w", SelfW{L: SelfL{{}, nil}})
+		registerGet(a, "/l", SelfL{{}, nil})
+		checkServed(t, h, "/w", wRef, `{"l":[[],null]}`)
+		checkServed(t, h, "/l", ownRef, `[[],null]`)
+	})
+	t.Run("own component, name taken", func(t *testing.T) {
+		a, h := selfHeldAPI(t)
+		type SelfL map[string]SelfL
+		registerGet(a, "/a", SelfL{})
+		bindOwn(a)
+		registerGet(a, "/w", SelfW{L: SelfL2{{}, nil}})
+		registerGet(a, "/l", SelfL2{{}, nil})
+		checkServed(t, h, "/w", wRef, `{"l":[[],null]}`)
+		checkServed(t, h, "/l", ownRef, `[[],null]`)
+	})
+	t.Run("renamed", func(t *testing.T) {
+		a, h := selfHeldAPI(t)
+		bindElsewhere(a, "SelfL")
+		registerGet(a, "/w", SelfRenamedW{L: SelfRenamed{{}, nil}})
+		registerGet(a, "/l", SelfRenamed{{}, nil})
+		checkServed(t, h, "/w", `{"$ref":"#/components/schemas/SelfRenamedW"}`, `{"l":[[],null]}`)
+		checkServed(t, h, "/l", `{"anyOf":[{"$ref":"#/components/schemas/SelfRenamed"},{"enum":[null],"type":"null"}]}`, `[[],null]`)
+	})
+	t.Run("unrelated bound name", func(t *testing.T) {
+		a, h := selfHeldAPI(t)
+		bindElsewhere(a, "SelfOther")
+		registerGet(a, "/w", SelfW{L: SelfL{{}, nil}})
+		registerGet(a, "/l", SelfL{{}, nil})
+		checkServed(t, h, "/w", wRef, `{"l":[[],null]}`)
+		checkServed(t, h, "/l", selfLRef, `[[],null]`)
+	})
+}

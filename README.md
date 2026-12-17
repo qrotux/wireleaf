@@ -986,7 +986,8 @@ Known, deliberate limits — read these before porting an existing huma service.
   to itself. It panics there only where nothing describes it: a pointer cycle
   (`type P *P`), a container whose write method needs a pointer met by value, a
   `SchemaTransformer`, a component name the set binds to another type or gives
-  another schema, or a `SchemaProvider` asking for it with an empty name hint
+  another schema (also where a struct field reaches it), or a `SchemaProvider`
+  asking for it with an empty name hint
   (see `docs/adapters-huma.md`).
 - **A `[]byte` response body is written raw.** huma writes a response `Body`
   of type `[]byte` exactly as its bytes, with no JSON encoding and no
