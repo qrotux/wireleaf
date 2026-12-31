@@ -9,7 +9,7 @@ require (
 	github.com/guregu/null v4.0.0+incompatible
 	github.com/guregu/null/v5 v5.0.0
 	github.com/guregu/null/v6 v6.0.0
-	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jackc/pgx/v5 v5.14.1
 	github.com/qrotux/wireleaf v0.8.2
 	github.com/qrotux/wireleaf/jsonshape v0.8.2
 	github.com/qrotux/wireleaf/reflector v0.8.2
